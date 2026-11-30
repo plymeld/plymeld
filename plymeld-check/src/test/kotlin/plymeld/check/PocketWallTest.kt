@@ -1,6 +1,7 @@
 package plymeld.check
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import plymeld.check.catalog.Catalog
 import plymeld.check.catalog.Fragments
@@ -20,6 +21,10 @@ import java.util.Locale
  *  - Sliced, no retracted travel runs from one path of such an island to another of it (the islands wholly inside the
  *    pocket's window, read from the model's own cut); the pre-print check passes. Seen to fail with the order chosen by
  *    travel alone (as before DECISIONS 73): 7 such travels, each from the line's far end back to the loop's start.
+ *  - With short hops set (hardware.filament.<key>.retract.short.travel.max 5 mm, short.length 0.3 mm: example values, not
+ *    measured), the retractions in the window pull back less: the full 0.8 mm each less 0.5 mm for every one shortened, a
+ *    whole number of them and at least one; the pre-print check passes. Controls: unset, every one pulls back the full length;
+ *    the file checked against the config without short hops, its short retractions are refused.
  *  - The counter's control: a retracted step between two points of one island is counted, one to another island is not.
  */
 class PocketWallTest : StringSpec({
@@ -51,6 +56,28 @@ class PocketWallTest : StringSpec({
         val r = Slicing.sliceCheck(w)
         println("laid twice: ${r.laidTwice.words()}")
         r.problems shouldBe emptyList()
+    }
+
+    "short hops pull back less filament in the face's window; the check passes (control: unset, every retraction the full length)" {
+        // example values for the test, not measured and not a recommendation: a retracted travel up to 5 mm pulls back 0.3 mm
+        val baseW = Catalog.write(e)
+        val base = Fragments.read(baseW.g, win)
+        val w = Catalog.write(e, Catalog.Row("short hops", listOf("hardware.filament.test-pla.retract.short.travel.max" to "5 mm",
+            "hardware.filament.test-pla.retract.short.length" to "0.3 mm")))
+        val hops = Fragments.read(w.g, win)
+        // each short hop pulls back 0.5 mm less than a full retraction (0.8 mm, the filament's retract.length)
+        val shortened = (hops.retractions * 0.8 - hops.retractedMm) / 0.5
+        println(String.format(Locale.ROOT, "window: %d retractions pulling back %.2f mm unset; %d pulling back %.2f mm with short hops (%.0f shortened)",
+            base.retractions, base.retractedMm, hops.retractions, hops.retractedMm, shortened))
+        // the control: unset, each retraction there pulls back the full length
+        (base.retractions > 0) shouldBe true
+        base.retractedMm shouldBe (base.retractions * 0.8 plusOrMinus 1e-3)
+        (shortened >= 1) shouldBe true
+        shortened shouldBe (Math.rint(shortened) plusOrMinus 1e-3)
+        Slicing.sliceCheck(w).problems shouldBe emptyList()
+        // the check's control: the same file against the config without short hops refuses the short retractions
+        plymeld.core.check.GcodeCheck.check(w.g, plymeld.core.check.Expectations.forSetup(baseW.setup))
+            .any { "a retraction of 0.300 mm" in it } shouldBe true
     }
 
     "control: a retracted step between two points of one island is counted, one to another island is not" {

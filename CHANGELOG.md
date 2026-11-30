@@ -9,6 +9,17 @@ section the release's version and date.
 
 ## [Unreleased]
 
+### Added
+
+- A shorter retraction for short travels, off until set. Where small pieces of wall lie a few millimeters apart, each
+  travel between them retracted, lifted, and wiped as fully as a travel across the plate, though each piece lays only a
+  little plastic. `hardware.filament.<key>.retract.short.travel.max` names the longest such travel (along its route);
+  each one pulls back and pushes back `retract.short.length` instead of `retract.length`, and lifts and wipes by
+  `retract.short.z_hop` and `retract.short.wipe.enabled` where they are set (the filament's own lift and wipe where they
+  are not). A short length above `retract.length` is refused. The bundled filaments set none of them: no measurement
+  gives their values yet. The pre-print check, the string and restart measures, and the time the retraction decision
+  weighs read the shorter retraction.
+
 ### Fixed
 
 - A narrow island's line between its walls is laid toward the outer wall's start where that saves a retraction. Where
