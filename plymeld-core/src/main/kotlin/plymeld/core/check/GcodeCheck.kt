@@ -35,6 +35,8 @@ import java.util.Locale
  *    the print before it moves sideways;
  *  - tools: every line printed by a tool the config's loadout gives the print ([Expect.allowedTools]), and every
  *    tool a part is assigned ([Expect.partTools]) printing something (which part each line belongs to is ModelCheck's);
+ *    where the config names the support's filaments, every support and interface line by a tool holding one of them
+ *    ([Expect.supportTools], [Expect.interfaceTools]);
  *  - header: a filament-use header (`; filament used [mm] = ...`, `; <filament id="n" ... used_m="..." />`, the
  *    Creator 5's) giving each tool the filament its T-selected lines actually push (id n = T(n-1)).
  *
@@ -104,6 +106,14 @@ object GcodeCheck {
         val extrudeSectionMaxMm2: Double? = null,
         /** The filament's cross-section (mm²), for [extrudeSectionMaxMm2]. */
         val filamentAreaMm2: Double = Math.PI * 1.75 * 1.75 / 4,
+        /**
+         * The tools a support line may be laid by, where the config names the support's filaments (plan.support.filament: the
+         * tools holding the filament each model filament's support is laid in); a support line by another tool is refused.
+         * Null: not judged (support in whichever filament is loaded).
+         */
+        val supportTools: Set<Int>? = null,
+        /** As [supportTools], for support interface lines (plan.support.interface.filament, else the support's). */
+        val interfaceTools: Set<Int>? = null,
     )
 
     private class Seg(val x0: Double, val y0: Double, val x1: Double, val y1: Double, val halfW: Double, val feature: String, val z: Double)
@@ -145,6 +155,7 @@ object GcodeCheck {
         val swappedUnheated = HashSet<Int>()         // tools whose filament was swapped and not yet waited for (M109)
         val printedBy = HashMap<Int, Int>()          // lines each tool prints in the body
         val wrongTool = HashSet<Int>()               // tools already reported for printing when the config gives them nothing
+        val wrongSupport = HashSet<Pair<String, Int>>()  // support features and tools already reported for support in the wrong filament
         var retracted = 0.0          // mm currently pulled back (body only)
         val printed = ArrayList<Seg>()
         var firstPrinted = false
@@ -224,6 +235,9 @@ object GcodeCheck {
                             printedBy[tool] = (printedBy[tool] ?: 0) + 1
                             if (e.allowedTools != null && tool !in e.allowedTools && wrongTool.add(tool))
                                 bad(ln, "printed by T$tool (tool ${tool + 1}), which the config's loadout gives this print nothing to print; its parts are on ${tools(e.partTools ?: e.allowedTools)}")
+                            val supportWants = when (feature) { "Support" -> e.supportTools; "Support interface" -> e.interfaceTools; else -> null }
+                            if (supportWants != null && tool !in supportWants && wrongSupport.add(feature to tool))
+                                bad(ln, "a ${feature.lowercase()} line printed by T$tool (tool ${tool + 1}); the config lays the ${feature.lowercase()} in the filament on ${tools(supportWants)} (plan.support.filament / plan.support.interface.filament)")
                             if (retracted > 1e-6) bad(ln, "printing while ${fmt(retracted, 3)} mm retracted")
                             e.extrudeSectionMaxMm2?.let { maxA ->
                                 val mm = Math.hypot(nx - x, ny - y)

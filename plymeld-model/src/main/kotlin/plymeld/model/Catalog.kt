@@ -402,6 +402,9 @@ object Catalog {
             0, "by default print support with whichever filament is currently loaded; allow one to be specified")
         s("plan.support.interface.slot", INTENT, COUNT, "filament slot that prints support interface (0 = whichever filament is loaded)",
             0, "by default print support with whichever filament is currently loaded; allow one to be specified")
+        // made from plan.support.filament.<key> (ConfigSetup): one text per object, its pairs in the keys' order
+        s("plan.support.filament", INTENT, TEXT, "the filament that lays the support holding up each model filament, as model=support pairs of filament keys separated by commas (e.g. petg=pla,pla=pva); a filament not named: its own; unset = support as plan.support.slot says")
+        s("plan.support.interface.filament", INTENT, TEXT, "the filament that lays the support interface holding up each model filament, as model=interface pairs of filament keys separated by commas; a filament not named: its support's filament")
         s("plan.support.tree.branch_angle", INTENT, ANGLE, "tree support: steepest lean of a branch from vertical: another slicer's (investigation); unset = plymeld's rule, the filament's overhang step per layer")
         s("plan.support.tree.tip_diameter", INTENT, LENGTH, "tree support: branch diameter at the tip: another slicer's (investigation); unset = plymeld's rule, two support lines")
         s("plan.support.tree.branch_diameter", INTENT, LENGTH, "tree support: largest branch diameter")

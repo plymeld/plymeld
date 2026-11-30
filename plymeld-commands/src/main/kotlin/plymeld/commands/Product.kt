@@ -535,6 +535,14 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
         "first layer ('${n.obj}'${n.part?.let { ", part '$it'" } ?: ""})" to (if (what.isEmpty()) "" else "$what, ") + n.why
     }
 
+    /**
+     * Which filament lays each object's support where plan.support.filament / interface.filament name one for a filament it
+     * prints, as `slice` and `plan` say it: the step and why.
+     */
+    fun supportFilamentLines(): List<Pair<String, String>> = result.supportFilament.map { n ->
+        "support filament ('${n.obj}')" to "the support holding up filament '${n.held}' laid in '${n.support}', its interface in '${n.iface}' (${n.why})"
+    }
+
     /** The pauses asked for, as the slicer takes them: an object by its key, a part by its name. */
     fun pauses(): List<plymeld.core.PauseLock> = result.pauses.map { p ->
         when (p.kind) {

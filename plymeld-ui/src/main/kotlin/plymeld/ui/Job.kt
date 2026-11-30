@@ -511,6 +511,7 @@ class JobState(val viewer: ViewerState) {
                 val text = p.describe().trimEnd()
                 text.lines().forEach { say(it) }
                 pr.firstLayerLines().forEach { (step, why) -> say("[$step] $why") }
+                pr.supportFilamentLines().forEach { (step, why) -> say("[$step] $why") }
                 val ms = (System.nanoTime() - t0) / 1_000_000
                 lastPlanMs = ms
                 Snapshot.withMutableSnapshot {

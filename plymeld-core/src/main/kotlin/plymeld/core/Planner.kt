@@ -374,6 +374,14 @@ object Planner {
             coverInners = whole.w.walls.map { it.inner }, topAt = shells?.top, bottomAt = shells?.bottom, topUnderParts = s.topUnderParts, selfCover = selfCover,
             topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey))
 
+    /**
+     * The layers between support's top and the object (one, the least that leaves a parting plane, unless set): unset, one
+     * layer, but never less than plan.support.gap.top.min (at 0.08 mm layers one layer is 0.08 mm, and support fused onto
+     * parts at 0.1 mm in another slicer's print; 0.2 mm held).
+     */
+    fun supportTopGapLayers(s: SliceSettings): Int = s.supportTopZUm?.let { Math.round(it.toDouble() / s.layerHeightUm).toInt().coerceAtLeast(0) }
+        ?: maxOf(1, Math.ceil(s.supportTopZMinUm.toDouble() / s.layerHeightUm - 1e-9).toInt())
+
     fun plan(s: SliceSettings, outlines: List<List<Polygon>>, layerTopsUm: LongArray): List<LayerPlanOut> {
         val w = walls(s, outlines, layerTopsUm)
         return paths(s, outlines, w, regions(s, w), layerTopsUm)
@@ -497,11 +505,7 @@ object Planner {
             s.enableSupport == true -> if (support.locked.isEmpty() && support.blocked.isEmpty()) null else Supports.Regions(null, support.locked, support.blocked)
             else -> support
         }
-        // the layers between support's top and the object (one, the least that leaves a parting plane, unless set)
-        // unset: one layer, but never less than plan.support.gap.top.min (at 0.08 mm layers one
-        // layer is 0.08 mm, and support fused onto parts at 0.1 mm in another slicer's print; 0.2 mm held)
-        val supportTopGap = s.supportTopZUm?.let { Math.round(it.toDouble() / s.layerHeightUm).toInt().coerceAtLeast(0) }
-            ?: maxOf(1, Math.ceil(s.supportTopZMinUm.toDouble() / s.layerHeightUm - 1e-9).toInt())
+        val supportTopGap = supportTopGapLayers(s)
         val supports: List<LayerSupport>? = if (!supportOn || !objectWide) null else {
             val tipUm = s.treeTipDiameterUm ?: 2 * s.supportWidthUm
             val sp = Supports.Params(

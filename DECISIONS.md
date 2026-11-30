@@ -2562,3 +2562,47 @@ drops it: it guards one way of losing the folder, not a read-only install that l
 **Consequences.** A command line's folder gains a `lib/` at its first run where it had none. A read-only install
 without one keeps an empty `java-home/lib/` in plymeld's cache folder, made again if the cache is cleared. The smoke
 run's Linux check runs two more `render` cases.
+
+## 75. Support is laid in a filament the job names per model filament; a column takes the filament it holds up most (2026-11-30)
+
+**Context.** Support was made once per object and laid by whichever filament was loaded on the layer, or by one slot
+for every object (`plan.support.slot`). A print often wants support in another material than the part: one that bonds
+weakly to the part's (PLA under PETG) parts more cleanly, a soluble one washes out, a cheaper one saves the part's. What suits depends on the material held up, so one slot for the whole object does not say it: an
+object of PETG and PLA parts wants PLA under the PETG and PETG under the PLA.
+
+**Decision.** The job names, for the plate or an object, the filament that lays the support holding up material of
+each filament: `plan.support.filament.<key> = "<key>"` (both filament keys), and `plan.support.interface.filament.<key>`
+for its interface (unset: the support's). A filament the object prints with no pair has its support in itself. Where an
+object names none for a filament it prints, support is laid as before (the slot, or whichever filament is loaded), so a
+config without the setting slices byte for byte as before. Support is still planned once per object; a column of it
+(support lines that meet on a layer or between neighboring layers: a tree and its branches) takes the pair of the
+filament it holds up most, by area: each support line's samples a line width apart count toward the filament whose area
+lies over them within the top gap and one layer. Its lines, support then interface, are laid first in that filament's
+pass on each layer, ordered among the layer's filaments as any filament is, with that filament's own temperatures,
+flow, speeds, retraction, and cooling (its settings for the object, on its tool), the tool changes, purge tower, and
+preheat as for any filament. A support filament not loaded on a tool is refused (unless support is locked off), naming
+the line, the filament and that it must be loaded; a pair naming a filament the config lacks is refused, naming both
+keys; a pair at a part's scope is refused (the support's filaments are the object's); a pair beside a slot that prints
+support is refused (one decides). `slice` and `plan` say which filament lays each object's support, `--explain` too.
+The pre-print check reads the pairs from the config and refuses a support or interface line laid by a tool that holds
+none of the filaments named for the object's filaments. The setting is applied as given: the search does not weigh it.
+
+**Rejected.** Strictly per held surface (support under each filament's surface in its own pair's filament, one column
+in several materials): a column whose top is in one material and its body in another bonds to neither and can part
+mid-column, and the column's base is where the materials would meet. The object's own filament decides (one pair per
+object): an object of two materials wants different support under each. A "support only" property on filaments or
+tools, and plymeld choosing the support filament: what parts from what is the user's knowledge of their materials and
+not one plymeld holds; the job names it as given, and weighing it in the search is not built.
+
+**Consequences.** An object whose support leaves its own filament is laid filament by filament (as an object of several
+filaments is), with a tool change and a purge for each support filament on the layers holding support. Gaps
+(`plan.support.gap.*`) stay as the job sets them, the brim stays in the object's filament. The support's line widths and
+spacing are planned once with the object's settings: where they follow the tool (`= tool.bore`, the bundled values) and
+the support filament's tool has another bore, they are the object's tool's, not the support tool's. On a tool holding
+two spools, the writer keeps one set of settings per tool. The pre-print check judges by the tools holding the named
+filaments, not by column, and not at all on a plate where some object names none (its support may be laid by any
+filament). Tests: SupportFilamentMappingTest (two shelves on posts in two filaments and a third filament on a third
+tool: support under one part laid by the third tool with its temperature and flow, the other's in its own, against the
+same model with nothing set; the interface alone mapped; one filament's object; a column holding up two filaments
+taking the larger's pair, and the other's with the areas swapped; the refusals; the pre-print check refusing the file
+sliced without the pair; two slices byte-identical).
