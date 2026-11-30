@@ -108,7 +108,7 @@ object GcodeCheck {
         val filamentAreaMm2: Double = Math.PI * 1.75 * 1.75 / 4,
         /**
          * The tools a support line may be laid by, where the config names the support's filaments (plan.support.filament: the
-         * tools holding the filament each model filament's support is laid in); a support line by another tool is refused.
+         * tools holding the filament named for each filament's support, by its key in the config); a support line by another tool is refused.
          * Null: not judged (support in whichever filament is loaded).
          */
         val supportTools: Set<Int>? = null,

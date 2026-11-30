@@ -616,8 +616,8 @@ object Schema {
         q("$su.angle", Dimension.ANGLE, "INHERITED: support line direction", feeds = true)
         q("$su.slot", Dimension.COUNT, "the slot that prints support (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides)", feeds = true)
         q("$su.interface.slot", Dimension.COUNT, "the slot that prints support interface (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides)", feeds = true)
-        d("$su.filament.<key>", Type.Ref("filament"), "the filament that lays the support holding up material of filament <key> (both by their keys: plan.support.filament.petg = \"pla\" lays the support under PETG in PLA), with its own temperatures, flow, speeds, retraction, and cooling; a support column holding up several filaments takes the mapping of the one it holds up most, by area; the filament must be loaded on a tool. Unset for a filament: its support in that filament itself; none set: support as plan.support.slot says. For the plate or an object; not with plan.support.slot / interface.slot")
-        d("$su.interface.filament.<key>", Type.Ref("filament"), "the filament that lays the support interface (the layers right under and on the model) holding up material of filament <key>, as plan.support.filament.<key> does for the support; unset = the support's filament. For the plate or an object")
+        d("$su.filament.<key>", Type.Ref("filament"), "the filament that lays the support holding up material of filament <key>, both by their keys in the config (hardware.filament.<key>, not a model's filament number): plan.support.filament.petg = \"pla\" lays the support under PETG in PLA, with PLA's own temperatures, flow, speeds, retraction, and cooling; a support column holding up several filaments takes the pair of the one it holds up most, by area; the filament must be loaded on a tool. Unset = laid as without this setting (plan.support.slot, else whichever filament is loaded), also where another filament of the object has a pair. For the plate or an object; not with plan.support.slot / interface.slot")
+        d("$su.interface.filament.<key>", Type.Ref("filament"), "the filament that lays the support interface (the layers right under and on the model) holding up material of filament <key> (its key in the config, hardware.filament.<key>), as plan.support.filament.<key> does for the support; set alone, only the interface moves. Unset = the filament plan.support.filament.<key> names, else laid as without this setting. For the plate or an object")
         q("$su.tree.branch_diameter", Dimension.LENGTH, "INHERITED: largest branch diameter", feeds = true)
         q("$su.tree.widening", Dimension.ANGLE, "INHERITED: how fast a branch widens going down", feeds = true)
         q("$su.tree.tip_spacing", Dimension.LENGTH, "INHERITED: spacing of the tips under an overhang", feeds = true)
@@ -692,7 +692,7 @@ object Schema {
         "plan.faces.under.wave_overhang" to listOf("plan.faces.under.technique"),
         "plan.technique.scarf_seam.where" to listOf("plan.technique.scarf_seam.enabled", "plan.technique.scarf_seam.where"),
         "method.search.zero_scale" to MEASURES.map { "method.search.zero_scale.$it" },
-        // the support's filament per model filament: every pair the object's scope gives, in one text
+        // the support's filament per filament (by its key, hardware.filament.<key>): every pair the object's scope gives, in one text
         "plan.support.filament" to listOf("plan.support.filament.<key>"),
         "plan.support.interface.filament" to listOf("plan.support.interface.filament.<key>"),
         "plan.layer.walls.count" to listOf("plan.layer.walls.thickness", "plan.layer.walls.outer.line.width", "plan.layer.walls.inner.line.width"),

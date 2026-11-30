@@ -11,31 +11,39 @@ import plymeld.model.Setup
  * plan.support.interface.filament.<key>): which spool lays the support, and the interface, under each of an object's spools
  * ([Assign], [of]), and an object's support split by column into the spools that lay it ([split]).
  *
- * The rule: support holding up material of one filament is laid in that filament's support filament (its own where none
- * is named). A column of support (support lines that meet on a layer or between neighboring layers: a tree and its
+ * The rule: support holding up material of one filament is laid in the support filament named for that filament's key
+ * (hardware.filament.<key>, not the model's filament number); a filament with no pair keeps its support where it is laid
+ * without the setting (plan.support.slot, else whichever filament is loaded), and with an interface pair alone only its
+ * interface moves. A column of support (support lines that meet on a layer or between neighboring layers: a tree and its
  * branches, a column under a face) that holds up material of several filaments takes the mapping of the one it holds up
  * most, by area, so a column is laid in one material: support of two materials in one column would bond to neither, and
  * one filament's support standing on another's could part mid-column.
  */
 object SupportFilaments {
-    /** By each of an object's spools (the material held up), the spool that lays its support and the one that lays its interface. */
-    class Assign(val support: Map<String, String>, val iface: Map<String, String>) {
-        /** Whether any support or interface leaves the spool it holds up. */
-        val moves: Boolean get() = support.any { (h, s) -> h != s } || iface.any { (h, s) -> h != s }
-        /** Every spool that lays support or interface of the object. */
-        val spools: Set<String> get() = (support.values + iface.values).toSet()
+    /**
+     * By each of an object's spools (the material held up), the spool that lays its support and the one that lays its
+     * interface; null = laid as without the setting.
+     */
+    class Assign(val support: Map<String, String?>, val iface: Map<String, String?>) {
+        /** Whether any support or interface goes to a spool other than the one it holds up. */
+        val moves: Boolean get() = support.any { (h, s) -> s != null && h != s } || iface.any { (h, s) -> s != null && h != s }
+        /** Every spool a pair names to lay support or interface of the object. */
+        val spools: Set<String> get() = (support.values + iface.values).filterNotNull().toSet()
     }
+
+    /** An object's support split by [SupportFilaments.split]: by the spool a pair names ([by]), and what no pair names, laid as without the setting. */
+    class Split(val by: Map<String, List<List<ToolPath>>>, val support: List<List<ToolPath>>, val iface: List<List<ToolPath>>)
 
     /** `petg=pla,pla=pva` (plan.support.filament's text) as a map; null for none. */
     fun parse(text: String?): Map<String, String>? = text?.takeIf { it.isNotBlank() }?.split(',')?.associate { pair ->
-        val (k, v) = pair.split('=', limit = 2).also { require(it.size == 2) { "'$pair' is not model=support (plan.support.filament)" } }
+        val (k, v) = pair.split('=', limit = 2).also { require(it.size == 2) { "'$pair' is not held=support, two filament keys (plan.support.filament)" } }
         k.trim() to v.trim()
     }
 
     /**
      * Object [objectIndex]'s [Assign] from plan.support.filament and plan.support.interface.filament, or null when neither
-     * names a filament it prints with (a filament without a pair then has its support laid in itself), or support is locked
-     * off. A support filament is laid from the object's own spool of it, else the loadout's first slot
+     * names a filament it prints with, or support is locked off. A filament without a support pair: null (as without the
+     * setting); without an interface pair: its support pair's spool, else null. A support filament is laid from the object's own spool of it, else the loadout's first slot
      * holding it; one not loaded is refused (ConfigSetup refuses it first, naming the line). [record]: the values read
      * count as used by the print.
      */
@@ -53,20 +61,21 @@ object SupportFilaments {
         fun spoolOf(filament: String, id: String): String = own.firstOrNull { setup.spool(it).material == filament }
             ?: setup.spools.firstOrNull { it.material == filament }?.id
             ?: throw IllegalArgumentException("$id: '${o.name}' lays support in filament '$filament', which is not loaded on a tool")
-        val s = own.associateWith { h -> sup?.get(setup.spool(h).material)?.let { spoolOf(it, "plan.support.filament") } ?: h }
-        val i = own.associateWith { h -> itf?.get(setup.spool(h).material)?.let { spoolOf(it, "plan.support.interface.filament") } ?: s.getValue(h) }
+        val s = own.associateWith { h -> sup?.get(setup.spool(h).material)?.let { spoolOf(it, "plan.support.filament") } }
+        val i = own.associateWith { h -> itf?.get(setup.spool(h).material)?.let { spoolOf(it, "plan.support.interface.filament") } ?: s[h] }
         return Assign(s, i)
     }
 
     /**
      * An object's support ([support]) and interface ([iface]) paths per layer split into the spools that lay them: each
-     * column's paths go to the spool [assign] gives the spool it holds up most ([held]), support then interface on each layer.
+     * column's paths go to the spool [assign] gives the spool it holds up most, support then interface on each layer; where
+     * it gives none, they stay with the support laid as without the setting ([Split.support], [Split.iface]).
      * [areas]: each spool's areas of the object per layer (several units on one spool count together); [gapLayers]: the
      * layers between support's top and the object (Planner.supportTopGapLayers). A column holding up nothing of the object
      * (standing on it, under no face) is laid as one holding up [fallback]; equal areas go to the spool first in [order].
      */
     fun split(support: List<List<ToolPath>>, iface: List<List<ToolPath>>, areas: List<Pair<String, List<List<Polygon>>>>, gapLayers: Int,
-              assign: Assign, fallback: String, order: List<String>): Map<String, List<List<ToolPath>>> {
+              assign: Assign, fallback: String, order: List<String>): Split {
         val n = maxOf(support.size, iface.size)
         val paths = List(n) { i -> support.getOrNull(i).orEmpty() + iface.getOrNull(i).orEmpty() }
         val column = columns(paths)
@@ -88,16 +97,17 @@ object SupportFilaments {
         fun heldBy(c: Int): String = held[c]?.entries?.sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { rank[it.key] ?: Int.MAX_VALUE })?.first()?.key ?: fallback
         val out = LinkedHashMap<String, MutableList<MutableList<ToolPath>>>()
         fun into(sp: String) = out.getOrPut(sp) { MutableList(n) { ArrayList() } }
+        val restSupport = List(n) { ArrayList<ToolPath>() }; val restIface = List(n) { ArrayList<ToolPath>() }
         for (i in 0 until n) {
             val sCount = support.getOrNull(i)?.size ?: 0
             // support first on the layer, then interface, each in its planned order
             for ((k, p) in paths[i].withIndex()) {
                 val h = heldBy(column[i][k])
-                val sp = if (k < sCount) assign.support[h] ?: h else assign.iface[h] ?: h
-                into(sp)[i].add(p)
+                val sp = if (k < sCount) assign.support[h] else assign.iface[h]
+                if (sp != null) into(sp)[i].add(p) else (if (k < sCount) restSupport else restIface)[i].add(p)
             }
         }
-        return out
+        return Split(out, restSupport, restIface)
     }
 
     /** A layer's areas for point tests: its polygons with their bounds (inside: within an odd number of them, outer loops and holes alike). */

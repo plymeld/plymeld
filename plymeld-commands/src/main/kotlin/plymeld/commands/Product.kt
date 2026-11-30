@@ -540,7 +540,8 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
      * prints, as `slice` and `plan` say it: the step and why.
      */
     fun supportFilamentLines(): List<Pair<String, String>> = result.supportFilament.map { n ->
-        "support filament ('${n.obj}')" to "the support holding up filament '${n.held}' laid in '${n.support}', its interface in '${n.iface}' (${n.why})"
+        "support filament ('${n.obj}')" to "the support holding up filament '${n.held}' laid ${n.support?.let { "in '$it'" } ?: "as without the setting"}, " +
+            "its interface ${n.iface?.let { "in '$it'" } ?: "as without the setting"} (${n.why})"
     }
 
     /** The pauses asked for, as the slicer takes them: an object by its key, a part by its name. */

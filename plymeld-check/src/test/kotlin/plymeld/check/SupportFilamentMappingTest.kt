@@ -34,12 +34,12 @@ import plymeld.model.withObjectOn
  * Support in another filament than the material it holds up (plan.support.filament.<key>, interface.filament.<key>): the
  * catalog's two shelves on posts (part A in test-pla on T0, part B in test-pla-2 on T1) on a machine with a third tool (T2)
  * holding test-pla-3, a filament with its own temperature and flow (TEST VALUES). Support under A mapped to test-pla-3 is
- * laid by T2 with that filament's temperature and flow; B's stays its own; the interface alone may be mapped; a column
+ * laid by T2 with that filament's temperature and flow; B's, with no pair, stays where it is laid with nothing set; an interface pair alone moves only that interface; a column
  * takes the mapping of the filament it holds up most; a filament not loaded and an unknown key are refused; the pre-print
  * check refuses support in the wrong filament.
  */
 class SupportFilamentMappingTest : StringSpec({
-    // a third tool and filament beside the two-tool machine: its temperature and flow differ from the model filaments' so a
+    // a third tool and filament beside the two-tool machine: its temperature and flow differ from the parts' filaments' so a
     // line laid with them is told apart (TEST VALUES, not for printing)
     val third = listOf<Pair<String, Any>>(
         "hardware.tool.t3.machine" to "tm", "hardware.tool.t3.index" to 3L, "hardware.tool.t3.bore" to "0.4 mm",
@@ -62,8 +62,11 @@ class SupportFilamentMappingTest : StringSpec({
         return Sliced(g, setup, plan)
     }
 
-    /** One printed line of the file: its tool, feature, x of its middle, and filament pushed per mm against the bead model at flow 1. */
-    class Line(val tool: Int, val feature: String, val x: Double, val flowShare: Double, val width: Double, val firstLayer: Boolean)
+    /**
+     * One printed move of the file: its tool, feature, x of its middle, filament pushed per mm against the bead model at flow 1,
+     * width, whether on the first layer, its layer, and its length (mm).
+     */
+    class Line(val tool: Int, val feature: String, val x: Double, val flowShare: Double, val width: Double, val firstLayer: Boolean, val layer: Int, val len: Double)
     /** The file's printing moves (G2 / G3 arcs read by their end points; none here, the rig writes lines). */
     fun lines(g: String): List<Line> {
         val out = ArrayList<Line>()
@@ -83,8 +86,8 @@ class SupportFilamentMappingTest : StringSpec({
                     fun num(c: Char) = ws.drop(1).firstOrNull { it.startsWith(c) }?.substring(1)?.toDoubleOrNull()
                     val nx = num('X') ?: x; val ny = num('Y') ?: y; val e = num('E') ?: 0.0
                     val len = Math.hypot(nx - x, ny - y)
-                    if (e > 0 && len > 0.5 && !x.isNaN() && ws[0] == "G1")
-                        out += Line(tool, feature, (x + nx) / 2, e * area / len / (h * (w - h * (1 - Math.PI / 4))), w, layers <= 1)
+                    if (e > 0 && len > 0 && !x.isNaN() && ws[0] == "G1")
+                        out += Line(tool, feature, (x + nx) / 2, e * area / len / (h * (w - h * (1 - Math.PI / 4))), w, layers <= 1, layers, len)
                     x = nx; y = ny
                 }
             }
@@ -95,11 +98,22 @@ class SupportFilamentMappingTest : StringSpec({
     fun median(xs: List<Double>) = xs.sorted()[xs.size / 2]
     // the middle between the two parts: A's support at the left, B's at the right
     val mid = Models.CX
+    /**
+     * Support length (mm) by layer, side (A, B), feature and tool, for the lines [keep] accepts: where each kind of support is
+     * laid, the same in two files laying the same support by the same tools whatever their order.
+     */
+    fun laid(ls: List<Line>, keep: (Line) -> Boolean = { true }): Map<String, Double> = support(ls).filter(keep)
+        .groupBy { "${it.layer} ${if (it.x < mid) "A" else "B"} ${it.feature} T${it.tool}" }.mapValues { (_, l) -> l.sumOf { it.len } }
+    /** [a] and [b] lay the same lengths by the same keys, within the file's rounding. */
+    fun sameLaid(a: Map<String, Double>, b: Map<String, Double>) {
+        a.keys shouldBe b.keys
+        for (k in a.keys) a.getValue(k) shouldBe (b.getValue(k) plusOrMinus 0.01 + 1e-3 * b.getValue(k))
+    }
 
-    "support under A mapped to the third filament is laid by its tool with its temperature and flow; B's stays its own" {
+    "support under A mapped to the third filament is laid by its tool with its temperature and flow; B's stays where it is laid without the setting" {
         val unset = slice()
         val mapped = slice("plan.support.filament.test-pla" to "test-pla-3")
-        // control: with nothing set, every support line is in a model filament (T0 or T1), none on T2
+        // control: with nothing set, every support line is in a filament of the model (T0 or T1), none on T2
         val s0 = support(lines(unset.g))
         s0.shouldNotBeEmpty()
         s0.filter { it.tool == 2 }.shouldBeEmpty()
@@ -107,12 +121,15 @@ class SupportFilamentMappingTest : StringSpec({
         val underA = s1.filter { it.x < mid }; val underB = s1.filter { it.x > mid }
         underA.size shouldBeGreaterThan 0; underB.size shouldBeGreaterThan 0
         underA.filter { it.tool != 2 }.shouldBeEmpty()
-        underB.filter { it.tool != 1 }.shouldBeEmpty()
+        // B has no pair: its support on the tools that lay it with nothing set
+        sameLaid(laid(lines(mapped.g)) { it.x > mid }, laid(lines(unset.g)) { it.x > mid })
         // the third filament's temperature set for T2 (231 C after the first layer), and its flow (90%) on its lines
         mapped.g.lines().any { Regex("^M10[49] S231 T2\\b").containsMatchIn(it) || Regex("^M10[49] T2 S231\\b").containsMatchIn(it) } shouldBe true
         unset.g.contains("S231") shouldBe false
         val flow3 = SliceSettings.of(mapped.setup.withObjectOn(0, "spool 3")).flowRatio
+        // the model's filaments' flow (both like the bundled PLA: one value)
         val flowB = SliceSettings.of(mapped.setup, plymeld.model.Context(0, 1)).flowRatio
+        SliceSettings.of(mapped.setup, plymeld.model.Context(0, 0)).flowRatio shouldBe flowB
         flow3 shouldNotBe flowB
         median(underA.map { it.flowShare }) shouldBe (flow3 plusOrMinus 0.02)
         median(underB.map { it.flowShare }) shouldBe (flowB plusOrMinus 0.02)
@@ -136,16 +153,20 @@ class SupportFilamentMappingTest : StringSpec({
         support(lines(sliceOne())).let { it.size shouldBeGreaterThan 0; it.filter { l -> l.tool != 0 }.shouldBeEmpty() }
     }
 
-    "an interface-only mapping lays the interface in the third filament and the support base in the model's own" {
+    "an interface-only pair moves only that filament's interface: every other support line is on the tool it is on with nothing set" {
+        val unset = lines(slice().g)
         val g = slice("plan.support.interface.filament.test-pla" to "test-pla-3").g
         val s = support(lines(g))
-        val baseA = s.filter { it.x < mid && it.feature == Feature.SUPPORT.label }
         val itfA = s.filter { it.x < mid && it.feature == Feature.SUPPORT_INTERFACE.label }
-        baseA.size shouldBeGreaterThan 0; itfA.size shouldBeGreaterThan 0
-        baseA.filter { it.tool != 0 }.shouldBeEmpty()
+        itfA.size shouldBeGreaterThan 0
         itfA.filter { it.tool != 2 }.shouldBeEmpty()
-        // control: B's interface stays in B's filament
-        s.filter { it.x > mid && it.feature == Feature.SUPPORT_INTERFACE.label }.let { it.size shouldBeGreaterThan 0; it.filter { l -> l.tool != 1 }.shouldBeEmpty() }
+        // every other support line (A's body, all of B's) laid by the tool that lays it with nothing set
+        val other = { l: Line -> !(l.x < mid && l.feature == Feature.SUPPORT_INTERFACE.label) }
+        laid(lines(g), other).isEmpty() shouldBe false
+        sameLaid(laid(lines(g), other), laid(unset, other))
+        // control: the rule it replaced, each body in the filament it holds up (A's on T0), does not hold here: with nothing set,
+        // some of A's body is laid by T1, the first filament on its layer
+        support(unset).filter { it.x < mid && it.feature == Feature.SUPPORT.label }.any { it.tool != 0 } shouldBe true
     }
 
     "a column holding up two filaments takes the mapping of the one it holds up most (rule B)" {
@@ -160,15 +181,15 @@ class SupportFilamentMappingTest : StringSpec({
         val assign = SupportFilaments.Assign(mapOf("spool 1" to "spool 3", "spool 2" to "spool 2"), mapOf("spool 1" to "spool 3", "spool 2" to "spool 2"))
         val order = listOf("spool 1", "spool 2", "spool 3")
         val mostlyA = SupportFilaments.split(support, iface, areas(8_000), 1, assign, "spool 1", order)
-        mostlyA.keys shouldBe setOf("spool 3")
+        mostlyA.by.keys shouldBe setOf("spool 3")
         // control: the areas swapped, the column holds up B most and stays in B's filament
         val mostlyB = SupportFilaments.split(support, iface, areas(2_000), 1, assign, "spool 1", order)
-        mostlyB.keys shouldBe setOf("spool 2")
+        mostlyB.by.keys shouldBe setOf("spool 2")
         // and two columns apart, each under one filament, go their own ways (the column, not the object, decides)
         val apart = List(5) { (0..10).map { k -> line(k * 1000L) } + listOf(ToolPath(Feature.SUPPORT, longArrayOf(30_000, 5000, 40_000, 5000), false, 400, 200)) } + List(3) { emptyList() }
         val split2 = listOf("spool 1" to List(8) { i -> if (i >= 6) listOf(sq(0, 10_000)) else emptyList() },
             "spool 2" to List(8) { i -> if (i >= 6) listOf(sq(29_000, 41_000)) else emptyList() })
-        SupportFilaments.split(apart, iface, split2, 1, assign, "spool 1", order).keys shouldBe setOf("spool 3", "spool 2")
+        SupportFilaments.split(apart, iface, split2, 1, assign, "spool 1", order).by.keys shouldBe setOf("spool 3", "spool 2")
     }
 
     "a support filament not loaded, or a filament key the config lacks, is refused" {
@@ -192,11 +213,15 @@ class SupportFilamentMappingTest : StringSpec({
     }
 
     "the pre-print check refuses support in another filament than the config names" {
-        val c = config("plan.support.filament.test-pla" to "test-pla-3")
-        val mapped = slice("plan.support.filament.test-pla" to "test-pla-3")
+        // a pair for each filament the object prints (A's to the third, B's to itself): where every support line goes is named
+        val pairs = arrayOf<Pair<String, Any>>("plan.support.filament.test-pla" to "test-pla-3", "plan.support.filament.test-pla-2" to "test-pla-2")
+        val c = config(*pairs)
+        val mapped = slice(*pairs)
         val unset = slice()
         val tools = LoadoutTools.supportFilamentTools(c)!!
         tools.first shouldBe setOf(1, 2)
+        // a pair for A alone: B's support is laid as without the setting, by any tool, so the support's tools are not judged
+        LoadoutTools.supportFilamentTools(config("plan.support.filament.test-pla" to "test-pla-3"))!!.first shouldBe null
         val zBase = mapped.plan.parts.minOf { it.bounds()[2] }
         val allowed = setOf(0, 1) + LoadoutTools.supportTools(c, mapped.setup)
         fun check(g: String) = GcodeCheck.check(g, Expectations.forSetup(mapped.setup, ModelCheck.Surface(mapped.plan.parts, zBase, g)::at, setOf(0, 1), allowed,

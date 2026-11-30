@@ -34,10 +34,11 @@ object ConfigSetup {
                  val supportFilament: List<SupportFilamentNote> = emptyList())
 
     /**
-     * Object [obj]'s support holding up material of filament [held], laid in filament [support] and its interface in [iface]
-     * (plan.support.filament.<key> / interface.filament.<key>), and the lines that say so ([why]).
+     * Object [obj]'s support holding up material of filament [held] (its key, hardware.filament.<key>), laid in filament
+     * [support] and its interface in [iface] (plan.support.filament.<key> / interface.filament.<key>; null = laid as without
+     * the setting), and the lines that say so ([why]).
      */
-    class SupportFilamentNote(val obj: String, val held: String, val support: String, val iface: String, val why: String)
+    class SupportFilamentNote(val obj: String, val held: String, val support: String?, val iface: String?, val why: String)
 
     /**
      * The first layer of object [obj] (or its part [part]) as a first-layer window decided it: [heightMm] (null: locked by
@@ -155,11 +156,11 @@ object ConfigSetup {
             pauses, notes + c.warnings, warnings + windowWarnings, firstLayer, supportNotes)
     }
 
-    /** The paths that name a support filament for a model filament, at the plate's scope or an object's (the support's and its interface's). */
+    /** The paths that name a support filament for a filament (by its key, hardware.filament.<key>), at the plate's scope or an object's (the support's and its interface's). */
     private val SUPPORT_FILAMENT = listOf("support", "filament") to "plan.support.filament"
     private val INTERFACE_FILAMENT = listOf("support", "interface", "filament") to "plan.support.interface.filament"
 
-    /** The model filaments [tail] (under plan, at any scope: plan.support.filament.<key>, plan.object.<key>.support.filament.<key>) names, sorted. */
+    /** The filament keys [tail] (under plan, at any scope: plan.support.filament.<key>, plan.object.<key>.support.filament.<key>) names, sorted. */
     private fun supportKeys(c: Config, tail: List<String>): List<String> = c.values.values.map { it.path }.mapNotNull { p ->
         when {
             p.size == tail.size + 2 && p[0] == "plan" && p.subList(1, p.size - 1) == tail -> p.last()
@@ -485,7 +486,7 @@ object ConfigSetup {
                 // an idle nozzle's drop: its filament's print temperature less its idle one
                 val pr = hw("filament", site.filament, "temperature.print"); val idle = hw("filament", site.filament, "temperature.idle")
                 if (pr != null && idle != null) set("hardware.filament.temperature.idle_drop", c.quantity(pr, Dimension.TEMPERATURE, site) - c.quantity(idle, Dimension.TEMPERATURE, site), idle.source, pr, idle)
-                // the support's filament per model filament (plan.support.filament.<key>, interface.filament.<key>): the object's
+                // the support's filament per filament key (plan.support.filament.<key>, interface.filament.<key>): the object's
                 // pairs in one text each; its parts take the object's (the paths are refused at a part's scope)
                 if (isObject) supportFilaments(c, o, site, slots, os, ::set, supportNotes, supportProblems)
             }
@@ -502,7 +503,7 @@ object ConfigSetup {
 
     /**
      * Object [o]'s support filaments at [site] (its own scope, else the plate's): plan.support.filament and
-     * plan.support.interface.filament as one text each of model=support pairs (put through [set]: id, value, source, entries),
+     * plan.support.interface.filament as one text each of held=support pairs of filament keys (hardware.filament.<key>) (put through [set]: id, value, source, entries),
      * and a note for each filament the object prints that has one. Refused, into [problems]: a filament it lays support of
      * in that is not loaded (unless support is locked off), and a pair beside plan.support.slot or interface.slot.
      */
@@ -521,7 +522,7 @@ object ConfigSetup {
             set(id, es.entries.joinToString(",") { (k, e) -> "$k=${e.value}" }, es.values.joinToString(", ") { "${it.key} (${it.source})" }, es.values.toTypedArray(), emptyList()) }
         // beside the slot that prints support, the two would decide the same thing
         for (slotKey in listOf("slot", "interface.slot")) c.scoped("plan", listOf("support") + slotKey.split('.'), site)?.let { e ->
-            if (c.quantity(e, Dimension.COUNT, site) > 0) problems += "${e.key} (${e.source}): '${o.key}' names its support's filament per model filament " +
+            if (c.quantity(e, Dimension.COUNT, site) > 0) problems += "${e.key} (${e.source}): '${o.key}' names its support's filament per filament it prints " +
                 "(${held.flatMap { listOfNotNull(sup[it], itf[it]) }.joinToString { it.key }}), and the slot as well; one decides: set plan.support.${slotKey} = 0, or leave the support's filaments out"
         }
         val off = c.scoped("plan", listOf("support", "enabled"), site)?.let { !c.boolean(it, site) } == true
@@ -529,11 +530,12 @@ object ConfigSetup {
         for (f in held) {
             val s = sup[f]; val i = itf[f]
             if (s == null && i == null) continue
-            val support = (s?.value as String?) ?: f
+            // null: laid as without the setting
+            val support = s?.value as String?
             val iface = (i?.value as String?) ?: support
             for ((what, e) in listOf("support" to s, "support interface" to i)) {
                 val v = e?.value as String? ?: continue
-                if (v !in loaded && !off) problems += "${e.key} (${e.source}): '${o.key}' lays the $what under filament '$f' in filament '$v', which is not loaded on a tool of machine '${site.machine}': " +
+                if (v !in loaded && !off) problems += "${e.key} (${e.source}): '${o.key}' lays the $what under filament '$f' (hardware.filament.$f) in filament '$v', which is not loaded on a tool of machine '${site.machine}': " +
                     "load it (hardware.machine.${site.machine}.loadout.tool.<tool>.filament = \"$v\"), or name a loaded filament (${loaded.sorted().joinToString()})"
             }
             notes += SupportFilamentNote(o.key, f, support, iface, listOfNotNull(s, i).joinToString(", ") { "${it.key} (${it.source})" })
