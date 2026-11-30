@@ -9,6 +9,15 @@ section the release's version and date.
 
 ## [Unreleased]
 
+### Fixed
+
+- A narrow island's line between its walls is laid toward the outer wall's start where that saves a retraction. Where
+  pockets cut a thin face into narrow islands (each laid as a loop with a line along its middle), the line, laid before
+  the loop, was laid away from the loop's start whenever the head came from that side, and the travel back along the
+  island to the start retracted: a restart, and its blob, on the outer wall's start, on such an island every layer or
+  two. Of the two ways to lay the walls before an outer wall, the one whose step onto its start needs no retraction is
+  now taken where only one of them does; otherwise the shorter, as before.
+
 ## [0.20261128.0] - 2026-11-28
 
 ### Fixed

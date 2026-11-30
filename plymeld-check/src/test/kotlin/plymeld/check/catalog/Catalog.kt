@@ -12,7 +12,7 @@ import plymeld.mesh.TriangleSoup
  * technique it exercises or the weakness it shows), the parts it is built from ([Models]), the [Rig] it is sliced with, and
  * the [Row]s of settings it is measured under (the first always [BASE], the rig as it is). CatalogTest slices every entry
  * under every row, takes the measures (CatalogMeasures) and compares them with the recorded baseline; the technique tests
- * (WallsByWidthTest, ThinRidgeTest, ExposedSliverTest, SpeckNearPartTest) read the same models against their own limits.
+ * (WallsByWidthTest, ThinRidgeTest, ExposedSliverTest, SpeckNearPartTest, PocketWallTest) read the same models against their own limits.
  *
  * Adding a model: build it in [Models] (synthetic, in code; never a user's model), add an [Entry] here with what it is for,
  * its rig and the few rows of settings that matter to it, and accept the baseline (docs: the catalog's section of the
@@ -31,7 +31,8 @@ object Catalog {
      */
     class Entry(val name: String, val purpose: String, val rig: Rig, val parts: () -> List<TriangleSoup>,
                 val rows: List<Row> = listOf(BASE), val walls: WallRead? = null, val extra: List<Pair<String, Any>> = emptyList(),
-                val expect: Map<String, List<String>> = emptyMap()) {
+                val expect: Map<String, List<String>> = emptyMap(),
+                /** Where [Fragments] reads how fragmented the first part's lines are (null: not read). */ val fragments: Fragments.Window? = null) {
         init { require(rows.first() === BASE) { "$name: the first row is the base" }; require(rows.map { it.name }.distinct().size == rows.size) { "$name: rows named twice" } }
     }
 
@@ -45,6 +46,11 @@ object Catalog {
     private fun walls(name: String, purpose: String, parts: () -> List<TriangleSoup>, read: WallRead = WallRead(0.25, 1.0)) =
         Entry(name, purpose, Slicing.WALLS, parts, walls = read)
     private fun webWindow(web: Double) = WallRead(0.25, 1.0, window = WallCoverage.Window(CX - 1.2, CY - 3.0 - web - 0.1, CX + 1.2, CY - 2.7))
+    /**
+     * The U pocket's face in front of the slab, round the U and the rims its ends leave, as it leans back over the model's
+     * height: the first part's lines there (none of the first part lies behind the face within it).
+     */
+    val POCKET_WINDOW = Fragments.Window(CX - 4.0, CY - Models.POCKET_FACE_MM - 0.4, CX + 4.0, CY + 1.8)
     /** The oval's top layer alone (0.2 mm layers: its middle at 1.1 mm), on 0.02 mm cells (at the walls' 5 microns the oval's grid is 23 million cells). */
     val OVAL_TOP_LAYER = WallRead(1.05, 1.2, cellMm = 0.02)
 
@@ -104,6 +110,8 @@ object Catalog {
             Slicing.WALLS, { Models.teethUnderBand }, rows = listOf(BASE, SEAM_ROWS[2])),
         Entry("sliver tips inside a second part", "tongues of one filament too thin for a line inside another's area, a few microns from it, and the other's blunt spikes into it: no crack, no loop over its notch",
             Slicing.WALLS, { Models.sliverTips }),
+        Entry("U pocket in a thin face", "a U recessed through a face of one filament 1.2 mm thick down to a slab of another, its walls sloping at 27.5 deg: the face cut into narrow islands, each laid with as few starts and retractions as it allows",
+            Slicing.WALLS, { Models.pocketU }, fragments = POCKET_WINDOW),
         // seams
         Entry("smooth cylinder", "a cylinder: no corner to hide a seam in", Slicing.ONE_TOOL, { listOf(Models.smoothCylinder) }, rows = SEAM_ROWS),
         Entry("cornered post", "a square post: four corners to hide a seam in", Slicing.ONE_TOOL, { listOf(Models.corneredPost) }, rows = SEAM_ROWS),

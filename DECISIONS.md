@@ -2562,3 +2562,51 @@ drops it: it guards one way of losing the folder, not a read-only install that l
 **Consequences.** A command line's folder gains a `lib/` at its first run where it had none. A read-only install
 without one keeps an empty `java-home/lib/` in plymeld's cache folder, made again if the cache is cleared. The smoke
 run's Linux check runs two more `render` cases.
+
+## 73. The walls laid before an outer wall end where the step onto its start needs no retraction (2026-11-29)
+
+**Context.** Where pockets with sloping walls are cut through a face thinner than its walls (a face about two and a half
+lines thick in front of a part of another filament), each layer of the face is a row of narrow islands laid by their
+beads (decision 28): a loop round each, with a line along its middle where three lines fit. The walls are laid inner
+first (`inner_outer_inner` by default), so the middle line goes before the loop, in one of two orders: from the head,
+or back from the loop's start and run in reverse, the one with less travel taken. The middle line's ends lie at the
+island's two ends, one of them beside the loop's start. Where a layer starts at the island the layer below ended on,
+the head is at that layer's seam: the two orders differ by a few hundredths of a millimeter of travel, and on a face
+leaning back, whose islands lie a little further back on each layer, the order entering the line at its end beside
+the seam is the shorter. The line was then laid away from the seam, and the step back along the island to it, the
+island's length, retracted: a restart and its un-retraction on the outer wall's start, every layer or two on each such
+island. The step that way is the one the wall order keeps free of retractions: the seam step, two outer widths at most,
+marked hidden.
+
+**Decision.** Of the two orders of the walls laid before an outer wall, the one whose step onto the outer wall's start
+needs no retraction is taken where only one of them does: its last wall a loop (started nearest the outer wall's
+start, as before), or an open line ending within `hardware.filament.retract.travel.min` or, above the first layer,
+two outer widths of it. Where both or neither do, the one with less travel, as before (Planner.wallsBeforeOuter).
+
+**Rejected.** Pricing every travel of the two orders as the ordering does, a retracted one at its length and the
+retraction's equivalent distance: the travel into the island is priced from where the planner holds the head, which on
+a layer of several filaments is not where the head is (the purge tower comes between), and the in-island clearance it
+counts on is the retraction decision's to undo; on the face's islands it left more of these steps retracted than the
+rule above. Starting the loop where the middle line ends: the seam's place is the seam rule's (aligned with the seams
+below, at the back, least visible), not the wall order's. Joining the face's islands through the other filament's
+part with no retraction (reasoned, not tried): a string laid across another part is set into it by the next layer,
+which is why travels go round other islands. Leaving out the shortest of the face's islands (reasoned, not tried): they
+lie on the object's surface, which would be left bare.
+
+**Consequences.** On the catalog's new model, a U recessed through a face 1.2 mm thick leaning back at 70 deg, down to
+a slab of a second filament, its walls sloping at 27.5 deg (0.44 mm lines, 0.08 mm layers): no retracted travel runs
+inside the island between the U's uprights; before, 7 did, each from the middle line's far end back to the loop's
+start; retractions in the pocket's window 90 to 81, its paths the same (PocketWallTest; control: the counter counts a
+retracted step inside one island and not one to another; and in OrderingTest, the order chosen by travel alone laying
+the line away from the start). The catalog records, for a model with a window, the first part's paths there, those
+shorter than 3 mm and the retractions made there (`fragments.*`). Elsewhere in the catalog only the travel measures
+and the time move, on the narrow islands' and thin areas' models: fewer retractions and visible restarts (the strip 38
+to 23 and 21 to 11, the lens beside a second part 61 to 55 and 21 to 9, the plate behind a leaning face 159 to 145 and
+36 to 22), more travels unretracted and none more where a string would show, travel up to half a percent longer; no
+check, laid-twice, wall-reading, seam, path or line measure moves. The regression cases: the 3DBenchy's (plain and
+ironed) and the test plate's inner walls are laid in another order, turned end to end or started elsewhere on a loop on
+59, 54 and 33 layers, the same lines (their plastic within the file's rounding); retractions 1207 to 1172, 1376 to 1330
+and 1460 to 1366; the other cases byte for byte the same. Still open: the face's islands each need their own start, a
+retracted travel over the pocket between them; a line in a sliver at a narrow island's mouth is laid as a path of its
+own, entered by a retracted travel from the loop; a line between walls whose ends both lie far from the outer wall's
+start (round a ring, from one pocket's edge to the other's) steps to it with a retraction either way.

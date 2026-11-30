@@ -67,4 +67,25 @@ class OrderingTest : StringSpec({
         // control: without the free travel every move costs a retraction and the short line is left for last
         retracted(Ordering.order(listOf(l, p, s), 0, 0, retract)) shouldBe 1
     }
+
+    // a narrow island's middle line, its near end beside the outer loop's start, the head arriving there (where the layer
+    // below ended): by travel alone it was laid away from the start and the step back to it, 3.5 mm along the island,
+    // retracted onto the outer wall's start
+    "the walls before an outer wall end where a step onto its start needs no retraction" {
+        val sx = 0L; val sy = 400L                                   // the outer loop's start
+        val line = ToolPath(Feature.INNER_WALL, longArrayOf(0, 0, 3_500, 0), false, 450, 80, wall = 1)
+        val forward = Ordering.order(listOf(line), 0, 350)           // entered at its end nearer the head: laid away from the start
+        val backward = Ordering.order(listOf(line), sx, sy).asReversed().map { it.reversed() }
+        fun step(seq: List<ToolPath>) = seq.last().let { Math.hypot((sx - it.xy[it.xy.size - 2]).toDouble(), (sy - it.xy[it.xy.size - 1]).toDouble()) }
+        val free = 2.0 * 440                                          // a seam step: two outer widths
+        val chosen = Planner.wallsBeforeOuter(forward, backward, 0, 350, sx, sy, free)
+        (step(chosen) <= free) shouldBe true
+        chosen.single().xy[0] shouldBe 3_500L
+        // control: by travel alone the line is laid away from the start (its last end 3.5 mm off it, a retracted step)
+        val control = Planner.wallsBeforeOuter(forward, backward, 0, 350, sx, sy, free, freeStepFirst = false)
+        (step(control) > free) shouldBe true
+        // where both steps are free (a loop laid last), travel decides as before
+        val loop = ToolPath(Feature.INNER_WALL, longArrayOf(0, 0, 3_000, 0, 3_000, 300, 0, 300), true, 450, 80, wall = 1)
+        Planner.wallsBeforeOuter(listOf(loop), listOf(loop), 0, 350, sx, sy, free) shouldBe listOf(loop)
+    }
 })

@@ -1668,7 +1668,8 @@ object Planner {
             // each arachne center line (an open path, not a loop at the seam) would leave a travel back across
             // the contour.
             // So the order is also built BACKWARDS from the seam (nearest-first, then
-            // run in reverse), and the cheaper of the two is kept.
+            // run in reverse), and of the two the one whose step onto the outer wall needs no retraction is kept where only
+            // one of them does, else the cheaper (wallsBeforeOuter).
             // [specks]: the outer-wall specks lining this contour's outer wall (ToolPath.speck), laid right after it in the order
             // they lie along it from its seam, the way it printed, each entered from its nearer end (as
             // contours of their own, they would be reached whenever nearest the nozzle, most travels across a front face
@@ -1694,11 +1695,6 @@ object Planner {
                 val sx = outer[0].xy[0]; val sy = outer[0].xy[1]
                 fun endX(p: ToolPath) = if (p.closed) p.xy[0] else p.xy[p.xy.size - 2]
                 fun endY(p: ToolPath) = if (p.closed) p.xy[1] else p.xy[p.xy.size - 1]
-                fun cost(seq: List<ToolPath>): Double {
-                    var x = lastX; var y = lastY; var t = 0.0
-                    for (p in seq) { t += Math.hypot((p.xy[0] - x).toDouble(), (p.xy[1] - y).toDouble()); x = endX(p); y = endY(p) }
-                    return t + Math.hypot((sx - x).toDouble(), (sy - y).toDouble())
-                }
                 // inner_outer_inner: the walls past the one beside the outer wall first, then the outer wall, then that one,
                 // so the layer's first line, its un-retraction and the travel's arrival land on hidden walls and the outer wall
                 // is still laid free. Fewer than three walls (no wall past the one beside the outer), or an outer wall that
@@ -1708,7 +1704,9 @@ object Planner {
                 val before = if (split) inner.filter { it.wall != 1 } else inner
                 val forward = Ordering.order(before, lastX, lastY, wallExtra, freeUm = minTravelUm)
                 val backward = Ordering.order(before, sx, sy, wallExtra, freeUm = minTravelUm).asReversed().map { if (it.closed) it else it.reversed() }
-                val chosen = if (cost(backward) < cost(forward)) backward else forward
+                // a step onto the outer wall needs no retraction within retract.travel.min, or as a seam step (two outer widths
+                // at most, marked below; not on the first layer, which marks none)
+                val chosen = wallsBeforeOuter(forward, backward, lastX, lastY, sx, sy, maxOf(minTravelUm, if (first) 0.0 else 2.0 * s.outerWallWidthUm))
                 // the inner wall laid just before the outer one, a loop, starts (and so ends) nearest the outer wall's start (an
                 // inner wall's start is not seen): left at its own seam, the step onto the outer wall can be a travel of tens
                 // of mm along the inside of the visible face
@@ -1830,6 +1828,33 @@ object Planner {
             out.add(LayerPlanOut(i, layerTopsUm[i], hs[i], orderedPaths))
         }
         return out
+    }
+
+    /**
+     * The walls a contour lays before its outer wall (inner walls first), as one of two orders of them: [forward], ordered from
+     * the head at ([x], [y]), or [backward], ordered back from the outer wall's start ([sx], [sy]) and run in reverse. The one
+     * whose step onto the outer wall needs no retraction (its last wall a loop, which is started nearest the outer wall's
+     * start, or an open line ending within [freeStepUm] of it), where only one of them does: retracted, that step puts a
+     * restart and its un-retraction on the outer wall's start, which this order keeps on hidden walls. Travel alone does not
+     * tell them apart where the head is at the outer wall's start (a layer starting at the island the layer below ended
+     * on): the two then differ by a few hundredths of a millimeter, while one steps back along the island to the start.
+     * Otherwise the one with less travel (DECISIONS 73). [freeStepFirst] false: by travel alone (the control).
+     */
+    fun wallsBeforeOuter(forward: List<ToolPath>, backward: List<ToolPath>, x: Long, y: Long, sx: Long, sy: Long, freeStepUm: Double,
+                         freeStepFirst: Boolean = true): List<ToolPath> {
+        fun endX(p: ToolPath) = if (p.closed) p.xy[0] else p.xy[p.xy.size - 2]
+        fun endY(p: ToolPath) = if (p.closed) p.xy[1] else p.xy[p.xy.size - 1]
+        fun cost(seq: List<ToolPath>): Double {
+            var px = x; var py = y; var t = 0.0
+            for (p in seq) { t += Math.hypot((p.xy[0] - px).toDouble(), (p.xy[1] - py).toDouble()); px = endX(p); py = endY(p) }
+            return t + Math.hypot((sx - px).toDouble(), (sy - py).toDouble())
+        }
+        fun freeStep(seq: List<ToolPath>): Boolean {
+            val p = seq.lastOrNull() ?: return true
+            return p.closed || Math.hypot((sx - endX(p)).toDouble(), (sy - endY(p)).toDouble()) <= freeStepUm
+        }
+        if (freeStepFirst && freeStep(backward) != freeStep(forward)) return if (freeStep(backward)) backward else forward
+        return if (cost(backward) < cost(forward)) backward else forward
     }
 
     /** Paths that belong to no island of the layer: a travel to or from them leaves the island. */
