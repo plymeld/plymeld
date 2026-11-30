@@ -61,6 +61,14 @@ section the release's version and date.
   inside the model), its start is the highest that removes as much stair-step, in the fewest own layers. The survey takes
   only a start whose own layers the slicer can lay in a whole number within the tool's layer heights, and the plan's
   facts give the area along the island's layers seen or not, the surface its curved top layer lays.
+- A shorter retraction for short travels, off until set. Where small pieces of wall lie a few millimeters apart, each
+  travel between them retracted, lifted, and wiped as fully as a travel across the plate, though each piece lays only a
+  little plastic. `hardware.filament.<key>.retract.short.travel.max` names the longest such travel (along its route);
+  each one pulls back and pushes back `retract.short.length` instead of `retract.length`, and lifts and wipes by
+  `retract.short.z_hop` and `retract.short.wipe.enabled` where they are set (the filament's own lift and wipe where they
+  are not). A short length above `retract.length` is refused. The bundled filaments set none of them: no measurement
+  gives their values yet. The pre-print check, the string and restart measures, and the time the retraction decision
+  weighs read the shorter retraction.
 
 ### Changed
 

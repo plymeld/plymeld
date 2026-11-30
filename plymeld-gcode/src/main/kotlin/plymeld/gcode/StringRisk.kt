@@ -16,18 +16,23 @@ import java.util.Locale
  * - `restart_starved` (mm): each visible path (an outer wall, a top or a bottom surface) started after a retraction prints
  *   its first `hardware.filament.retract.restart_lag` mm starved before the flow is back; that length, summed.
  * Islands are the layer's outer walls as [TravelRouter] sees them (grown by the detour margin).
+ * A short hop (hardware.filament.retract.short.travel.max) is a retraction and a restart like any other: it counts in both,
+ * and among the retractions as a short one ([Result.shortRetractions]), whose time is a short hop's.
  */
 object StringRisk {
     class Result(val stringMm: Double, val openMm: Double, val topMm: Double, val unretractedTravels: Int, val visibleRestarts: Int, val restartStarvedMm: Double,
                  /** Every travel that retracts (the writer's rule), and the travel's total length (mm): the retraction decision's time and scale. */
-                 val retractions: Int = 0, val travelMm: Double = 0.0) {
+                 val retractions: Int = 0, val travelMm: Double = 0.0,
+                 /** Of [retractions], the short hops (the writer's rule, hardware.filament.retract.short.travel.max). */
+                 val shortRetractions: Int = 0) {
         fun words(): String = "strings %.0f mm of unretracted travel where a string would show (%.0f mm over open air, %.0f mm across tops; %d travels); %d visible restarts, %.0f mm printed starved after them; %d retractions"
-            .format(Locale.ROOT, stringMm, openMm, topMm, unretractedTravels, visibleRestarts, restartStarvedMm, retractions)
+            .format(Locale.ROOT, stringMm, openMm, topMm, unretractedTravels, visibleRestarts, restartStarvedMm, retractions) +
+            (if (shortRetractions > 0) " ($shortRetractions of them short hops)" else "")
         companion object { val NONE = Result(0.0, 0.0, 0.0, 0, 0, 0.0) }
     }
 
     fun sum(rs: List<Result>) = Result(rs.sumOf { it.stringMm }, rs.sumOf { it.openMm }, rs.sumOf { it.topMm }, rs.sumOf { it.unretractedTravels }, rs.sumOf { it.visibleRestarts }, rs.sumOf { it.restartStarvedMm },
-        rs.sumOf { it.retractions }, rs.sumOf { it.travelMm })
+        rs.sumOf { it.retractions }, rs.sumOf { it.travelMm }, rs.sumOf { it.shortRetractions })
 
     private val VISIBLE = setOf("Outer wall", "Top surface", "Bottom surface")
     private const val TOP = "Top surface"
@@ -36,9 +41,13 @@ object StringRisk {
      * [program] after routing (its detours in place); [minTravelMm] the filament's minimum travel for a retraction;
      * [lagMm] the filament's restart lag; [marginUm] the detour margin the islands are grown by. [respectHidden] false:
      * the travels the planner kept hidden retract like any other (plan.mechanism.motion.no_retract_in_island = false), so the
-     * same program measures both sides of that decision (RetractionDecision).
+     * same program measures both sides of that decision (RetractionDecision). [shortMaxMm]: the filament's short hop
+     * (hardware.filament.retract.short.travel.max; null = none): a retracting travel no longer than it along its route, from a
+     * path's end with no layer change, tool change, lift, park, wait, or heated filament swap between (the writer's rule:
+     * after those the head is already retracted).
      */
-    fun measure(program: PrintProgram, minTravelMm: Double, lagMm: Double, marginUm: Long = TravelRouter.MARGIN_UM, respectHidden: Boolean = true): Result {
+    fun measure(program: PrintProgram, minTravelMm: Double, lagMm: Double, marginUm: Long = TravelRouter.MARGIN_UM, respectHidden: Boolean = true,
+                shortMaxMm: Double? = null): Result {
         val steps = program.steps
         // the layers' steps, for their islands
         val starts = steps.indices.filter { steps[it] is LayerStart }
@@ -51,11 +60,18 @@ object StringRisk {
         var hulls: List<TravelRouter.Hull> = emptyList(); var hullsOf = -1
         var x = Double.NaN; var y = Double.NaN
         var lastFeature = ""
-        var open = 0.0; var top = 0.0; var unretracted = 0; var restarts = 0; var retractions = 0; var travel = 0.0
+        var open = 0.0; var top = 0.0; var unretracted = 0; var restarts = 0; var retractions = 0; var travel = 0.0; var shorts = 0
+        // the head already retracted when the next path's travel starts (no short hop then)
+        var retractedBefore = true
         for ((i, st) in steps.withIndex()) {
-            if (st is LayerStart) { hullsOf = -1; continue }
-            if (st !is Extrude) continue
-            if (st.exact != null) { x = Double.NaN; continue }
+            if (st is LayerStart) { hullsOf = -1; retractedBefore = true; continue }
+            if (st !is Extrude) {
+                // what the writer retracts for: a tool change, a park, a lift, a wait, a swap heated
+                if (st is plymeld.program.ToolChange || st is plymeld.program.Park || st is plymeld.program.LiftTo ||
+                    (st is plymeld.program.SetTemp && st.wait) || (st is plymeld.program.FilamentSwap && st.tempC != null)) retractedBefore = true
+                continue
+            }
+            if (st.exact != null) { x = Double.NaN; retractedBefore = true; continue }
             val sx = st.xy[0] / 1000.0; val sy = st.xy[1] / 1000.0
             val d = if (x.isNaN()) Double.POSITIVE_INFINITY else Math.hypot(sx - x, sy - y)
             val hidden = respectHidden && !st.retractBefore
@@ -63,7 +79,10 @@ object StringRisk {
             val retracts = (d > minTravelMm || st.via != null) && !hidden && !st.hops(d)
             if (!x.isNaN()) {
                 travel += d
-                if (retracts) { retractions++; if (st.feature in VISIBLE) restarts++ }
+                if (retracts) {
+                    retractions++; if (st.feature in VISIBLE) restarts++
+                    if (shortMaxMm != null && !retractedBefore && st.travelMm(x, y) <= shortMaxMm) shorts++
+                }
                 else if (d > 0) {
                     if (hullsOf != i) {
                         val k = starts.indexOfLast { it <= i }
@@ -93,8 +112,9 @@ object StringRisk {
             val e = if (st.closed) 0 else m - 1
             x = st.xy[2 * e] / 1000.0; y = st.xy[2 * e + 1] / 1000.0
             lastFeature = st.feature
+            retractedBefore = false
         }
-        return Result(open + top, open, top, unretracted, restarts, restarts * lagMm, retractions, travel)
+        return Result(open + top, open, top, unretracted, restarts, restarts * lagMm, retractions, travel, shorts)
     }
 
     /** The share of the segment a -> b (µm) that lies inside any of [hulls] (their intervals merged). */

@@ -21,11 +21,13 @@ object RetractionDecision {
 
     /**
      * [on] / [off]: the program measured with the hidden travels kept / retracting; [retractS] one retraction's time;
+     * [shortRetractS] a short hop's (hardware.filament.retract.short.travel.max: its own length and lift; null = no short
+     * hops), for the measured [StringRisk.Result.shortRetractions];
      * [timeScaleS] the print's time the retractions' seconds are scored against (null: time not scored, said). [lock]: the
      * setting when set (with [lockSource]); null = weighed. The value: true = keep the hidden travels (no retraction in islands).
      */
     fun decide(name: String, on: StringRisk.Result, off: StringRisk.Result, retractS: Double, timeScaleS: Double?, timeScaleWhat: String,
-               weights: Weights, lock: Boolean?, lockSource: String?): Decision<Boolean> {
+               weights: Weights, lock: Boolean?, lockSource: String?, shortRetractS: Double? = null): Decision<Boolean> {
         val step = "retraction in islands ($name)"
         val standIns = listOfNotNull(
             "restart_starved counts hardware.filament.retract.restart_lag per visible restart, a placeholder until a restart coupon measures it",
@@ -34,13 +36,17 @@ object RetractionDecision {
         val facts = listOf(
             "hidden travels kept (no retraction in islands): " + on.words(),
             "every travel retracting: " + off.words(),
-            "one retraction %.2f s (the pull, the push back, the hop up and down)".format(Locale.ROOT, retractS) + (timeScaleS?.let { "; scored against the print's %.0f s (%s)".format(Locale.ROOT, it, timeScaleWhat) } ?: ""),
+            "one retraction %.2f s (the pull, the push back, the hop up and down)".format(Locale.ROOT, retractS) +
+                (shortRetractS?.let { "; a short hop's %.2f s".format(Locale.ROOT, it) } ?: "") +
+                (timeScaleS?.let { "; scored against the print's %.0f s (%s)".format(Locale.ROOT, it, timeScaleWhat) } ?: ""),
             "weights: $weights")
+        /** The retractions' time (s) of [r]: each at a retraction's, the short hops at theirs. */
+        fun retractionsS(r: StringRisk.Result) = (r.retractions - r.shortRetractions) * retractS + r.shortRetractions * (shortRetractS ?: retractS)
         if (lock != null) return Decision(step, lock, "locked by ${lockSource ?: "plan.mechanism.motion.no_retract_in_island"}: ${if (lock) "the hidden travels kept" else "every travel retracts"}", facts, standIns = standIns, overridden = true)
         val values = LinkedHashMap<Metric, (Boolean) -> Double>()
         values[Metric.STRING_RISK] = { keep -> Math.round((if (keep) on else off).stringMm * 10) / 10.0 }
         values[Metric.RESTART_STARVED] = { keep -> Math.round((if (keep) on else off).restartStarvedMm * 10) / 10.0 }
-        if (timeScaleS != null) values[Metric.TIME_ESTIMATE] = { keep -> Math.round(timeScaleS + (if (keep) on else off).retractions * retractS).toDouble() }
+        if (timeScaleS != null) values[Metric.TIME_ESTIMATE] = { keep -> Math.round(timeScaleS + retractionsS(if (keep) on else off)).toDouble() }
         val baseline = values.mapValues { (_, f) -> f(false) }
         // a baseline with no string at all: the travel's whole length as the scale; no restart at all: one restart's lag
         val zero = mapOf(Metric.STRING_RISK to maxOf(off.travelMm, 1.0), Metric.RESTART_STARVED to maxOf(off.restartStarvedMm, on.restartStarvedMm, 1.0))
