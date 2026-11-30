@@ -1124,6 +1124,8 @@ Amended by 63: the rule reads each line as it was joined with the stubs at junct
 (`CenterLine.withStubs`), the lines its bounds were set on. A known limitation, kept for that calibration; it may be
 revisited.
 
+Amended by 74: the dot is left out only where its line as laid is shorter than the outer wall's width.
+
 ## 37. A gap opening onto the area handed to infill is not a slit (2026-11-15)
 
 **Context.** Decision 34 widens two lines that leave a slit between them too narrow for a line. In ThinRidgeTest's ridge
@@ -2619,6 +2621,52 @@ retractions, 15 s less (base row; the support row alike); the teeth under a seco
 mm for 11 mm of inner wall; the ridges lay a few millimeters of internal solid infill as inner wall (the flat and wobbly
 ridges beside a second part 7 to 9 mm); the plate behind a leaning face lays 19 mm of sparse infill as 10 mm of inner
 wall, its uncovered area 20.78 to 20.58 mm² and its doubled area by the walls' reading 0.294 to 0.324 mm², with 10 more
-visible restarts. The pre-print check's problems and laid-twice measure move on no model. Still open: a pocket about a
-quarter of a millimeter wide where the inner walls of several parts meet at a junction, and a part's acute tip beside
-another part left bare along its outline, both refused by the check and neither from these rules.
+visible restarts. The pre-print check's problems and laid-twice measure move on no model. Two other holes the check
+refused, from other rules, are decision 74's.
+
+## 74. A dot beside another part is left out only where it is laid shorter than an outer wall; the thin areas take the pockets past the loops' sharp turns as their beads leave them (2026-11-30)
+
+Amends 26 (and 36's reading of it) on a dot beside another part, and 26's leftover of the loops.
+
+**Context.** Two holes the pre-print check refused, neither from decision 73's rule.
+
+A part's acute corner on the object's surface, its other side against another part (a logo stroke's end against a
+pin), holds a short outer line along the corner. Decision 26 leaves out a speck shorter than its own width beside
+another part: a dot of one filament there, stopped and restarted on the visible face every layer, stacks into a column
+of blobs, and the part behind walls the outline within a line. The rule reads the speck's own length, without what its
+ends reach into the walls (CenterLine.reachUm). In such a corner that length falls a few microns either side of the
+line's width from layer to layer, while the line as laid is half again as long: left out, it left the outline bare
+along half a millimeter, the other part's walls lying a line and more behind the surface there.
+
+A loop cut back a spacing apart at a pinch (decision 58) turns sharply at its cut end. Where a letter's bar meets its
+stem beside a notch another part cuts into the bar, the third loop's stem piece turns so, facing the bar's piece and
+the second loop turning round the notch. A loop's band (what it covers, for what the loops leave) is its offset with
+mitred corners; past a sharp turn the mitre claims ground the round bead never lays. The pocket the three beads close
+in there, a quarter of a millimeter across, was read as covered and given no line.
+
+**Decision.**
+- A dot is left out only where its line as laid (its ends' reach included) is also shorter than the outer wall's width
+  (`plan.layer.walls.outer.line.width`): what it walls is then no longer than a line, which the pre-print check reads as
+  walled. The rule is `Planner.leftOutAsDot` (`laidAtMostALine = false` reads any length, a test's control).
+- The thin areas are what the loops leave with each inner loop's outward band round at its turns, as its bead is laid,
+  where that leaves ground holding a spot as wide as the narrowest place a line is laid in (`plan.layer.walls.feature.min`
+  and the slicing tolerance a side) that the mitred bands did not leave: a pocket. Elsewhere, and for the infill region,
+  the slits the loops share and the reach of a line's end into the walls, the bands are read as before.
+  `Walls.arachne bandsAsLaid = false` reads the mitred bands throughout (a test's control).
+
+**Rejected.** A dot left out only where the other part lies within a quarter line of its middle (its sliver no thicker
+than half a line): it kept dots laid over their own part's lines elsewhere, laying plastic twice. Every band round at
+its turns, everywhere: the slip past every turn of every loop opened ground at the corners of the lines between loops,
+and the forks those lines run through changed from layer to layer (a web between a hole and the side switched its line
+between two corners, its shift between layers 0.04 to 0.35 mm, its plastic laid twice by the walls' reading 0.09 to
+0.33 mm²). Rounding the band's inner side too: it is the loop's own inside, read as before.
+
+**Consequences.** DotBesidePartTest (a triangle's 34 deg corner on the surface, another part along its long side; the
+corner's line 0.57 mm laid, its own length 0.436 mm against its width 0.444 mm, walling 0.9 mm of the surface): kept,
+and left out by the rule as before (control); a true dot there, laid 0.27 mm, still left out. WallBandsLaidTest (a
+letter T, its bar notched beside the stem): a line laid in the pocket, nothing round it bare wider than 0.042 mm; with
+the mitred bands (control) no line there and 0.212 mm bare, wider than the floor (0.176 mm). The regression cases: the
+3DBenchy (both its cases) on 13 layers, 0.03 to 0.43 mm more inner wall each, lines laid in pockets about 0.2 mm across
+at the junctions of inner walls beside the stern's hole and the cabin's windows; laid twice unchanged (12 spots, 4.229
+mm²). The catalog: the inlay on a leaning face one more inner-wall line of 0.13 mm (both its rows); the pre-print check's
+problems and laid twice move on no model. Planning reads the walls' leftover twice where a layer has more than one loop.

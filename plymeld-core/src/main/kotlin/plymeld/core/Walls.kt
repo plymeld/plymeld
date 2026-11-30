@@ -67,7 +67,9 @@ object Walls {
      *     [minFeatureUm] no line is laid, however short the stretch (min_feature_size); between walls, pieces thinner than the
      *     narrowest line less what an interior line may overlap the walls a side ([endOverlap] of its width, the infill's
      *     wall overlap, or at least the bead's rounded flank, h (1 - pi / 4)) are left empty too: the narrowest line there
-     *     would overlap the walls on both sides by more (centerLines' interiorMinUm).
+     *     would overlap the walls on both sides by more (centerLines' interiorMinUm). The thin areas also take the pockets the
+     *     loops' beads leave past their sharp turns, where the mitred bands read them as covered (round there, as a bead is
+     *     laid, where that leaves a spot as wide as the narrowest place a line is laid in).
      *  3. Where an area's width hovers at the width a loop needs (a ridge narrowing to one line, its outline a little uneven
      *     as any sliced surface is), a loop laid wherever it fits came and went along the area: a string of tiny closed
      *     loops overlapping each other, the pieces between them fragments, a gap where a loop ended. So the change in the
@@ -115,7 +117,9 @@ object Walls {
                 /** False: an outer wall shares a slit beside it as an inner one does ([shareSlits]; a test's control). */
                 outerWallsFixed: Boolean = true,
                 /** False: what the loops leave goes to infill wherever it is two inner lines wide between their bands, the beads' flanks not counted (a test's control). */
-                infillPastFlanks: Boolean = true): LayerWalls {
+                infillPastFlanks: Boolean = true,
+                /** False: the thin areas are what the loops' mitred bands leave, a sharp turn's corner read as laid (a test's control). */
+                bandsAsLaid: Boolean = true): LayerWalls {
         val so = spacing(outerWidthUm, layerHeightUm)
         val si = spacing(innerWidthUm, layerHeightUm)
         // each loop's fit region (where its bead fits: its strict pieces, each an outer polygon and its holes) and its looser fit
@@ -187,6 +191,7 @@ object Walls {
         fun build(keep: Set<Pair<Int, Int>>): Pair<LayerWalls, List<Polygon>> {
             val walls = ArrayList<List<Polygon>>(fits.size)
             var covered: List<Polygon> = emptyList()
+            var coveredLaid: List<Polygon> = emptyList()
             for ((k, f) in fits.withIndex()) {
                 val kept = f.pieces.indices.filter { !f.tiny[it] || (k to it) in keep }
                 if (kept.isEmpty()) break
@@ -219,10 +224,30 @@ object Walls {
                 // thinner feature would print nothing (a 0.5 mm fin), and a fin tapering 800 -> 791 um
                 // only half (its loop fits the wider half).
                 val outerEdge = Offset.offset(loop, if (k == 0) f.inset else f.sk / 2, Offset.Join.MITER)
-                val band = Booleans.difference(Booleans.intersection(outerEdge, outline), Offset.offset(loop, -f.sk / 2, Offset.Join.MITER))
+                val inside = Offset.offset(loop, -f.sk / 2, Offset.Join.MITER)
+                val band = Booleans.difference(Booleans.intersection(outerEdge, outline), inside)
                 covered = if (covered.isEmpty()) band else Booleans.union(covered, band)
+                // the band as the bead lays it: an inner loop's outward side round at its turns, as its bead is. Mitred, it
+                // claims the corner past a sharp turn that no bead lays (a loop cut back at a pinch, its end facing the loop
+                // outside it round a notch: a pocket closed in by three beads, given no line)
+                val laid = if (k == 0 || !bandsAsLaid) band
+                    else Booleans.difference(Booleans.intersection(Offset.offset(loop, f.sk / 2, Offset.Join.ROUND), outline), inside)
+                coveredLaid = if (coveredLaid.isEmpty()) laid else Booleans.union(coveredLaid, laid)
             }
             val left = if (covered.isEmpty()) outline else Booleans.difference(outline, covered)
+            // what the loops leave as their beads lay it, for the thin areas (the infill region, the slits the loops share
+            // and the reach of a line's end into the walls read the bands as before)
+            val leftLaid = if (!bandsAsLaid || walls.size <= 1) left else {
+                // only where a spot as wide as the narrowest place a line is laid in (feature.min and the slicing tolerance a
+                // side) fits as the beads lay it and did not as the mitred bands read it: a pocket. The slip past every other
+                // turn, narrower, would only move the forks of the lines beside it from layer to layer
+                val laidLeft = if (coveredLaid.isEmpty()) outline else Booleans.difference(outline, coveredLaid)
+                val half = (minFeatureUm + 2 * toleranceUm) / 2
+                fun opened(p: List<Polygon>) = if (p.isEmpty()) p else Offset.offset(Offset.offset(p, -half, Offset.Join.ROUND), half, Offset.Join.ROUND)
+                val wideLaid = opened(laidLeft)
+                val pockets = if (wideLaid.isEmpty()) wideLaid else opened(opened(left).let { if (it.isEmpty()) wideLaid else Booleans.difference(wideLaid, it) })
+                if (pockets.isEmpty()) left else Booleans.union(left, Booleans.intersection(Offset.offset(pockets, sample, Offset.Join.ROUND), laidLeft))
+            }
             // thick leftovers are infill; the rest, if not too thin, gets center lines
             val opened = if (left.isEmpty()) left else Offset.offset(Offset.offset(left, -innerWidthUm, Offset.Join.MITER), innerWidthUm, Offset.Join.MITER)
             // a piece of it is infill only where it is somewhere two inner lines wide between the beads beside it: the bands
@@ -242,7 +267,7 @@ object Walls {
                 val kept = groups.filter { (o, hs) -> centers.any { c -> inIsland(o, hs, c.x(0), c.y(0)) } }
                 if (kept.size == groups.size) opened else kept.flatMap { (o, hs) -> listOf(o) + hs }
             }
-            val thin0 = if (left.isEmpty()) left else if (thick.isEmpty()) left else Booleans.difference(left, thick)
+            val thin0 = if (leftLaid.isEmpty()) leftLaid else if (thick.isEmpty()) leftLaid else Booleans.difference(leftLaid, thick)
             // corner slivers: cutting the infill region out of what is left leaves a sliver in every
             // corner of it, and each became a short center line. Only what is
             // more than one line from the infill region is a thin area of its own; the slivers stay

@@ -690,8 +690,8 @@ holes	base	time_s	188.2
 inlay on a leaning face	base	check.problems	0
 inlay on a leaning face	base	feature.Bottom surface.length_mm	221.65
 inlay on a leaning face	base	feature.Bottom surface.paths	1
-inlay on a leaning face	base	feature.Inner wall.length_mm	3377.27
-inlay on a leaning face	base	feature.Inner wall.paths	252
+inlay on a leaning face	base	feature.Inner wall.length_mm	3377.40
+inlay on a leaning face	base	feature.Inner wall.paths	253
 inlay on a leaning face	base	feature.Internal Bridge.length_mm	166.47
 inlay on a leaning face	base	feature.Internal Bridge.paths	1
 inlay on a leaning face	base	feature.Internal solid infill.length_mm	664.83
@@ -722,18 +722,18 @@ inlay on a leaning face	base	seams.scar_mm2	2.573
 inlay on a leaning face	base	seams.scarf	0
 inlay on a leaning face	base	strings.restart_starved_mm	335.00
 inlay on a leaning face	base	strings.retractions	265
-inlay on a leaning face	base	strings.travel_mm	8118.21
+inlay on a leaning face	base	strings.travel_mm	8118.17
 inlay on a leaning face	base	strings.unretracted_across_tops_mm	0.00
 inlay on a leaning face	base	strings.unretracted_over_air_mm	0.45
 inlay on a leaning face	base	strings.unretracted_shown_mm	0.45
-inlay on a leaning face	base	strings.unretracted_travels	243
+inlay on a leaning face	base	strings.unretracted_travels	244
 inlay on a leaning face	base	strings.visible_restarts	67
-inlay on a leaning face	base	time_s	429.2
+inlay on a leaning face	base	time_s	429.3
 inlay on a leaning face	support	check.problems	0
 inlay on a leaning face	support	feature.Bottom surface.length_mm	221.65
 inlay on a leaning face	support	feature.Bottom surface.paths	1
-inlay on a leaning face	support	feature.Inner wall.length_mm	3377.27
-inlay on a leaning face	support	feature.Inner wall.paths	252
+inlay on a leaning face	support	feature.Inner wall.length_mm	3377.40
+inlay on a leaning face	support	feature.Inner wall.paths	253
 inlay on a leaning face	support	feature.Internal Bridge.length_mm	166.47
 inlay on a leaning face	support	feature.Internal Bridge.paths	1
 inlay on a leaning face	support	feature.Internal solid infill.length_mm	664.83
@@ -752,7 +752,7 @@ inlay on a leaning face	support	feature.Top surface.length_mm	224.61
 inlay on a leaning face	support	feature.Top surface.paths	1
 inlay on a leaning face	support	filament.T0_mm	475.11
 inlay on a leaning face	support	filament.T1_mm	181.34
-inlay on a leaning face	support	filament_mm	656.44
+inlay on a leaning face	support	filament_mm	656.45
 inlay on a leaning face	support	laid_twice.area_mm2	0.000
 inlay on a leaning face	support	laid_twice.layers	0
 inlay on a leaning face	support	laid_twice.spots	0
@@ -768,11 +768,11 @@ inlay on a leaning face	support	seams.scar_mm2	2.573
 inlay on a leaning face	support	seams.scarf	0
 inlay on a leaning face	support	strings.restart_starved_mm	365.00
 inlay on a leaning face	support	strings.retractions	285
-inlay on a leaning face	support	strings.travel_mm	8241.28
+inlay on a leaning face	support	strings.travel_mm	8241.24
 inlay on a leaning face	support	strings.unretracted_across_tops_mm	0.00
 inlay on a leaning face	support	strings.unretracted_over_air_mm	0.45
 inlay on a leaning face	support	strings.unretracted_shown_mm	0.45
-inlay on a leaning face	support	strings.unretracted_travels	241
+inlay on a leaning face	support	strings.unretracted_travels	242
 inlay on a leaning face	support	strings.visible_restarts	73
 inlay on a leaning face	support	time_s	433.1
 lens alone	base	check.problems	0

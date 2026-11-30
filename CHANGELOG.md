@@ -23,6 +23,16 @@ section the release's version and date.
   arc as chords up to 0.5 mm long, which on a loop under a millimeter round lie a few hundredths of a millimeter inside
   it, so the middle of a small pin, wide enough for infill, read narrower and was refused as a hole inside the walls. It
   now reads arcs as chords lying no more than 0.005 mm inside them.
+- A part's acute corner on the object's surface beside another part keeps its outer line. Where the line in the corner
+  was a little shorter than it is wide (once its reach into the walls is set aside), it was left out as a dot beside
+  another part, though laid it is longer than an outer wall is wide and the other part's walls lie well behind the
+  surface there: the outline was left bare along half a millimeter, which the pre-print check refused. Such a dot is now
+  left out only where it is laid shorter than the outer wall's width.
+- A pocket where a loop cut back at a pinch turns sharply beside another loop (where a letter's bar meets its stem, next
+  to a notch another part cuts into the bar) gets a line. A loop's band was read with mitred corners, which claim ground
+  past a sharp turn that no bead lays, so the pocket between three beads was given no line, and the pre-print check
+  refused it as a hole inside the walls (a quarter of a millimeter wide). The thin areas are now read from the loops'
+  bands as their beads lay them, where that leaves a pocket as wide as the narrowest place a line is laid in.
 
 ## [0.20261128.0] - 2026-11-28
 
