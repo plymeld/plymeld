@@ -5325,11 +5325,19 @@
                   ]
                 },
                 "slot": {
-                  "description": "the slot that prints support interface (0 = whichever is loaded) — a count; or a formula (= ...)",
+                  "description": "the slot that prints support interface (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides) — a count; or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
                   ]
+                },
+                "filament": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "description": "the filament that lays the support interface (the layers right under and on the model) holding up material of filament <key> (its key in the config, hardware.filament.<key>), as plan.support.filament.<key> does for the support; set alone, only the interface moves. Unset = the filament plan.support.filament.<key> names, else laid as without this setting. For the plate or an object (the key of a filament)",
+                    "type": "string"
+                  },
+                  "properties": {}
                 }
               }
             },
@@ -5432,11 +5440,19 @@
               ]
             },
             "slot": {
-              "description": "the slot that prints support (0 = whichever is loaded) — a count; or a formula (= ...)",
+              "description": "the slot that prints support (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides) — a count; or a formula (= ...)",
               "type": [
                 "string",
                 "number"
               ]
+            },
+            "filament": {
+              "type": "object",
+              "additionalProperties": {
+                "description": "the filament that lays the support holding up material of filament <key>, both by their keys in the config (hardware.filament.<key>, not a model's filament number): plan.support.filament.petg = \"pla\" lays the support under PETG in PLA, with PLA's own temperatures, flow, speeds, retraction, and cooling; a support column holding up several filaments takes the pair of the one it holds up most, by area; the filament must be loaded on a tool. Unset = laid as without this setting (plan.support.slot, else whichever filament is loaded), also where another filament of the object has a pair. For the plate or an object; not with plan.support.slot / interface.slot (the key of a filament)",
+                "type": "string"
+              },
+              "properties": {}
             },
             "tree": {
               "type": "object",
@@ -7357,11 +7373,19 @@
                   ]
                 },
                 "slot": {
-                  "description": "the slot that prints support interface (0 = whichever is loaded) — a count; or a formula (= ...)",
+                  "description": "the slot that prints support interface (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides) — a count; or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
                   ]
+                },
+                "filament": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "description": "the filament that lays the support interface (the layers right under and on the model) holding up material of filament <key> (its key in the config, hardware.filament.<key>), as plan.support.filament.<key> does for the support; set alone, only the interface moves. Unset = the filament plan.support.filament.<key> names, else laid as without this setting. For the plate or an object (the key of a filament)",
+                    "type": "string"
+                  },
+                  "properties": {}
                 }
               }
             },
@@ -7464,11 +7488,19 @@
               ]
             },
             "slot": {
-              "description": "the slot that prints support (0 = whichever is loaded) — a count; or a formula (= ...)",
+              "description": "the slot that prints support (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides) — a count; or a formula (= ...)",
               "type": [
                 "string",
                 "number"
               ]
+            },
+            "filament": {
+              "type": "object",
+              "additionalProperties": {
+                "description": "the filament that lays the support holding up material of filament <key>, both by their keys in the config (hardware.filament.<key>, not a model's filament number): plan.support.filament.petg = \"pla\" lays the support under PETG in PLA, with PLA's own temperatures, flow, speeds, retraction, and cooling; a support column holding up several filaments takes the pair of the one it holds up most, by area; the filament must be loaded on a tool. Unset = laid as without this setting (plan.support.slot, else whichever filament is loaded), also where another filament of the object has a pair. For the plate or an object; not with plan.support.slot / interface.slot (the key of a filament)",
+                "type": "string"
+              },
+              "properties": {}
             },
             "tree": {
               "type": "object",
@@ -9631,7 +9663,7 @@
                   ]
                 },
                 "slot": {
-                  "description": "the slot that prints support interface (0 = whichever is loaded) — a count; or a formula (= ...)",
+                  "description": "the slot that prints support interface (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides) — a count; or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -9738,7 +9770,7 @@
               ]
             },
             "slot": {
-              "description": "the slot that prints support (0 = whichever is loaded) — a count; or a formula (= ...)",
+              "description": "the slot that prints support (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides) — a count; or a formula (= ...)",
               "type": [
                 "string",
                 "number"

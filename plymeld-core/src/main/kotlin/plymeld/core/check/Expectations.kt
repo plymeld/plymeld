@@ -4,6 +4,7 @@ import plymeld.model.Context
 import plymeld.model.Resolver
 import plymeld.model.Setup
 import plymeld.model.SliceSettings
+import plymeld.model.withObjectOn
 
 /** What the config says a print on this machine must be (GcodeCheck.Expect), from the setup's settings. */
 object Expectations {
@@ -15,14 +16,19 @@ object Expectations {
     fun forSetup(setup: Setup, onSurface: ((Double, Double, Double, Double) -> Boolean)? = null,
                  partTools: Set<Int>? = null, allowedTools: Set<Int>? = null, liftedBridge: Boolean = false, zaa: ZaaRule? = null,
                  /** A scarf ramp's starting share the print has whatever the job locks: the seam plate prints scarf seams by its own specification. Null = the config's. */
-                 scarfStartOverride: Double? = null): GcodeCheck.Expect {
+                 scarfStartOverride: Double? = null,
+                 /** The tools support and support interface lines may be laid by (plymeld.config.LoadoutTools.supportFilamentTools); null = not judged. */
+                 supportTools: Set<Int>? = null, interfaceTools: Set<Int>? = null): GcodeCheck.Expect {
         val s = SliceSettings.of(setup)
         fun bed(k: String) = (Resolver.resolve(setup, "hardware.machine.build.$k").value as Number).toDouble()
         // every retraction length a spool in the print may use: each object's, and each part's
         val lengths = setup.objects.indices.flatMap { o ->
             (listOf<Int?>(null) + setup.objects[o].parts.indices.toList()).map { p -> (Resolver.resolve(setup, "hardware.filament.retract.length", Context(o, p)).value as Number).toDouble() } +
                 // a waved bridge's own retraction after each bead (plan.technique.bridge.wave.retract)
-                listOfNotNull((Resolver.resolveOrNull(setup, "plan.technique.bridge.wave.retract", Context(o))?.value as Number?)?.toDouble())
+                listOfNotNull((Resolver.resolveOrNull(setup, "plan.technique.bridge.wave.retract", Context(o))?.value as Number?)?.toDouble()) +
+                // its support laid in another filament (plan.support.filament): that filament's
+                plymeld.core.SupportFilaments.of(setup, o, record = false)?.spools.orEmpty().map { sp ->
+                    (Resolver.resolve(setup.withObjectOn(o, sp), "hardware.filament.retract.length", Context(o, record = false)).value as Number).toDouble() }
         }.toSet()
         // scarf seams: the lowest starting share of any object that scarfs its outer walls (plan.technique.scarf_seam.where), or none
         val scarfStart = setup.objects.indices.mapNotNull { o ->
@@ -42,7 +48,7 @@ object Expectations {
             retractLengths = lengths, startTemplate = s.startGcode, endTemplate = s.endGcode, onSurface = onSurface,
             partTools = partTools, allowedTools = allowedTools, scarfStart = scarfStartOverride ?: scarfStart, tacksAllowed = liftedBridge, zaa = zaa,
             returnSpreadMm = spreads.maxOrNull(), extrudeSectionMaxMm2 = sections.minOrNull(),
-            filamentAreaMm2 = Math.PI * s.filamentDiameterMm * s.filamentDiameterMm / 4)
+            filamentAreaMm2 = Math.PI * s.filamentDiameterMm * s.filamentDiameterMm / 4, supportTools = supportTools, interfaceTools = interfaceTools)
     }
 
     /**

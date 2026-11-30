@@ -2102,6 +2102,54 @@ two blobs and a neck	base	walls.shortest_path_mm	1.550
 two blobs and a neck	base	walls.uncovered_mm2	0.6676
 two blobs and a neck	base	walls.uncovered_wider_than_floor_mm2	0.0000
 two blobs and a neck	base	walls.uncovered_widest_mm	0.089
+two shelves on posts	base	check.problems	0
+two shelves on posts	base	feature.Bottom surface.length_mm	15.42
+two shelves on posts	base	feature.Bottom surface.paths	4
+two shelves on posts	base	feature.Bridge.length_mm	484.46
+two shelves on posts	base	feature.Bridge.paths	5
+two shelves on posts	base	feature.Inner wall.length_mm	1292.58
+two shelves on posts	base	feature.Inner wall.paths	76
+two shelves on posts	base	feature.Internal Bridge.length_mm	511.49
+two shelves on posts	base	feature.Internal Bridge.paths	2
+two shelves on posts	base	feature.Internal solid infill.length_mm	1448.63
+two shelves on posts	base	feature.Internal solid infill.paths	14
+two shelves on posts	base	feature.Outer wall.length_mm	1531.95
+two shelves on posts	base	feature.Outer wall.paths	76
+two shelves on posts	base	feature.Prime tower.length_mm	11136.02
+two shelves on posts	base	feature.Prime tower.paths	77
+two shelves on posts	base	feature.Sparse infill.length_mm	697.46
+two shelves on posts	base	feature.Sparse infill.paths	64
+two shelves on posts	base	feature.Support interface.length_mm	1165.37
+two shelves on posts	base	feature.Support interface.paths	8
+two shelves on posts	base	feature.Support.length_mm	850.64
+two shelves on posts	base	feature.Support.paths	424
+two shelves on posts	base	feature.Top surface.length_mm	704.44
+two shelves on posts	base	feature.Top surface.paths	2
+two shelves on posts	base	filament.T0_mm	298.58
+two shelves on posts	base	filament.T1_mm	299.98
+two shelves on posts	base	filament_mm	598.55
+two shelves on posts	base	laid_twice.area_mm2	0.000
+two shelves on posts	base	laid_twice.layers	0
+two shelves on posts	base	laid_twice.spots	0
+two shelves on posts	base	laid_twice.widest_mm	0.000
+two shelves on posts	base	lines.outer_kinks	0
+two shelves on posts	base	lines.outer_zigzags	0
+two shelves on posts	base	lines.tiny_moves	31
+two shelves on posts	base	lines.tiny_moves.outer_wall	0
+two shelves on posts	base	seams.count	76
+two shelves on posts	base	seams.jog_mm	0.000
+two shelves on posts	base	seams.point	76
+two shelves on posts	base	seams.scar_mm2	0.000
+two shelves on posts	base	seams.scarf	0
+two shelves on posts	base	strings.restart_starved_mm	20.00
+two shelves on posts	base	strings.retractions	506
+two shelves on posts	base	strings.travel_mm	9495.62
+two shelves on posts	base	strings.unretracted_across_tops_mm	0.00
+two shelves on posts	base	strings.unretracted_over_air_mm	25.71
+two shelves on posts	base	strings.unretracted_shown_mm	25.71
+two shelves on posts	base	strings.unretracted_travels	245
+two shelves on posts	base	strings.visible_restarts	4
+two shelves on posts	base	time_s	391.1
 two-color piece	base	check.problems	0
 two-color piece	base	feature.Bottom surface.length_mm	152.97
 two-color piece	base	feature.Bottom surface.paths	2
