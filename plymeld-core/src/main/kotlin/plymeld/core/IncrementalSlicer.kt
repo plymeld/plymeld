@@ -1561,9 +1561,11 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         fun measured(p: plymeld.program.PrintProgram): plymeld.gcode.StringRisk.Result {
             val routed = if (st.avoidCrossing) plymeld.gcode.TravelRouter.route(p, margin, st.detourMaxRatio ?: plymeld.gcode.TravelRouter.MAX_DETOUR_RATIO, st.detourMaxExtraUm ?: plymeld.gcode.TravelRouter.MAX_DETOUR_EXTRA_UM, st.detourInsetUm,
                 st.detourSpeckMaxRatio ?: plymeld.gcode.TravelRouter.SPECK_MAX_RATIO, st.detourSpeckMaxExtraUm ?: plymeld.gcode.TravelRouter.SPECK_MAX_EXTRA_UM) else p
-            return plymeld.gcode.StringRisk.measure(routed, st.retractMinTravelMm, st.restartLagMm, margin)
+            return plymeld.gcode.StringRisk.measure(routed, st.retractMinTravelMm, st.restartLagMm, margin, shortMaxMm = st.shortTravelMaxMm)
         }
         val retractS = plymeld.core.decide.RetractionDecision.retractS(st.retractMm, st.retractSpeed, st.deretractSpeed, st.zHopUm / 1000.0, st.travelSpeed)
+        // a short hop's own (hardware.filament.retract.short.*), where the filament has them
+        val shortRetractS = st.shortTravelMaxMm?.let { plymeld.core.decide.RetractionDecision.retractS(st.shortRetractMm, st.retractSpeed, st.deretractSpeed, st.shortZHopUm / 1000.0, st.travelSpeed) }
         // a quick print time the retractions' seconds are scored against: the paths' lengths at their speeds (visible lines at
         // the visible speed, the rest at the hidden), no minimum layer time, no travel
         val visible = setOf(Feature.OUTER_WALL, Feature.TOP, Feature.BOTTOM)
@@ -1578,7 +1580,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 val programs = listOf(program(planned, setup), program(off, setup))
                 val (kept, retracting) = Parallel.map(2) { measured(programs[it]) }
                 plymeld.core.decide.RetractionDecision.decide(objectName, kept, retracting, retractS, timeS,
-                    "a quick estimate from the paths' lengths and speeds", weights, null, null) }
+                    "a quick estimate from the paths' lengths and speeds", weights, null, null, shortRetractS) }
         retractionDecision = d
         if (d.value) return planned
         // the alternative is new layer objects: the lifted bridges' bookkeeping keys on the layer (bandOf, bridgeTops), so it

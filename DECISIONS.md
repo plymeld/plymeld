@@ -2610,3 +2610,54 @@ and 1460 to 1366; the other cases byte for byte the same. Still open: the face's
 retracted travel over the pocket between them; a line in a sliver at a narrow island's mouth is laid as a path of its
 own, entered by a retracted travel from the loop; a line between walls whose ends both lie far from the outer wall's
 start (round a ring, from one pocket's edge to the other's) steps to it with a retraction either way.
+
+## 74. A short travel may retract less: the short hop, off until set (2026-11-30)
+
+**Context.** Every travel longer than `hardware.filament.retract.travel.min` retracts `retract.length`, lifts
+`retract.z_hop`, and wipes (decision 16), however short it is. Where a face is cut into small islands a few
+millimeters apart (decision 73's open item: each island needs its own start, and the travel between them crosses a
+pocket or another filament's part, so it cannot go unretracted), each piece lays a few hundredths of a millimeter of
+filament between a full retraction and a full restore. Nothing plymeld has measured says how much retraction a short
+travel needs: no plate reads the retraction at all yet.
+
+**Decision.**
+- A filament may name a short hop: `retract.short.travel.max`, the longest travel, along its route, that counts as one.
+  A travel the writer retracts for, no longer than that from the end of the path just laid to the next path's start
+  (through the detour's points where it goes round the layer's other islands), pulls back and pushes back
+  `retract.short.length` instead of `retract.length`; it lifts `retract.short.z_hop` and wipes as
+  `retract.short.wipe.enabled` says, each the filament's own value (`retract.z_hop`, `retract.wipe.enabled`) where
+  unset. Plastic in the travel's way is still cleared by `retract.z_hop`.
+- `retract.travel.min` applies first: a travel no longer than it does not retract, short hop or not.
+- Not a short hop: a layer's first travel (the head is already retracted for the layer change), a travel after a lift,
+  a park, or a wait (the same), a tool change's travel, the travel into a path printed exactly as given (a calibration
+  plate's own retraction), and, where `plan.technique.bridge.wave.retract` or `wave.wipe` sets it, the retraction and
+  wipe after a waved bridge's bead (the technique's own come first).
+- `retract.short.length` is above 0 and at most `retract.length`; otherwise the slice is refused, the message naming
+  both. A travel that should not retract at all is one no longer than `retract.travel.min`.
+- Unset, nothing changes. No bundled filament sets any of the four: they are values a retraction plate would measure,
+  and none has.
+- What reads retractions reads the short ones: the pre-print check accepts the short length as one of the config's
+  retraction lengths (and still requires each restore to match its retraction exactly); StringRisk counts a short hop as
+  a retraction and, for visible lines, a restart, and counts the short ones apart; the in-island retraction decision
+  times them at their own length and lift. The time prediction reads the written g-code, so it reads them as written.
+- The planner's ordering still prices every retraction as a full one: the paths are the same with the setting or
+  without it, only how their travels retract changes.
+
+**Rejected.** A route measured straight, as `retract.travel.min` is: a travel round another island takes as long as its
+route, and the head is retracted for that long; the straight distance would treat a long detour as a short hop. A
+short hop with no retraction at all (a short length of 0): that is a travel under `retract.travel.min`, with a lift; one
+rule for one thing. Pricing a short retraction in the planner's ordering: it would change the paths whenever the
+setting is set, and its weight against travel is not known either. Placeholder values in the bundled filaments: nothing
+measured supports any.
+
+**Consequences.** On the catalog's U pocket in a thin face, with a short hop up to 5 mm at 0.3 mm (example values for the
+test, not measured): of the 81 retractions in the pocket's window, 12 are short hops, and the filament pulled back
+there falls from 64.80 to 58.80 mm; most of the rest are the travels round the pocket, longer than 5 mm along their
+route, and the layers' first travels. The pre-print check passes; checked against the config without short hops, the
+same file is refused for its short retractions. Tests: ShortHopTest (on the hole block, travels straight: every
+retracted travel up to the limit pulls back and pushes back the short length, every longer one the full length; the
+short lift and wipe; with every short value the filament's own the moves are as unset, and a shorter length changes
+them; a short length over `retract.length` refused), PocketWallTest, StringRiskTest (a short hop counted, not a layer's
+first travel; control: none without the limit), RetractionDecisionTest (many short hops can cost less time than fewer
+full ones; control: timed as full ones). Unset, the regression cases are byte for byte the same. The catalog records no
+new measure, and its baseline does not move.

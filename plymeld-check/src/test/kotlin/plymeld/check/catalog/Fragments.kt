@@ -3,8 +3,9 @@ package plymeld.check.catalog
 /**
  * How fragmented one tool's lines are inside a window of the bed: per layer, its paths there (runs of extruding moves, each
  * starting where the last ended; a travel, a retraction, a tool change or a layer change ends one), how many of them are
- * shorter than [SHORT_MM], and the retractions made there. A path counts where it starts, a retraction where the head is
- * when it begins. Read from the g-code alone (G1 moves; arcs are refused: slice with arcs off).
+ * shorter than [SHORT_MM], and the retractions made there and the filament they pulled back. A path counts where it starts, a
+ * retraction (all of its pull) where the head is when it begins. Read from the g-code alone (G1 moves; arcs are refused:
+ * slice with arcs off).
  */
 object Fragments {
     /**
@@ -18,14 +19,18 @@ object Fragments {
         fun holds(x: Double, y: Double) = x >= x0 && x <= x1 && y >= y0 && y <= y1
     }
 
-    /** One layer's reading: its Z, the paths starting in the window, those shorter than [SHORT_MM], and the retractions made there. */
-    class Layer(val z: Double, val paths: Int, val short: Int, val retractions: Int)
+    /**
+     * One layer's reading: its Z, the paths starting in the window, those shorter than [SHORT_MM], the retractions made there,
+     * and the filament they pulled back (mm, a wipe's moves included).
+     */
+    class Layer(val z: Double, val paths: Int, val short: Int, val retractions: Int, val retractedMm: Double = 0.0)
 
     /** The layers holding any of the window's paths or retractions, in print order. */
     class Result(val layers: List<Layer>) {
         val paths get() = layers.sumOf { it.paths }
         val short get() = layers.sumOf { it.short }
         val retractions get() = layers.sumOf { it.retractions }
+        val retractedMm get() = layers.sumOf { it.retractedMm }
     }
 
     /** A retracted travel of one layer: the layer's Z, where the head retracted, and where the next path of the tool starts. */
@@ -68,17 +73,18 @@ object Fragments {
     fun read(gcode: String, w: Window): Result {
         val out = ArrayList<Layer>()
         var x = 0.0; var y = 0.0; var tool = 0; var z = Double.NaN
-        var paths = 0; var short = 0; var retractions = 0
-        // the path being laid: where it started, its length; and whether the last move retracted
-        var inPath = false; var startX = 0.0; var startY = 0.0; var length = 0.0; var retracting = false
+        var paths = 0; var short = 0; var retractions = 0; var retracted = 0.0
+        // the path being laid: where it started, its length; whether the last move retracted, and whether that retraction
+        // began in the window (its filament counted there)
+        var inPath = false; var startX = 0.0; var startY = 0.0; var length = 0.0; var retracting = false; var counted = false
         fun endPath() {
             if (inPath && w.holds(startX, startY)) { paths++; if (length < SHORT_MM) short++ }
             inPath = false
         }
         fun endLayer() {
             endPath()
-            if (!z.isNaN() && (paths > 0 || retractions > 0)) out += Layer(z, paths, short, retractions)
-            paths = 0; short = 0; retractions = 0
+            if (!z.isNaN() && (paths > 0 || retractions > 0)) out += Layer(z, paths, short, retractions, retracted)
+            paths = 0; short = 0; retractions = 0; retracted = 0.0
         }
         fun num(parts: List<String>, c: Char): Double? = parts.drop(1).firstOrNull { it.isNotEmpty() && it[0].uppercaseChar() == c }?.substring(1)?.toDoubleOrNull()
         for (raw in gcode.lineSequence()) {
@@ -106,7 +112,8 @@ object Fragments {
                 }
                 e < 0 -> {
                     endPath()
-                    if (!retracting && tool == w.tool && w.holds(x, y)) retractions++
+                    if (!retracting) { counted = tool == w.tool && w.holds(x, y); if (counted) retractions++ }
+                    if (counted) retracted += -e
                     retracting = true
                 }
                 e > 0 -> retracting = false
