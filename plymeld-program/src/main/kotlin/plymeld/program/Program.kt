@@ -89,6 +89,13 @@ class Extrude(
      */
     fun hops(straightMm: Double): Boolean = hopOnly && (via != null || straightMm <= HOP_WIDTHS * widthUm / 1000.0)
 
+    /** The travel into this path from ([fromX], [fromY]) mm as it is routed (mm): through [via]'s points, then to the start. */
+    fun travelMm(fromX: Double, fromY: Double): Double {
+        var ax = fromX; var ay = fromY; var sum = 0.0
+        via?.let { v -> var k = 0; while (k + 1 < v.size) { val bx = v[k] / 1000.0; val by = v[k + 1] / 1000.0; sum += Math.hypot(bx - ax, by - ay); ax = bx; ay = by; k += 2 } }
+        return sum + Math.hypot(xy[0] / 1000.0 - ax, xy[1] / 1000.0 - ay)
+    }
+
     /** Whether any vertex leaves the path's single Z or thickness: a curved layer's path. */
     val curved: Boolean get() = zs != null || heights != null
 
@@ -185,6 +192,12 @@ class SetTemp(val tool: Int, val tempC: Int, val wait: Boolean) : Event
 
 /** The part fan to [pct] % from here on. */
 class SetFan(val pct: Double) : Event
+
+/**
+ * Pressure advance for [tool] (0-based, the tool in hand) to [seconds] from here on, written with the machine model's own
+ * command: a calibration plate's, which sets its own value before each element it measures.
+ */
+class SetPressureAdvance(val tool: Int, val seconds: Double) : Event
 
 /**
  * Lift clear (retracted, the tool's z-hop above the layer), move to [xUm], [yUm] and wait [dwellS]

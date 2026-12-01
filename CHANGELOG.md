@@ -9,6 +9,148 @@ section the release's version and date.
 
 ## [Unreleased]
 
+### Added
+
+- Pressure advance is written with the machine model's own command: `hardware.model.<key>.pressure_advance.command`,
+  `{pressure_advance}` standing for the value, and `.unit` (`s` or `ms`), with its evidence. The bundled models carry
+  Klipper's, `SET_PRESSURE_ADVANCE ADVANCE={pressure_advance}` in seconds, so their files are as before. A pressure
+  advance set for a machine whose model has no such command is refused, with what to set, rather than dropped.
+- The bundled Creator 5's and Q2's toolheads give the pressure-advance plate a ceiling of 0.2 s
+  (`hardware.model.<key>.toolhead.<key>.calibrate.pressure_advance.max`): their extruders drive the filament at the
+  nozzle, and values above about 0.2 s belong to a long filament path. The Creator 5's toolheads give the extruder's
+  highest filament speed for a push, 50.7 mm/s (`toolhead.<key>.extrude.speed.max`), the highest seen quiet on one machine with PLA; a
+  tool's own values win over its toolhead's.
+- `hardware.machine.<key>.firmware.own_pressure_advance = true`: the machine sets its own pressure advance, and plymeld
+  writes none, whatever the machine, a tool, or a filament sets.
+- The g-code check reads pressure advance back: every command setting it sets the config's value for the tool in hand,
+  and none is set where the config sets none or the machine sets its own.
+- `plymeld calibrate pressure-advance`: a plate of straight single-line walls on one base, each printed toward the back
+  on every layer, a slow lead-in, a fast middle, and a 10 mm slow tail, at its own pressure advance set just before it.
+  Too little leaves a groove up the wall just after the speed-up and a ridge just after the slow-down, too much the
+  other way round; the value is where the grooves turn into ridges. Two rows, the same values rising and falling, a
+  square corner beside each wall; the values 0, then from the tool's lowest value
+  (`hardware.tool.<key>.calibrate.pressure_advance.min`, 0.01 s unless set) to the plate's top, each a fixed ratio below
+  the next, so one plate brackets a short filament path and a long tube; or `--values`, or evenly inside `--bracket` for
+  a finer plate. Every value is held to its label's resolution, 0.1 ms. The lead-in and the middle (at least 10 and 30
+  mm) grow together until, by plymeld's pressure model, the pressure settles within them at the plate's highest value,
+  so the slow-down mark reads opposite to the speed-up mark on every wall; their lengths depend on the plate's speeds
+  and acceleration (at 100 and 170 mm/s and 10,000 mm/s2: 10 and 30 mm up to 0.1 s, 22 and 64 mm at 0.5 s, 43 and 127
+  mm at 1 s). The first plate's top is the lowest of the tool's ceiling (`.max`: its machine model's toolhead's where
+  that gives one, else 1 s, the top of the typical range in Klipper's guide), the highest value the extruder's push
+  allows, and the highest value whose walls fit the bed; the plate and its page say which, and what the ceiling would
+  need. Given values whose walls do not fit, or that would push the extruder past its limit, are refused.
+  Every line the plate lays, its base, its labels, and its walls' slow and fast stretches, runs at no more than 75 % of
+  the filament's measured maximum flow (`hardware.tool.<key>.calibrate.pressure_advance.share`), the labels at a visible
+  wall's speed. Where the extruder's highest filament speed is known (`hardware.tool.<key>.extrude.speed.max`, or the
+  machine model's toolhead's), every move at a wall's value, its step and its corner from rest, keeps the extruder within
+  the same share of it, by the push the firmware's pressure-advance smoothing gives (Klipper's triangular weighting over
+  `hardware.model.<key>.pressure_advance.smooth_time`, 0.04 s unless set); the plate's check reads each move's push back
+  from the g-code. The first layer is laid at the first-layer line width, and the plate's conditions say so.
+  The base is a strip per wall with a gap between neighbors, joined by break-off tabs, so the plate lifts in one piece
+  and each wall snaps out on its own strip, which carries its row's number. A hole in the base marks each speed change, an arrow the way each wall
+  prints, each value is written in front of its wall in milliseconds; the page draws the three readings and how to read
+  a wall held against a light and in a raking light, a fingernail as a cross-check, and gives no levelling step.
+- `--confirm VALUE --confirm-step S`: the value and its two neighbors, each at three flow steps; a machine that sets its
+  own gets `--confirm machine`, its own value with no command written.
+- `plymeld calibrate pressure-advance readings` and `values`: the sheet to fill in (groove, flat, or ridge at each mark;
+  bulge, sharp, or round at a corner), and the value from it: the middle of the bracket between the highest groove and
+  the lowest ridge, written as the filament's `pressure_advance` (the tool's with `--into tool`) with the plate, its
+  conditions, and the bracket in the note above it. Refused, saying why, when nothing flips, the two rows disagree by
+  more than one wall's place on the plate, the readings are out of order, or a wall reads the same at both marks. The
+  corners are a reading of their own: where they flip from bulge to round, reported beside the walls' bracket with
+  whether the two agree; the value is the walls'. It names the next plates as commands that run as printed: a fine plate inside the bracket, or
+  the confirm plate with exactly the bracket's ends as the neighbors (`--confirm-step DOWN,UP` where the two steps
+  differ by the labels' 0.1 ms); it names the fine plate's steps as the plate will print them. Where two or more walls
+  in a row read flat at both marks (a flat span), any value in the span prints the same at the plate's flow step: the
+  value is the geometric middle of the rows' overlapping spans (the plate spaces its values by a fixed ratio), the span
+  is stated and written in the note, rows whose spans do not overlap are refused, and no finer or confirm plate is
+  named, since neither would show more; the page says how to read a wall flat and what a flat span means.
+- A shorter retraction for short travels, off until set. Where small pieces of wall lie a few millimeters apart, each
+  travel between them retracted, lifted, and wiped as fully as a travel across the plate, though each piece lays only a
+  little plastic. `hardware.filament.<key>.retract.short.travel.max` names the longest such travel (along its route);
+  each one pulls back and pushes back `retract.short.length` instead of `retract.length`, and lifts and wipes by
+  `retract.short.z_hop` and `retract.short.wipe.enabled` where they are set (the filament's own lift and wipe where they
+  are not). A short length above `retract.length` is refused. The bundled filaments set none of them: no measurement
+  gives their values yet. The pre-print check, the string and restart measures, and the time the retraction decision
+  weighs read the shorter retraction.
+- Support in another filament than the material it holds up, set by the job for the plate or an object:
+  `plan.support.filament.petg = "pla"` lays the support under PETG in PLA, and `plan.support.interface.filament.pla =
+  "pva"` lays the interface under PLA in PVA. The keys are the filaments' keys in your config (`hardware.filament.<key>`),
+  not a model's filament numbers. A pair changes only the support it names: support under a filament with no pair, and
+  the support body under one with only an interface pair, prints where it prints without the setting; an interface with
+  no pair of its own follows its support's. Each support filament is laid with its own temperatures, flow, speeds,
+  retraction, and cooling, with tool changes, the purge tower, and preheat as for any filament. A column of support under
+  parts of several filaments takes the filament of the one it holds up most. A support filament must be loaded on a tool;
+  `slice` and `plan` say which filament lays each object's support, and the pre-print check refuses support laid in
+  another. With none set, support prints as before.
+
+### Changed
+
+- A calibration plate's refusal (a plate that does not fit, a value the config does not give, readings that give no
+  value) prints as plymeld's other refusals do, its cause on one line (any details on lines of their own below it),
+  without the command line's usage; a mistake in the command line's own form still shows it.
+- A command reading the config folder's files (no `-cf`) says so once, where a calibration plate said it twice.
+- A print's or a plate's prediction prints over several lines, one fact each: the time and filament, then the motion
+  limits from each place they come from (the config, or the machine model with its evidence), then the tool changes,
+  where it ran as one long line; the melt and flow plates print it so too, where they gave the time alone.
+- Every calibration plate's output, and every `readings` and `values` report, keeps each line within 200 characters,
+  a path counted as its file name, whatever the length of the config's own names: a longer line breaks where its facts
+  part (between sentences, then clauses, then items; inside a parenthesis only where no break outside it is short
+  enough), its later lines indented. The flow plate's patches and the melt plate's rows take a line per fact; a next
+  plate `values` names is its command alone, on a line below what it makes.
+- The note a calibration's `values` writes above a value in the config, the notes in the files the motion, ironing,
+  and seam plates' `values` write, and those atop every readings sheet are wrapped between words at 120 columns, each line starting `# `, as the config
+  files' own comments are, where each of their parts was one long line.
+- No calibration plate tells you to level the bed: each says, in its output and on its page, what its file does where it
+  runs the machine's levelling or was made with `--no-level`, and otherwise names levelling as the print starts as an
+  option where the printer's connection can (`plymeld printer send --print --level`), as the pressure-advance plate does.
+  The melt and flow plates say it too, where they said nothing.
+- Every calibration plate's page has you set the printer's speed and flow to 100 % before printing, as the
+  pressure-advance page did: the plate's speeds and the plastic it lays are the readings' conditions.
+- A note in a values file or a readings sheet that ran over several lines is joined before it is wrapped, so it reads
+  as one paragraph, its items each still their own.
+- The stroke font's "1", in every plate's raised labels, has a base and a flat flag at its top, where a slanted flag
+  made it read as an arrow; its decimal point is a short upright bar two lines long, where a dot was a single short line.
+- Internal solid infill is laid monotonically, as top and bottom surfaces are: on each layer all its lines one way
+  across the part, each laid beside the one before it. Where holes, or parts of another filament inside the object,
+  break its area into pieces, the pieces are laid in that sweep's order; before, they were laid nearest first, in runs
+  in opposite directions. A broken layer costs some travel: a few percent more travel and retractions on such prints,
+  and a fraction of a minute.
+- A top or bottom surface whose lines fork round a hole no longer lays the fork's second side after the line beside it
+  ahead: each piece of a surface is laid only once the lines just behind it are, also where neighboring pieces were
+  filled apart, and the sweep runs the way that keeps every piece in that order.
+
+### Fixed
+
+- A channel about two lines wide inside a stroke's walls (a letter's stroke wide enough for its walls, the channel
+  between its innermost walls) is laid by the line along it where it bulges a little. Where a stretch of it was just two
+  inner lines wide between the walls' bands, it was handed to infill: no sparse line crossed so short a piece, the line
+  along the rest of the channel stopped a line's width short of it, and the walls' beads, which reach a little past
+  their bands, left the bare ground there narrower than two lines, so the pre-print check refused it as a hole inside
+  the walls, a layer here and a layer there up a lettering's strokes. What the walls leave goes to infill now only as
+  pieces somewhere two inner lines wide between the beads beside them, and by the slicing tolerance a side more; a
+  narrower piece is laid as a thin area. Larger infill regions keep their shape.
+- The pre-print check reads a small loop written as arcs (G2 / G3, `hardware.machine.<key>.firmware.arcs` on) where it is laid. It read each
+  arc as chords up to 0.5 mm long, which on a loop under a millimeter round lie a few hundredths of a millimeter inside
+  it, so the middle of a small pin, wide enough for infill, read narrower and was refused as a hole inside the walls. It
+  now reads arcs as chords lying no more than 0.005 mm inside them.
+- A part's acute corner on the object's surface beside another part keeps its outer line. Where the line in the corner
+  was a little shorter than it is wide (once its reach into the walls is set aside), it was left out as a dot beside
+  another part, though laid it is longer than an outer wall is wide and the other part's walls lie well behind the
+  surface there: the outline was left bare along half a millimeter, which the pre-print check refused. Such a dot is now
+  left out only where it is laid shorter than the outer wall's width.
+- A pocket where a loop cut back at a pinch turns sharply beside another loop (where a letter's bar meets its stem, next
+  to a notch another part cuts into the bar) gets a line. A loop's band was read with mitred corners, which claim ground
+  past a sharp turn that no bead lays, so the pocket between three beads was given no line, and the pre-print check
+  refused it as a hole inside the walls (a quarter of a millimeter wide). The thin areas are now read from the loops'
+  bands as their beads lay them, where that leaves a pocket as wide as the narrowest place a line is laid in.
+- A narrow island's line between its walls is laid toward the outer wall's start where that saves a retraction. Where
+  pockets cut a thin face into narrow islands (each laid as a loop with a line along its middle), the line, laid before
+  the loop, was laid away from the loop's start whenever the head came from that side, and the travel back along the
+  island to the start retracted: a restart, and its blob, on the outer wall's start, on such an island every layer or
+  two. Of the two ways to lay the walls before an outer wall, the one whose step onto its start needs no retraction is
+  now taken where only one of them does; otherwise the shorter, as before.
+
 ## [0.20261128.0] - 2026-11-28
 
 ### Fixed

@@ -31,13 +31,18 @@ abstract class ConfigCommand(name: String) : CliktCommand(name = name) {
      * The config files: `-cf` as given, else every `.toml` file in plymeld's config folder (said, with the folder). An empty
      * folder in a terminal starts the first-use setup ([InitFlow]) first; elsewhere it says to run `plymeld init`.
      */
-    protected fun files(): List<String> = configFiles.ifEmpty {
+    protected fun files(): List<String> = configFiles.ifEmpty { defaultFiles ?: folderFiles().also { defaultFiles = it } }
+
+    /** The config folder's files, once found and said: a command that reads its config more than once says it once. */
+    private var defaultFiles: List<String>? = null
+
+    private fun folderFiles(): List<String> {
         val dir = plymeld.config.UserDirs.current().config
         if (ConfigFiles.defaultFiles().isEmpty()) {
             val flow = InitFlow(terminal, ::echo)
             if (flow.canAsk) { echo("config: no -cf, and no .toml file in the config folder $dir: setting up first"); flow.run(dir) }
         }
-        ConfigFiles.defaultFiles().map { it.toString() }.also { fs ->
+        return ConfigFiles.defaultFiles().map { it.toString() }.also { fs ->
             echo(if (fs.isEmpty()) "config: no -cf, and no .toml file in the config folder $dir: plymeld's bundled values only (plymeld init sets up your printer and filaments)"
                  else "config: no -cf: the ${fs.size} .toml file(s) in the config folder $dir")
         }
@@ -64,14 +69,22 @@ abstract class ModelConfigCommand(name: String) : ConfigCommand(name) {
         help = "also print how each object's techniques were chosen: the proposals and their fate, the candidates and their measures, the handoffs, the scoring, and the decision").flag()
     protected val explainJson by option("--explain-json", metavar = "FILE", help = "write the same as --explain as JSON to FILE").path()
 
-    /** `--explain` (text) and `--explain-json` (the same as JSON) for [plan]. */
-    protected fun explainOut(plan: plymeld.core.decide.Plan) {
-        if (explain) plan.explains.forEach { echo(it.text().trimEnd()) }
+    /**
+     * `--explain` (text) and `--explain-json` (the same as JSON) for [plan]; with [pr], which filament lays each object's
+     * support where the config names one (a setting applied as given, not weighed).
+     */
+    protected fun explainOut(plan: plymeld.core.decide.Plan, pr: Product? = null) {
+        val support = pr?.supportFilamentLines().orEmpty()
+        if (explain) {
+            plan.explains.forEach { echo(it.text().trimEnd()) }
+            if (support.isNotEmpty()) echo("support filaments (as the config names them; not weighed):\n" + support.joinToString("\n") { (step, why) -> "  $step: $why" })
+        }
         explainJson?.let { out ->
             out.toAbsolutePath().parent?.let { java.nio.file.Files.createDirectories(it) }
             java.nio.file.Files.writeString(out, plymeld.core.decide.TechniqueExplain.json(linkedMapOf(
                 "about" to "how each object's techniques were chosen",
-                "objects" to plan.explains.map { it.tree() })) + "\n")
+                "objects" to plan.explains.map { it.tree() }) +
+                (if (support.isEmpty()) emptyMap() else mapOf("support_filaments" to support.map { (step, why) -> linkedMapOf("step" to step, "why" to why) }))) + "\n")
             echo("explain written to $out")
         }
     }
@@ -107,7 +120,7 @@ class SliceCommand : ModelConfigCommand("slice") {
         // slicers are let go once the file is written, not held through the check
         val session = SliceSession(keepSlicers = false)
         val w = session.write(from?.let(::fromGcode) ?: product(), output, ::echo)
-        explainOut(w.plan)
+        explainOut(w.plan, w.pr)
         session.check(w, ::echo).refusal?.let { error(it) }
     }
 
@@ -209,7 +222,8 @@ class PlanCommand : ModelConfigCommand("plan") {
         val plan = pr.decide()
         echo(plan.describe().trimEnd())
         pr.firstLayerLines().forEach { (step, why) -> echo("[$step] $why") }
-        explainOut(plan)
+        pr.supportFilamentLines().forEach { (step, why) -> echo("[$step] $why") }
+        explainOut(plan, pr)
         output?.let { out ->
             out.parent?.let { java.nio.file.Files.createDirectories(it) }
             java.nio.file.Files.writeString(out, pr.planFile(plan))

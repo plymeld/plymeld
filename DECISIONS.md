@@ -1124,6 +1124,8 @@ Amended by 63: the rule reads each line as it was joined with the stubs at junct
 (`CenterLine.withStubs`), the lines its bounds were set on. A known limitation, kept for that calibration; it may be
 revisited.
 
+Amended by 77: the dot is left out only where its line as laid is shorter than the outer wall's width.
+
 ## 37. A gap opening onto the area handed to infill is not a slit (2026-11-15)
 
 **Context.** Decision 34 widens two lines that leave a slit between them too narrow for a line. In ThinRidgeTest's ridge
@@ -2562,3 +2564,505 @@ drops it: it guards one way of losing the folder, not a read-only install that l
 **Consequences.** A command line's folder gains a `lib/` at its first run where it had none. A read-only install
 without one keeps an empty `java-home/lib/` in plymeld's cache folder, made again if the cache is cleared. The smoke
 run's Linux check runs two more `render` cases.
+
+## 73. Pressure advance is set with the machine model's own command; a machine may keep it as its own (2026-11-20)
+
+**Context.** The writer wrote Klipper's `SET_PRESSURE_ADVANCE ADVANCE=` itself, whatever the machine. Other firmware
+sets it with other commands and units (Marlin `M900 K`, RepRapFirmware `M572 D S`), and a calibration plate that
+measures pressure advance must set it mid-print, before each element. Some machines measure or keep their own value,
+and a value in the g-code would replace it.
+
+**Decision.** The printer model describes how pressure advance is set mid-print, as it describes the commands it
+accepts: `hardware.model.<key>.pressure_advance.command`, a template with `{pressure_advance}` standing for the value,
+and `.unit`, the unit the command takes it in (`s` or `ms`; unset = `s`), with their evidence beside them. The bundled
+models carry Klipper's command in seconds (Klipper's G-Codes and Config Reference). The writer renders that template
+when a tool starts with a value set, and wherever a program sets one (`SetPressureAdvance`, a calibration plate's
+step); a value set for a model with no command is refused, naming the setting. `hardware.machine.<key>.firmware.own_pressure_advance = true`
+says the machine sets its own: plymeld then writes none, whatever the machine, a tool, or a filament sets. The g-code
+check reads every such command back through the same template and holds it to the config's value for the tool in hand
+(none where the config sets none or the machine sets its own), except on a plate that sets its own values on purpose.
+
+**Rejected.** A command per firmware flavor in the writer: the command is the machine's fact, with evidence, and a
+user's own model may need another. The command on the machine rather than its model: every other g-code fact about
+what a printer accepts is the model's, and a machine's config may override a bundled model's values as it may any.
+Dropping a value silently where no command is known: the print would differ from what the config says. A machine's own
+value as a third source under the filament's, tool's, and machine's: plymeld cannot read it, so it can only be left
+alone.
+
+**Consequences.** A machine of a bundled model writes the same files as before. A model of the user's own needs
+`pressure_advance.command` before a pressure advance can be set for it. Whether a machine's own value survives a
+command in the file is not known per machine: `own_pressure_advance` is the user's statement, and the pressure-advance
+plate offers such a machine only a check of its value (decision 74).
+
+## 74. Pressure advance is read as the sign of a defect on straight walls whose speed steps, each value twice (2026-11-20)
+
+**Context.** The usual tests read pressure advance as the best-looking of near-identical neighbors, on corners that
+also carry ringing and corner-speed limits, with the value changing by height (cooling and first-layer squish change
+with it), one sample per value, and one speed, acceleration, and flow.
+
+**Decision.** The value is read as the sign of a defect that reverses through it: a straight single-line wall printed
+the same way on every layer, slow, fast, slow, at its own value set just before it. Set short of the true value, the
+line just after the speed-up is thin (a groove stacked up the wall) and just after the slow-down fat (a ridge); set
+long, the other way round; the answer is where the grooves turn into ridges, bracketed from both sides. Values stand
+side by side on one base, never by height, the first layer and the base unread. Every value is printed twice, the back
+row in the opposite order, and rows that disagree by more than a step (one wall's place on the plate, whatever its size)
+refuse the result; a corner beside each wall is read on its own and reported beside them (decision 75); a wall whose two marks read alike,
+readings out of order, and no flip are refused. A first plate's values are 0 and, each a fixed ratio below the next,
+from its top (below: at most the tool's ceiling, `hardware.tool.<key>.calibrate.pressure_advance.max`, defaulting to
+the top of the typical range in Klipper's guide) down to the tool's lowest (`.min`, a hundredth of the default ceiling unless set), the ratio set by
+the two and the plate's count of values: one plate brackets both a short filament path's value (a few hundredths of a
+second) and a long tube's. A fine plate runs evenly inside the bracket; a confirm plate prints the value and its
+neighbors at three flow steps and reports whether it holds, depends on the flow (the medium step's written, the range
+noted; a value that follows the flow is a later decision on this evidence), or gives none. The next plates `values`
+names are commands that run as printed: the fine plate inside the bracket, and the confirm plate with the bracket's
+ends (the highest groove and the lowest ridge) as the neighbors exactly, never below 0: the value is held to the labels'
+0.1 ms, so the steps down and up may differ by that much (`--confirm-step DOWN,UP`), and `values` names the fine
+plate's steps as they come out.
+A row whose walls read flat at both marks on two or more walls (a flat span) says that any value in the span prints the
+same at this plate's speeds and flow step: each row's span is read on its own (a row with one flat wall reads that
+value, one with none its bracket), the rows' ranges must overlap (else refused, as rows that disagree are), and the value
+is the geometric middle of the overlap, sqrt(first x last) at the labels' 0.1 ms, since the plate spaces its values by a
+fixed ratio (a span from 0 takes its lowest value above 0 for the middle); the span is stated and written in the value's
+note, and the corners are reported against it. No finer plate follows a span: inside values that already read flat, the
+same flow step shows nothing more. Nor does the confirm plate: its three flow steps are a third, two thirds, and the
+whole of the find plate's step, so a span that reads flat at the find plate's step reads flat at all of them; only a
+larger flow step than the find plate's would separate the span's values, which takes a faster middle on the find plate
+(`--speeds`), within the filament's flow.
+The speeds are the config's (a visible wall's, the machine's print speed, each held to the plate's share of the
+filament's maximum flow, decision 75), the acceleration the machine's. A pressure model in plymeld's test tooling (a first-order lag of the true value, the set
+value run ahead as Klipper runs it) proves the flip falls exactly at the true value. The slow-down mark reads opposite
+to the speed-up mark only where the pressure settles within the wall's lead-in and middle, so these grow together (from
+10 and 30 mm) until, by the same model at the plate's speeds, it settles at the plate's highest value. A first plate's
+top is the lowest of the tool's ceiling, the highest value the extruder's push allows (decision 75), and the highest
+value whose walls fit the bed at the plate's speeds, found with the same model and layout; the plate and its page say which and the length the ceiling would need, and a plate
+that does not fit even from the tool's lowest value is refused with that reason and the highest whole fast speed below
+the plate's at which it would fit (by the same model and layout, tried one mm/s at a time: how long the walls must be is
+not monotonic in the fast speed), or that none does. Given values whose walls do not fit
+are refused. Every value is held to its label's resolution (0.1 ms), so a wall's value and its label agree. The
+shortest stretches, the tail, the wall's height, the pitch, the values per row, the arrow's head, and the stretch a
+reading looks at are plymeld's choices.
+
+**Rejected.** A tower with the value rising by height: cooling, layer time, and wall stiffness change with it. A row of
+corners or chevrons read for the best one: a judgment between near-identical neighbors, and corners carry other
+defects. One sample per value: a blob or a draft reads as a result. Calipers: the reading needs none. Averaging rows
+that disagree: a trend across the bed would pass as the value.
+
+**Rejected (the values).** Values evenly from 0 to the ceiling on a first plate: at a 1 s ceiling a short filament
+path's whole range falls inside the first step, so a fine plate was always needed. A confirm step of the plate's own
+spacing: from a bracket at the bottom of the plate its lower neighbor fell below 0. The arithmetic middle of a flat
+span: on values a fixed ratio apart it sits toward the span's high end, past most of the walls that read flat. A fine
+plate inside a flat span: at the same flow step its walls read flat too.
+
+**Rejected (the stretches).** Fixed stretches with the plate stating the true value they settle up to: a tool with a
+long filament path would read alike at both marks on every wall and be refused.
+
+**Rejected (the top).** Refusing a first plate whose ceiling's walls do not fit: with the default ceiling a user with no
+setting of their own could not start on most beds.
+
+**Consequences.** A higher value makes longer walls: at 100 and 170 mm/s and 10,000 mm/s2 (the repository's sample
+config) a lead-in and middle of 10 and 30 mm up to 0.1 s, 22 and 64 mm at 0.5 s, 43 and 127 mm at 1 s; two rows of the
+last do not fit a 250 mm bed, so there, with the generic 1 s ceiling, the first plate reaches about 0.4 s. A lower fast
+speed seldom shortens them: by the model the lead-in's settling at the slow speed sets their length as often as the
+middle's, and a step barely above the slow speed settles more slowly still. A filament path whose value lies above the
+top reads grooves on every wall, and the refusal names what reaching higher takes: a longer bed axis where the bed set
+the top, a higher ceiling where the ceiling did; where the extruder's push set it, the extruder cannot reach it on this
+plate.
+
+## 75. A pressure-advance plate keeps within its extruder's limits, and each wall is read on its own strip (2026-11-27)
+
+**Context.** At a high value the pressure-advance push at a speed change can ask more of the extruder than it
+delivers: its gear slips and the plastic squirts and strings, and the wall no longer shows pressure advance. A line laid
+close to the filament's maximum flow may lay less than asked, leaving gaps in a fill whose lines are exactly a spacing
+apart. Labels laid at the walls' fast speed read poorly, and walls standing a hand's width apart on one base are too
+close to look along or feel.
+
+**Decision.** The pressure-advance push is modelled as Klipper documents its smoothing: a weighted average of the
+pressure-advance position over a window of pressure_advance_smooth_time centred on each moment, the weight falling
+linearly to nothing at the window's ends (Klipper, Kinematics, "smoothed pressure advance"). A speed change of dv made
+in ta = dv / a, shorter than the window T, then pushes the filament at most K x dv x (2 / T - ta / T²), on top of the
+line's own, both times the line's plastic per mm over the filament's cross-section; a change longer than the window
+pushes at K x a. The model's smoothing is `hardware.model.<key>.pressure_advance.smooth_time`, Klipper's documented
+default of 0.04 s unless set. Every move a plate makes at a wall's value is held to a limit: the corner from rest to the
+fast speed, the step from the slow speed to it, the lead-in from rest. A test holds the model to the measured bound in
+the bundled Creator 5's evidence: a corner the extruder laid quietly below it, a step it squirted at above it.
+The extruder's highest filament speed is a tool's setting (`hardware.tool.<key>.extrude.speed.max`), unset by default:
+not known, the plate applies no push limit and says so. A machine model's toolhead may give one (the bundled Creator
+5's, 50.7 mm/s, the highest push seen laid quietly on one machine with PLA, the limit lying between it and the lowest seen to squirt: a bound for that machine, not a default for others). One
+margin serves both of the plate's limits (`hardware.tool.<key>.calibrate.pressure_advance.share`, 75 %): every line the
+plate lays, its base, its labels, and its walls' slow and fast stretches, runs at no more than that share of the
+filament's measured maximum flow, stricter than the general melt buffer (decision 3), and every move at a wall's value
+keeps the extruder within that share of its highest filament speed. The speeds are those the flow share gives; the
+first plate's top is capped where the push limit requires it, at the lowest of that, the bed's fit, and the ceiling,
+and the plate says which set it. The plate's check reads each move's push back from the g-code (its speed, the speed
+before it, its acceleration, its filament per mm, the value set) and refuses one over the limit.
+A machine model's toolhead may give the plate's ceiling (`toolhead.<key>.calibrate.pressure_advance.max`): 0.2 s on the
+bundled Creator 5's and Q2's, where the extruder drives the filament at the nozzle and values above about 0.2 s belong
+to a long filament path; a tool's own ceiling wins, and a tool that states nothing keeps the generic 1 s.
+Each wall stands on its own strip of the base, a gap between neighbors (across a row and between the rows) bridged by
+break-off tabs on the base's layers but its last, so the plate lifts in one piece and each wall snaps out to be held up
+alone: against a light, where a thinner stretch shows brighter and a thicker one darker (a filament that lets light
+through a single wall; a dark or opaque one is read in a raking light), and in a raking light from one side, where each
+slope facing the light shows bright and each facing away dark, so a groove shows a dark edge then a bright one and a
+ridge a bright edge then a dark one, read from the light's side; the page draws both, and a fingernail is a cross-check.
+Each strip carries its row's number (1 the front row, 2 the back), raised upright beside its wall's lead-in, since every
+value is printed in both rows and `values` compares the rows: a strip snapped out still says where it came from.
+Neither the page nor the command tells the reader to level the bed: the reading does not depend on a levelled bed beyond
+what the reader already prints with; where the printer can level as a print starts, the page names that as an option.
+Every calibration plate says the same of levelling, in its output and on its page, through one helper
+(`Levelling`): no instruction to level; what the file does where it runs the machine's levelling or was made with
+`--no-level`; else the option to level as the print starts where the printer's connection can. Every plate's page
+asks for the printer's speed and flow at 100 % before printing, in one shared sentence: the plate's speeds and its
+plastic are the readings' conditions.
+The command's output states one thing a line, each within 200 characters with a path counted as its file name (a
+line that is nothing but a command to copy and run excepted), whatever the length of the user's own keys; every
+calibration plate's output and every `readings` and `values` report is held to the same width, a longer line broken
+where its facts part (between sentences, then clauses, then items) with its later lines indented; a next plate's command
+is a line of its own below what it makes. It cites each limit's setting once,
+its page once, and a value given on the command line as set there, without the whole option again. The note every
+calibration's `values` writes above a value in the config is wrapped between words at 120 columns, each line starting
+`# `, as the config files' own comments are; a prediction prints as a line for the time and filament, a line for each
+place its motion limits come from, and a line for the tool changes. The
+corner beside each wall is a reading of its own (a bulge too little, a rounded corner too much): `values` reports where
+the corners flip beside the walls' bracket and whether the two agree, and the value stays the walls', since a wall's
+marks are read along a straight line at two speed changes and a corner at one turn the firmware takes at its own
+corner speed; a disagreement is reported, not averaged in. The labels and arrows are laid at a visible wall's speed, the
+base above its first layer at a hidden line's, each held to the flow share; the first layer at the first-layer line
+width the slice and the other plates use. The strips' gap, the tabs' width and reach, the row number's place, and the
+corner's shorter arm (so it ends inside its strip) are plymeld's choices.
+
+**Rejected (the model).** Spreading the push evenly over the window: it is not the weighting Klipper documents, and
+against the measured bound it orders a quietly laid corner above a step the extruder squirted at. The push over the
+acceleration time alone: it ignores the smoothing, and at a high acceleration it is several times the smoothed push.
+
+**Rejected (the limit).** A default limit for every extruder from the one measured machine: a bound for that machine
+and filament only. Lowering the acceleration to keep the push within the limit: with 0.04 s of smoothing and a 13 ms
+speed change, shorter than the window, the push is already spread over the window, so the acceleration barely changes it. Choosing the speeds
+for a readable step: no criterion of readability is known; the plate keeps the speeds the flow share gives and caps its
+top value.
+
+**Rejected (the reading).** One base read in place: the walls stand too close to look along or feel. Averaging the
+corners' bracket into the walls': a corner carries the firmware's corner speed as well as pressure advance.
+
+**Consequences.** A walls' fast speed near the filament's maximum flow comes down to the flow share, the flow step
+with it. On a machine whose extruder's limit is known the push limit usually sets the first plate's top, below a
+direct-drive toolhead's 0.2 s ceiling. A machine whose extruder's limit is not known gets no push limit; its page says
+so, and a plate whose high values squirt is the measurement to set one.
+
+## 76. What the walls hand to infill is two inner lines wide between the beads beside it; the check reads an arc to within 5 µm (2026-11-28)
+
+Amends 26's split of what the loops leave by width; decision 30's hole rule is unchanged.
+
+**Context.** Decision 26 split what the loops leave by an opening at one inner line's width: a piece at least two inner
+lines wide between the loops' bands went to infill, the rest to center lines. Inside a stroke wide enough for its walls
+with a channel about two lines wide between its innermost loops (a letter's stroke), a stretch of the channel that bulges
+a little is such a piece where it is just over two lines wide: too short for a sparse line to cross it or a narrow
+sparse piece's loop to fit in it, while the center line along the rest of the channel stops a line's width short of it
+(the corner slivers beside an infill region are left to its anchors). The beads reach past their bands by half a line
+less half a spacing, h (1 - π/4) / 2 a side, so the bare ground between them was narrower than two inner lines, the
+widest the hole rule takes for the infill's own: the pre-print check refused it as a hole inside the walls, rightly, the
+walls having handed the infill an area narrower than decision 30 says they hand it. As a stroke's sides lean, the
+stretch comes and goes from layer to layer.
+
+The check also read a small loop written as arcs (G2 / G3) narrower than laid: each arc as chords up to 0.5 mm long,
+which on a loop 0.69 mm round lie up to 0.046 mm inside it. A pin's middle the walls hand to infill, more than two lines
+wide between the beads, read as a hole narrower than two lines.
+
+**Decision.**
+- A piece of what the loops leave (their opening at one inner line's width, as before) is the infill region's only where
+  a disc as wide as two inner lines, the beads' reach past the bands, and the slicing tolerance a side (the outline is
+  known no closer) fits somewhere in it: the ground the infill's gaps may leave is then two inner lines wide between the
+  beads beside it. The disc is read round (a mitred shrink keeps ground past a turn of the outline that no disc reaches:
+  a channel's short bulge read wide). A piece nowhere that wide is a thin area, laid by the line along it.
+- A piece wide enough somewhere stays whole, its corners and its narrow stretches with it: where it is left bare, the
+  bare ground round it is as wide as its widest place, which the hole rule takes for the infill's. Where every piece is
+  kept, the region is the same object as before.
+- Walls.arachne `infillPastFlanks = false` hands over by the bands as before (a test's control).
+- The pre-print check reads an arc move as chords no longer than 0.5 mm and lying no further than 0.005 mm inside it
+  (ModelCheck.ARC_SAG_MM, a fifth of the hole rule's cell).
+
+**Rejected.** The infill region as the opening at the wider disc, whole: a mitred opening cuts an acute corner by its
+size, so it reshaped the corners of ordinary infill regions, and the shells above and below them followed, solid infill
+running into a wall's corner and laid twice there. A larger piece's narrow stretches cut off it as well: the parts of
+the piece narrower than half a line round each cut stayed the infill's, slivers no line crossed, refused as holes. A
+cell of slack in the hole rule's limit, or the limit narrowed by the beads' reach: the stretch would pass and stay bare,
+in a channel a line lays elsewhere along it. A finer chord length for every arc: a loop a few millimeters round needs no
+more chords than 0.5 mm gives; the sag sets the count where the radius is small.
+
+**Consequences.** The catalog's new model, letter strokes (Models.letterStrokes: four strokes, three leaning at 80, 70
+and 60 deg and one leaning and turning 50 deg, each with a short bulge in its channel, a little wider layer by layer):
+with the rule as before the pre-print check refused 9 layers, holes 0.86 to 0.87 mm wide at the bulges; now none, and
+nothing laid twice. LetterChannelTest: round every piece handed to infill on every layer of the strokes the widest bare
+ground is at least two inner lines (0.908 mm the narrowest), against 0.864 mm handed over by the bands (the control).
+ArcCheckTest: a pin's middle 0.93 mm across closed in by three loops of two G3 half circles each passes; written as the
+0.5 mm chords the check read (control), refused as a hole 0.83 mm wide; a quarter circle of 1 mm radius is read as 8
+chords, not 4. The regression cases: the 3DBenchy's first layer only (both its cases), where a pocket between walls at
+the lettering on its stern, laid with 1.6 mm of bottom surface across its middle and bare corners round it, is laid by a
+thin area's line of 2.0 mm joined to the line beside it. The catalog: where pieces too narrow for infill by the new
+measure lie round the inlay's opening, its sparse infill falls from 97 paths to 44 (2015 to 1479 mm), its internal solid
+infill from 12 to 5 and its internal bridges from 3 to 1, and its inner walls gain 306 mm in 47 more paths: 62 fewer
+retractions, 15 s less (base row; the support row alike); the teeth under a second part lose a bottom surface line of 22
+mm for 11 mm of inner wall; the ridges lay a few millimeters of internal solid infill as inner wall (the flat and wobbly
+ridges beside a second part 7 to 9 mm); the plate behind a leaning face lays 19 mm of sparse infill as 10 mm of inner
+wall, its uncovered area 20.78 to 20.58 mm² and its doubled area by the walls' reading 0.294 to 0.324 mm², with 10 more
+visible restarts. The pre-print check's problems and laid-twice measure move on no model. Two other holes the check
+refused, from other rules, are decision 77's.
+
+## 77. A dot beside another part is left out only where it is laid shorter than an outer wall; the thin areas take the pockets past the loops' sharp turns as their beads leave them (2026-11-30)
+
+Amends 26 (and 36's reading of it) on a dot beside another part, and 26's leftover of the loops.
+
+**Context.** Two holes the pre-print check refused, neither from decision 76's rule.
+
+A part's acute corner on the object's surface, its other side against another part (a logo stroke's end against a
+pin), holds a short outer line along the corner. Decision 26 leaves out a speck shorter than its own width beside
+another part: a dot of one filament there, stopped and restarted on the visible face every layer, stacks into a column
+of blobs, and the part behind walls the outline within a line. The rule reads the speck's own length, without what its
+ends reach into the walls (CenterLine.reachUm). In such a corner that length falls a few microns either side of the
+line's width from layer to layer, while the line as laid is half again as long: left out, it left the outline bare
+along half a millimeter, the other part's walls lying a line and more behind the surface there.
+
+A loop cut back a spacing apart at a pinch (decision 58) turns sharply at its cut end. Where a letter's bar meets its
+stem beside a notch another part cuts into the bar, the third loop's stem piece turns so, facing the bar's piece and
+the second loop turning round the notch. A loop's band (what it covers, for what the loops leave) is its offset with
+mitred corners; past a sharp turn the mitre claims ground the round bead never lays. The pocket the three beads close
+in there, a quarter of a millimeter across, was read as covered and given no line.
+
+**Decision.**
+- A dot is left out only where its line as laid (its ends' reach included) is also shorter than the outer wall's width
+  (`plan.layer.walls.outer.line.width`): what it walls is then no longer than a line, which the pre-print check reads as
+  walled. The rule is `Planner.leftOutAsDot` (`laidAtMostALine = false` reads any length, a test's control).
+- The thin areas are what the loops leave with each inner loop's outward band round at its turns, as its bead is laid,
+  where that leaves ground holding a spot as wide as the narrowest place a line is laid in (`plan.layer.walls.feature.min`
+  and the slicing tolerance a side) that the mitred bands did not leave: a pocket. Elsewhere, and for the infill region,
+  the slits the loops share and the reach of a line's end into the walls, the bands are read as before.
+  `Walls.arachne bandsAsLaid = false` reads the mitred bands throughout (a test's control).
+
+**Rejected.** A dot left out only where the other part lies within a quarter line of its middle (its sliver no thicker
+than half a line): it kept dots laid over their own part's lines elsewhere, laying plastic twice. Every band round at
+its turns, everywhere: the slip past every turn of every loop opened ground at the corners of the lines between loops,
+and the forks those lines run through changed from layer to layer (a web between a hole and the side switched its line
+between two corners, its shift between layers 0.04 to 0.35 mm, its plastic laid twice by the walls' reading 0.09 to
+0.33 mm²). Rounding the band's inner side too: it is the loop's own inside, read as before.
+
+**Consequences.** DotBesidePartTest (a triangle's 34 deg corner on the surface, another part along its long side; the
+corner's line 0.57 mm laid, its own length 0.436 mm against its width 0.444 mm, walling 0.9 mm of the surface): kept,
+and left out by the rule as before (control); a true dot there, laid 0.27 mm, still left out. WallBandsLaidTest (a
+letter T, its bar notched beside the stem): a line laid in the pocket, nothing round it bare wider than 0.042 mm; with
+the mitred bands (control) no line there and 0.212 mm bare, wider than the floor (0.176 mm). The regression cases: the
+3DBenchy (both its cases) on 13 layers, 0.03 to 0.43 mm more inner wall each, lines laid in pockets about 0.2 mm across
+at the junctions of inner walls beside the stern's hole and the cabin's windows; laid twice unchanged (12 spots, 4.229
+mm²). The catalog: the inlay on a leaning face one more inner-wall line of 0.13 mm (both its rows); the pre-print check's
+problems and laid twice move on no model. Planning reads the walls' leftover twice where a layer has more than one loop.
+
+## 78. Every solid fill of lines is laid in one monotonic sweep across its island; a piece goes after every piece holding a line right behind one of its own (2026-11-28)
+
+**Context.** Tops and bottoms were laid as a sweep across their island (`Ordering.sweep`): each line beside the one
+before it, the pieces of an area broken by holes in sweep order. Internal solid was ordered nearest-first, in one group
+with bridges, internal bridges, and sparse infill. Where holes, or another filament's parts inside the object, break a
+layer's internal solid into pieces, nearest-first started in the middle and laid the pieces in two or more runs in
+opposite directions, lines laid down beside a neighbor already laid ahead of them. The sweep itself let two pieces that
+overlap along the sweep go in either order when neither lay wholly behind the other; where a chain of lines runs on into
+one side of a fork round a hole, laying that chain before the fork's other side puts the other side's last line down
+beside the chain's line ahead of it.
+
+**Decision.**
+- Every solid fill laid as lines (a bottom, internal solid, a top) and ironing is a monotonic fill: its lines end a
+  chain where the next line overlaps a line of the chain's scanline other than the chain's own (where the fill merges
+  past a hole, and where a chain run along the edge out of a notch's stub would land on a line beside the scanline's
+  other piece, passing it by), and its pieces are laid by the sweep, all one way across the island. Internal
+  solid is a group of its own, laid before the island's bridges, internal bridges, and sparse infill (still one
+  nearest-first group, from where the internal solid ends); its travels are priced as the other interior fills' are (a
+  travel that stays inside the part costs nothing more, one that would retract costs the retraction's equivalent
+  distance), choosing among the pieces that may go next and between the two senses. Internal solid in one path is laid as
+  planned: it is one sweep either way round.
+- The sweep lays a piece only once every piece holding a line right behind one of its own is laid: two lines on
+  neighboring scanlines (between half and one and a half of the fill's spacing apart across, the spacing the median
+  distance from a line to the nearest line overlapping it on another scanline, measured line by line: pieces hatched
+  apart can lie on grids a few tens of microns off each other) overlapping along the lines. The first piece is one at
+  the start of the sweep, unless every piece there must wait for another; then one that waits for none. Where no piece
+  passes this and the far-edge rule (pieces that each hold a line behind the other), the far-edge rule alone decides,
+  so the sweep never stalls. Of the two senses, the one that relaxes the rule for fewer pieces is laid, and of two
+  alike, the one with less travel.
+- No setting. A top's or bottom's `monotonic` and `rectilinear` were already one pattern, laid as a sweep; internal solid
+  has no pattern setting, and its lines are laid the same way. The settings' descriptions say so.
+- The catalog measures each solid fill type's lines laid against their fill's sweep (`sweep.<type>.reversed_lines`: a
+  line laid after its neighbor ahead, per connected fill, in the sense with fewer), and holds every model to none. Its
+  new model, plates of a second filament inlaid flush in a slab's bottom, breaks the slab's bottom
+  layers' internal solid into pieces round them.
+
+**Rejected.** A pattern setting for internal solid beside the top's and bottom's (monotonic by default, nearest-first as
+the other value): internal solid is hidden, and the other value would buy a little travel by laying lines the wrong way
+against their neighbors under a surface that is seen; a choice with one good answer is not a setting. Breaking every
+chain at a fork as well as at a merge (`Linker`'s `breakAtForks`, used by the calibration plates' bases): it also keeps
+a fork's sides apart, but nearly doubles the runs on a top with holes; ordering the pieces by the lines they touch keeps
+the chains and fixes the order. Sorting the pieces by where each begins along the sweep: violation-free, but it sends
+the nozzle back along the lines after every piece beside a hole.
+
+**Consequences.** Every model of the catalog lays its solid fills monotonically, the speck beside a part's top too (a
+piece below the triangle's tip, beside the end of one long chain, went after the chain when the sweep began at the
+chain's end, the cheaper sense). A broken area costs
+travel and some retractions: on the regression cases travel grows by 2 to 12 % and retractions by 0 to 3 % (2 more of
+25 on the smallest), the predicted times by at most 0.2 min; on the catalog the most is the holes' block (travel
++6.5 %, retractions 138 to 153, time +1.2 %), and the bridges, the stepped top and two of the ridges (travel +8 to
++10 %); the webs between a hole and the side lose
+retractions (74 to 61, 92 to 68, 98 to 80) and 2 to 4 % of their time. Internal solid breaking at merges lays more
+paths (the holes' block 22 to 34) and drops the links that ran on past a merge (6.4 mm there). Tests: MonotonicOrderTest
+(the slab's broken internal solid one sweep per layer; control: the same paths nearest-first lay 69 lines against it),
+OrderingTest (a fork's other side before the chain running on into one side; a piece above one long chain's line laid
+before the chain when the sweep runs down, on the chain's grid and on one 30 microns off it; both fail on the sweep
+without these rules), LinkerTest (a chain out of a notch's stub ends there; it runs on without the rule), CatalogTest (every model's
+solid fills, the measure's controls: lines from the middle out counted, a hole's two sides in either order not).
+
+## 79. The walls laid before an outer wall end where the step onto its start needs no retraction (2026-11-29)
+
+**Context.** Where pockets with sloping walls are cut through a face thinner than its walls (a face about two and a half
+lines thick in front of a part of another filament), each layer of the face is a row of narrow islands laid by their
+beads (decision 28): a loop round each, with a line along its middle where three lines fit. The walls are laid inner
+first (`inner_outer_inner` by default), so the middle line goes before the loop, in one of two orders: from the head,
+or back from the loop's start and run in reverse, the one with less travel taken. The middle line's ends lie at the
+island's two ends, one of them beside the loop's start. Where a layer starts at the island the layer below ended on,
+the head is at that layer's seam: the two orders differ by a few hundredths of a millimeter of travel, and on a face
+leaning back, whose islands lie a little further back on each layer, the order entering the line at its end beside
+the seam is the shorter. The line was then laid away from the seam, and the step back along the island to it, the
+island's length, retracted: a restart and its un-retraction on the outer wall's start, every layer or two on each such
+island. The step that way is the one the wall order keeps free of retractions: the seam step, two outer widths at most,
+marked hidden.
+
+**Decision.** Of the two orders of the walls laid before an outer wall, the one whose step onto the outer wall's start
+needs no retraction is taken where only one of them does: its last wall a loop (started nearest the outer wall's
+start, as before), or an open line ending within `hardware.filament.retract.travel.min` or, above the first layer,
+two outer widths of it. Where both or neither do, the one with less travel, as before (Planner.wallsBeforeOuter).
+
+**Rejected.** Pricing every travel of the two orders as the ordering does, a retracted one at its length and the
+retraction's equivalent distance: the travel into the island is priced from where the planner holds the head, which on
+a layer of several filaments is not where the head is (the purge tower comes between), and the in-island clearance it
+counts on is the retraction decision's to undo; on the face's islands it left more of these steps retracted than the
+rule above. Starting the loop where the middle line ends: the seam's place is the seam rule's (aligned with the seams
+below, at the back, least visible), not the wall order's. Joining the face's islands through the other filament's
+part with no retraction (reasoned, not tried): a string laid across another part is set into it by the next layer,
+which is why travels go round other islands. Leaving out the shortest of the face's islands (reasoned, not tried): they
+lie on the object's surface, which would be left bare.
+
+**Consequences.** On the catalog's new model, a U recessed through a face 1.2 mm thick leaning back at 70 deg, down to
+a slab of a second filament, its walls sloping at 27.5 deg (0.44 mm lines, 0.08 mm layers): no retracted travel runs
+inside the island between the U's uprights; before, 7 did, each from the middle line's far end back to the loop's
+start; retractions in the pocket's window 90 to 81, its paths the same (PocketWallTest; control: the counter counts a
+retracted step inside one island and not one to another; and in OrderingTest, the order chosen by travel alone laying
+the line away from the start). The catalog records, for a model with a window, the first part's paths there, those
+shorter than 3 mm and the retractions made there (`fragments.*`). Elsewhere in the catalog only the travel measures
+and the time move, on the narrow islands' and thin areas' models: fewer retractions and visible restarts (the strip 38
+to 23 and 21 to 11, the lens beside a second part 61 to 55 and 21 to 9, the plate behind a leaning face 159 to 145 and
+36 to 22), more travels unretracted and none more where a string would show, travel up to half a percent longer; no
+check, laid-twice, wall-reading, seam, path or line measure moves. The regression cases: the 3DBenchy's (plain and
+ironed) and the test plate's inner walls are laid in another order, turned end to end or started elsewhere on a loop on
+59, 54 and 33 layers, the same lines (their plastic within the file's rounding); retractions 1207 to 1172, 1376 to 1330
+and 1460 to 1366; the other cases byte for byte the same. Still open: the face's islands each need their own start, a
+retracted travel over the pocket between them; a line in a sliver at a narrow island's mouth is laid as a path of its
+own, entered by a retracted travel from the loop; a line between walls whose ends both lie far from the outer wall's
+start (round a ring, from one pocket's edge to the other's) steps to it with a retraction either way.
+
+## 80. A short travel may retract less: the short hop, off until set (2026-11-30)
+
+**Context.** Every travel longer than `hardware.filament.retract.travel.min` retracts `retract.length`, lifts
+`retract.z_hop`, and wipes (decision 16), however short it is. Where a face is cut into small islands a few
+millimeters apart (decision 79's open item: each island needs its own start, and the travel between them crosses a
+pocket or another filament's part, so it cannot go unretracted), each piece lays a few hundredths of a millimeter of
+filament between a full retraction and a full restore. Nothing plymeld has measured says how much retraction a short
+travel needs: no plate reads the retraction at all yet.
+
+**Decision.**
+- A filament may name a short hop: `retract.short.travel.max`, the longest travel, along its route, that counts as one.
+  A travel the writer retracts for, no longer than that from the end of the path just laid to the next path's start
+  (through the detour's points where it goes round the layer's other islands), pulls back and pushes back
+  `retract.short.length` instead of `retract.length`; it lifts `retract.short.z_hop` and wipes as
+  `retract.short.wipe.enabled` says, each the filament's own value (`retract.z_hop`, `retract.wipe.enabled`) where
+  unset. Plastic in the travel's way is still cleared by `retract.z_hop`.
+- `retract.travel.min` applies first: a travel no longer than it does not retract, short hop or not.
+- Not a short hop: a layer's first travel (the head is already retracted for the layer change), a travel after a lift,
+  a park, or a wait (the same), a tool change's travel, the travel into a path printed exactly as given (a calibration
+  plate's own retraction), and, where `plan.technique.bridge.wave.retract` or `wave.wipe` sets it, the retraction and
+  wipe after a waved bridge's bead (the technique's own come first).
+- `retract.short.length` is above 0 and at most `retract.length`; otherwise the slice is refused, the message naming
+  both. A travel that should not retract at all is one no longer than `retract.travel.min`.
+- Unset, nothing changes. No bundled filament sets any of the four: they are values a retraction plate would measure,
+  and none has.
+- What reads retractions reads the short ones: the pre-print check accepts the short length as one of the config's
+  retraction lengths (and still requires each restore to match its retraction exactly); StringRisk counts a short hop as
+  a retraction and, for visible lines, a restart, and counts the short ones apart; the in-island retraction decision
+  times them at their own length and lift. The time prediction reads the written g-code, so it reads them as written.
+- The planner's ordering still prices every retraction as a full one: the paths are the same with the setting or
+  without it, only how their travels retract changes.
+
+**Rejected.** A route measured straight, as `retract.travel.min` is: a travel round another island takes as long as its
+route, and the head is retracted for that long; the straight distance would treat a long detour as a short hop. A
+short hop with no retraction at all (a short length of 0): that is a travel under `retract.travel.min`, with a lift; one
+rule for one thing. Pricing a short retraction in the planner's ordering: it would change the paths whenever the
+setting is set, and its weight against travel is not known either. Placeholder values in the bundled filaments: nothing
+measured supports any.
+
+**Consequences.** On the catalog's U pocket in a thin face, with a short hop up to 5 mm at 0.3 mm (example values for the
+test, not measured): of the 81 retractions in the pocket's window, 12 are short hops, and the filament pulled back
+there falls from 64.80 to 58.80 mm; most of the rest are the travels round the pocket, longer than 5 mm along their
+route, and the layers' first travels. The pre-print check passes; checked against the config without short hops, the
+same file is refused for its short retractions. Tests: ShortHopTest (on the hole block, travels straight: every
+retracted travel up to the limit pulls back and pushes back the short length, every longer one the full length; the
+short lift and wipe; with every short value the filament's own the moves are as unset, and a shorter length changes
+them; a short length over `retract.length` refused), PocketWallTest, StringRiskTest (a short hop counted, not a layer's
+first travel; control: none without the limit), RetractionDecisionTest (many short hops can cost less time than fewer
+full ones; control: timed as full ones). Unset, the regression cases are byte for byte the same. The catalog records no
+new measure, and its baseline does not move.
+
+## 81. Support is laid in a filament the job names for the filament it holds up; a pair changes only the support it names; a column takes the filament it holds up most (2026-11-30)
+
+**Context.** Support was made once per object and laid by whichever filament was loaded on the layer, or by one slot
+for every object (`plan.support.slot`). A print often wants support in another material than the part: one that bonds
+weakly to the part's (PLA under PETG) parts more cleanly, a soluble one washes out, a cheaper one saves the part's. What suits depends on the material held up, so one slot for the whole object does not say it: an
+object of PETG and PLA parts wants PLA under the PETG and PETG under the PLA.
+
+**Decision.** The job names, for the plate or an object, the filament that lays the support holding up material of
+each filament: `plan.support.filament.<key> = "<key>"`, and `plan.support.interface.filament.<key>` for its interface.
+Both keys are filaments' keys in the config (`hardware.filament.<key>`), not a model's filament numbers. A pair changes
+only the support it names: support of a filament with no pair is laid exactly where it is laid without the setting (the
+slot, else whichever filament is loaded on its layer), also when another filament of the same object has a pair; an
+interface pair alone moves that filament's interface and leaves its support body where it was. An interface without a
+pair of its own follows its support pair, else stays where it was. So a config without the setting slices byte for byte
+as before, and a pair for one filament does not move the support of the others (no tool changes added for them).
+Support is still planned once per object; a column of it (support lines that meet on a layer or between neighboring
+layers: a tree and its branches) takes the pair of the filament it holds up most, by area: each support line's samples a
+line width apart count toward the filament whose area lies over them within the top gap and one layer. A column whose
+filament has no pair is laid where it was. For an object alone, what stays is pinned to the filament that lays it
+without the setting (the slot's, else the first filament of its layer in the order without the pairs), so the pairs'
+filaments joining a layer's order move none of it; on a plate of several objects it is left to the layer's first
+filament, as before, which a pair's filament joining that layer's order may change. A named column's lines, support then
+interface, are laid first in that filament's pass on each layer, ordered among the layer's filaments as any filament is, with that filament's own temperatures,
+flow, speeds, retraction, and cooling (its settings for the object, on its tool), the tool changes, purge tower, and
+preheat as for any filament. A support filament not loaded on a tool is refused (unless support is locked off), naming
+the line, the filament and that it must be loaded; a pair naming a filament the config lacks is refused, naming both
+keys; a pair at a part's scope is refused (the support's filaments are the object's); a pair beside a slot that prints
+support is refused (one decides). `slice` and `plan` say which filament lays each object's support, `--explain` too.
+The pre-print check reads the pairs from the config and refuses a support or interface line laid by a tool that holds
+none of the filaments named for the object's filaments. The setting is applied as given: the search does not weigh it.
+
+**Rejected.** Strictly per held surface (support under each filament's surface in its own pair's filament, one column
+in several materials): a column whose top is in one material and its body in another bonds to neither and can part
+mid-column, and the column's base is where the materials would meet. The object's own filament decides (one pair per
+object): an object of two materials wants different support under each. A "support only" property on filaments or
+tools, and plymeld choosing the support filament: what parts from what is the user's knowledge of their materials and
+not one plymeld holds; the job names it as given, and weighing it in the search is not built. A filament with no pair
+having its support in itself, once some pair applies to the object: a pair for one filament would move the support of
+every other filament of the object into the filament it holds up, adding tool changes and print time no pair asked for.
+
+**Consequences.** An object whose support leaves its own filament is laid filament by filament (as an object of several
+filaments is), with a tool change and a purge for each support filament on the layers holding support. Gaps
+(`plan.support.gap.*`) stay as the job sets them, the brim stays in the object's filament. The support's line widths and
+spacing are planned once with the object's settings: where they follow the tool (`= tool.bore`, the bundled values) and
+the support filament's tool has another bore, they are the object's tool's, not the support tool's. On a tool holding
+two spools, the writer keeps one set of settings per tool. The pre-print check judges by the tools holding the named
+filaments, not by column; the support's (or the interface's) tools only where every filament of every object has a pair
+for it (else some of it is laid as without the setting, by any filament). Tests: SupportFilamentMappingTest (two shelves
+on posts in two filaments and a third filament on a third tool: support under one part laid by the third tool with its
+temperature and flow, the other's on the tools that lay it with nothing set; an interface pair alone moving only that
+interface, every other support line on its tool of the slice with nothing set, where the rule it replaced would have
+moved support bodies; one filament's object; a column holding up two filaments
+taking the larger's pair, and the other's with the areas swapped; the refusals; the pre-print check refusing the file
+sliced without the pair; two slices byte-identical).

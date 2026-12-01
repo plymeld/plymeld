@@ -29,7 +29,16 @@ object ConfigSetup {
      * decided from a first-layer window.
      */
     class Result(val setup: Setup, val pauses: List<Pause>, val notes: List<String>, val warnings: List<String> = emptyList(),
-                 val firstLayer: List<FirstLayerNote> = emptyList())
+                 val firstLayer: List<FirstLayerNote> = emptyList(),
+                 /** Each object's support filaments where plan.support.filament / interface.filament name one for a filament it prints. */
+                 val supportFilament: List<SupportFilamentNote> = emptyList())
+
+    /**
+     * Object [obj]'s support holding up material of filament [held] (its key, hardware.filament.<key>), laid in filament
+     * [support] and its interface in [iface] (plan.support.filament.<key> / interface.filament.<key>; null = laid as without
+     * the setting), and the lines that say so ([why]).
+     */
+    class SupportFilamentNote(val obj: String, val held: String, val support: String?, val iface: String?, val why: String)
 
     /**
      * The first layer of object [obj] (or its part [part]) as a first-layer window decided it: [heightMm] (null: locked by
@@ -133,7 +142,7 @@ object ConfigSetup {
         } } catch (e: MissingReference) {
             missing += e.message!!
         }
-        val (windowWarnings, firstLayer) = try { c.reading { derived(c, machineV, materials, slots, objectSetups, intents, base) }.first }
+        val (windowWarnings, firstLayer, supportNotes) = try { c.reading { derived(c, machineV, materials, slots, objectSetups, intents, base) }.first }
             catch (e: ConfigError) { throw ConfigError(missing.toList() + e.problems) }
         if (missing.isNotEmpty()) throw ConfigError(missing.toList())
         val pauses = c.keysOf("pause").flatMap { k ->
@@ -144,8 +153,21 @@ object ConfigSetup {
         }
         priorities(c, base)?.let { (v, from) -> plateV["job.priorities"] = Sourced(v, from) }
         return Result(Setup(machineV, tools, materials, spools, materialTool, intents, objectSetups, keysOf = Schema::keysOf, plate = plateV, models = Models.library(c)),
-            pauses, notes + c.warnings, warnings + windowWarnings, firstLayer)
+            pauses, notes + c.warnings, warnings + windowWarnings, firstLayer, supportNotes)
     }
+
+    /** The paths that name a support filament for a filament (by its key, hardware.filament.<key>), at the plate's scope or an object's (the support's and its interface's). */
+    private val SUPPORT_FILAMENT = listOf("support", "filament") to "plan.support.filament"
+    private val INTERFACE_FILAMENT = listOf("support", "interface", "filament") to "plan.support.interface.filament"
+
+    /** The filament keys [tail] (under plan, at any scope: plan.support.filament.<key>, plan.object.<key>.support.filament.<key>) names, sorted. */
+    private fun supportKeys(c: Config, tail: List<String>): List<String> = c.values.values.map { it.path }.mapNotNull { p ->
+        when {
+            p.size == tail.size + 2 && p[0] == "plan" && p.subList(1, p.size - 1) == tail -> p.last()
+            p.size == tail.size + 4 && p[0] == "plan" && p[1] == "object" && p.subList(3, p.size - 1) == tail -> p.last()
+            else -> null
+        }
+    }.distinct().sorted()
 
     /**
      * The slot part [k] of [o] prints from: its own `model.object.<key>.part.<part>.slot` (on the copy, else its base); else
@@ -272,9 +294,11 @@ object ConfigSetup {
 
     /** Settings made from several values; the first-layer windows' warnings and decisions. */
     private fun derived(c: Config, machineV: Values, materials: Map<String, Values>, slots: List<Slot>, objects: List<ObjectSetup>,
-                        intents: Map<String, Values>, base: Site): Pair<List<String>, List<FirstLayerNote>> {
+                        intents: Map<String, Values>, base: Site): Triple<List<String>, List<FirstLayerNote>, List<SupportFilamentNote>> {
         val windowWarnings = LinkedHashSet<String>()
         val firstLayer = ArrayList<FirstLayerNote>()
+        val supportNotes = ArrayList<SupportFilamentNote>()
+        val supportProblems = ArrayList<String>()
         val m = base.machine!!
         fun hw(kind: String, key: String?, rest: String) = key?.let { c.entry(listOf("hardware", kind, it) + rest.split('.')) }
         /** The lines of a first-layer window's table. */
@@ -462,15 +486,60 @@ object ConfigSetup {
                 // an idle nozzle's drop: its filament's print temperature less its idle one
                 val pr = hw("filament", site.filament, "temperature.print"); val idle = hw("filament", site.filament, "temperature.idle")
                 if (pr != null && idle != null) set("hardware.filament.temperature.idle_drop", c.quantity(pr, Dimension.TEMPERATURE, site) - c.quantity(idle, Dimension.TEMPERATURE, site), idle.source, pr, idle)
+                // the support's filament per filament key (plan.support.filament.<key>, interface.filament.<key>): the object's
+                // pairs in one text each; its parts take the object's (the paths are refused at a part's scope)
+                if (isObject) supportFilaments(c, o, site, slots, os, ::set, supportNotes, supportProblems)
             }
         }
+        if (supportProblems.isNotEmpty()) throw ConfigError(supportProblems)
         // the search's zero scales: one per measure, in its unit
         val zs = c.values.values.filter { it.path.size >= 4 && it.path.subList(0, 3) == listOf("method", "search", "zero_scale") }
         if (zs.isNotEmpty()) {
             val text = zs.joinToString(",") { e -> "${e.path.drop(3).joinToString(".")}=${fmt(anyUnit(e))}" }
             for (v in intents.values) v["method.search.zero_scale"] = Sourced(text, zs.map { it.source }.distinct().joinToString(), zs.map { it.key })
         }
-        return windowWarnings.toList() to firstLayer
+        return Triple(windowWarnings.toList(), firstLayer, supportNotes)
+    }
+
+    /**
+     * Object [o]'s support filaments at [site] (its own scope, else the plate's): plan.support.filament and
+     * plan.support.interface.filament as one text each of held=support pairs of filament keys (hardware.filament.<key>) (put through [set]: id, value, source, entries),
+     * and a note for each filament the object prints that has one. Refused, into [problems]: a filament it lays support of
+     * in that is not loaded (unless support is locked off), and a pair beside plan.support.slot or interface.slot.
+     */
+    private fun supportFilaments(c: Config, o: PlateObject, site: Site, slots: List<Slot>, os: ObjectSetup,
+                                 set: (String, Any, String, Array<out ConfigFiles.Entry?>, Collection<String>) -> Unit,
+                                 notes: MutableList<SupportFilamentNote>, problems: MutableList<String>) {
+        val given = listOf(SUPPORT_FILAMENT, INTERFACE_FILAMENT).map { (tail, id) ->
+            id to supportKeys(c, tail).mapNotNull { k -> c.scoped("plan", tail + k, site)?.let { k to it } }.toMap()
+        }.toMap()
+        val sup = given.getValue(SUPPORT_FILAMENT.second); val itf = given.getValue(INTERFACE_FILAMENT.second)
+        val held = (listOf(os.spool) + os.parts.map { it.spool }).distinct().map { sp -> slots.first { "spool ${it.number}" == sp }.filament }.distinct()
+        // none for a filament the object prints: the slot's rule, as with none at all
+        if (held.none { it in sup || it in itf }) return
+        // the pairs for the filaments the object prints
+        for ((id, all) in given) all.filterKeys { it in held }.takeIf { it.isNotEmpty() }?.let { es ->
+            set(id, es.entries.joinToString(",") { (k, e) -> "$k=${e.value}" }, es.values.joinToString(", ") { "${it.key} (${it.source})" }, es.values.toTypedArray(), emptyList()) }
+        // beside the slot that prints support, the two would decide the same thing
+        for (slotKey in listOf("slot", "interface.slot")) c.scoped("plan", listOf("support") + slotKey.split('.'), site)?.let { e ->
+            if (c.quantity(e, Dimension.COUNT, site) > 0) problems += "${e.key} (${e.source}): '${o.key}' names its support's filament per filament it prints " +
+                "(${held.flatMap { listOfNotNull(sup[it], itf[it]) }.joinToString { it.key }}), and the slot as well; one decides: set plan.support.${slotKey} = 0, or leave the support's filaments out"
+        }
+        val off = c.scoped("plan", listOf("support", "enabled"), site)?.let { !c.boolean(it, site) } == true
+        val loaded = slots.map { it.filament }.toSet()
+        for (f in held) {
+            val s = sup[f]; val i = itf[f]
+            if (s == null && i == null) continue
+            // null: laid as without the setting
+            val support = s?.value as String?
+            val iface = (i?.value as String?) ?: support
+            for ((what, e) in listOf("support" to s, "support interface" to i)) {
+                val v = e?.value as String? ?: continue
+                if (v !in loaded && !off) problems += "${e.key} (${e.source}): '${o.key}' lays the $what under filament '$f' (hardware.filament.$f) in filament '$v', which is not loaded on a tool of machine '${site.machine}': " +
+                    "load it (hardware.machine.${site.machine}.loadout.tool.<tool>.filament = \"$v\"), or name a loaded filament (${loaded.sorted().joinToString()})"
+            }
+            notes += SupportFilamentNote(o.key, f, support, iface, listOfNotNull(s, i).joinToString(", ") { "${it.key} (${it.source})" })
+        }
     }
 
     /** A `plan.mechanism.motion.first_layer.speed` set in a config (not plymeld's bundled stand-in) at [site]: a lock. */

@@ -51,8 +51,8 @@ object Schema {
     /**
      * The scopes a declared path may be set at. `plan.*` values are read per object and
      * per part (the resolver's context) unless the code reads them once for the plate: the pauses, the object order,
-     * the placement and the pose switch, the purge tower, the plan's fingerprints; a locked support spot and an insert
-     * belong to an object, not a part; `job.*` values are read per object at most (the weights, the techniques allowed).
+     * the placement and the pose switch, the purge tower, the plan's fingerprints; a locked support spot, an insert, and the
+     * support's filaments belong to an object, not a part; `job.*` values are read per object at most (the weights, the techniques allowed).
      * Everything else (`hardware.*`, `model.*`, `method.*`) is the plate's. A region's values are only [REGION_VALUES].
      */
     fun scopesOf(segments: List<String>): Set<Scope> {
@@ -61,6 +61,8 @@ object Schema {
         return when {
             under("plan.pause", "plan.objects.printing", "plan.objects.order", "plan.objects.gap", "plan.bridge_order", "plan.placement", "plan.pose", "plan.source_fingerprint", "plan.mechanism.purge.tower") -> setOf(Scope.PLATE)
             under("plan.insert") -> setOf(Scope.PLATE, Scope.OBJECT)
+            // the support's filaments are the object's: one column of support holds up several parts
+            under("plan.support.filament", "plan.support.interface.filament") -> setOf(Scope.PLATE, Scope.OBJECT)
             p in REGION_VALUES -> setOf(Scope.PLATE, Scope.OBJECT, Scope.PART, Scope.REGION)
             segments[0] == "plan" -> setOf(Scope.PLATE, Scope.OBJECT, Scope.PART)
             under("job.machine") -> setOf(Scope.PLATE)
@@ -143,9 +145,10 @@ object Schema {
         d("$m.firmware.arcs", Type.Bool, "the firmware takes arcs (G2/G3)", feeds = true)
         q("$m.firmware.arc_segment", Dimension.LENGTH, "the length of the straight pieces the firmware cuts an arc into (Klipper's [gcode_arcs] resolution): an arc shorter than one piece would be run as a single chord across it, so such a stretch is written as the path's own lines; unset = not known, every arc that fits is written", feeds = true)
         d("$m.firmware.exclude_object", Type.Bool, "the firmware can cancel one object mid-print", feeds = true)
+        d("$m.firmware.own_pressure_advance", Type.Bool, "true: the machine sets its own pressure advance (measured by the machine itself, or kept in its own profiles), and plymeld writes none, even where the machine, a tool, or a filament sets a pressure_advance; the pressure-advance plate is then offered only as a check of the machine's value (`plymeld calibrate pressure-advance --confirm machine`), printed with no command. Whether a machine's own value survives a command in the g-code differs by machine; unset = false", feeds = true)
         d("$m.tool_change.kind", Type.Choice(listOf("none", "swap_filament", "swap_tool")), "how it changes filament (not yet used)")
         q("$m.tool_change.time", Dimension.TIME, "the machine's own time for one change, beyond the g-code's moves", feeds = true)
-        q("$m.pressure_advance", Dimension.TIME, "pressure advance every tool prints with (Klipper's, in seconds, e.g. \"0.035 s\") unless the tool or the filament sets its own; none set = the firmware's own, and plymeld writes none", feeds = true)
+        q("$m.pressure_advance", Dimension.TIME, "pressure advance every tool prints with, in seconds (how far the plastic leaving the nozzle lags the extruder, which runs that far ahead; Klipper's millimeters per millimeter/second), e.g. \"0.035 s\", written with its model's command (hardware.model.<key>.pressure_advance.command) when a tool starts, unless the tool or the filament sets its own; none set = the firmware's own, and plymeld writes none; not written at all where the machine sets its own (firmware.own_pressure_advance)", feeds = true)
         d("$m.gcode.start", Type.Text, "g-code before the print (plymeld's template variables: nozzle_temperature, first_layer_nozzle_temperature, bed_temperature, first_layer_bed_temperature, layers, max_z, max_layer_z, initial_tool (the tool the print starts with, as T<n>), max_filament_flow (mm3/s), filament_diameter (mm), z_hop (mm, the travel lift: the first filament's retract.z_hop), max_print_height (mm, the machine's build.z))", feeds = true)
         d("$m.gcode.end", Type.Text, "g-code after the print (the same variables as the start)", feeds = true)
         d("$m.gcode.pause", Type.Text, "g-code that pauses for the user", feeds = true)
@@ -195,6 +198,10 @@ object Schema {
         for (a in listOf("x", "y", "z"))
             q("$md.build.$a", Dimension.LENGTH, "the build area's ${if (a == "z") "height" else "size along $a"} on a machine of this model, as its maker gives it: the first-use setup's default for hardware.machine.<key>.build.$a")
         d("$md.evidence.build", Type.Text, "the evidence of build.x / .y / .z, \"kind: detail\"")
+        d("$md.pressure_advance.command", Type.Text, "the g-code that sets pressure advance mid-print on this model, for the tool in hand, {pressure_advance} standing for the value in pressure_advance.unit (Klipper: SET_PRESSURE_ADVANCE ADVANCE={pressure_advance}); written when a tool starts with a pressure_advance set, and by the pressure-advance plate before each wall. Unset = plymeld cannot set pressure advance on this model: a pressure_advance set for it is refused, and the pressure-advance plate cannot be printed")
+        d("$md.pressure_advance.unit", Type.Choice(listOf("s", "ms")), "the unit pressure_advance.command takes its value in: s (seconds, Klipper's) or ms (milliseconds); unset = s")
+        q("$md.pressure_advance.smooth_time", Dimension.TIME, "the time the model's firmware smooths pressure advance over (Klipper's pressure_advance_smooth_time): the push at a speed change is spread over it, which sets how fast the extruder runs for it (the pressure-advance plate's push limit, hardware.tool.<key>.extrude.speed.max); unset = 0.04 s, Klipper's documented default")
+        d("$md.evidence.pressure_advance", Type.Text, "the evidence of pressure_advance.command, .unit, and .smooth_time, \"kind: detail\"")
         d("$md.gcode.start", Type.Text, "the g-code before a print as the model's firmware defines it (e.g. its start macro; template variables as in hardware.machine.<key>.gcode.start): the first-use setup's default; unset = plymeld's generic start from the commands the model accepts")
         d("$md.gcode.end", Type.Text, "the g-code after a print as the model's firmware defines it: the first-use setup's default; unset = plymeld's generic end")
         d("$md.gcode.pause", Type.Text, "the g-code that pauses a print on this model: the first-use setup's default for hardware.machine.<key>.gcode.pause; unset = none offered")
@@ -218,7 +225,9 @@ object Schema {
         q("$md.toolhead.<key>.gantry.distance", Dimension.LENGTH, "how far the gantry's rod sits from a toolhead's nozzle tip, across")
         q("$md.toolhead.<key>.lid.height", Dimension.LENGTH, "how far the machine's lid sits above a toolhead's nozzle tip")
         q("$md.toolhead.<key>.heat.time", Dimension.TIME, "how long a toolhead's nozzle takes to heat to print temperature: on a multi-nozzle machine, the next nozzle heated this long (print time) before its change; a tool's heat.time wins over it")
-        d("$md.toolhead.<key>.evidence", Type.Text, "where a toolhead's geometry comes from, \"kind: detail\" per line")
+        d("$md.toolhead.<key>.evidence", Type.Text, "where a toolhead's values come from, \"kind: detail\" per line (a value beside its geometry: \"kind: key: detail\", e.g. \"measured: extrude.speed.max: ...\")")
+        q("$md.toolhead.<key>.calibrate.pressure_advance.max", Dimension.TIME, "the pressure-advance plate's ceiling for a tool on this toolhead (as hardware.tool.<key>.calibrate.pressure_advance.max, which wins over it), where the toolhead's filament path gives one")
+        q("$md.toolhead.<key>.extrude.speed.max", Dimension.SPEED, "the extruder's highest filament speed for a pressure-advance push on this toolhead (as hardware.tool.<key>.extrude.speed.max, which wins over it)")
         // ---- hardware: plates
         val p = "hardware.plate.<key>"
         d("$p.like", Type.Ref("plate"), "start from another plate's values")
@@ -251,7 +260,11 @@ object Schema {
         q("$t.head.radius", Dimension.LENGTH, "the loaded head as a circle around the nozzle, its radius, for clearance (not yet used)")
         q("$t.gantry.height", Dimension.LENGTH, "how far the gantry sits above the nozzle tip, for clearance (not yet used)")
         q("$t.temperature.max", Dimension.TEMPERATURE, "hottest its nozzle may be set (the machine maker's figure): above it plymeld warns", feeds = true)
-        q("$t.pressure_advance", Dimension.TIME, "pressure advance it prints with (Klipper's, in seconds, e.g. \"0.035 s\") unless the filament sets its own; unset = the machine's (hardware.machine.<key>.pressure_advance)", feeds = true)
+        q("$t.pressure_advance", Dimension.TIME, "pressure advance it prints with, in seconds (as hardware.machine.<key>.pressure_advance), unless the filament sets its own; unset = the machine's (hardware.machine.<key>.pressure_advance)", feeds = true)
+        q("$t.calibrate.pressure_advance.max", Dimension.TIME, "the highest pressure advance this tool's filament path plausibly needs (a short path from the extruder to the nozzle needs little, a long tube more): the pressure-advance plate's first find plate tries 0 and values from calibrate.pressure_advance.min up to it (or to the highest value whose walls fit the bed, or the extruder's push allows, where that is lower), each a fixed ratio below the next (`plymeld calibrate pressure-advance`); unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.calibrate.pressure_advance.max), else 1 s (plymeld's default), the top of the typical range in Klipper's pressure advance guide (the high end there usually with a long tube). The plate's walls grow with it, long enough for the pressure to settle within them at the plate's highest value, so a high ceiling may make them too long for the bed: a tool with a short path sets less, for shorter walls", feeds = true)
+        q("$t.calibrate.pressure_advance.share", Dimension.RATIO, "the pressure-advance plate's margin below its two measured limits: every line it lays (the base, the labels, the walls' slow and fast stretches) at no more than this share of the filament's measured maximum flow (hardware.filament.<key>.melt.flow.max, without the general melt buffer), and every move at a wall's value at no more than this share of the extruder's highest filament speed (extrude.speed.max); unset = 75 % (plymeld's default), the lines the plate is read by laid well inside the limits they were measured at", feeds = true)
+        q("$t.extrude.speed.max", Dimension.SPEED, "the extruder's highest filament speed (mm/s of filament) for a pressure-advance push before it slips or squirts: the push at a speed change is the set pressure advance times the change, smoothed by the firmware (hardware.model.<key>.pressure_advance.smooth_time), times the line's plastic per mm over the filament's cross-section, on top of the line's own; the pressure-advance plate keeps every move at a wall's value within its share of this (calibrate.pressure_advance.share), capping its top value where needed; unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.extrude.speed.max), else not known: the plate applies no push limit and its page says so", feeds = true)
+        q("$t.calibrate.pressure_advance.min", Dimension.TIME, "the lowest value above 0 the pressure-advance find plate tries for this tool: its values run from calibrate.pressure_advance.max down to this, each a fixed ratio below the next (the ratio set by the two and the plate's count of values), and 0; unset = 0.01 s (plymeld's default), a hundredth of the default ceiling, so one plate spans both a short filament path's values and a long tube's", feeds = true)
         q("$t.heat.time", Dimension.TIME, "on a multi-nozzle machine, heat the next nozzle this long (print time) before its change; unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.heat.time), else no preheat (the change waits for the nozzle)", feeds = true)
         q("$t.extrude.section.max", Dimension.AREA, "the largest cross-section a move may extrude (filament per mm of head motion times the filament's cross-section) as its firmware checks it: Klipper's max_extrude_cross_section, whose own default is 4 times the nozzle diameter squared. A restore spread over a path (filament retract.return.distance) stays within it; unset = not known, and every restore stands still", feeds = true)
         for (a in listOf("x", "y", "z")) q("$t.offset.$a", Dimension.LENGTH, "its nozzle's offset from the first tool's, $a (not yet used)")
@@ -296,7 +309,7 @@ object Schema {
         q("$f.bridge.span.max", Dimension.LENGTH, "the longest span it bridges cleanly between two anchors; a bridge longer than this needs support under its middle. The bundled value is a stand-in until measured", feeds = true)
         q("$f.overhang.speed", Dimension.SPEED, "fastest a line that hangs past the one below prints (the speed overhang.share holds at); unset = not known", feeds = true)
         q("$f.flow", Dimension.RATIO, "extrusion multiplier (calibration)", feeds = true)
-        q("$f.pressure_advance", Dimension.TIME, "pressure advance (Klipper's, in seconds, e.g. \"0.035 s\") for this filament, overriding the tool's (hardware.tool.<key>.pressure_advance)", feeds = true)
+        q("$f.pressure_advance", Dimension.TIME, "pressure advance for this filament, in seconds (as hardware.machine.<key>.pressure_advance), overriding the tool's (hardware.tool.<key>.pressure_advance); the pressure-advance plate measures it (`plymeld calibrate pressure-advance values` writes it)", feeds = true)
         d("$f.cooling.slowdown.enabled", Type.Bool, "slow down layers faster than the minimum layer time", feeds = true)
         q("$f.cooling.layer.time.min", Dimension.TIME, "an object's layer gets at least this long before its next layer goes on it: its own paths slowed when what prints in between (the rest of its layer, other objects' layers) does not fill it", feeds = true)
         q("$f.cooling.speed.min", Dimension.SPEED, "never slow below this for cooling", feeds = true)
@@ -308,6 +321,11 @@ object Schema {
         q("$f.retract.return.distance", Dimension.LENGTH, "the push back after a travel spread over the path's first this many mm, laid as the head moves rather than standing still at the path's start (a blob there); as much of it as the tool's extrude.section.max allows over that length, the rest standing still first; unset = all standing still", feeds = true)
         q("$f.retract.coast.distance", Dimension.LENGTH, "coasting: the last this many mm of a path before a retraction laid with no filament pushed, the pressure left in the nozzle laying them (less ooze at the path's end); a path no longer than this is laid whole; unset = none", feeds = true)
         q("$f.retract.travel.min", Dimension.LENGTH, "shorter travels do not retract (nor lift)", feeds = true)
+        // a short hop: a shorter retraction (and, where set, its own lift and wipe) for a retracted travel of a few mm
+        q("$f.retract.short.travel.max", Dimension.LENGTH, "a short hop: a travel that retracts (longer than retract.travel.min) and is no longer than this along its route, from the end of the path just laid to the next path's start, retracts and restores retract.short.length, lifts retract.short.z_hop and wipes as retract.short.wipe.enabled says, each the filament's own retraction value where unset. Not a short hop: the travel of a tool change, a layer's first travel (the head already retracted for the layer change), the travel into a path printed exactly as given (a calibration plate's), and a travel after a waved bridge's bead where plan.technique.bridge.wave.retract or wave.wipe set its own. Unset = none (every retracted travel retracts retract.length). No bundled filament sets it: nothing has measured it (a retraction calibration plate would)", feeds = true)
+        q("$f.retract.short.length", Dimension.LENGTH, "filament pulled back before a short hop (retract.short.travel.max) and pushed back after it, above 0 and at most retract.length; unset = retract.length. Only with retract.short.travel.max. No bundled filament sets it: nothing has measured it (a retraction calibration plate would)", feeds = true)
+        q("$f.retract.short.z_hop", Dimension.LENGTH, "how far the nozzle lifts for a short hop (retract.short.travel.max), 0 for none; unset = retract.z_hop. Plastic in the travel's way is still cleared by retract.z_hop. Only with retract.short.travel.max", feeds = true)
+        d("$f.retract.short.wipe.enabled", Type.Bool, "whether a short hop (retract.short.travel.max) wipes along the path while retracting; unset = retract.wipe.enabled. The wipe's distance, speed, and share as the filament's. Only with retract.short.travel.max", feeds = true)
         // the lift goes with the retraction, as in other slicers (a printer's extruder value a filament may override there):
         // what a travel must clear depends on what the plastic does (oozing, curling) and the nozzle
         q("$f.retract.z_hop", Dimension.LENGTH, "how far the nozzle lifts for a travel that retracts", feeds = true)
@@ -444,10 +462,10 @@ object Schema {
         q("$pl.infill.wall_overlap", Dimension.RATIO, "how far an interior line's end reaches into the walls past bead contact, as a share of its width (a line end touches a wall only with its rounded cap); where two fills of a layer share an edge, the one that owns it (a top, a bottom, a bridge, internal solid, sparse, in that order) lays its lines against the edge as against a wall, and the other's line ends reach as far into the owner's lines; a variable-width wall's line in a thin area, where it ends against a wall's turn (two wall lines becoming one), reaches in as far, and a leftover between walls gets the narrowest line only where that line reaches into them no further than this share of its width a side; a concentric-inside-out ring narrowed along a wall reaches into it this share of its own width, and at half a line over the ring inside it by up to this share", feeds = true)
         q("$pl.infill.narrow.cells", Dimension.RATIO, "a sparse piece narrower than this many cells of its pattern is narrow (default 1)", feeds = true)
         d("$pl.infill.narrow.fill", Type.Choice(listOf("loop", "solid")), "what a narrow sparse piece gets: one loop (default) or solid", feeds = true)
-        q("$pl.solid.line.width", Dimension.LENGTH, "INHERITED: internal solid line width", feeds = true)
-        d("$pl.top.pattern", Type.Choice(listOf("monotonic", "rectilinear", "concentric-outside-in", "concentric-inside-out", "archimedeanchords")), "INHERITED: top surface pattern (concentric-outside-in: loops following the outline, each the one outside it moved in; concentric-inside-out: round rings around the surface's middle, arcs where a full circle does not fit, each running on past its arc along a wall, narrowed to the ground left there down to half a line)", feeds = true)
+        q("$pl.solid.line.width", Dimension.LENGTH, "INHERITED: internal solid line width (internal solid is laid in lines, in one monotonic sweep, as a top's or bottom's lines are)", feeds = true)
+        d("$pl.top.pattern", Type.Choice(listOf("monotonic", "rectilinear", "concentric-outside-in", "concentric-inside-out", "archimedeanchords")), "INHERITED: top surface pattern (monotonic or rectilinear: lines, laid in one monotonic sweep across the surface as every solid fill of lines is, internal solid too: the two names are one pattern; concentric-outside-in: loops following the outline, each the one outside it moved in; concentric-inside-out: round rings around the surface's middle, arcs where a full circle does not fit, each running on past its arc along a wall, narrowed to the ground left there down to half a line)", feeds = true)
         d("$pl.top.under_parts", Type.Bool, "a top surface that is mostly exposed runs under the other parts standing on it: its pattern unbroken, as if nothing stood there", feeds = true)
-        d("$pl.bottom.pattern", Type.Choice(listOf("monotonic", "rectilinear", "concentric-outside-in", "concentric-inside-out", "archimedeanchords")), "INHERITED: bottom surface pattern (as top_pattern)", feeds = true)
+        d("$pl.bottom.pattern", Type.Choice(listOf("monotonic", "rectilinear", "concentric-outside-in", "concentric-inside-out", "archimedeanchords")), "INHERITED: bottom surface pattern (as plan.layer.top.pattern)", feeds = true)
         q("$pl.top.line.width", Dimension.LENGTH, "INHERITED: top surface line width", feeds = true)
         q("$pl.bridge.flow", Dimension.RATIO, "INHERITED: bridge extrusion multiplier", feeds = true)
         val mo = "plan.mechanism.motion"
@@ -612,8 +630,10 @@ object Schema {
         d("$su.from_bed_only", Type.Bool, "INHERITED: only support standing on the bed", feeds = true)
         q("$su.line.width", Dimension.LENGTH, "INHERITED: support line width", feeds = true)
         q("$su.angle", Dimension.ANGLE, "INHERITED: support line direction", feeds = true)
-        q("$su.slot", Dimension.COUNT, "the slot that prints support (0 = whichever is loaded)", feeds = true)
-        q("$su.interface.slot", Dimension.COUNT, "the slot that prints support interface (0 = whichever is loaded)", feeds = true)
+        q("$su.slot", Dimension.COUNT, "the slot that prints support (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides)", feeds = true)
+        q("$su.interface.slot", Dimension.COUNT, "the slot that prints support interface (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides)", feeds = true)
+        d("$su.filament.<key>", Type.Ref("filament"), "the filament that lays the support holding up material of filament <key>, both by their keys in the config (hardware.filament.<key>, not a model's filament number): plan.support.filament.petg = \"pla\" lays the support under PETG in PLA, with PLA's own temperatures, flow, speeds, retraction, and cooling; a support column holding up several filaments takes the pair of the one it holds up most, by area; the filament must be loaded on a tool. Unset = laid as without this setting (plan.support.slot, else whichever filament is loaded), also where another filament of the object has a pair. For the plate or an object; not with plan.support.slot / interface.slot")
+        d("$su.interface.filament.<key>", Type.Ref("filament"), "the filament that lays the support interface (the layers right under and on the model) holding up material of filament <key> (its key in the config, hardware.filament.<key>), as plan.support.filament.<key> does for the support; set alone, only the interface moves. Unset = the filament plan.support.filament.<key> names, else laid as without this setting. For the plate or an object")
         q("$su.tree.branch_diameter", Dimension.LENGTH, "INHERITED: largest branch diameter", feeds = true)
         q("$su.tree.widening", Dimension.ANGLE, "INHERITED: how fast a branch widens going down", feeds = true)
         q("$su.tree.tip_spacing", Dimension.LENGTH, "INHERITED: spacing of the tips under an overhang", feeds = true)
@@ -688,6 +708,9 @@ object Schema {
         "plan.faces.under.wave_overhang" to listOf("plan.faces.under.technique"),
         "plan.technique.scarf_seam.where" to listOf("plan.technique.scarf_seam.enabled", "plan.technique.scarf_seam.where"),
         "method.search.zero_scale" to MEASURES.map { "method.search.zero_scale.$it" },
+        // the support's filament per filament (by its key, hardware.filament.<key>): every pair the object's scope gives, in one text
+        "plan.support.filament" to listOf("plan.support.filament.<key>"),
+        "plan.support.interface.filament" to listOf("plan.support.interface.filament.<key>"),
         "plan.layer.walls.count" to listOf("plan.layer.walls.thickness", "plan.layer.walls.outer.line.width", "plan.layer.walls.inner.line.width"),
         "plan.layer.walls.line.width.min" to listOf("hardware.tool.<key>.line.width.min", "hardware.tool.<key>.bore"),
         "plan.layer.walls.feature.min" to listOf("hardware.tool.<key>.line.width.min", "hardware.tool.<key>.bore"),

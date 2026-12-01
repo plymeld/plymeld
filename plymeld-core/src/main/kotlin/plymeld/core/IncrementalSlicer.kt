@@ -9,6 +9,7 @@ import plymeld.mesh.TriangleSoup
 import plymeld.model.Resolver
 import plymeld.model.Setup
 import plymeld.model.pressureAdvanceByTool
+import plymeld.model.withObjectOn
 import plymeld.model.SliceSettings
 import plymeld.program.Extrude
 import plymeld.program.LayerStart
@@ -789,7 +790,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
      * (multi-color), or some part has settings of its own that change what it is laid with ([partUnits]).
      */
     val multiFilament: Boolean get() = partUnits().distinct().size > 1 ||
-        supportSpools().toList().any { it != null && it != setup!!.objects[objectId].spool }
+        supportSpools().toList().any { it != null && it != setup!!.objects[objectId].spool } || supportAssign()?.moves == true
 
     /** [multiFilament] with [setup] (before any slice of it: Job.write chooses how to write the object by it). */
     fun isMultiFilament(setup: Setup): Boolean { this.setup = setup; return multiFilament }
@@ -810,6 +811,57 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             return st.spools[n - 1].id
         }
         return spool("plan.support.slot") to spool("plan.support.interface.slot")
+    }
+
+    /** Whether support may be laid: its switch locked on, or unset with the plan's own support spots. */
+    private fun supportMayBeOn(): Boolean =
+        Resolver.resolveOrNull(setup!!, "plan.support.enabled", ctx)?.value as Boolean? ?: (technique.support?.any == true)
+
+    /**
+     * The spools that lay the support and interface under each of the object's spools, where it names its support's
+     * filaments (plan.support.filament / interface.filament: SupportFilaments.of); null when it names none or support is off.
+     */
+    private fun supportAssign(): SupportFilaments.Assign? = if (!supportMayBeOn()) null else SupportFilaments.of(setup!!, objectId)
+
+    /**
+     * [r] with its support split by column into the spools that lay it ([MultiFilament.Result.supportBy]), where the object
+     * names its support's filaments ([supportAssign]); [r] itself otherwise. What no pair names stays where it is laid without
+     * the setting: with [pinRest] (an object alone), pinned to the spool that lays it then; on a plate, left to the layer's
+     * first filament as before (MultiFilament.plateSteps), which the pairs' spools joining a layer's order may change.
+     */
+    private fun withSupportFilaments(r: MultiFilament.Result, pinRest: Boolean): MultiFilament.Result {
+        val a = supportAssign() ?: return r
+        val st = setup!!
+        val own = st.objects[objectId].spool
+        val split = SupportFilaments.split(r.support, r.supportInterface, r.filaments.map { it.spool to it.areas }, Planner.supportTopGapLayers(s!!), a,
+            own, st.spools.map { it.id })
+        if (!pinRest) return MultiFilament.Result(r.filaments, r.overlapUm2PerLayer, r.whole, r.timingMs, split.support, split.iface, split.by)
+        // the spool that lays each layer's support without the setting: the slot's, else the first on the layer in the order
+        // without the pairs (on a layer with only support, the one loaded), so the pairs' spools joining the order move none of it
+        val (supSpool, itfSpool) = supportSpools()
+        val order0 = MultiFilament.layerOrder(MultiFilament.present(r, supSpool, itfSpool), st.spools.map { it.id }, own)
+        var last = own
+        val today = order0.map { o -> (o.firstOrNull() ?: last).also { if (o.isNotEmpty()) last = o.last() } }
+        val n = r.overlapUm2PerLayer.size
+        val by = LinkedHashMap<String, MutableList<List<ToolPath>>>()
+        for ((sp, ls) in split.by) by[sp] = MutableList(n) { ls.getOrNull(it).orEmpty() }
+        // laid first in that spool's pass, the support then the interface, as without the setting
+        fun pin(sp: String, i: Int, ps: List<ToolPath>) {
+            if (ps.isNotEmpty()) by.getOrPut(sp) { MutableList(n) { emptyList() } }.let { it[i] = ps + it[i] }
+        }
+        for (i in 0 until n) { pin(itfSpool ?: today[i], i, split.iface.getOrNull(i).orEmpty()); pin(supSpool ?: today[i], i, split.support.getOrNull(i).orEmpty()) }
+        return MultiFilament.Result(r.filaments, r.overlapUm2PerLayer, r.whole, r.timingMs, emptyList(), emptyList(), by)
+    }
+
+    /**
+     * Each spool's settings for the object's lines laid in it (temperatures): a part's on it, else the object's own on it
+     * where its support is laid in it (SupportFilaments), else none.
+     */
+    private fun spoolSettings(setup: Setup): Map<String, SliceSettings?> {
+        val partsOf = setup.objects[objectId].parts
+        val supportSpools = supportAssign()?.spools.orEmpty()
+        return setup.spools.associate { sp -> sp.id to (partsOf.indexOfFirst { it.spool == sp.id }.takeIf { it >= 0 }?.let { SliceSettings.of(setup, plymeld.model.Context(objectId, it)) }
+            ?: if (sp.id in supportSpools) SliceSettings.of(setup.withObjectOn(objectId, sp.id), plymeld.model.Context(objectId)) else null) }
     }
 
     // Multi-color: each part sliced and cleaned on its own, then planned per filament. The plan
@@ -867,10 +919,11 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
      */
     fun laidForPlate(setup: Setup): Pair<MultiFilament.Laid, LongArray> {
         if (isMultiFilament(setup)) {
-            val (r, tops) = plannedFilaments(setup)
+            val (r0, tops) = plannedFilaments(setup)
             require(islands.isEmpty()) { "'$objectName' has a curved island and is laid per part: on a plate of several objects that is not written yet; slice it on its own" }
+            val r = withSupportFilaments(r0, pinRest = false)
             val (sup, itf) = supportSpools()
-            return MultiFilament.Laid(obj.name, r.filaments, r.support, r.supportInterface, sup, itf, zaaTop(s!!)) to tops
+            return MultiFilament.Laid(obj.name, r.filaments, r.support, r.supportInterface, sup, itf, zaaTop(s!!), r.supportBy) to tops
         }
         val planned = planned(setup)
         require(planned.none { islandKeyOf(it) != null || isBridgeLayer(it) } && planned.withIndex().all { (i, l) -> l.index == i }) {
@@ -882,7 +935,9 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
 
     /** A multi-filament object as a print program: filament order per layer, tool changes between object blocks. */
     private fun multiProgram(setup: Setup): PrintProgram {
-        val (rFlat, flatTops) = plannedFilaments(setup)
+        val (rPlanned, flatTops) = plannedFilaments(setup)
+        // support laid in the filaments the object names for it, column by column (plan.support.filament)
+        val rFlat = withSupportFilaments(rPlanned, pinRest = true)
         // curved islands: their layers among the flat ones by height, each a layer of the list with every filament's lines in it
         val withOwn = if (islands.isEmpty()) null else islandsAmong(rFlat, flatTops)
         val r = withOwn?.first ?: rFlat
@@ -906,9 +961,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         // the tower keeps the flat layers' heights: an island layer's purges go into the tower layer of the flat layer before it
         val perTower = if (own == null) perLayer else IntArray(own.towerTopsUm.size).also { a -> for (i in perLayer.indices) a[own.towerOf[i]] += perLayer[i] }
         val tower = if (perTower.all { it == 0 }) null else purgeTower(setup, perTower, own?.towerTopsUm ?: tops)
-        // temperatures per spool: the material x tool values of a part on that spool
-        val partsOf = setup.objects[objectId].parts
-        val bySpool = setup.spools.associate { sp -> sp.id to partsOf.indexOfFirst { it.spool == sp.id }.takeIf { it >= 0 }?.let { SliceSettings.of(setup, plymeld.model.Context(objectId, it)) } }
+        // temperatures per spool: the material x tool values of a part on that spool, or of the support laid in it
+        val bySpool = spoolSettings(setup)
         val tempOf = { sp: String, layer: Int -> bySpool[sp]?.let { if (layer == 0) it.nozzleTempFirstC else it.nozzleTempC } }
         val drop = if (perTower.all { it == 0 }) null else (Resolver.resolveOrNull(setup, "hardware.filament.temperature.idle_drop", ctx)?.value as Number?)?.toInt()
         val idleOf = { sp: String, layer: Int -> tempOf(sp, layer)?.let { t -> drop?.takeIf { it > 0 }?.let { t - it } } }
@@ -949,7 +1003,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         }
         fun flatOnly(ls: List<List<ToolPath>>) = es.map { e -> if (e.il == null) ls.getOrNull(e.flat).orEmpty() else emptyList() }
         val merged = MultiFilament.Result(filaments, DoubleArray(es.size) { n -> es[n].let { e -> if (e.il == null) r.overlapUm2PerLayer[e.flat] else 0.0 } }, r.whole, r.timingMs,
-            flatOnly(r.support), flatOnly(r.supportInterface))
+            flatOnly(r.support), flatOnly(r.supportInterface), r.supportBy.mapValues { (_, ls) -> flatOnly(ls) })
         val allTops = LongArray(es.size) { n -> es[n].let { e -> if (e.il == null) tops[e.flat] else islandLayer(e).topZUm } }
         val own = MultiFilament.OwnLayers(
             heightsUm = LongArray(es.size) { n -> es[n].let { e -> if (e.il == null) flatHs[e.flat] else islandLayer(e).heightUm } },
@@ -1561,9 +1615,11 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         fun measured(p: plymeld.program.PrintProgram): plymeld.gcode.StringRisk.Result {
             val routed = if (st.avoidCrossing) plymeld.gcode.TravelRouter.route(p, margin, st.detourMaxRatio ?: plymeld.gcode.TravelRouter.MAX_DETOUR_RATIO, st.detourMaxExtraUm ?: plymeld.gcode.TravelRouter.MAX_DETOUR_EXTRA_UM, st.detourInsetUm,
                 st.detourSpeckMaxRatio ?: plymeld.gcode.TravelRouter.SPECK_MAX_RATIO, st.detourSpeckMaxExtraUm ?: plymeld.gcode.TravelRouter.SPECK_MAX_EXTRA_UM) else p
-            return plymeld.gcode.StringRisk.measure(routed, st.retractMinTravelMm, st.restartLagMm, margin)
+            return plymeld.gcode.StringRisk.measure(routed, st.retractMinTravelMm, st.restartLagMm, margin, shortMaxMm = st.shortTravelMaxMm)
         }
         val retractS = plymeld.core.decide.RetractionDecision.retractS(st.retractMm, st.retractSpeed, st.deretractSpeed, st.zHopUm / 1000.0, st.travelSpeed)
+        // a short hop's own (hardware.filament.retract.short.*), where the filament has them
+        val shortRetractS = st.shortTravelMaxMm?.let { plymeld.core.decide.RetractionDecision.retractS(st.shortRetractMm, st.retractSpeed, st.deretractSpeed, st.shortZHopUm / 1000.0, st.travelSpeed) }
         // a quick print time the retractions' seconds are scored against: the paths' lengths at their speeds (visible lines at
         // the visible speed, the rest at the hidden), no minimum layer time, no travel
         val visible = setOf(Feature.OUTER_WALL, Feature.TOP, Feature.BOTTOM)
@@ -1578,7 +1634,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 val programs = listOf(program(planned, setup), program(off, setup))
                 val (kept, retracting) = Parallel.map(2) { measured(programs[it]) }
                 plymeld.core.decide.RetractionDecision.decide(objectName, kept, retracting, retractS, timeS,
-                    "a quick estimate from the paths' lengths and speeds", weights, null, null) }
+                    "a quick estimate from the paths' lengths and speeds", weights, null, null, shortRetractS) }
         retractionDecision = d
         if (d.value) return planned
         // the alternative is new layer objects: the lifted bridges' bookkeeping keys on the layer (bandOf, bridgeTops), so it
@@ -1767,7 +1823,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         /**
          * Object [objectIndex]'s settings for the paths of each tool its parts print with other than the object's own (the
          * writer's perObjectTool, keyed by the object's program [name] and the 0-based tool): the first such part's settings,
-         * so its filament's flow, melt rate, retraction, and the rest (every part printed with the first part's).
+         * so its filament's flow, melt rate, retraction, and the rest (every part printed with the first part's); and for each
+         * tool that lays only its support (plan.support.filament), the object's settings with that tool's filament.
          */
         /**
          * How long (s, print time) the next tool is heated before a change: the tool's hardware.tool.<key>.heat.time, else its
@@ -1779,8 +1836,15 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
 
         fun toolSettings(setup: Setup, objectIndex: Int, name: String): Map<Pair<String, Int>, SliceSettings> {
             val o = setup.objects[objectIndex]; val own = setup.spool(o.spool).tool
-            return o.parts.withIndex().map { (pi, p) -> setup.spool(p.spool).tool to pi }.filter { it.first != own }.distinctBy { it.first }
+            val ofParts = o.parts.withIndex().map { (pi, p) -> setup.spool(p.spool).tool to pi }.filter { it.first != own }.distinctBy { it.first }
                 .associate { (tool, pi) -> (name to tool) to SliceSettings.of(setup, plymeld.model.Context(objectIndex, pi)) }
+            // a tool that lays only the object's support (plan.support.filament): the object's settings with that tool's filament
+            // (a tool one of its parts prints with keeps that part's: one set per tool)
+            val partTools = o.parts.map { setup.spool(it.spool).tool }.toSet() + own
+            val ofSupport = SupportFilaments.of(setup, objectIndex, record = false)?.spools.orEmpty().map { setup.spool(it) }
+                .filter { it.tool !in partTools }.distinctBy { it.tool }
+                .associate { sp -> (name to sp.tool) to SliceSettings.of(setup.withObjectOn(objectIndex, sp.id), plymeld.model.Context(objectIndex)) }
+            return ofParts + ofSupport
         }
         /**
          * The program's name for object [objectName] of setup index [objectId], as the g-code's object markers carry it

@@ -6,6 +6,7 @@ import plymeld.core.decide.ObjectOrder
 import plymeld.gcode.KlipperWriter
 import plymeld.model.Setup
 import plymeld.model.pressureAdvanceByTool
+import plymeld.model.withObjectOn
 import plymeld.model.SliceSettings
 import plymeld.program.LayerStart
 import plymeld.program.LiftTo
@@ -231,7 +232,8 @@ class Job(val layout: Layout, setup: Setup, private val version: String) {
         fun <T> byPlate(k: Int, own: List<T>, none: (Int) -> T): List<T> = groups.mapIndexed { g, gr -> gr.members[k]?.let { own.getOrNull(it) } ?: none(g) }
         val objects = laid.mapIndexed { k, (l, _) ->
             MultiFilament.Laid(l.name, l.filaments.map { f -> MultiFilament.FilamentPlan(f.spool, emptyList(), byPlate(k, f.layers) { g -> LayerPlanOut(g, tops[g], groups[g].heightUm, emptyList()) }, f.unit) },
-                byPlate(k, l.support) { emptyList() }, byPlate(k, l.supportInterface) { emptyList() }, l.supportSpool, l.interfaceSpool, l.zaa) }
+                byPlate(k, l.support) { emptyList() }, byPlate(k, l.supportInterface) { emptyList() }, l.supportSpool, l.interfaceSpool, l.zaa,
+                l.supportBy.mapValues { (_, ls) -> byPlate(k, ls) { emptyList() } }) }
         val first = layout.objectIndex[0]
         val order = MultiFilament.layerOrder(tops.indices.map { i -> objects.flatMap { it.present(i) }.toSet() }, setup.spools.map { it.id }, setup.objects[first].spool)
         val toolOf = { sp: String -> setup.spool(sp).tool }
@@ -247,10 +249,13 @@ class Job(val layout: Layout, setup: Setup, private val version: String) {
         val towerTops = tops.filterIndexed { i, _ -> i == 0 || towerOf[i] != towerOf[i - 1] }.toLongArray()
         val perTower = IntArray(towerTops.size).also { a -> for (i in perLayer.indices) a[towerOf[i]] += perLayer[i] }
         val tower = if (perLayer.all { it == 0 }) null else slicers[k0].purgeTower(setup, perTower, towerTops, slicers.indices.filter { it != k0 }.map { slicers[it].printObject })
-        // temperatures per spool: the material x tool values of a part on that spool, of the first object that has one
-        val bySpool = setup.spools.associate { sp -> sp.id to layout.objectIndex.firstNotNullOfOrNull { oi ->
+        // temperatures per spool: the material x tool values of a part on that spool, of the first object that has one; else of
+        // the first object whose support is laid in it (plan.support.filament)
+        val bySpool = setup.spools.associate { sp -> sp.id to (layout.objectIndex.firstNotNullOfOrNull { oi ->
             setup.objects[oi].parts.indexOfFirst { it.spool == sp.id }.takeIf { it >= 0 }?.let { SliceSettings.of(setup, plymeld.model.Context(oi, it)) }
-                ?: SliceSettings.of(setup, plymeld.model.Context(oi)).takeIf { setup.objects[oi].spool == sp.id && setup.objects[oi].parts.isEmpty() } } }
+                ?: SliceSettings.of(setup, plymeld.model.Context(oi)).takeIf { setup.objects[oi].spool == sp.id && setup.objects[oi].parts.isEmpty() } }
+            ?: layout.objectIndex.withIndex().firstOrNull { (k, _) -> laid[k].first.supportBy.containsKey(sp.id) }?.let { (_, oi) ->
+                SliceSettings.of(setup.withObjectOn(oi, sp.id), plymeld.model.Context(oi)) }) }
         val tempOf = { sp: String, layer: Int -> bySpool[sp]?.let { if (layer == 0) it.nozzleTempFirstC else it.nozzleTempC } }
         val ctx0 = plymeld.model.Context(layout.objectIndex[k0])
         val drop = if (perLayer.all { it == 0 }) null else (plymeld.model.Resolver.resolveOrNull(setup, "hardware.filament.temperature.idle_drop", ctx0)?.value as Number?)?.toInt()

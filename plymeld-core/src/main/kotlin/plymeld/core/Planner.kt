@@ -243,10 +243,14 @@ object Planner {
         val v = (if (center == null) 0.0 else -Math.sin(a) * center[0] + Math.cos(a) * center[1]) + shift
         return ((v % spacingUm) + spacingUm) % spacingUm
     }
-    /** The fills ordered together, nearest-first, inside an island (see the ordering stage). */
-    private val MIXED_FILLS = setOf(Feature.BRIDGE, Feature.INTERNAL_BRIDGE, Feature.SOLID, Feature.SPARSE)
-    /** Surfaces printed as a sweep (monotonic surfaces): chains break at splits, blocks go in sweep order. */
-    private val monotonic = setOf(Feature.TOP, Feature.BOTTOM, Feature.IRONING)
+    /** The fills ordered together, nearest-first, inside an island, after its internal solid (see the ordering stage). */
+    private val MIXED_FILLS = setOf(Feature.BRIDGE, Feature.INTERNAL_BRIDGE, Feature.SPARSE)
+    /**
+     * Fills printed as a sweep (monotonic): chains break at splits, blocks go in sweep order. Every solid fill laid as lines
+     * (a top, a bottom, internal solid) and ironing: each line laid beside the one before it, all one way across the island's
+     * area, however holes or another filament's parts break it.
+     */
+    private val monotonic = setOf(Feature.TOP, Feature.BOTTOM, Feature.SOLID, Feature.IRONING)
 
     /** Stage output: outlines after elephant-foot compensation, and each layer's walls. */
     class WallsOut(val effOutlines: List<List<Polygon>>, val walls: List<LayerWalls>)
@@ -374,6 +378,14 @@ object Planner {
             coverInners = whole.w.walls.map { it.inner }, topAt = shells?.top, bottomAt = shells?.bottom, topUnderParts = s.topUnderParts, selfCover = selfCover,
             topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey))
 
+    /**
+     * The layers between support's top and the object (one, the least that leaves a parting plane, unless set): unset, one
+     * layer, but never less than plan.support.gap.top.min (at 0.08 mm layers one layer is 0.08 mm, and support fused onto
+     * parts at 0.1 mm in another slicer's print; 0.2 mm held).
+     */
+    fun supportTopGapLayers(s: SliceSettings): Int = s.supportTopZUm?.let { Math.round(it.toDouble() / s.layerHeightUm).toInt().coerceAtLeast(0) }
+        ?: maxOf(1, Math.ceil(s.supportTopZMinUm.toDouble() / s.layerHeightUm - 1e-9).toInt())
+
     fun plan(s: SliceSettings, outlines: List<List<Polygon>>, layerTopsUm: LongArray): List<LayerPlanOut> {
         val w = walls(s, outlines, layerTopsUm)
         return paths(s, outlines, w, regions(s, w), layerTopsUm)
@@ -497,11 +509,7 @@ object Planner {
             s.enableSupport == true -> if (support.locked.isEmpty() && support.blocked.isEmpty()) null else Supports.Regions(null, support.locked, support.blocked)
             else -> support
         }
-        // the layers between support's top and the object (one, the least that leaves a parting plane, unless set)
-        // unset: one layer, but never less than plan.support.gap.top.min (at 0.08 mm layers one
-        // layer is 0.08 mm, and support fused onto parts at 0.1 mm in another slicer's print; 0.2 mm held)
-        val supportTopGap = s.supportTopZUm?.let { Math.round(it.toDouble() / s.layerHeightUm).toInt().coerceAtLeast(0) }
-            ?: maxOf(1, Math.ceil(s.supportTopZMinUm.toDouble() / s.layerHeightUm - 1e-9).toInt())
+        val supportTopGap = supportTopGapLayers(s)
         val supports: List<LayerSupport>? = if (!supportOn || !objectWide) null else {
             val tipUm = s.treeTipDiameterUm ?: 2 * s.supportWidthUm
             val sp = Supports.Params(
@@ -1024,11 +1032,6 @@ object Planner {
                     if (fill.isEmpty()) covered else Booleans.union(covered, fill.last().loops)
                 }
             }
-            /** Whether another part lies within one of [c]'s widths of its middle point ([near]). */
-            fun otherPartNear(c: CenterLine): Boolean {
-                val m = c.xy.size / 4 * 2
-                return near(otherPartsAt[i].value, c.maxWidthUm)?.invoke(c.xy[m], c.xy[m + 1]) == true
-            }
             /** A wall's runs outside what the waves cover (the whole loop, closed, when none of it is over the waves). */
             fun overWaves(xy: LongArray, closed: Boolean): List<LongArray>? = if (waveCovered.isEmpty()) null else plymeld.geom.Clip.outside(xy, closed, waveCovered).takeIf { it.size != 1 || it[0] !== xy }
             // walls: the outer first, then inward; or the innermost first, the outer last (plan.layer.walls.order; the contour
@@ -1051,25 +1054,8 @@ object Planner {
                 // own: not what its ends reach into the walls they meet (CenterLine.reachUm)
                 val ownLength = Planner.polylineLength(c.xy) - c.reachUm
                 val speck = outer && ownLength < 2.0 * c.maxWidthUm
-                // a speck shorter than one of its widths where another part of the object lies within a width of it (this part a
-                // sliver in front of the other there) is left out: a dot of one filament, stopped and restarted on the visible
-                // face every layer, stacks into a column of blobs, and the part behind fills the outline there within less
-                // than a line. Only a sliver's: a speck that runs into a place thinner than the narrowest line (its narrowest
-                // point widened to that line). One as wide as its area all along fills a short stretch of a band a line or
-                // more wide (between two walls, at a band's end): left out, it would leave a hole as wide as the band. Nor one
-                // wider somewhere than two narrowest lines: it fills a patch, not a sliver (an area too small for a loop,
-                // whose one line is all that is laid in it). And only on the object's surface (along the whole object's
-                // outline): a speck along a part's edge inside the object shows no dot, and nothing behind it fills its place.
-                // Read on the line as it was joined with the stubs at junctions that were left out of it
-                // (CenterLine.withStubs): the rule's bounds were set on those lines, and a stub run out and back makes a short
-                // line long enough to be laid (left out, such a line would leave a hole)
-                fun dot(d: CenterLine): Boolean {
-                    val own = if (d === c) ownLength else Planner.polylineLength(d.xy) - d.reachUm
-                    val sp = if (d === c) speck else own < 2.0 * d.maxWidthUm && Walls.alongOutline(d.xy, d.widths, effOutlines[i])
-                    return sp && whole != null && d.widths.min() <= s.minBeadUm && d.maxWidthUm <= 2 * s.minBeadUm && own < d.maxWidthUm && otherPartNear(d) &&
-                        Walls.alongOutline(d.xy, d.widths, whole.w.effOutlines[i])
-                }
-                if (dot(c.withStubs ?: c)) continue
+                // a dot beside another part is left out ([leftOutAsDot])
+                if (whole != null && leftOutAsDot(c.withStubs ?: c, c, effOutlines[i], otherPartsAt[i].value, whole.w.effOutlines[i], s.minBeadUm, s.outerWallWidthUm)) continue
                 paths.add(ToolPath(f, c.xy, false, c.maxWidthUm, h, widths = c.widths, speck = speck, wall = if (outer) 0 else if (c.wall >= 0) c.wall else ws.size)) } }
             if (s.innerWallsFirst) center()
             if (s.fuzzySkin != "none") require(s.fuzzyMode == "displacement" && s.fuzzyNoise == "classic") {
@@ -1239,7 +1225,8 @@ object Planner {
                     // Link neighboring lines along the region boundary: one continuous run instead of a
                     // retract + travel per line, the connector at most ANCHOR_SPACINGS line spacings
                     // (sparse / internal solid: another slicer's anchor limit instead, when one is set).
-                    // Top / bottom (monotonic): only to the ADJACENT line, so the sweep stays monotonic.
+                    // Only to the ADJACENT line (Linker); the monotonic fills (top, bottom, internal solid) also end a
+                    // chain where the fill merges past a hole, so their blocks can go in sweep order.
                     val limit = if (feature == Feature.SPARSE || feature == Feature.SOLID) s.anchorMaxUm ?: ANCHOR_SPACINGS * spacing else ANCHOR_SPACINGS * spacing
                     // a curved band's top laid uphill (plan.technique.curved.top_order = "uphill"): laid
                     // one way across the peak, the half the sweep goes down has each new line below the last, beside it, where the
@@ -1638,7 +1625,10 @@ object Planner {
                             rings + Ordering.order(rest, ex, ey)
                         }
                     }
-                    else if (g[0].feature in monotonic) Ordering.sweep(g, lastX, lastY)
+                    // internal solid's travels priced as the other interior fills' (a travel that stays hidden needs no retraction);
+                    // internal solid in one path is laid as planned: it is one sweep either way round
+                    else if (g[0].feature == Feature.SOLID && g.size == 1) g
+                    else if (g[0].feature in monotonic) Ordering.sweep(g, lastX, lastY, if (g[0].feature in interior) interiorExtra else null, freeUm = minTravelUm)
                     else Ordering.order(g, lastX, lastY, if (g.any { it.feature in interior }) interiorExtra
                         else if (g.all { it.feature == Feature.OUTER_WALL || it.feature == Feature.INNER_WALL }) wallExtra else null, freeUm = minTravelUm)
                 ordered.addAll(o)
@@ -1668,7 +1658,8 @@ object Planner {
             // each arachne center line (an open path, not a loop at the seam) would leave a travel back across
             // the contour.
             // So the order is also built BACKWARDS from the seam (nearest-first, then
-            // run in reverse), and the cheaper of the two is kept.
+            // run in reverse), and of the two the one whose step onto the outer wall needs no retraction is kept where only
+            // one of them does, else the cheaper (wallsBeforeOuter).
             // [specks]: the outer-wall specks lining this contour's outer wall (ToolPath.speck), laid right after it in the order
             // they lie along it from its seam, the way it printed, each entered from its nearer end (as
             // contours of their own, they would be reached whenever nearest the nozzle, most travels across a front face
@@ -1694,11 +1685,6 @@ object Planner {
                 val sx = outer[0].xy[0]; val sy = outer[0].xy[1]
                 fun endX(p: ToolPath) = if (p.closed) p.xy[0] else p.xy[p.xy.size - 2]
                 fun endY(p: ToolPath) = if (p.closed) p.xy[1] else p.xy[p.xy.size - 1]
-                fun cost(seq: List<ToolPath>): Double {
-                    var x = lastX; var y = lastY; var t = 0.0
-                    for (p in seq) { t += Math.hypot((p.xy[0] - x).toDouble(), (p.xy[1] - y).toDouble()); x = endX(p); y = endY(p) }
-                    return t + Math.hypot((sx - x).toDouble(), (sy - y).toDouble())
-                }
                 // inner_outer_inner: the walls past the one beside the outer wall first, then the outer wall, then that one,
                 // so the layer's first line, its un-retraction and the travel's arrival land on hidden walls and the outer wall
                 // is still laid free. Fewer than three walls (no wall past the one beside the outer), or an outer wall that
@@ -1708,7 +1694,9 @@ object Planner {
                 val before = if (split) inner.filter { it.wall != 1 } else inner
                 val forward = Ordering.order(before, lastX, lastY, wallExtra, freeUm = minTravelUm)
                 val backward = Ordering.order(before, sx, sy, wallExtra, freeUm = minTravelUm).asReversed().map { if (it.closed) it else it.reversed() }
-                val chosen = if (cost(backward) < cost(forward)) backward else forward
+                // a step onto the outer wall needs no retraction within retract.travel.min, or as a seam step (two outer widths
+                // at most, marked below; not on the first layer, which marks none)
+                val chosen = wallsBeforeOuter(forward, backward, lastX, lastY, sx, sy, maxOf(minTravelUm, if (first) 0.0 else 2.0 * s.outerWallWidthUm))
                 // the inner wall laid just before the outer one, a loop, starts (and so ends) nearest the outer wall's start (an
                 // inner wall's start is not seen): left at its own seam, the step onto the outer wall can be a travel of tens
                 // of mm along the inside of the visible face
@@ -1771,12 +1759,13 @@ object Planner {
                 todo.remove(k)
                 val mine = byIsland.getValue(k)
                 emitWalls(mine.filter { it.feature == Feature.OUTER_WALL || it.feature == Feature.INNER_WALL })
-                // Fills: the monotonic surfaces are sweeps of their own; bridges, internal solid
-                // and sparse infill are ONE nearest-first group. Feature by feature, each group started
-                // wherever the last one ended and crossed the island to reach its nearest path.
+                // Fills: the monotonic fills (a bottom, internal solid, a top) are sweeps of their own, each across the
+                // whole island; then bridges, internal bridges and sparse infill are ONE nearest-first group from where the
+                // internal solid ended. Feature by feature, each group started wherever the last one ended and crossed the
+                // island to reach its nearest path.
                 for (f in inIsland.drop(2)) when (f) {
                     Feature.BRIDGE, Feature.INTERNAL_BRIDGE, Feature.SPARSE -> {}
-                    Feature.SOLID -> emit(mine.filter { it.feature in MIXED_FILLS })
+                    Feature.SOLID -> { emit(mine.filter { it.feature == Feature.SOLID }); emit(mine.filter { it.feature in MIXED_FILLS }) }
                     else -> emit(mine.filter { it.feature == f })
                 }
             }
@@ -1830,6 +1819,33 @@ object Planner {
             out.add(LayerPlanOut(i, layerTopsUm[i], hs[i], orderedPaths))
         }
         return out
+    }
+
+    /**
+     * The walls a contour lays before its outer wall (inner walls first), as one of two orders of them: [forward], ordered from
+     * the head at ([x], [y]), or [backward], ordered back from the outer wall's start ([sx], [sy]) and run in reverse. The one
+     * whose step onto the outer wall needs no retraction (its last wall a loop, which is started nearest the outer wall's
+     * start, or an open line ending within [freeStepUm] of it), where only one of them does: retracted, that step puts a
+     * restart and its un-retraction on the outer wall's start, which this order keeps on hidden walls. Travel alone does not
+     * tell them apart where the head is at the outer wall's start (a layer starting at the island the layer below ended
+     * on): the two then differ by a few hundredths of a millimeter, while one steps back along the island to the start.
+     * Otherwise the one with less travel (DECISIONS 79). [freeStepFirst] false: by travel alone (the control).
+     */
+    fun wallsBeforeOuter(forward: List<ToolPath>, backward: List<ToolPath>, x: Long, y: Long, sx: Long, sy: Long, freeStepUm: Double,
+                         freeStepFirst: Boolean = true): List<ToolPath> {
+        fun endX(p: ToolPath) = if (p.closed) p.xy[0] else p.xy[p.xy.size - 2]
+        fun endY(p: ToolPath) = if (p.closed) p.xy[1] else p.xy[p.xy.size - 1]
+        fun cost(seq: List<ToolPath>): Double {
+            var px = x; var py = y; var t = 0.0
+            for (p in seq) { t += Math.hypot((p.xy[0] - px).toDouble(), (p.xy[1] - py).toDouble()); px = endX(p); py = endY(p) }
+            return t + Math.hypot((sx - px).toDouble(), (sy - py).toDouble())
+        }
+        fun freeStep(seq: List<ToolPath>): Boolean {
+            val p = seq.lastOrNull() ?: return true
+            return p.closed || Math.hypot((sx - endX(p)).toDouble(), (sy - endY(p)).toDouble()) <= freeStepUm
+        }
+        if (freeStepFirst && freeStep(backward) != freeStep(forward)) return if (freeStep(backward)) backward else forward
+        return if (cost(backward) < cost(forward)) backward else forward
     }
 
     /** Paths that belong to no island of the layer: a travel to or from them leaves the island. */
@@ -1969,6 +1985,38 @@ object Planner {
             run += Math.sqrt(l2)
         }
         return at
+    }
+
+    /**
+     * Whether a center line of one part is left out as a dot beside another part. [read] is the line the rule reads (as it
+     * was joined with the stubs at junctions left out of it, CenterLine.withStubs: the rule's bounds were set on those
+     * lines, and a stub run out and back makes a short line long enough to be laid), [laid] the line as it is laid;
+     * [partOutline] the part's own outline, [otherParts] the object's other parts, [surface] the whole object's outline.
+     *
+     * A speck (an outer-wall line kept only because it lines the outline: along [partOutline], its own length, without
+     * what its ends reach into the walls, CenterLine.reachUm, shorter than two of its widths) shorter than one of its widths,
+     * where another part lies within one of its widths of its middle (this part a sliver in front of the other there), is
+     * left out: a dot of one filament, stopped and restarted on the visible face every layer, stacks into a column of blobs,
+     * and the part behind fills the outline there within less than a line. Only a sliver's: a speck that runs into a place
+     * thinner than the narrowest line ([minBeadUm]; its narrowest point widened to that line). One as wide as its area all
+     * along fills a short stretch of a band a line or more wide (between two walls, at a band's end): left out, it would
+     * leave a hole as wide as the band. Nor one wider somewhere than two narrowest lines: it fills a patch, not a sliver
+     * (an area too small for a loop, whose one line is all that is laid in it). Only on the object's surface (along
+     * [surface]): a speck along a part's edge inside the object shows no dot, and nothing behind it fills its place. And
+     * only one laid shorter than the outer wall's width ([outerWidthUm]): what it walls is then no longer than a line; one
+     * laid longer, its own length short of its width only by what it reaches into the walls (in a part's acute corner
+     * against another part, where the other part's walls lie well behind the outline), would leave the outline there bare
+     * along more than a line, which the pre-print check refuses. [laidAtMostALine] false: any length laid (a test's
+     * control).
+     */
+    fun leftOutAsDot(read: CenterLine, laid: CenterLine, partOutline: List<Polygon>, otherParts: List<Polygon>, surface: List<Polygon>,
+                     minBeadUm: Long, outerWidthUm: Long, laidAtMostALine: Boolean = true): Boolean {
+        val own = polylineLength(read.xy) - read.reachUm
+        if (own >= read.maxWidthUm || read.widths.min() > minBeadUm || read.maxWidthUm > 2 * minBeadUm) return false
+        if (laidAtMostALine && polylineLength(laid.xy) >= outerWidthUm) return false
+        if (!Walls.alongOutline(read.xy, read.widths, partOutline) || !Walls.alongOutline(read.xy, read.widths, surface)) return false
+        val m = read.xy.size / 4 * 2
+        return near(otherParts, read.maxWidthUm)?.invoke(read.xy[m], read.xy[m + 1]) == true
     }
 
     /** Length (µm) of an open polyline (flat x y ...). */

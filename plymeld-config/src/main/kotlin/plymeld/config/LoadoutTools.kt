@@ -35,7 +35,43 @@ object LoadoutTools {
             else listOf("plan.support.slot", "plan.support.interface.slot").mapNotNull { id ->
                 (Resolver.resolve(setup, id, ctx).value as Number).toInt().takeIf { it > 0 }?.let { toolOf(slots, it, machine, id) }
             }
-        }.toSet()
+        }.toSet() + byObjectFilament(c).values.flatMap { (s, i) -> s.named + i.named }
+    }
+
+    /**
+     * The tools support and support interface lines may be laid by, where the config names the support's filaments for
+     * every filament an object prints (plan.support.filament.<key> / plan.support.interface.filament.<key>, keyed by
+     * the filament's key in the config, hardware.filament.<key>; read here from the config as written): each such filament's support
+     * filament, and its interface's (the support's where none is named), and every tool holding it. Each null where some
+     * object has a filament with no pair for it (that support is laid as without the setting, by whichever filament is
+     * loaded or the slot), or no object names any.
+     */
+    fun supportFilamentTools(c: Config): Pair<Set<Int>?, Set<Int>?>? {
+        val by = byObjectFilament(c)
+        if (by.isEmpty() || c.objects.any { it.key !in by }) return null
+        fun all(f: (Pair<Named, Named>) -> Named) = if (by.values.all { f(it).every }) by.values.flatMap { f(it).named }.toSet() else null
+        return all { it.first } to all { it.second }
+    }
+
+    /** The tools the pairs name ([named]), and whether every filament the object prints has a pair ([every]). */
+    private class Named(val named: Set<Int>, val every: Boolean)
+
+    /** By object key (those that name the support's filaments and do not lock support off): the tools its support and its interface may be laid by. */
+    private fun byObjectFilament(c: Config): Map<String, Pair<Named, Named>> {
+        val (machine, slots) = loaded(c)
+        fun toolsOf(f: String) = slots.filter { it.filament == f }.map { it.toolIndex - 1 }.toSet()
+        return c.objects.mapNotNull { o ->
+            val site = Site(machine = machine, obj = o)
+            if (c.scoped("plan", listOf("support", "enabled"), site)?.let { !c.boolean(it, site) } == true) return@mapNotNull null
+            val held = o.partKeys.indices.map { k -> ConfigSetup.partSlot(c, o, k, Site(machine = machine)) }
+                .mapNotNull { n -> slots.firstOrNull { it.number == n }?.filament }.distinct()
+            val sup = held.associateWith { f -> c.scoped("plan", listOf("support", "filament", f), site)?.value as String? }
+            val itf = held.associateWith { f -> c.scoped("plan", listOf("support", "interface", "filament", f), site)?.value as String? }
+            if (sup.values.all { it == null } && itf.values.all { it == null }) return@mapNotNull null
+            val i = held.associateWith { f -> itf[f] ?: sup[f] }
+            o.key to (Named(held.mapNotNull { sup[it] }.flatMap(::toolsOf).toSet(), held.all { sup[it] != null }) to
+                Named(held.mapNotNull { i[it] }.flatMap(::toolsOf).toSet(), held.all { i[it] != null }))
+        }.toMap()
     }
 
     private fun loaded(c: Config): Pair<String, List<ConfigSetup.Slot>> {

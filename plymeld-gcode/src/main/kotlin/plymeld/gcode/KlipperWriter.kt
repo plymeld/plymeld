@@ -29,7 +29,8 @@ import java.util.Locale
  * acceleration) that is not finite where it is rounded ([whole]), and every line written passes BadNumbers on its way out
  * (CommandCheck: a NaN written with decimals, a template's line), each refusal saying where.
  *
- * Travel: retract + lift when longer than retraction_minimum_travel, with a wipe when set.
+ * Travel: retract + lift when longer than the filament's retract.travel.min, with a wipe when set; a short hop (a retracted
+ * travel no longer than retract.short.travel.max along its route) retracts, lifts, and wipes by the filament's short-hop values.
  * Also here: the minimum-layer-time slow-down (never below its minimum speed), graded overhang
  * speeds, the speed caps by a line's length (short walls, the steady share: lengthCap), arc fitting, exclude-object
  * markers, pauses, and tool changes (each made over the start of the incoming filament's first line, after the outgoing
@@ -39,8 +40,9 @@ import java.util.Locale
  * NOT YET: bridge fan boost.
  *
  * An exact program ([PrintProgram.exact], a calibration plate) skips all of that: each path prints at
- * its own speeds, acceleration, flow ratio, and retraction, between `; CELL: <label>` and `; CELL END`, and the fan and
- * temperatures change only where the program says (SetFan, SetTemp). No wipe, no arcs.
+ * its own speeds, acceleration, flow ratio, and retraction, between `; CELL: <label>` and `; CELL END`, and the fan,
+ * temperatures, and pressure advance change only where the program says (SetFan, SetTemp, SetPressureAdvance). No wipe,
+ * no arcs.
  *
  * [foreignVars]: the variable table of the slicer the start/end/layer-change templates were
  * imported from (they are written in its placeholder language); used only to render them.
@@ -62,8 +64,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     private val preheatS: Double? = null,
                     /**
                      * Pressure advance by tool (0-based, seconds; Setup.pressureAdvanceByTool): set when a tool starts
-                     * printing (after the start template, after each tool change). A tool not listed gets none
-                     * written: the firmware's own value applies (CONTRIBUTING.md: the firmware's by default).
+                     * printing (after the start template, after each tool change), with the machine model's own command
+                     * (MachineDescription.pressureAdvance; a value with no command to write it is refused). A tool not listed
+                     * gets none written: the firmware's own value applies (CONTRIBUTING.md: the firmware's by default).
                      */
                     private val pressureAdvance: Map<Int, Double> = emptyMap(),
                     /** Each layer written is reported here, and a cancel seen between layers stops the file (plymeld.program.Progress). */
@@ -150,7 +153,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
             error("an exact program has a '${it.feature}' path without its own exact values (or with variable widths)")
         }
         // the stringing and restart measures of the program as written (StringRisk); not for an exact program (its own retractions)
-        strings = if (exact) null else StringRisk.measure(program, minTravelMm, plate.restartLagMm, plate.detourMarginUm ?: TravelRouter.MARGIN_UM)
+        strings = if (exact) null else StringRisk.measure(program, minTravelMm, plate.restartLagMm, plate.detourMarginUm ?: TravelRouter.MARGIN_UM,
+            shortMaxMm = plate.shortTravelMaxMm)
         val obj = program.objects.firstOrNull()
         val exclude = s.excludeObject && obj != null
         val layerStarts = program.layerStarts
@@ -344,7 +348,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         run { var bridgeNow = false; for (st in program.steps) when (st) { is LayerStart -> bridgeNow = st.archedBridge; is ObjectStart -> if (bridgeNow) bridgeObjects += st.name; else -> {} } }
         var objectNow: String? = program.objects.singleOrNull()?.name
         // pressure advance for the tool the start template selected (Klipper: the active extruder)
-        fun pressureAdvanceFor(tool: Int) { pressureAdvance[tool]?.let { out.write("SET_PRESSURE_ADVANCE ADVANCE=${e(it)}\n") } }
+        fun pressureAdvanceFor(tool: Int) { pressureAdvance[tool]?.let { out.write(pressureAdvanceLine(it) + "\n") } }
         pressureAdvanceFor(initialTool)
         var x = Double.NaN; var y = Double.NaN; var z = 0.0
         // what every travel must clear: the plastic printed so far, under the tip, its cone, and the head (Clearance)
@@ -386,16 +390,20 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         fun moveF(v: Double): Double = if (bridgeLayer) s.bridgeMoveSpeed?.let { Math.min(v, it) } ?: v else v
         /** Whether [lp], the path just laid, is a waved bridge's bead (on an arched bridge's layer): its own retraction and wipe apply. */
         fun leavingBead(lp: Extrude?) = bridgeLayer && lp != null && lp.feature.startsWith("Wave overhang")
-        fun retract() {
+        /**
+         * The retraction, [length] and [wipe] the filament's unless a short hop's ([departForTravel]); an exact path's own
+         * length and a waved bridge's bead's own retraction and wipe come first.
+         */
+        fun retract(length: Double = s.retractMm, wipe: Boolean = s.wipe) {
             // leaving a waved bridge's bead: the object's own retraction and wipe when it sets them (plan.technique.bridge.wave.retract
             // / wave.wipe), wherever the retraction falls (a lift, a travel)
             val lp = lastPath
             val bead = leavingBead(lp)
-            val len = nextRetract ?: (if (bead) s.bridgeWaveRetractMm else null) ?: s.retractMm
+            val len = nextRetract ?: (if (bead) s.bridgeWaveRetractMm else null) ?: length
             // no wipe after a line the head leaves below its highest point (an X or an edge strip laid sloping down to the
             // span's edge): the wipe retraces it at the head's height, under the line where the line rises
             val endsLow = lp != null && leftLow(lp, x, y)
-            if (bead && lp != null && ((s.bridgeWaveWipe ?: s.wipe)) && !exact && s.wipeDistanceMm > 0 && !x.isNaN() && !endsLow) {
+            if (bead && lp != null && ((s.bridgeWaveWipe ?: wipe)) && !exact && s.wipeDistanceMm > 0 && !x.isNaN() && !endsLow) {
                 // retrace the bead backwards while retracting (retract_before_wipe of it first, the rest spread over the wipe)
                 val pre = len * s.retractBeforeWipe
                 if (pre > 0) out.write("G1 E-${n(pre)} F${f(s.retractSpeed)}\n")
@@ -439,18 +447,22 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         /**
          * Leaves the path just laid ([lastPath]) for a retracted travel, as before every such travel (and before a tool change,
          * whose travel is one): the retraction, with the wipe back along the path where the writer wipes, nothing when already
-         * retracted. Returns where a wipe took the head (the path's end first, then each wipe point), or null.
+         * retracted. Returns where a wipe took the head (the path's end first, then each wipe point), or null. A short hop
+         * ([shortHop]: hardware.filament.retract.short.travel.max) retracts the filament's short length and wipes as its
+         * short wipe says.
          */
-        fun departForTravel(): List<Double>? {
+        fun departForTravel(shortHop: Boolean = false): List<Double>? {
             if (retracted) return null
             var wiped: List<Double>? = null
             val lp = lastPath
-            val len = nextRetract ?: s.retractMm
+            val hopLen = if (shortHop) s.shortRetractMm else s.retractMm
+            val hopWipe = if (shortHop) s.shortWipe else s.wipe
+            val len = nextRetract ?: hopLen
             // no wipe after a path some of whose points lie below its top (a line Z anti-aliasing lowers, a curved
             // layer's), or after an open line the head leaves below its highest point (a line laid sloping down):
             // the wipe retraces it at the head's height, under the line where the line rises
             val lowered = lp?.zs?.let { zs -> zs.min() < lp.zUm || leftLow(lp, x, y) } ?: false
-            if (s.wipe && !exact && lp != null && s.wipeDistanceMm > 0 && !leavingBead(lp) && !lowered) {
+            if (hopWipe && !exact && lp != null && s.wipeDistanceMm > 0 && !leavingBead(lp) && !lowered) {
                 // Wipe: retrace the last path backwards while retracting (retract_before_wipe
                 // of the retraction happens first, the rest spread over the wipe).
                 retractedMm = len
@@ -477,7 +489,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 if (total == 0.0 && len - pre > 0) out.write("G1 E-${n(len - pre)} F${f(s.retractSpeed)}\n")
                 if (pts.isNotEmpty()) wiped = listOf(x, y) + pts
                 x = wx; y = wy
-            } else retract()
+            } else retract(hopLen, hopWipe)
             retracted = true
             return wiped
         }
@@ -486,13 +498,14 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
          * the path's layer, on the travel's first move), along [via] (TravelRouter's route; null = straight), first rising
          * to clear what is printed on the way (Clearance); to the point [inside] gives (asked once the head is there, ahead of the
          * last move) in place of the start where the path is restored inside its seam, which it returns. From an unknown place
-         * (after a tool change) the head first rises clear of everything printed so far.
+         * (after a tool change) the head first rises clear of everything printed so far. [liftMm]: the lift over the layer (a
+         * short hop's own, hardware.filament.retract.short.z_hop); what is printed in the way is cleared by the filament's z hop.
          */
-        fun travelTo(p: Extrude, via: LongArray?, lifts: Boolean, insideOf: () -> DoubleArray?): DoubleArray? {
+        fun travelTo(p: Extrude, via: LongArray?, lifts: Boolean, liftMm: Double = s.zHopUm / 1000.0, insideOf: () -> DoubleArray?): DoubleArray? {
             val pz = p.zUm / 1000.0
             val sx = p.xy[0] / 1000.0; val sy = p.xy[1] / 1000.0
             val zHop = s.zHopUm / 1000.0
-            val hop = pz + zHop
+            val hop = pz + liftMm
             // after a tool change the head's place is unknown: rise where it is, clear of everything printed so far
             if (z.isNaN()) { val up = maxOf(hop, clearance.highest + zHop); out.write("G1 Z${n(up)} F${f(moveF(s.travelSpeed))}\n"); z = up }
             // plastic this travel must clear above the layer (a taller finished object, a curved layer's higher part, a
@@ -722,6 +735,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 out.write("${if (step.wait) "M109" else "M104"} S${step.tempC} T${step.tool}\n")
             }
             is plymeld.program.SetFan -> fanTo(step.pct)
+            is plymeld.program.SetPressureAdvance -> out.write(pressureAdvanceLine(step.seconds) + "\n")
             is plymeld.program.Custom -> { flushLift(); out.write("; ${step.label}\n" + Template.render(step.gcode, vars) + "\n") }
             // lift clear, retracted, travel there, and wait
             is plymeld.program.Park -> park(step.xUm / 1000.0, step.yUm / 1000.0, step.dwellS)
@@ -761,7 +775,13 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 var wiped: List<Double>? = null
                 // a speck's hop (Extrude.hops): lifted over the wall it crosses below, not retracted
                 val speckHop = p.hops(d)
-                if ((d > minTravelMm || p.via != null) && !hiddenTravel && !speckHop) wiped = departForTravel()
+                val retracts = (d > minTravelMm || p.via != null) && !hiddenTravel && !speckHop
+                // a short hop (hardware.filament.retract.short.travel.max): a travel that retracts here, no longer than that
+                // along its route from where the path just laid ended; not where the head is already retracted (a layer's
+                // first travel, after a lift or a wait), nor into a path printed exactly as given
+                val shortHop = retracts && !retracted && p.exact == null && !x.isNaN() &&
+                    s.shortTravelMaxMm?.let { p.travelMm(x, y) <= it } == true
+                if (retracts) wiped = departForTravel(shortHop)
                 // the path's feature and width after the retraction and its wipe, which belong to the path just laid (written
                 // before them, a wipe along an inner wall was labelled as the outer wall that followed)
                 if (p.feature != feature) { out.write(dialect.feature(p.feature)); feature = p.feature; widthWritten = null }
@@ -779,7 +799,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // region's (Extrude.accelMax; the rest per segment, below)
                 val accelBase = listOfNotNull(accelFor(p.feature), (pathSettings[p] ?: s).accelMax).min()
                 whole(p.exact?.accel ?: minOf(accelBase, p.accelMax?.get(0)?.takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY), "an acceleration").let { a -> if (a != accelWritten) { out.write(dialect.accel(a)); accelWritten = a } }
-                val inside = travelTo(p, via, (d > minTravelMm || p.via != null || speckHop) && !hiddenTravel) { insideFor(p) }
+                val inside = travelTo(p, via, (d > minTravelMm || p.via != null || speckHop) && !hiddenTravel,
+                    if (shortHop) s.shortZHopUm / 1000.0 else s.zHopUm / 1000.0) { insideFor(p) }
                 // the drop to the path's start: at the travel's speed, or, on a lifted bridge's layer with its own, at that
                 val dropF = if (bridgeLayer && s.bridgeMoveSpeed != null) " F${f(moveF(s.travelSpeed))}" else ""
                 // restored inside the seam: at the path's top there (a ramp's or a lowered loop's start lies below the layer,
@@ -1349,6 +1370,20 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
     private fun tnum(v: Double): Template.Value = if (v == Math.floor(v) && Math.abs(v) < 1e15) Template.num(v.toLong()) else Template.num(v)
     private fun n(v: Double): String = Num.trimmed(v, 3)
     private fun e(v: Double): String = Num.trimmed(v, 5, minusZero = true)
+
+    /**
+     * [seconds] of pressure advance as the machine model's own command (hardware.model.<key>.pressure_advance.command), its
+     * value in the command's unit to five decimals. Refused, nothing written, when the model has no such command: a value set
+     * for a machine plymeld cannot set it on is never dropped silently.
+     */
+    private fun pressureAdvanceLine(seconds: Double): String {
+        val pa = machine.pressureAdvance ?: error("pressure advance is set (${e(seconds)} s), but plymeld knows no command to set it on the " +
+            "machine's model '${machine.id}' (hardware.model.${machine.id}.pressure_advance.command, with .unit): describe the command there, or set no pressure_advance; nothing written")
+        // written as the writer writes a number to five decimals (a value that is not one comes out as such, and the line is
+        // refused where it is passed on: CommandCheck)
+        val v = Template.Str(e(pa.inUnit(seconds)))
+        return Template.render(pa.template) { name -> if (name == "pressure_advance") v else null }
+    }
     /**
      * A feed rate (mm/min, whole) for a speed of [mmPerS] mm/s. A speed that is not a number, infinite, or 0 or below is never
      * written: a printer stops the print at F0 (a move with no speed), so the slice fails here, saying where. A speed above 0

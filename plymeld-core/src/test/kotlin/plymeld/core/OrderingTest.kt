@@ -1,5 +1,6 @@
 package plymeld.core
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 
@@ -49,6 +50,54 @@ class OrderingTest : StringSpec({
         Ordering.order(listOf(a, b), 10_500, 0, improvePass = false).first().xy[0] shouldBe 10_000L
     }
 
+    /*
+     * A fill forking round a hole, laid by a sweep: a chain C up the trunk (three lines 10 mm long) and on into the left side
+     * (three lines 4 mm long), the right side R (three lines beside them), and the merge M above both (two lines). Swept
+     * downward from M (the head starts above it), C's start is the nearer once M is laid, and neither C nor R lies wholly
+     * behind the other; C first would lay the trunk's top line before R, whose bottom line then goes down beside it: the
+     * sweep lays R before C, since R holds a line right behind (above) one of C's. Control: C's start is the nearer from
+     * where M ends, so the order by nearness and far edge alone takes C first.
+     */
+    "a sweep lays a fork's other side before the chain running on into one side, when that chain's line is ahead of it" {
+        val sp = 450L
+        fun y(k: Int) = k * sp
+        val c = ToolPath(Feature.TOP, longArrayOf(0, y(0), 10_000, y(0), 10_000, y(1), 0, y(1), 0, y(2), 10_000, y(2),
+            4_000, y(3), 0, y(3), 0, y(4), 4_000, y(4), 4_000, y(5), 0, y(5)), false, 450, 200)
+        val r = ToolPath(Feature.TOP, longArrayOf(6_000, y(3), 10_000, y(3), 10_000, y(4), 6_000, y(4), 6_000, y(5), 10_000, y(5)), false, 450, 200)
+        val m = ToolPath(Feature.TOP, longArrayOf(0, y(6), 10_000, y(6), 10_000, y(7), 0, y(7)), false, 450, 200)
+        val seq = Ordering.sweep(listOf(c, r, m), 0, y(8))
+        fun which(p: ToolPath) = listOf(c, r, m).indexOfFirst { q -> q.xy.contentEquals(p.xy) || q.reversed().xy.contentEquals(p.xy) }
+        seq.map { which(it) } shouldBe listOf(2, 1, 0)
+        // control: from where M ends (laid downward, it ends on its lower line), C's start (its top, turned downward) is nearer
+        val mEnd = seq[0].xy.let { longArrayOf(it[it.size - 2], it[it.size - 1]) }
+        val cStart = c.reversed().xy; val rStart = seq[1].xy
+        (Math.hypot((cStart[0] - mEnd[0]).toDouble(), (cStart[1] - mEnd[1]).toDouble()) < Math.hypot((rStart[0] - mEnd[0]).toDouble(), (rStart[1] - mEnd[1]).toDouble())) shouldBe true
+    }
+
+    /*
+     * One long chain A up a fill (five lines 10 mm long, then five on the left, 4 mm long) and a block B of three lines on the
+     * right above A's fifth line, with nothing above B (a hole): B holds a line right above one of A's. Swept downward from
+     * above, where the head starts, A holds the start of the sweep and B must go before it; swept upward, A then B. B
+     * hatched on A's grid, and on a grid 30 microns off it (a piece hatched apart, its lines between the rows of A's
+     * scanlines): found beside A's line either way. The order that fails: A first and downward, which lays B's bottom line
+     * after A's line below it (the far-edge rule with the start of the sweep alone gives it).
+     */
+    "a sweep lays a block above one long chain's line before the chain when it sweeps down, on the chain's grid or one a little off" {
+        for (off in listOf(0L, 30L)) {
+            val sp = 450L
+            fun y(k: Int) = k * sp
+            val a = ToolPath(Feature.TOP, longArrayOf(0, y(0), 10_000, y(0), 10_000, y(1), 0, y(1), 0, y(2), 10_000, y(2), 10_000, y(3), 0, y(3),
+                0, y(4), 10_000, y(4), 4_000, y(5), 0, y(5), 0, y(6), 4_000, y(6), 4_000, y(7), 0, y(7), 0, y(8), 4_000, y(8), 4_000, y(9), 0, y(9)),
+                false, 450, 200)
+            val b = ToolPath(Feature.TOP, longArrayOf(10_000, y(5) + off, 6_000, y(5) + off, 6_000, y(6) + off, 10_000, y(6) + off,
+                10_000, y(7) + off, 6_000, y(7) + off), false, 450, 200)
+            val seq = Ordering.sweep(listOf(a, b), 0, y(12))
+            fun isA(p: ToolPath) = p.xy.size == a.xy.size
+            val aFirst = isA(seq[0]); val aDown = seq.first { isA(it) }.let { it.xy[1] > it.xy[it.xy.size - 1] }
+            withClue("offset $off: A first $aFirst, A downward $aDown") { (aFirst && aDown) shouldBe false }
+        }
+    }
+
     // a short line beside the end of a long one: greedy took the next long line (nearer) first and reached the short line
     // last, from 20 mm away, by a retracted travel; it belongs between the two, each travel under the retraction's minimum
     "a path whose travel would retract is moved beside a path ending within the free travel" {
@@ -66,5 +115,26 @@ class OrderingTest : StringSpec({
         fixed.map { q -> listOf(l, p, s).indexOfFirst { it.xy[0] == q.xy[0] || it.xy[0] == q.xy[q.xy.size - 2] } } shouldBe listOf(0, 2, 1)
         // control: without the free travel every move costs a retraction and the short line is left for last
         retracted(Ordering.order(listOf(l, p, s), 0, 0, retract)) shouldBe 1
+    }
+
+    // a narrow island's middle line, its near end beside the outer loop's start, the head arriving there (where the layer
+    // below ended): by travel alone it was laid away from the start and the step back to it, 3.5 mm along the island,
+    // retracted onto the outer wall's start
+    "the walls before an outer wall end where a step onto its start needs no retraction" {
+        val sx = 0L; val sy = 400L                                   // the outer loop's start
+        val line = ToolPath(Feature.INNER_WALL, longArrayOf(0, 0, 3_500, 0), false, 450, 80, wall = 1)
+        val forward = Ordering.order(listOf(line), 0, 350)           // entered at its end nearer the head: laid away from the start
+        val backward = Ordering.order(listOf(line), sx, sy).asReversed().map { it.reversed() }
+        fun step(seq: List<ToolPath>) = seq.last().let { Math.hypot((sx - it.xy[it.xy.size - 2]).toDouble(), (sy - it.xy[it.xy.size - 1]).toDouble()) }
+        val free = 2.0 * 440                                          // a seam step: two outer widths
+        val chosen = Planner.wallsBeforeOuter(forward, backward, 0, 350, sx, sy, free)
+        (step(chosen) <= free) shouldBe true
+        chosen.single().xy[0] shouldBe 3_500L
+        // control: by travel alone the line is laid away from the start (its last end 3.5 mm off it, a retracted step)
+        val control = Planner.wallsBeforeOuter(forward, backward, 0, 350, sx, sy, free, freeStepFirst = false)
+        (step(control) > free) shouldBe true
+        // where both steps are free (a loop laid last), travel decides as before
+        val loop = ToolPath(Feature.INNER_WALL, longArrayOf(0, 0, 3_000, 0, 3_000, 300, 0, 300), true, 450, 80, wall = 1)
+        Planner.wallsBeforeOuter(listOf(loop), listOf(loop), 0, 350, sx, sy, free) shouldBe listOf(loop)
     }
 })

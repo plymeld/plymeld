@@ -64,6 +64,61 @@ object Models {
         (0..120).map { k -> val a = 1.5 * Math.PI * (120 - k) / 120; doubleArrayOf(CX + 2.0 * Math.cos(a), CY + 2.0 * Math.sin(a)) }, 0.0, 0.4) }
 
     /**
+     * The outline (mm, counter-clockwise) of a stroke along the polyline [path], [widths] wide (across its way) at its points
+     * and evenly between, its bends mitred; its first end cut level where [levelStart] and its last where [levelEnd] (along
+     * X, through the end point, as a letter's baseline and cap line cut its strokes; the segment there may not run level),
+     * else square.
+     */
+    fun stroke(path: List<DoubleArray>, widths: List<Double>, levelStart: Boolean = true, levelEnd: Boolean = true): List<DoubleArray> {
+        val n = path.size
+        // each segment's left normal
+        val nx = DoubleArray(n - 1); val ny = DoubleArray(n - 1)
+        for (i in 0 until n - 1) { val dx = path[i + 1][0] - path[i][0]; val dy = path[i + 1][1] - path[i][1]; val l = Math.hypot(dx, dy)
+            nx[i] = -dy / l; ny[i] = dx / l }
+        /** The side [s] (1 left, -1 right) at point [i]: at an end, cut level or square; at a bend, the two segments' offset lines met. */
+        fun side(i: Int, s: Int): DoubleArray {
+            val h = widths[i] / 2
+            if (i == 0 || i == n - 1) {
+                val g = if (i == 0) 0 else n - 2
+                // along the segment (its direction is the normal turned right, (ny, -nx)) back to the end point's level
+                val t = if (if (i == 0) levelStart else levelEnd) s * h * ny[g] / nx[g] else 0.0
+                return doubleArrayOf(path[i][0] + s * h * nx[g] + t * ny[g], path[i][1] + s * h * ny[g] - t * nx[g])
+            }
+            val k = s * h / (1 + nx[i - 1] * nx[i] + ny[i - 1] * ny[i])
+            return doubleArrayOf(path[i][0] + k * (nx[i - 1] + nx[i]), path[i][1] + k * (ny[i - 1] + ny[i]))
+        }
+        return path.indices.map { side(it, -1) } + path.indices.reversed().map { side(it, 1) }
+    }
+
+    /**
+     * Strokes of a letter, each wide enough for the walls rig's three walls a side with a channel inside them about two lines
+     * wide (0.44 mm lines on 0.08 mm layers leave the stroke's width less 2.55 mm), and a short bulge in it, as a typeface's
+     * strokes swell: 0.07 mm wider along 0.4 mm, reached and left over 0.4 mm each. Three lean at 80, 70 and 60 deg from
+     * level, their ends level (a baseline and a cap line), the bulge 3 mm up; the fourth leans at 70 deg, its bulge 1.5 mm
+     * up, and turns 50 deg 5 mm up, its last end square. A slab a layer (the layers' tops at 0.2 mm, then every 0.08 mm):
+     * each stroke 3.36 mm wide to z 0.84, widening by the same step a layer to 3.43 mm at z 2.84, then 3.43 mm to z 3.64,
+     * so its channel's bulge passes through every width from about 0.88 to 0.95 mm while the rest stays under 0.88 mm, as a
+     * letter whose sides lean a little does.
+     */
+    val letterStrokes by lazy {
+        val zs = listOf(0.0) + (0..43).map { 0.2 + 0.08 * it }
+        /** Points up a stroke leaning at [lean] deg from level from ([x], CY - 3.5), at the heights [ups] above its foot. */
+        fun up(x: Double, lean: Double, ups: List<Double>) = ups.map { u -> doubleArrayOf(x + u / Math.tan(Math.toRadians(lean)), CY - 3.5 + u) }
+        // the bulge: 0.4 mm on, 0.4 mm along, 0.4 mm off, 3 mm up the stroke
+        val bulge = listOf(3.0, 3.4, 3.8, 4.2)
+        val leaning = listOf(80.0, 70.0, 60.0).mapIndexed { i, lean -> up(CX - 12.0 + 6.5 * i, lean, listOf(0.0) + bulge + listOf(7.0)) }
+        val a = Math.toRadians(20.0)
+        val stem = up(CX + 7.5, 70.0, listOf(0.0, 1.5, 1.9, 2.3, 2.7, 5.0))
+        val hook = stem + listOf(doubleArrayOf(stem.last()[0] + 3.0 * Math.cos(a), stem.last()[1] + 3.0 * Math.sin(a)))
+        Shapes.slabs(zs) { z ->
+            val w = if (z < 0.84) 3.36 else if (z > 2.84) 3.43 else 3.36 + 0.07 * (z - 0.84) / 2.0
+            val b = w + 0.07
+            leaning.map { Shapes.um(stroke(it, listOf(w, w, b, b, w, w))) } +
+                Shapes.um(stroke(hook, listOf(w, w, b, b, w, w, w), levelEnd = false))
+        }
+    }
+
+    /**
      * A block 12 by 10.6 mm with a round hole 6 mm across whose edge comes within [webMm] of the block's front: a web between
      * a hole and the side, too narrow for the set walls of both, in an island wide enough for them elsewhere. Its sides and
      * the hole's are sampled on the same rays from the hole's center (the block is star-shaped about it), the block's corners
@@ -271,6 +326,71 @@ object Models {
         return listOf(a, b).map { Shapes.moved(it, CX - 6, CY - 3) }
     }
 
+    // ---- a letter-like pocket with sloped walls, recessed through a thin face down to a second part (PocketWallTest) ----
+
+    /** The face's thickness in front of the slab (mm): about two and a half of the walls rig's lines, narrower than its three walls. */
+    const val POCKET_FACE_MM = 1.2
+    /** The pocket's walls: turned this far from the face's normal (deg), the opening wider at the face than at its floor. */
+    const val POCKET_WALL_DEG = 27.5
+    /**
+     * The U's strokes on the floor, in the face's plane: x0, z0, x1, z1 (mm), each 1 mm across, its ends level: the two
+     * uprights 4 mm apart from z 0.8 to 3.2 and the bar joining them at the bottom, 0.8 mm tall.
+     */
+    val POCKET_STROKES = listOf(doubleArrayOf(CX - 3, 0.8, CX - 2, 3.2), doubleArrayOf(CX + 2, 0.8, CX + 3, 3.2), doubleArrayOf(CX - 3, 0.8, CX + 3, 1.6))
+    /** Slabs as the walls rig's layers (a first layer of 0.2 mm, then 0.08 mm), 4.04 mm tall: a slab a layer, its section at the layer's middle. */
+    private val pocketZs = listOf(0.0) + (0..48).map { 0.2 + 0.08 * it }
+    /**
+     * The face and the slab lean back at this angle from level (deg; each layer's section moved back as high as it is), as
+     * the inlay's face does: an island of the face lies a little further back on each layer than on the one below, so where
+     * a layer starts at the island the layer below ended on, the head is a little in front of the island's seam.
+     */
+    const val POCKET_LEAN_DEG = 70.0
+    /**
+     * One stroke's pocket at height [z], seen from above (mm): at each depth w behind the face (y from the face at
+     * [CY] - [POCKET_FACE_MM] to the slab at [CY]) the places within (face - w) tan([POCKET_WALL_DEG]) of the stroke on the
+     * floor, so its walls slope at that angle all round, past its level ends shallower layer by layer. Drawn from 0.5 mm in
+     * front of the face to just behind the floor; null where the layer misses it.
+     */
+    private fun pocketAt(s: DoubleArray, z: Double): List<DoubleArray>? {
+        val tan = Math.tan(Math.toRadians(POCKET_WALL_DEG)); val t = POCKET_FACE_MM
+        val dz = maxOf(0.0, s[1] - z, z - s[3])
+        val wMax = minOf(t, t - dz / tan)
+        if (wMax <= 0.0) return null
+        val steps = 40
+        val ws = (0..steps).map { k -> wMax * k / steps }
+        // the reach past the stroke's sides at depth w: the circle of radius (t - w) tan cut at dz from its middle
+        val reach = ws.map { w -> val r = (t - w) * tan; Math.sqrt(maxOf(0.0, r * r - dz * dz)) }
+        val face = CY - t
+        val out = ArrayList<DoubleArray>()
+        out += doubleArrayOf(s[0] - reach[0], face - 0.5)
+        for (k in ws.indices) out += doubleArrayOf(s[0] - reach[k], face + ws[k])
+        if (wMax >= t) { out += doubleArrayOf(s[0] - reach.last(), CY + 0.05); out += doubleArrayOf(s[2] + reach.last(), CY + 0.05) }
+        for (k in ws.indices.reversed()) out += doubleArrayOf(s[2] + reach[k], face + ws[k])
+        out += doubleArrayOf(s[2] + reach[0], face - 0.5)
+        return out
+    }
+    /**
+     * A letter-like pocket recessed through a thin face down to a second part: A, a frame of the first filament round a slab of
+     * the second, its front a face [POCKET_FACE_MM] thick (x 92.8 to 107.2, its front at y 98.8 on the bed), its other sides
+     * as thick; B, the slab (12 by 2 mm); both from the bed to 4.04 mm, leaning back at [POCKET_LEAN_DEG]. Cut into the face
+     * down to the slab, a U ([POCKET_STROKES]), its walls sloping at [POCKET_WALL_DEG] from the face's normal and its ends
+     * level. Across a layer the face between the uprights is an island of its own, about four millimeters by
+     * [POCKET_FACE_MM], narrower at the face than behind it; past the strokes' ends their sloping walls leave thin rims of
+     * the face over the slab: narrow islands laid by their beads.
+     */
+    val pocketU: List<TriangleSoup> by lazy {
+        val back = 1 / Math.tan(Math.toRadians(POCKET_LEAN_DEG))
+        // moved back as high as it is: the face leaning back
+        fun placed(p: List<DoubleArray>, z: Double) = Shapes.um(p.map { q -> doubleArrayOf(q[0], q[1] + z * back) })
+        val frame = rect(CX - 6 - POCKET_FACE_MM, CY - POCKET_FACE_MM, CX + 6 + POCKET_FACE_MM, CY + 2 + POCKET_FACE_MM)
+        val slab = rect(CX - 6, CY, CX + 6, CY + 2)
+        val a = Shapes.slabs(pocketZs) { z ->
+            val pockets = POCKET_STROKES.mapNotNull { pocketAt(it, z) }.map { placed(it, z) }
+            plymeld.geom.Booleans.difference(listOf(placed(frame, z)), plymeld.geom.Booleans.unionPositive(listOf(placed(slab, z)) + pockets)) }
+        val b = Shapes.slabs(pocketZs) { z -> listOf(placed(slab, z)) }
+        listOf(a, b)
+    }
+
     // ---- seams ----
 
     /** A smooth cylinder 12 mm across, 8 mm tall: no corner to hide a seam in. */
@@ -341,6 +461,34 @@ object Models {
 
     /** A small two-color piece: two halves 6 by 10 mm, 3 mm tall, side by side (A at the left, B at the right): a tool change on every layer. */
     val twoColorPiece: List<TriangleSoup> by lazy { listOf(box(CX - 6, CY - 5, 0.0, CX, CY + 5, 3.0), box(CX, CY - 5, 0.0, CX + 6, CY + 5, 3.0)) }
+    /** The plates of [inlaidPlates] (x0, y0, x1, y1, mm): three, of different sizes, at different heights across the slab. */
+    val INLAID_PLATES = listOf(doubleArrayOf(CX - 11.5, CY - 4, CX - 6.5, CY + 2), doubleArrayOf(CX - 2, CY - 3, CX + 2, CY + 5), doubleArrayOf(CX + 6, CY - 2, CX + 12, CY + 2))
+    /** How thick the plates of [inlaidPlates] are (mm): three of the two-tool rig's 0.2 mm layers. */
+    const val INLAID_PLATE_MM = 0.6
+    /**
+     * Plates inlaid in a slab's bottom: A, a slab 30 by 14 mm, 2 mm tall, with a pocket in its bottom for each of B, three
+     * plates ([INLAID_PLATES]) [INLAID_PLATE_MM] thick, flush with the slab's bottom. The slab's bottom layers are broken
+     * into pieces round the plates: its bottom surface, then internal solid on the layers above it beside the plates,
+     * whole above them.
+     */
+    val inlaidPlates: List<TriangleSoup> by lazy {
+        fun um(x0: Double, y0: Double, x1: Double, y1: Double) = Polygon(longArrayOf(Math.round(x0 * 1000), Math.round(y0 * 1000), Math.round(x1 * 1000), Math.round(y0 * 1000),
+            Math.round(x1 * 1000), Math.round(y1 * 1000), Math.round(x0 * 1000), Math.round(y1 * 1000)))
+        val outer = um(CX - 15, CY - 7, CX + 15, CY + 7)
+        val slab = Shapes.slabs(listOf(0.0, INLAID_PLATE_MM, 2.0)) { z ->
+            if (z > INLAID_PLATE_MM) listOf(outer) else listOf(outer) + INLAID_PLATES.map { um(it[0], it[1], it[2], it[3]).reversed() }
+        }
+        listOf(slab, join(*INLAID_PLATES.map { prism(rect(it[0], it[1], it[2], it[3]), 0.0, INLAID_PLATE_MM) }.toTypedArray()))
+    }
+    /**
+     * A post with a flat shelf on top hanging out over air on every side, centered at x [cx] (mm): the post 4 mm square up to
+     * 6 mm, the shelf 12 by 10 mm and 1.6 mm thick on it.
+     */
+    fun shelfOnPost(cx: Double): TriangleSoup = Shapes.slabs((0..38).map { 0.2 * it }) { z ->
+        listOf(Shapes.um(if (z < 6.0) rect(cx - 2, CY - 2, cx + 2, CY + 2) else rect(cx - 6, CY - 5, cx + 6, CY + 5)))
+    }
+    /** Two shelves on posts 24 mm apart, A at the left and B at the right: each part's overhang has support of its own. */
+    val twoShelvesOnPosts: List<TriangleSoup> by lazy { listOf(shelfOnPost(CX - 12), shelfOnPost(CX + 12)) }
     /**
      * A tooth's outline (mm): its apex [d] below the edge y = [CY] at x [cx], its base [b] wide along that edge, its right side
      * bulging out by [bulge] at its middle (four points on a half sine): a triangle about two lines across, with no corner a
