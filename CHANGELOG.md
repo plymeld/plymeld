@@ -93,6 +93,14 @@ section the release's version and date.
   as one paragraph, its items each still their own.
 - The stroke font's "1", in every plate's raised labels, has a base and a flat flag at its top, where a slanted flag
   made it read as an arrow; its decimal point is a short upright bar two lines long, where a dot was a single short line.
+- Internal solid infill is laid monotonically, as top and bottom surfaces are: on each layer all its lines one way
+  across the part, each laid beside the one before it. Where holes, or parts of another filament inside the object,
+  break its area into pieces, the pieces are laid in that sweep's order; before, they were laid nearest first, in runs
+  in opposite directions. A broken layer costs some travel: a few percent more travel and retractions on such prints,
+  and a fraction of a minute.
+- A top or bottom surface whose lines fork round a hole no longer lays the fork's second side after the line beside it
+  ahead: each piece of a surface is laid only once the lines just behind it are, also where neighboring pieces were
+  filled apart, and the sweep runs the way that keeps every piece in that order.
 
 ### Fixed
 
