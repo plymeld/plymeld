@@ -22,9 +22,12 @@ object Expectations {
         val s = SliceSettings.of(setup)
         val pa = s.machineDescription.pressureAdvance?.let { GcodeCheck.PressureAdvanceRule.of(it.template, it.unit, setup.pressureAdvanceByTool(), pressureAdvanceSetByPlate) }
         fun bed(k: String) = (Resolver.resolve(setup, "hardware.machine.build.$k").value as Number).toDouble()
-        // every retraction length a spool in the print may use: each object's, and each part's
+        // every retraction length a spool in the print may use: each object's, and each part's; and its short hop's where it has
+        // them (hardware.filament.retract.short.travel.max; retract.short.length)
+        fun shortLength(c: Context): Double? = if (Resolver.resolveOrNull(setup, "hardware.filament.retract.short.travel.max", c) == null) null
+            else (Resolver.resolveOrNull(setup, "hardware.filament.retract.short.length", c)?.value as Number?)?.toDouble()
         val lengths = setup.objects.indices.flatMap { o ->
-            (listOf<Int?>(null) + setup.objects[o].parts.indices.toList()).map { p -> (Resolver.resolve(setup, "hardware.filament.retract.length", Context(o, p)).value as Number).toDouble() } +
+            (listOf<Int?>(null) + setup.objects[o].parts.indices.toList()).flatMap { p -> listOfNotNull((Resolver.resolve(setup, "hardware.filament.retract.length", Context(o, p)).value as Number).toDouble(), shortLength(Context(o, p))) } +
                 // a waved bridge's own retraction after each bead (plan.technique.bridge.wave.retract)
                 listOfNotNull((Resolver.resolveOrNull(setup, "plan.technique.bridge.wave.retract", Context(o))?.value as Number?)?.toDouble())
         }.toSet()

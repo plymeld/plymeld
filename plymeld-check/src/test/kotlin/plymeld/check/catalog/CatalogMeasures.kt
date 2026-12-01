@@ -17,6 +17,8 @@ import java.util.Locale
  *  - `walls.*` (a walls case, its base row): WallCoverage's reading over the layers [Entry.walls] names: uncovered area,
  *    the widest uncovered spot and the area wider than the floor; plastic outside and how far; plastic laid twice; paths,
  *    the shortest path and move; the largest shift from one layer to the next;
+ *  - `fragments.*` (an entry with [Entry.fragments]): how fragmented the first part's lines are in its window
+ *    ([Fragments]): the layers read, the paths starting there, those shorter than [Fragments.SHORT_MM], the retractions;
  *  - `seams.*`: SeamScar of the planned layers (scar, seams, point and scarf seams, jogs), or "not measured" (a
  *    multi-filament object);
  *  - `strings.*`: StringRisk as the writer measured it (unretracted travel where a string would show, over open air and
@@ -63,6 +65,11 @@ object CatalogMeasures {
             out["walls.shortest_path_mm"] = f(r.layers.minOf { it.shortestPathMm }, 3)
             out["walls.shortest_move_mm"] = f(r.layers.minOf { it.shortestMoveMm }, 3)
             out["walls.largest_shift_mm"] = f(r.shifts.maxOrNull() ?: 0.0, 3)
+        }
+        if (e.fragments != null) {
+            val fr = Fragments.read(w.g, e.fragments)
+            out["fragments.layers"] = fr.layers.size.toString(); out["fragments.paths"] = fr.paths.toString()
+            out["fragments.paths_short"] = fr.short.toString(); out["fragments.retractions"] = fr.retractions.toString()
         }
         val sc = w.seamScar
         if (sc == null) out["seams"] = "not measured" else {

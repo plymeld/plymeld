@@ -2912,3 +2912,102 @@ OrderingTest (a fork's other side before the chain running on into one side; a p
 before the chain when the sweep runs down, on the chain's grid and on one 30 microns off it; both fail on the sweep
 without these rules), LinkerTest (a chain out of a notch's stub ends there; it runs on without the rule), CatalogTest (every model's
 solid fills, the measure's controls: lines from the middle out counted, a hole's two sides in either order not).
+
+## 79. The walls laid before an outer wall end where the step onto its start needs no retraction (2026-11-29)
+
+**Context.** Where pockets with sloping walls are cut through a face thinner than its walls (a face about two and a half
+lines thick in front of a part of another filament), each layer of the face is a row of narrow islands laid by their
+beads (decision 28): a loop round each, with a line along its middle where three lines fit. The walls are laid inner
+first (`inner_outer_inner` by default), so the middle line goes before the loop, in one of two orders: from the head,
+or back from the loop's start and run in reverse, the one with less travel taken. The middle line's ends lie at the
+island's two ends, one of them beside the loop's start. Where a layer starts at the island the layer below ended on,
+the head is at that layer's seam: the two orders differ by a few hundredths of a millimeter of travel, and on a face
+leaning back, whose islands lie a little further back on each layer, the order entering the line at its end beside
+the seam is the shorter. The line was then laid away from the seam, and the step back along the island to it, the
+island's length, retracted: a restart and its un-retraction on the outer wall's start, every layer or two on each such
+island. The step that way is the one the wall order keeps free of retractions: the seam step, two outer widths at most,
+marked hidden.
+
+**Decision.** Of the two orders of the walls laid before an outer wall, the one whose step onto the outer wall's start
+needs no retraction is taken where only one of them does: its last wall a loop (started nearest the outer wall's
+start, as before), or an open line ending within `hardware.filament.retract.travel.min` or, above the first layer,
+two outer widths of it. Where both or neither do, the one with less travel, as before (Planner.wallsBeforeOuter).
+
+**Rejected.** Pricing every travel of the two orders as the ordering does, a retracted one at its length and the
+retraction's equivalent distance: the travel into the island is priced from where the planner holds the head, which on
+a layer of several filaments is not where the head is (the purge tower comes between), and the in-island clearance it
+counts on is the retraction decision's to undo; on the face's islands it left more of these steps retracted than the
+rule above. Starting the loop where the middle line ends: the seam's place is the seam rule's (aligned with the seams
+below, at the back, least visible), not the wall order's. Joining the face's islands through the other filament's
+part with no retraction (reasoned, not tried): a string laid across another part is set into it by the next layer,
+which is why travels go round other islands. Leaving out the shortest of the face's islands (reasoned, not tried): they
+lie on the object's surface, which would be left bare.
+
+**Consequences.** On the catalog's new model, a U recessed through a face 1.2 mm thick leaning back at 70 deg, down to
+a slab of a second filament, its walls sloping at 27.5 deg (0.44 mm lines, 0.08 mm layers): no retracted travel runs
+inside the island between the U's uprights; before, 7 did, each from the middle line's far end back to the loop's
+start; retractions in the pocket's window 90 to 81, its paths the same (PocketWallTest; control: the counter counts a
+retracted step inside one island and not one to another; and in OrderingTest, the order chosen by travel alone laying
+the line away from the start). The catalog records, for a model with a window, the first part's paths there, those
+shorter than 3 mm and the retractions made there (`fragments.*`). Elsewhere in the catalog only the travel measures
+and the time move, on the narrow islands' and thin areas' models: fewer retractions and visible restarts (the strip 38
+to 23 and 21 to 11, the lens beside a second part 61 to 55 and 21 to 9, the plate behind a leaning face 159 to 145 and
+36 to 22), more travels unretracted and none more where a string would show, travel up to half a percent longer; no
+check, laid-twice, wall-reading, seam, path or line measure moves. The regression cases: the 3DBenchy's (plain and
+ironed) and the test plate's inner walls are laid in another order, turned end to end or started elsewhere on a loop on
+59, 54 and 33 layers, the same lines (their plastic within the file's rounding); retractions 1207 to 1172, 1376 to 1330
+and 1460 to 1366; the other cases byte for byte the same. Still open: the face's islands each need their own start, a
+retracted travel over the pocket between them; a line in a sliver at a narrow island's mouth is laid as a path of its
+own, entered by a retracted travel from the loop; a line between walls whose ends both lie far from the outer wall's
+start (round a ring, from one pocket's edge to the other's) steps to it with a retraction either way.
+
+## 80. A short travel may retract less: the short hop, off until set (2026-11-30)
+
+**Context.** Every travel longer than `hardware.filament.retract.travel.min` retracts `retract.length`, lifts
+`retract.z_hop`, and wipes (decision 16), however short it is. Where a face is cut into small islands a few
+millimeters apart (decision 79's open item: each island needs its own start, and the travel between them crosses a
+pocket or another filament's part, so it cannot go unretracted), each piece lays a few hundredths of a millimeter of
+filament between a full retraction and a full restore. Nothing plymeld has measured says how much retraction a short
+travel needs: no plate reads the retraction at all yet.
+
+**Decision.**
+- A filament may name a short hop: `retract.short.travel.max`, the longest travel, along its route, that counts as one.
+  A travel the writer retracts for, no longer than that from the end of the path just laid to the next path's start
+  (through the detour's points where it goes round the layer's other islands), pulls back and pushes back
+  `retract.short.length` instead of `retract.length`; it lifts `retract.short.z_hop` and wipes as
+  `retract.short.wipe.enabled` says, each the filament's own value (`retract.z_hop`, `retract.wipe.enabled`) where
+  unset. Plastic in the travel's way is still cleared by `retract.z_hop`.
+- `retract.travel.min` applies first: a travel no longer than it does not retract, short hop or not.
+- Not a short hop: a layer's first travel (the head is already retracted for the layer change), a travel after a lift,
+  a park, or a wait (the same), a tool change's travel, the travel into a path printed exactly as given (a calibration
+  plate's own retraction), and, where `plan.technique.bridge.wave.retract` or `wave.wipe` sets it, the retraction and
+  wipe after a waved bridge's bead (the technique's own come first).
+- `retract.short.length` is above 0 and at most `retract.length`; otherwise the slice is refused, the message naming
+  both. A travel that should not retract at all is one no longer than `retract.travel.min`.
+- Unset, nothing changes. No bundled filament sets any of the four: they are values a retraction plate would measure,
+  and none has.
+- What reads retractions reads the short ones: the pre-print check accepts the short length as one of the config's
+  retraction lengths (and still requires each restore to match its retraction exactly); StringRisk counts a short hop as
+  a retraction and, for visible lines, a restart, and counts the short ones apart; the in-island retraction decision
+  times them at their own length and lift. The time prediction reads the written g-code, so it reads them as written.
+- The planner's ordering still prices every retraction as a full one: the paths are the same with the setting or
+  without it, only how their travels retract changes.
+
+**Rejected.** A route measured straight, as `retract.travel.min` is: a travel round another island takes as long as its
+route, and the head is retracted for that long; the straight distance would treat a long detour as a short hop. A
+short hop with no retraction at all (a short length of 0): that is a travel under `retract.travel.min`, with a lift; one
+rule for one thing. Pricing a short retraction in the planner's ordering: it would change the paths whenever the
+setting is set, and its weight against travel is not known either. Placeholder values in the bundled filaments: nothing
+measured supports any.
+
+**Consequences.** On the catalog's U pocket in a thin face, with a short hop up to 5 mm at 0.3 mm (example values for the
+test, not measured): of the 81 retractions in the pocket's window, 12 are short hops, and the filament pulled back
+there falls from 64.80 to 58.80 mm; most of the rest are the travels round the pocket, longer than 5 mm along their
+route, and the layers' first travels. The pre-print check passes; checked against the config without short hops, the
+same file is refused for its short retractions. Tests: ShortHopTest (on the hole block, travels straight: every
+retracted travel up to the limit pulls back and pushes back the short length, every longer one the full length; the
+short lift and wipe; with every short value the filament's own the moves are as unset, and a shorter length changes
+them; a short length over `retract.length` refused), PocketWallTest, StringRiskTest (a short hop counted, not a layer's
+first travel; control: none without the limit), RetractionDecisionTest (many short hops can cost less time than fewer
+full ones; control: timed as full ones). Unset, the regression cases are byte for byte the same. The catalog records no
+new measure, and its baseline does not move.

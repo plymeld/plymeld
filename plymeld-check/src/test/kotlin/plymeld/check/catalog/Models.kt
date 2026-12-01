@@ -326,6 +326,71 @@ object Models {
         return listOf(a, b).map { Shapes.moved(it, CX - 6, CY - 3) }
     }
 
+    // ---- a letter-like pocket with sloped walls, recessed through a thin face down to a second part (PocketWallTest) ----
+
+    /** The face's thickness in front of the slab (mm): about two and a half of the walls rig's lines, narrower than its three walls. */
+    const val POCKET_FACE_MM = 1.2
+    /** The pocket's walls: turned this far from the face's normal (deg), the opening wider at the face than at its floor. */
+    const val POCKET_WALL_DEG = 27.5
+    /**
+     * The U's strokes on the floor, in the face's plane: x0, z0, x1, z1 (mm), each 1 mm across, its ends level: the two
+     * uprights 4 mm apart from z 0.8 to 3.2 and the bar joining them at the bottom, 0.8 mm tall.
+     */
+    val POCKET_STROKES = listOf(doubleArrayOf(CX - 3, 0.8, CX - 2, 3.2), doubleArrayOf(CX + 2, 0.8, CX + 3, 3.2), doubleArrayOf(CX - 3, 0.8, CX + 3, 1.6))
+    /** Slabs as the walls rig's layers (a first layer of 0.2 mm, then 0.08 mm), 4.04 mm tall: a slab a layer, its section at the layer's middle. */
+    private val pocketZs = listOf(0.0) + (0..48).map { 0.2 + 0.08 * it }
+    /**
+     * The face and the slab lean back at this angle from level (deg; each layer's section moved back as high as it is), as
+     * the inlay's face does: an island of the face lies a little further back on each layer than on the one below, so where
+     * a layer starts at the island the layer below ended on, the head is a little in front of the island's seam.
+     */
+    const val POCKET_LEAN_DEG = 70.0
+    /**
+     * One stroke's pocket at height [z], seen from above (mm): at each depth w behind the face (y from the face at
+     * [CY] - [POCKET_FACE_MM] to the slab at [CY]) the places within (face - w) tan([POCKET_WALL_DEG]) of the stroke on the
+     * floor, so its walls slope at that angle all round, past its level ends shallower layer by layer. Drawn from 0.5 mm in
+     * front of the face to just behind the floor; null where the layer misses it.
+     */
+    private fun pocketAt(s: DoubleArray, z: Double): List<DoubleArray>? {
+        val tan = Math.tan(Math.toRadians(POCKET_WALL_DEG)); val t = POCKET_FACE_MM
+        val dz = maxOf(0.0, s[1] - z, z - s[3])
+        val wMax = minOf(t, t - dz / tan)
+        if (wMax <= 0.0) return null
+        val steps = 40
+        val ws = (0..steps).map { k -> wMax * k / steps }
+        // the reach past the stroke's sides at depth w: the circle of radius (t - w) tan cut at dz from its middle
+        val reach = ws.map { w -> val r = (t - w) * tan; Math.sqrt(maxOf(0.0, r * r - dz * dz)) }
+        val face = CY - t
+        val out = ArrayList<DoubleArray>()
+        out += doubleArrayOf(s[0] - reach[0], face - 0.5)
+        for (k in ws.indices) out += doubleArrayOf(s[0] - reach[k], face + ws[k])
+        if (wMax >= t) { out += doubleArrayOf(s[0] - reach.last(), CY + 0.05); out += doubleArrayOf(s[2] + reach.last(), CY + 0.05) }
+        for (k in ws.indices.reversed()) out += doubleArrayOf(s[2] + reach[k], face + ws[k])
+        out += doubleArrayOf(s[2] + reach[0], face - 0.5)
+        return out
+    }
+    /**
+     * A letter-like pocket recessed through a thin face down to a second part: A, a frame of the first filament round a slab of
+     * the second, its front a face [POCKET_FACE_MM] thick (x 92.8 to 107.2, its front at y 98.8 on the bed), its other sides
+     * as thick; B, the slab (12 by 2 mm); both from the bed to 4.04 mm, leaning back at [POCKET_LEAN_DEG]. Cut into the face
+     * down to the slab, a U ([POCKET_STROKES]), its walls sloping at [POCKET_WALL_DEG] from the face's normal and its ends
+     * level. Across a layer the face between the uprights is an island of its own, about four millimeters by
+     * [POCKET_FACE_MM], narrower at the face than behind it; past the strokes' ends their sloping walls leave thin rims of
+     * the face over the slab: narrow islands laid by their beads.
+     */
+    val pocketU: List<TriangleSoup> by lazy {
+        val back = 1 / Math.tan(Math.toRadians(POCKET_LEAN_DEG))
+        // moved back as high as it is: the face leaning back
+        fun placed(p: List<DoubleArray>, z: Double) = Shapes.um(p.map { q -> doubleArrayOf(q[0], q[1] + z * back) })
+        val frame = rect(CX - 6 - POCKET_FACE_MM, CY - POCKET_FACE_MM, CX + 6 + POCKET_FACE_MM, CY + 2 + POCKET_FACE_MM)
+        val slab = rect(CX - 6, CY, CX + 6, CY + 2)
+        val a = Shapes.slabs(pocketZs) { z ->
+            val pockets = POCKET_STROKES.mapNotNull { pocketAt(it, z) }.map { placed(it, z) }
+            plymeld.geom.Booleans.difference(listOf(placed(frame, z)), plymeld.geom.Booleans.unionPositive(listOf(placed(slab, z)) + pockets)) }
+        val b = Shapes.slabs(pocketZs) { z -> listOf(placed(slab, z)) }
+        listOf(a, b)
+    }
+
     // ---- seams ----
 
     /** A smooth cylinder 12 mm across, 8 mm tall: no corner to hide a seam in. */

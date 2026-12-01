@@ -2007,6 +2007,63 @@
                       }
                     }
                   },
+                  "short": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "travel": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "max": {
+                            "description": "a short hop: a travel that retracts (longer than retract.travel.min) and is no longer than this along its route, from the end of the path just laid to the next path's start, retracts and restores retract.short.length, lifts retract.short.z_hop and wipes as retract.short.wipe.enabled says, each the filament's own retraction value where unset. Not a short hop: the travel of a tool change, a layer's first travel (the head already retracted for the layer change), the travel into a path printed exactly as given (a calibration plate's), and a travel after a waved bridge's bead where plan.technique.bridge.wave.retract or wave.wipe set its own. Unset = none (every retracted travel retracts retract.length). No bundled filament sets it: nothing has measured it (a retraction calibration plate would) — a length (mm); or a formula (= ...)",
+                            "type": [
+                              "string",
+                              "number"
+                            ]
+                          }
+                        }
+                      },
+                      "length": {
+                        "description": "filament pulled back before a short hop (retract.short.travel.max) and pushed back after it, above 0 and at most retract.length; unset = retract.length. Only with retract.short.travel.max. No bundled filament sets it: nothing has measured it (a retraction calibration plate would) — a length (mm); or a formula (= ...)",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "z_hop": {
+                        "description": "how far the nozzle lifts for a short hop (retract.short.travel.max), 0 for none; unset = retract.z_hop. Plastic in the travel's way is still cleared by retract.z_hop. Only with retract.short.travel.max — a length (mm); or a formula (= ...)",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "wipe": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "enabled": {
+                            "description": "whether a short hop (retract.short.travel.max) wipes along the path while retracting; unset = retract.wipe.enabled. The wipe's distance, speed, and share as the filament's. Only with retract.short.travel.max — true or false; or a formula (= ...)",
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "enum": [
+                                  "true",
+                                  "false"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*="
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
                   "z_hop": {
                     "description": "how far the nozzle lifts for a travel that retracts — a length (mm); or a formula (= ...)",
                     "type": [

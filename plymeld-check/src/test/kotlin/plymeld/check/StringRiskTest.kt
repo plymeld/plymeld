@@ -55,4 +55,20 @@ class StringRiskTest : StringSpec({
         r.unretractedTravels shouldBe 1
         r.openMm shouldBe (0.5 plusOrMinus 1e-9)   // no island on this layer (open chains): all of it over air
     }
+
+    "a short hop is a retraction and a restart, counted among the retractions as short; not a layer's first travel (control: none without the limit)" {
+        // three 2 mm squares: 3 mm (seam to seam: 3 mm along x) then 8 mm apart; then a layer change and a 3 mm travel again
+        val steps = listOf(LayerStart(0, 200, 200), square(0.0, 0.0, 2.0), square(3.0, 0.0, 2.0), square(11.0, 0.0, 2.0),
+            LayerStart(1, 400, 200), square(14.0, 0.0, 2.0))
+        val p = PrintProgram(steps, emptyList())
+        val r = StringRisk.measure(p, 1.0, 5.0, 1000, shortMaxMm = 5.0)
+        // every travel retracts and restarts an outer wall: 3, 8, and the layer's first, 3 mm
+        r.retractions shouldBe 3
+        r.visibleRestarts shouldBe 3
+        r.shortRetractions shouldBe 1
+        // the limit between 3 and 8 mm: the same; above 8 mm, both travels of the first layer
+        StringRisk.measure(p, 1.0, 5.0, 1000, shortMaxMm = 8.5).shortRetractions shouldBe 2
+        // control: no limit, no short hop
+        StringRisk.measure(p, 1.0, 5.0, 1000).shortRetractions shouldBe 0
+    }
 })

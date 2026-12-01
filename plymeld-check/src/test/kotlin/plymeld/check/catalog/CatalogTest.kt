@@ -16,7 +16,7 @@ import plymeld.check.catalog.Catalog.Row
  * on the parallel pool), measured (CatalogMeasures), and compared with the recorded baseline (Baseline): any measure that moved, any
  * measure not recorded and any recorded one no longer measured fails the test, the failure listing each, old -> new, by
  * model and row, and how to accept them. The absolute limits a model has are its technique's own tests' (WallsByWidthTest,
- * ThinRidgeTest, ExposedSliverTest, SpeckNearPartTest); here the pre-print check: each model passes it, or is refused
+ * ThinRidgeTest, ExposedSliverTest, SpeckNearPartTest, PocketWallTest); here the pre-print check: each model passes it, or is refused
  * only as its entry names (a finding not yet fixed); the outer wall of the models of straight sides and true arcs: no
  * move shorter than the slicing tolerance and no kink; and the outer wall of the models of narrow islands laid by their
  * beads: no zigzag (a kink where the line goes on the way it came, not a tip's run-in nor a square end's corner); and every
