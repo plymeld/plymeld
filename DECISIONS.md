@@ -1124,6 +1124,8 @@ Amended by 63: the rule reads each line as it was joined with the stubs at junct
 (`CenterLine.withStubs`), the lines its bounds were set on. A known limitation, kept for that calibration; it may be
 revisited.
 
+Amended by 74: the dot is left out only where its line as laid is shorter than the outer wall's width.
+
 ## 37. A gap opening onto the area handed to infill is not a slit (2026-11-15)
 
 **Context.** Decision 34 widens two lines that leave a slit between them too narrow for a line. In ThinRidgeTest's ridge
@@ -2562,3 +2564,111 @@ drops it: it guards one way of losing the folder, not a read-only install that l
 **Consequences.** A command line's folder gains a `lib/` at its first run where it had none. A read-only install
 without one keeps an empty `java-home/lib/` in plymeld's cache folder, made again if the cache is cleared. The smoke
 run's Linux check runs two more `render` cases.
+
+## 73. What the walls hand to infill is two inner lines wide between the beads beside it; the check reads an arc to within 5 µm (2026-11-28)
+
+Amends 26's split of what the loops leave by width; decision 30's hole rule is unchanged.
+
+**Context.** Decision 26 split what the loops leave by an opening at one inner line's width: a piece at least two inner
+lines wide between the loops' bands went to infill, the rest to center lines. Inside an island wide enough for its walls
+with a channel about two lines wide between its innermost loops, a stretch of the channel that bulges a little is such a
+piece where it is just over two lines wide: too short for a sparse line to cross it or a narrow sparse piece's loop to
+fit in it, while the center line along the rest of the channel stops a line's width short of it (the corner slivers
+beside an infill region are left to its anchors). The beads reach past their bands by half a line less half a spacing, h
+(1 - π/4) / 2 a side, so the bare ground between them was narrower than two inner lines, the widest the hole rule takes
+for the infill's own: the pre-print check refused it as a hole inside the walls, rightly, the walls having handed the
+infill an area narrower than decision 30 says they hand it. As the island's sides lean, the stretch comes and goes from
+layer to layer.
+
+The check also read a small loop written as arcs (G2 / G3) narrower than laid: each arc as chords up to 0.5 mm long,
+which on a loop 0.69 mm round lie up to 0.046 mm inside it. A small disc's middle the walls hand to infill, more than
+two lines wide between the beads, read as a hole narrower than two lines.
+
+**Decision.**
+- A piece of what the loops leave (their opening at one inner line's width, as before) is the infill region's only where
+  a disc as wide as two inner lines, the beads' reach past the bands, and the slicing tolerance a side (the outline is
+  known no closer) fits somewhere in it: the ground the infill's gaps may leave is then two inner lines wide between the
+  beads beside it. The disc is read round (a mitred shrink keeps ground past a turn of the outline that no disc reaches:
+  a channel's short bulge read wide). A piece nowhere that wide is a thin area, laid by the line along it.
+- A piece wide enough somewhere stays whole, its corners and its narrow stretches with it: where it is left bare, the
+  bare ground round it is as wide as its widest place, which the hole rule takes for the infill's. Where every piece is
+  kept, the region is the same object as before.
+- Walls.arachne `infillPastFlanks = false` hands over by the bands as before (a test's control).
+- The pre-print check reads an arc move as chords no longer than 0.5 mm and lying no further than 0.005 mm inside it
+  (ModelCheck.ARC_SAG_MM, a fifth of the hole rule's cell).
+
+**Rejected.** The infill region as the opening at the wider disc, whole: a mitred opening cuts an acute corner by its
+size, so it reshaped the corners of ordinary infill regions, and the shells above and below them followed, solid infill
+running into a wall's corner and laid twice there. A larger piece's narrow stretches cut off it as well: the parts of
+the piece narrower than half a line round each cut stayed the infill's, slivers no line crossed, refused as holes. A
+cell of slack in the hole rule's limit, or the limit narrowed by the beads' reach: the stretch would pass and stay bare,
+in a channel a line lays elsewhere along it. A finer chord length for every arc: a loop a few millimeters round needs no
+more chords than 0.5 mm gives; the sag sets the count where the radius is small.
+
+**Consequences.** The catalog's new model, leaning strips with a bulge in their middle channel (Models.leaningStrips:
+four strips, three leaning at 80, 70 and 60 deg and one leaning and turning 50 deg, each with a short bulge in its
+channel, a little wider layer by layer): with the rule as before the pre-print check refused 9 layers, holes 0.86 to
+0.87 mm wide at the bulges; now none, and nothing laid twice. WallChannelTest: round every piece handed to infill on
+every layer of the strips the widest bare ground is at least two inner lines (0.908 mm the narrowest), against 0.864 mm
+handed over by the bands (the control). ArcCheckTest: a small disc's middle 0.93 mm across closed in by three loops of
+two G3 half circles each passes; written as the 0.5 mm chords the check read (control), refused as a hole 0.83 mm wide;
+a quarter circle of 1 mm radius is read as 8 chords, not 4. The regression cases: the 3DBenchy's first layer only (both
+its cases), where a pocket between walls on its stern, laid with 1.6 mm of bottom surface across its middle and bare
+corners round it, is laid by a thin area's line of 2.0 mm joined to the line beside it. The catalog: where pieces too
+narrow for infill by the new measure lie round the inlay's opening, its sparse infill falls from 97 paths to 44 (2015 to
+1479 mm), its internal solid infill from 12 to 5 and its internal bridges from 3 to 1, and its inner walls gain 306 mm
+in 47 more paths: 62 fewer retractions, 15 s less (base row; the support row alike); the teeth under a second part lose
+a bottom surface line of 22 mm for 11 mm of inner wall; the ridges lay a few millimeters of internal solid infill as
+inner wall (the flat and wobbly ridges beside a second part 7 to 9 mm); the plate behind a leaning face lays 19 mm of
+sparse infill as 10 mm of inner wall, its uncovered area 20.78 to 20.58 mm² and its doubled area by the walls' reading
+0.294 to 0.324 mm², with 10 more visible restarts. The pre-print check's problems and laid-twice measure move on no
+model. Two other holes the check refused, from other rules, are decision 74's.
+
+## 74. A dot beside another part is left out only where it is laid shorter than an outer wall; the thin areas take the pockets past the loops' sharp turns as their beads leave them (2026-11-30)
+
+Amends 26 (and 36's reading of it) on a dot beside another part, and 26's leftover of the loops.
+
+**Context.** Two holes the pre-print check refused, neither from decision 73's rule.
+
+A part's acute corner on the object's surface, its other side against another part, holds a short outer line along the
+corner. Decision 26 leaves out a speck shorter than its own width beside another part: a dot of one filament there,
+stopped and restarted on the visible face every layer, stacks into a column of blobs, and the part behind walls the
+outline within a line. The rule reads the speck's own length, without what its ends reach into the walls
+(CenterLine.reachUm). In such a corner that length falls a few microns either side of the line's width from layer to
+layer, while the line as laid is half again as long: left out, it left the outline bare along half a millimeter, the
+other part's walls lying a line and more behind the surface there.
+
+A loop cut back a spacing apart at a pinch (decision 58) turns sharply at its cut end. Where a notch another part cuts
+into an island pinches a loop (beside the junction of a T-shaped area's upright and crossbar, the notch in the
+crossbar), the third loop's piece in the upright turns so, facing its piece in the crossbar and the second loop turning
+round the notch. A loop's band (what it covers, for what the loops leave) is its offset with mitred corners; past a
+sharp turn the mitre claims ground the round bead never lays. The pocket the three beads close in there, a quarter of a
+millimeter across, was read as covered and given no line.
+
+**Decision.**
+- A dot is left out only where its line as laid (its ends' reach included) is also shorter than the outer wall's width
+  (`plan.layer.walls.outer.line.width`): what it walls is then no longer than a line, which the pre-print check reads as
+  walled. The rule is `Planner.leftOutAsDot` (`laidAtMostALine = false` reads any length, a test's control).
+- The thin areas are what the loops leave with each inner loop's outward band round at its turns, as its bead is laid,
+  where that leaves ground holding a spot as wide as the narrowest place a line is laid in
+  (`plan.layer.walls.feature.min` and the slicing tolerance a side) that the mitred bands did not leave: a pocket.
+  Elsewhere, and for the infill region, the slits the loops share and the reach of a line's end into the walls, the
+  bands are read as before. `Walls.arachne bandsAsLaid = false` reads the mitred bands throughout (a test's control).
+
+**Rejected.** A dot left out only where the other part lies within a quarter line of its middle (its sliver no thicker
+than half a line): it kept dots laid over their own part's lines elsewhere, laying plastic twice. Every band round at
+its turns, everywhere: the slip past every turn of every loop opened ground at the corners of the lines between loops,
+and the forks those lines run through changed from layer to layer (a web between a hole and the side switched its line
+between two corners, its shift between layers 0.04 to 0.35 mm, its plastic laid twice by the walls' reading 0.09 to 0.33
+mm²). Rounding the band's inner side too: it is the loop's own inside, read as before.
+
+**Consequences.** DotBesidePartTest (a triangle's 34 deg corner on the surface, another part along its long side; the
+corner's line 0.57 mm laid, its own length 0.436 mm against its width 0.444 mm, walling 0.9 mm of the surface): kept,
+and left out by the rule as before (control); a true dot there, laid 0.27 mm, still left out. WallBandsLaidTest (a
+T-shaped area, its crossbar notched beside the upright): a line laid in the pocket, nothing round it bare wider than
+0.042 mm; with the mitred bands (control) no line there and 0.212 mm bare, wider than the floor (0.176 mm). The
+regression cases: the 3DBenchy (both its cases) on 13 layers, 0.03 to 0.43 mm more inner wall each, lines laid in
+pockets about 0.2 mm across at the junctions of inner walls beside the stern's hole and the cabin's windows; laid twice
+unchanged (12 spots, 4.229 mm²). The catalog: the inlay on a leaning face one more inner-wall line of 0.13 mm (both its
+rows); the pre-print check's problems and laid twice move on no model. Planning reads the walls' leftover twice where a
+layer has more than one loop.

@@ -1024,11 +1024,6 @@ object Planner {
                     if (fill.isEmpty()) covered else Booleans.union(covered, fill.last().loops)
                 }
             }
-            /** Whether another part lies within one of [c]'s widths of its middle point ([near]). */
-            fun otherPartNear(c: CenterLine): Boolean {
-                val m = c.xy.size / 4 * 2
-                return near(otherPartsAt[i].value, c.maxWidthUm)?.invoke(c.xy[m], c.xy[m + 1]) == true
-            }
             /** A wall's runs outside what the waves cover (the whole loop, closed, when none of it is over the waves). */
             fun overWaves(xy: LongArray, closed: Boolean): List<LongArray>? = if (waveCovered.isEmpty()) null else plymeld.geom.Clip.outside(xy, closed, waveCovered).takeIf { it.size != 1 || it[0] !== xy }
             // walls: the outer first, then inward; or the innermost first, the outer last (plan.layer.walls.order; the contour
@@ -1051,25 +1046,8 @@ object Planner {
                 // own: not what its ends reach into the walls they meet (CenterLine.reachUm)
                 val ownLength = Planner.polylineLength(c.xy) - c.reachUm
                 val speck = outer && ownLength < 2.0 * c.maxWidthUm
-                // a speck shorter than one of its widths where another part of the object lies within a width of it (this part a
-                // sliver in front of the other there) is left out: a dot of one filament, stopped and restarted on the visible
-                // face every layer, stacks into a column of blobs, and the part behind fills the outline there within less
-                // than a line. Only a sliver's: a speck that runs into a place thinner than the narrowest line (its narrowest
-                // point widened to that line). One as wide as its area all along fills a short stretch of a band a line or
-                // more wide (between two walls, at a band's end): left out, it would leave a hole as wide as the band. Nor one
-                // wider somewhere than two narrowest lines: it fills a patch, not a sliver (an area too small for a loop,
-                // whose one line is all that is laid in it). And only on the object's surface (along the whole object's
-                // outline): a speck along a part's edge inside the object shows no dot, and nothing behind it fills its place.
-                // Read on the line as it was joined with the stubs at junctions that were left out of it
-                // (CenterLine.withStubs): the rule's bounds were set on those lines, and a stub run out and back makes a short
-                // line long enough to be laid (left out, such a line would leave a hole)
-                fun dot(d: CenterLine): Boolean {
-                    val own = if (d === c) ownLength else Planner.polylineLength(d.xy) - d.reachUm
-                    val sp = if (d === c) speck else own < 2.0 * d.maxWidthUm && Walls.alongOutline(d.xy, d.widths, effOutlines[i])
-                    return sp && whole != null && d.widths.min() <= s.minBeadUm && d.maxWidthUm <= 2 * s.minBeadUm && own < d.maxWidthUm && otherPartNear(d) &&
-                        Walls.alongOutline(d.xy, d.widths, whole.w.effOutlines[i])
-                }
-                if (dot(c.withStubs ?: c)) continue
+                // a dot beside another part is left out ([leftOutAsDot])
+                if (whole != null && leftOutAsDot(c.withStubs ?: c, c, effOutlines[i], otherPartsAt[i].value, whole.w.effOutlines[i], s.minBeadUm, s.outerWallWidthUm)) continue
                 paths.add(ToolPath(f, c.xy, false, c.maxWidthUm, h, widths = c.widths, speck = speck, wall = if (outer) 0 else if (c.wall >= 0) c.wall else ws.size)) } }
             if (s.innerWallsFirst) center()
             if (s.fuzzySkin != "none") require(s.fuzzyMode == "displacement" && s.fuzzyNoise == "classic") {
@@ -1969,6 +1947,38 @@ object Planner {
             run += Math.sqrt(l2)
         }
         return at
+    }
+
+    /**
+     * Whether a center line of one part is left out as a dot beside another part. [read] is the line the rule reads (as it
+     * was joined with the stubs at junctions left out of it, CenterLine.withStubs: the rule's bounds were set on those
+     * lines, and a stub run out and back makes a short line long enough to be laid), [laid] the line as it is laid;
+     * [partOutline] the part's own outline, [otherParts] the object's other parts, [surface] the whole object's outline.
+     *
+     * A speck (an outer-wall line kept only because it lines the outline: along [partOutline], its own length, without
+     * what its ends reach into the walls, CenterLine.reachUm, shorter than two of its widths) shorter than one of its widths,
+     * where another part lies within one of its widths of its middle (this part a sliver in front of the other there), is
+     * left out: a dot of one filament, stopped and restarted on the visible face every layer, stacks into a column of blobs,
+     * and the part behind fills the outline there within less than a line. Only a sliver's: a speck that runs into a place
+     * thinner than the narrowest line ([minBeadUm]; its narrowest point widened to that line). One as wide as its area all
+     * along fills a short stretch of a band a line or more wide (between two walls, at a band's end): left out, it would
+     * leave a hole as wide as the band. Nor one wider somewhere than two narrowest lines: it fills a patch, not a sliver
+     * (an area too small for a loop, whose one line is all that is laid in it). Only on the object's surface (along
+     * [surface]): a speck along a part's edge inside the object shows no dot, and nothing behind it fills its place. And
+     * only one laid shorter than the outer wall's width ([outerWidthUm]): what it walls is then no longer than a line; one
+     * laid longer, its own length short of its width only by what it reaches into the walls (in a part's acute corner
+     * against another part, where the other part's walls lie well behind the outline), would leave the outline there bare
+     * along more than a line, which the pre-print check refuses. [laidAtMostALine] false: any length laid (a test's
+     * control).
+     */
+    fun leftOutAsDot(read: CenterLine, laid: CenterLine, partOutline: List<Polygon>, otherParts: List<Polygon>, surface: List<Polygon>,
+                     minBeadUm: Long, outerWidthUm: Long, laidAtMostALine: Boolean = true): Boolean {
+        val own = polylineLength(read.xy) - read.reachUm
+        if (own >= read.maxWidthUm || read.widths.min() > minBeadUm || read.maxWidthUm > 2 * minBeadUm) return false
+        if (laidAtMostALine && polylineLength(laid.xy) >= outerWidthUm) return false
+        if (!Walls.alongOutline(read.xy, read.widths, partOutline) || !Walls.alongOutline(read.xy, read.widths, surface)) return false
+        val m = read.xy.size / 4 * 2
+        return near(otherParts, read.maxWidthUm)?.invoke(read.xy[m], read.xy[m + 1]) == true
     }
 
     /** Length (µm) of an open polyline (flat x y ...). */
