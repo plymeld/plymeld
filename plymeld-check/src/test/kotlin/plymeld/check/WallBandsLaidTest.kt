@@ -11,11 +11,12 @@ import plymeld.geom.Polygon
 import plymeld.model.SliceSettings
 
 /**
- * The thin areas are what the loops leave as their beads lay them (DECISIONS 74). The area (µm): a letter T, its stem 3.6
- * mm wide leaning at 81 deg, its bar 2.6 mm thick, its left arm short under a rounded corner, and a notch another part
- * cuts into the bar right of the stem (its corner at 3.3, 7.0). Walls of the walls rig (three of 0.44 mm on 0.08 mm
- * layers): the third loop's fit is pinched at the junction and its two pieces cut back a spacing apart (Walls.apart), the
- * stem's piece turning sharply where the second loop turns round the notch. A loop's band is its mitred offset: past
+ * The thin areas are what the loops leave as their beads lay them (DECISIONS 74). The area (µm): T-shaped, an upright 3.6
+ * mm wide leaning at 81 deg under a crossbar 2.6 mm thick, the crossbar's left end short under a rounded corner, and a
+ * notch another part cuts into the crossbar right of the upright (its corner at 3.3, 7.0). Walls of the walls rig (three
+ * of 0.44 mm on 0.08 mm layers): the notch pinches the third loop's fit where the upright meets the crossbar, its two
+ * pieces cut back a spacing apart (Walls.apart), the upright's piece turning sharply where the second loop turns round
+ * the notch. A loop's band is its mitred offset: past
  * that sharp turn it claims a corner no bead lays, and the pocket there, closed in by three beads, was given no line.
  *  - as laid: a thin area's line is laid in the pocket, and round it (a window 0.6 mm across) no ground is left bare wider
  *    than the narrowest place a line is laid in (plan.layer.walls.feature.min and the slicing tolerance a side), by

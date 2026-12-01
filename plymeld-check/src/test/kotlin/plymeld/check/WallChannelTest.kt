@@ -13,24 +13,25 @@ import plymeld.mesh.Slicer
 import plymeld.model.SliceSettings
 
 /**
- * What the walls hand to infill is two inner lines wide between the beads beside it (DECISIONS 73). The catalog's letter
- * strokes (Models.letterStrokes): strokes wide enough for three walls a side with a channel inside them about two lines
- * wide, a short bulge in each, layer by layer a little wider. Where the bulge's stretch of the channel was just two inner
- * lines wide between the bands of the loops beside it, it went to infill: a piece no sparse line crossed, the center line
- * along the rest of the channel kept a line's width away from it, and the beads' flanks into it left the bare ground there
- * narrower than two inner lines, so the pre-print check refused it as a hole between walls.
+ * What the walls hand to infill is two inner lines wide between the beads beside it (DECISIONS 73). The catalog's leaning
+ * strips with a bulge in their middle channel (Models.leaningStrips): strips wide enough for three walls a side with a
+ * channel between their innermost loops about two lines wide, a short bulge in each, layer by layer a little wider. Where
+ * the bulge's stretch of the channel was just two inner lines wide between the bands of the loops beside it, it went to
+ * infill: a piece no sparse line crossed, the center line along the rest of the channel kept a line's width away from it,
+ * and the beads' flanks into it left the bare ground there narrower than two inner lines, so the pre-print check refused
+ * it as a hole between walls.
  *  - each layer's walls (the walls rig's settings): round every piece handed to infill (the piece and a line's width round
  *    it, in the cross-section), the widest ground no bead of the loops or the center lines covers (IslandCheck, each line
  *    at its full width) is at least two inner lines: ground the infill's gaps may leave bare; control: with what the loops
  *    leave handed to infill wherever it is two inner lines wide between their bands (Walls.arachne infillPastFlanks =
  *    false), some is narrower;
- *  - the catalog's letter strokes, sliced: the pre-print check passes and nothing is laid twice (with the control's rule,
+ *  - the catalog's leaning strips, sliced: the pre-print check passes and nothing is laid twice (with the control's rule,
  *    run by hand, it refused holes 0.86 to 0.87 mm wide on 9 layers).
  */
-class LetterChannelTest : StringSpec({
+class WallChannelTest : StringSpec({
     val s = SliceSettings.of(testSetup(*Slicing.WALLS.values.toTypedArray()))
-    val part = Models.letterStrokes
-    // the layers' middles (the layers' tops at 0.2 mm, then every 0.08 mm: Models.letterStrokes)
+    val part = Models.leaningStrips
+    // the layers' middles (the layers' tops at 0.2 mm, then every 0.08 mm: Models.leaningStrips)
     val mids = (1..43).map { 0.2 + 0.08 * it - 0.04 }
     val twoLines = 2.0 * s.innerWallWidthUm
 
@@ -58,13 +59,13 @@ class LetterChannelTest : StringSpec({
     "the bare ground round every piece the walls hand to infill is two inner lines wide; control: handed over by the bands, some is narrower" {
         val (fixed, n) = narrowest(true)
         val (control, nc) = narrowest(false)
-        println("letter strokes: narrowest bare ground round a piece handed to infill ${"%.0f".format(fixed)} um of $n pieces; handed over by the bands " +
+        println("leaning strips: narrowest bare ground round a piece handed to infill ${"%.0f".format(fixed)} um of $n pieces; handed over by the bands " +
             "${"%.0f".format(control)} um of $nc; two inner lines ${"%.0f".format(twoLines)} um")
         (fixed >= twoLines) shouldBe true
         (control < twoLines) shouldBe true
     }
-    "the catalog's letter strokes pass the pre-print check, nothing laid twice" {
-        val r = Slicing.sliceCheck(Catalog.write(Catalog.byName("letter strokes")))
+    "the catalog's leaning strips with a bulge in their middle channel pass the pre-print check, nothing laid twice" {
+        val r = Slicing.sliceCheck(Catalog.write(Catalog.byName("leaning strips with a bulge in their middle channel")))
         r.problems shouldBe emptyList()
         r.laidTwice.spots shouldBe 0
     }

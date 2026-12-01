@@ -253,7 +253,7 @@ object Walls {
             // a piece of it is infill only where it is somewhere two inner lines wide between the beads beside it: the bands
             // end half a spacing past their loops, the beads half a line, so the ground between the beads is narrower than
             // the piece by a line less a spacing; and by the slicing tolerance a side more (the outline is known no closer). A
-            // piece nowhere that wide (a stretch of a channel about two lines wide inside a letter's walls, where it bulges a
+            // piece nowhere that wide (a stretch of a channel about two lines wide between an island's loops, where it bulges a
             // little) is a thin area, laid by the line along the channel: handed to infill, no sparse line crossed it but by
             // chance, the channel's line kept a line's width away from it (the corner slivers below), and the pre-print check
             // read it as a hole between walls. A piece wide enough somewhere stays whole, as do its corners (cut by a wider

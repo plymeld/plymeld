@@ -997,7 +997,7 @@ object ModelCheck {
     /**
      * The furthest a chord of an arc lies inside it (mm): a fifth of the hole rule's cell (HoleCheck.CELL_MM). Chords only
      * as long as [ARC_CHORD_MM] lay a small loop's beads inside its arcs (on a loop 0.69 mm round, 0.046 mm), and the
-     * ground they close in read that much narrower each side: a pin's middle as wide as the walls hand to infill read
+     * ground they close in read that much narrower each side: a small disc's middle as wide as the walls hand to infill read
      * narrower, a hole. plymeld's choice.
      */
     const val ARC_SAG_MM = 0.005
