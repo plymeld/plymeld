@@ -75,7 +75,7 @@ object Walls {
      *        is known no closer) a side further out are one loop, round the looser fit there, its beads that much closer;
      *        a piece of the fit region alone keeps its loop as it was;
      *      - a loop piece shorter than [transitionUm] (its fit region's extent) is no loop: the area there is laid by the
-     *        center line running through it, unless no center line reaches it (an isolated pin: then it keeps its loop);
+     *        center line running through it, unless no center line reaches it (an isolated small disc: then it keeps its loop);
      *      - a center line's end against a loop's bead reaches into it by [endOverlap] of its width past bead contact, as an
      *        interior line's end does into the walls (plan.layer.infill.wall_overlap): where two lines become one, the
      *        single line meets the loop's turn with no gap; and where a line laid between two loops runs on to meet a third
@@ -202,7 +202,7 @@ object Walls {
                 val loose = if (joined.isEmpty()) emptyList() else Booleans.intersection(Offset.offset(joined.flatMap { f.pieces[it] }, f.sk / 2 - toleranceUm, Offset.Join.MITER),
                     Offset.offset(outline, -(f.inset - toleranceUm), if (f.necks) Offset.Join.ROUND else Offset.Join.MITER))
                 // a loop round any piece of fit region is at least a circle of the bead's spacing round (pi x spacing); one
-                // shorter is a degenerate scrap of the offset (on small pins, closed loops 0.08 mm round: a dot each, a
+                // shorter is a degenerate scrap of the offset (on small discs, closed loops 0.08 mm round: a dot each, a
                 // restart and a retraction for a blob)
                 val loop = (if (loose.isEmpty()) strict else if (strict.isEmpty()) loose else Booleans.union(strict, loose))
                     .filter { it.perimeter() >= Math.PI * f.sk }
@@ -243,7 +243,7 @@ object Walls {
             return LayerWalls(walls, thick, if (covered.isEmpty()) center else center.map { c -> carried(c) { reachInto(it, covered, endOverlap, sample, readsAhead(it)) } }) to left
         }
         val firstBuilt = build(emptySet()); val first = firstBuilt.first
-        // a tiny piece left out where no center line took its place keeps its loop (a pin too small for a loop of length
+        // a tiny piece left out where no center line took its place keeps its loop (a small disc too small for a loop of length
         // keeps the one it has; it is no stretch of a band)
         val orphans = HashSet<Pair<Int, Int>>()
         for ((k, f) in fits.withIndex()) for (i in f.pieces.indices) if (f.tiny[i]) {
@@ -1574,7 +1574,7 @@ object Walls {
         prune { c -> (adj[c.last()]?.size ?: 0) >= 3 }
         // Thin stretches: a run of the line thinner than min_feature (between walls: than [interiorMinUm]) is cut out
         // when it is longer than the transition length; a shorter dip between walls, still at least min_feature, is printed
-        // through at the narrowest line (min_bead): cutting every such dip broke the center line of a narrow stroke whose
+        // through at the narrowest line (min_bead): cutting every such dip broke the center line of a narrow strip whose
         // leftover hovers around the threshold into dashes. Where the area is narrower than min_feature the line is never
         // laid, however short the stretch: printed through, a 0.3 mm line crossed a gap 0.1 mm wide between the model's
         // face and another part's tip, into that part's place.

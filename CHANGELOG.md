@@ -211,8 +211,8 @@ section the release's version and date.
 
 ### Changed
 
-- Variable-width walls lay an island too narrow anywhere for all its walls (a lens, a wedge, a ring, a strip, a
-  narrow stroke) by its local width: across each place as many lines as its width holds, each between
+- Variable-width walls lay an island too narrow anywhere for all its walls (a lens, a wedge, a ring, a strip, an
+  E-shaped area) by its local width: across each place as many lines as its width holds, each between
   `plan.layer.walls.line.width.min` and the new `plan.layer.walls.line.width.max` (unset: twice the inner wall's width),
   as near the set widths as can be; one line as wide as the place, two sharing it, from three the outer two at the outer
   wall's width and the rest sharing what is left. Every pair of lines is a loop built from the outline, so the outer
@@ -302,7 +302,7 @@ section the release's version and date.
   past it than an interior line's end reaches into the walls, `plan.layer.infill.wall_overlap`) and the line goes on
   past the tip, the run is now left out. A corner the line turns keeps its run into the corner.
 - A narrow island's outer line no longer dips toward its outline where a slit is cut into it. Where an island laid by
-  its width has a slit narrower than its outline is sampled (a sliver of another part between two narrow strokes),
+  its width has a slit narrower than its outline is sampled (a sliver of another part between two narrow strips),
   its width read round the slit's inner corner came out a few tens of microns, a stretch too short to keep a count of
   its own; it took the two lines of its neighbors, and the outer loop's points there, drawn onto that narrow reading, ran
   0.1 mm in toward the outline and back. Such a place, narrower than the narrowest line, now keeps its count, and the
@@ -406,7 +406,7 @@ section the release's version and date.
   own stretch across the slit is away, measured straight: where a lens-shaped loop's two sides converge, a side widened
   by the gap seen along its normal reached over the other side.
 - On an object of several parts, a dot of one part's outer line (shorter than its width, beside another part) is left
-  out only on the object's surface; along a part's edge inside the object it is laid: where a narrow stroke of one
+  out only on the object's surface; along a part's edge inside the object it is laid: where a narrow strip of one
   filament met another part through a neck too narrow for its loop, the pocket there was left bare, 0.25 to 0.45 mm
   wide.
 - Fewer retractions for the short lines walls by width keep: a wall or infill path whose travel in or out would retract
@@ -477,7 +477,7 @@ section the release's version and date.
   `plan.object.<key>.region.<key>`) apply to an object printed in several filaments, alone or on a plate, and to the other
   objects on such a plate; they were ignored there.
 - The step from an inner wall onto the outer wall's start, and from it onto the wall beside it, goes unretracted only
-  within two line widths: in a narrow stroke, a longer step crossed the pocket's edge and drew strands.
+  within two line widths: in a narrow strip, a longer step crossed the pocket's edge and drew strands.
 - A plate of several objects heats the next tool ahead of a change as one object does (`hardware.tool.<key>.heat.time`);
   it waited at every change.
 - A retraction's wipe is written under the feature it wipes: the next path's `;TYPE:` and `;WIDTH:` lines came first, so

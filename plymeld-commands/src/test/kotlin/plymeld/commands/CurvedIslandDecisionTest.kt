@@ -9,20 +9,20 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * The curved islands decision (IslandDecision): the pin of
- * [IslandPin] planned with no island locked. Its cap's island removes most of its stair-step (the cap is most of its sloped
+ * The curved islands decision (IslandDecision): the domed column of
+ * [DomedColumn] planned with no island locked. Its cap's island removes most of its stair-step (the cap is most of its sloped
  * surface) and, its own layers thicker than the flat 0.2 mm, saves time: the default weights take it, and the plan file
  * written back locks the same island. Controls: a job weighing the island's border heavily keeps flat layers (the one cost it
  * has here); job.faces.sloped_top.look = concentric_steps takes no island, lines_follow_curve takes it whatever the weights.
  */
 class CurvedIslandDecisionTest : StringSpec({
     val d: Path = Files.createTempDirectory("plymeld-island-decision").also { d ->
-        Files.writeString(d.resolve("hw.toml"), IslandPin.hardware); Files.writeString(d.resolve("pin.stl"), IslandPin.stl())
+        Files.writeString(d.resolve("hw.toml"), DomedColumn.hardware); Files.writeString(d.resolve("dome.stl"), DomedColumn.stl())
         Files.writeString(d.resolve("border.toml"), "[job.priorities]\nquality = \"1\"\nspeed = \"1\"\nmeasure.curved_border = \"1000\"\n")
         Files.writeString(d.resolve("steps.toml"), "[job]\nfaces.sloped_top.look = \"concentric_steps\"\n")
         Files.writeString(d.resolve("curve.toml"), "[job]\nfaces.sloped_top.look = \"lines_follow_curve\"\n")
     }
-    fun product(vararg cfs: String) = Product(ConfigStack.load(cfs.toList(), emptyList(), d), listOf(d.resolve("pin.stl")), null) { }
+    fun product(vararg cfs: String) = Product(ConfigStack.load(cfs.toList(), emptyList(), d), listOf(d.resolve("dome.stl")), null) { }
     fun decided(vararg cfs: String): Pair<List<plymeld.core.decide.CurvedIsland>, String> {
         val plan = product(*cfs).decide()
         val why = plan.decisions.first { it.step.startsWith("curved islands") }
