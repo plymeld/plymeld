@@ -95,7 +95,7 @@ class CatalogTest : StringSpec({
     }
 
     /*
-     * A model whose outline is straight sides and true arcs (a block, posts, a cylinder, round holes and pins, fins, decks,
+     * A model whose outline is straight sides and true arcs (a block, a square post, a cylinder, round holes and round posts, fins, decks,
      * slopes, a dome, an oval) gives its outer wall no move shorter than the slicing tolerance and no kink: the outline is simplified
      * to the tolerance and its walls are its offsets, nothing in them turns back. The narrow islands laid by their beads
      * (decision 28: a tip's line runs in and back by design), two parts' meeting and the infill's links along an outline are
@@ -103,7 +103,7 @@ class CatalogTest : StringSpec({
      */
     "the outer wall of a model of straight sides and true arcs: no move shorter than the tolerance, no kink" {
         val plain = listOf("block", "smooth cylinder", "cornered post", "overhang ladder", "bridges", "sloped top", "domed top", "oval top in rings",
-            "small pillar", "holes", "pins", "two-color piece")
+            "small pillar", "holes", "round posts", "two-color piece")
         val wrong = ArrayList<String>()
         for ((e, row) in units) if (e.name in plain) {
             val v = run().getValue(e.name to row.name).values
@@ -117,13 +117,13 @@ class CatalogTest : StringSpec({
      * A narrow island laid by its beads (decision 28) turns its outer line back only where it runs into a tip and out, or
      * into a square end's corner as it turns there: no
      * kink where the line goes on the way it came (a zigzag), on the models of narrow islands alone. Their outer loop gives
-     * way across the outline where a middle line starts (the bent stroke, the wedge and the lenses change from two lines to
+     * way across the outline where a middle line starts (the bent strip, the wedge and the lenses change from two lines to
      * three). The two blobs and a neck (an area narrowing fast from four lines to one), the dipped ridges, the finger in a
      * second part and the exposed wedge still have some, held by the baseline.
      */
     "the outer wall of a narrow island laid by its beads: no zigzag" {
-        val narrow = listOf("lens beside a second part", "lens alone", "wedge", "strip", "ring", "blob", "letter E", "deep lens", "pointed blob",
-            "bent stroke", "teeth under a second part")
+        val narrow = listOf("lens beside a second part", "lens alone", "wedge", "strip", "ring", "blob", "E-shaped area", "deep lens", "pointed blob",
+            "bent strip", "teeth under a second part")
         val wrong = ArrayList<String>()
         for ((e, row) in units) if (e.name in narrow) {
             val v = run().getValue(e.name to row.name).values

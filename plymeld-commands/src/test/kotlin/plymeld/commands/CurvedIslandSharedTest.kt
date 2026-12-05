@@ -11,26 +11,26 @@ import java.nio.file.Files
 
 /**
  * Curved islands with what lies round them:
- * - stage 6, an island shared with a taller part: the pin of [IslandPin] with a post through its cap up to 20 mm (the cap tops
+ * - stage 6, an island shared with a taller part: the domed column of [DomedColumn] with a post through its cap up to 20 mm (the cap tops
  *   out at 15 mm), its cap's island locked. The island takes the post's column in, printed level up to its top; a flat layer
  *   lands on that top and the post goes on from it in flat layers: material at the post's center on every layer from the
  *   island's start to 20 mm, layer tops never more than the tool's thickest apart, no top surface in the post on the island's
  *   last layer (it is covered), no bridge or bottom surface in it on the flat layer over it (it rests on the island); the file
  *   passes the pre-print check.
- * - the flat layers under an island read its material over them: on the plain pin no top surface, bridge or solid infill in
+ * - the flat layers under an island read its material over them: on the plain domed column no top surface, bridge or solid infill in
  *   the column under the island's start (with the island's loops taken out before the flat layers were planned,
  *   the column got a bridge, solid infill, and a top surface there, hidden under the island).
  */
 class CurvedIslandSharedTest : StringSpec({
     val session = SliceSession()
-    /** The pin (with a post up to [postTop]) sliced with its cap's island locked at ([x], 15). */
+    /** The domed column (with a post up to [postTop]) sliced with its cap's island locked at ([x], 15). */
     fun slice(postTop: Double?, x: Double): SliceSession.Written {
         val d = Files.createTempDirectory("plymeld-island-shared")
-        Files.writeString(d.resolve("hw.toml"), IslandPin.hardware)
-        TechniqueSamples.threeMf(d.resolve("pin.3mf"), "pin", IslandPin.parts(postTop))
-        Files.writeString(d.resolve("isl.toml"), "[plan.object.pin]\nisland.cap.x = \"$x mm\"\nisland.cap.y = \"15 mm\"\n")
-        val pr = Product(ConfigStack.load(listOf("hw.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("pin.3mf")), null) { }
-        return session.write(pr, d.resolve("pin.gcode"), { })
+        Files.writeString(d.resolve("hw.toml"), DomedColumn.hardware)
+        TechniqueSamples.threeMf(d.resolve("dome.3mf"), "dome", DomedColumn.parts(postTop))
+        Files.writeString(d.resolve("isl.toml"), "[plan.object.dome]\nisland.cap.x = \"$x mm\"\nisland.cap.y = \"15 mm\"\n")
+        val pr = Product(ConfigStack.load(listOf("hw.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("dome.3mf")), null) { }
+        return session.write(pr, d.resolve("dome.gcode"), { })
     }
     /** One layer of a file: its Z (as marked), whether it is a curved island's, and its extrusions (feature, x0, y0, x1, y1). */
     class L(val z: Double, val island: Boolean, val moves: List<Pair<String, DoubleArray>>)
@@ -53,7 +53,7 @@ class CurvedIslandSharedTest : StringSpec({
         flush()
         return out
     }
-    /** Whether the segment comes within [r] mm of the pin's center (15, 15) (its center-line; the post's radius is 1.2 mm). */
+    /** Whether the segment comes within [r] mm of the domed column's center (15, 15) (its center-line; the post's radius is 1.2 mm). */
     fun near(m: DoubleArray, r: Double): Boolean {
         val dx = m[2] - m[0]; val dy = m[3] - m[1]; val l2 = dx * dx + dy * dy
         val t = if (l2 == 0.0) 0.0 else (((15 - m[0]) * dx + (15 - m[1]) * dy) / l2).coerceIn(0.0, 1.0)
@@ -92,7 +92,7 @@ class CurvedIslandSharedTest : StringSpec({
         withClue(problems.joinToString("\n")) { problems.shouldBeEmpty() }
     }
 
-    "the flat layers under the plain pin's island read its material over them: no top surface, bridge or solid infill in the column under its start" {
+    "the flat layers under the plain domed column's island read its material over them: no top surface, bridge or solid infill in the column under its start" {
         val ls = layers(slice(null, 15.0).text)
         val start = ls.filter { it.island }.minOf { it.z }
         val under = ls.filter { !it.island && it.z > 8.0 && it.z < start - 1e-6 }

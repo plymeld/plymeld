@@ -11,20 +11,20 @@ import java.nio.file.Files
 
 /**
  * The pre-print check of curved islands (CurvedCheck.readIslands):
- * the pin of [IslandPin] with its cap's island locked slices and reads back clean, its island layers marked and read in the
+ * the domed column of [DomedColumn] with its cap's island locked slices and reads back clean, its island layers marked and read in the
  * check's own warp. Controls, each the same file tampered with, which must be refused: an island layer's mark taken off (read
  * flat, its Z is not the layer's); a flat layer under the island marked as the island's (thinner than nothing over the
  * island's start); a mark naming no island of the plan; one of an island layer's lines lifted off its surface.
  */
 class CurvedIslandCheckTest : StringSpec({
     val d = Files.createTempDirectory("plymeld-island-check").also { d ->
-        Files.writeString(d.resolve("hw.toml"), IslandPin.hardware); Files.writeString(d.resolve("isl.toml"), IslandPin.lock())
-        Files.writeString(d.resolve("pin.stl"), IslandPin.stl())
+        Files.writeString(d.resolve("hw.toml"), DomedColumn.hardware); Files.writeString(d.resolve("isl.toml"), DomedColumn.lock())
+        Files.writeString(d.resolve("dome.stl"), DomedColumn.stl())
     }
     val session = SliceSession()
     val w by lazy {
-        val pr = Product(ConfigStack.load(listOf("hw.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("pin.stl")), null) { }
-        session.write(pr, d.resolve("pin.gcode"), { })
+        val pr = Product(ConfigStack.load(listOf("hw.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("dome.stl")), null) { }
+        session.write(pr, d.resolve("dome.gcode"), { })
     }
     fun problems(text: String) = session.check(SliceSession.Written(w.pr, w.plan, w.setup, w.output, text, w.partTools, w.prediction, w.reused), { }).problems
     val mark = plymeld.program.LayerStart.ISLAND_MARK
@@ -33,7 +33,7 @@ class CurvedIslandCheckTest : StringSpec({
     val layerAt by lazy { lines.indices.filter { lines[it].startsWith(";LAYER_CHANGE") || lines[it].startsWith("; CHANGE_LAYER") } }
     fun marked(k: Int): Boolean { val end = layerAt.getOrElse(k + 1) { lines.size }; return (layerAt[k] until end).any { lines[it].startsWith(mark) } }
 
-    "the pin's island reads back clean: its layers marked, read in the check's own warp" {
+    "the domed column's island reads back clean: its layers marked, read in the check's own warp" {
         val islandLayers = layerAt.indices.count { marked(it) }
         println("island layers: $islandLayers of ${layerAt.size}")
         islandLayers shouldBeGreaterThan 5
