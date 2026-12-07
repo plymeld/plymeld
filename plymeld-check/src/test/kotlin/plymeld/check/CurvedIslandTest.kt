@@ -12,11 +12,11 @@ import plymeld.mesh.TriangleSoup
 import plymeld.program.Extrude
 
 /**
- * Curved islands, stage 2: a pin, a 30 x 30 x 2 mm plate with a
+ * Curved islands, stage 2: a domed column, a 30 x 30 x 2 mm plate with a
  * column of radius 5 mm on it up to 12 mm, topped by a rounded cap 3 mm tall (its rim steeper than the nozzle's 45 deg). Its
  * island (the shifted survey, a 45 deg / 4 mm nozzle) is printed in its own layers: laid back through its warp, some lines
  * are curved, none lies above the cap, the island's top layer lies on the cap within one of its layers, and no flat layer
- * prints inside the island's area above its start. Control: the same pin with no island has no curved line.
+ * prints inside the island's area above its start. Control: the same domed column with no island has no curved line.
  */
 class CurvedIslandTest : StringSpec({
     val capH = 3.0; val a = 5.0; val rr = (a * a + capH * capH) / (2 * capH)        // the cap's sphere: radius 5.67
@@ -29,7 +29,7 @@ class CurvedIslandTest : StringSpec({
         return FloatArray(f.size * 3) { k -> v[f[k / 3]][k % 3].toFloat() }
     }
     /** The column and its cap: rings of 64 segments, the side from 2 to 12 mm, the cap in 24 rings to its top. */
-    fun pin(): FloatArray {
+    fun domedColumn(): FloatArray {
         val n = 64; val out = ArrayList<Float>()
         fun tri(p: DoubleArray, q: DoubleArray, r: DoubleArray) { for (v in listOf(p, q, r)) for (c in v) out += c.toFloat() }
         val rings = ArrayList<Pair<Double, Double>>()                 // (radius, z) from the bottom up
@@ -45,7 +45,7 @@ class CurvedIslandTest : StringSpec({
         for (i in 0 until n) tri(c, pt(a, 2.0, i + 1), pt(a, 2.0, i))  // the column's bottom, facing down
         return out.toFloatArray()
     }
-    val parts = listOf(box(0.0, 0.0, 0.0, 30.0, 30.0, 2.0), pin()).map { TriangleSoup(it, it.size / 9) }
+    val parts = listOf(box(0.0, 0.0, 0.0, 30.0, 30.0, 2.0), domedColumn()).map { TriangleSoup(it, it.size / 9) }
     val all = parts.let { ps -> val c = FloatArray(ps.sumOf { it.count } * 9); var at = 0; for (s in ps) { System.arraycopy(s.coords, 0, c, at, s.count * 9); at += s.count * 9 }; TriangleSoup(c, ps.sumOf { it.count }) }
     val p = CurvedRegions.Params(angleDeg = 45.0, nozzleHeightMm = 4.0, layerMm = 0.2, minLayerMm = 0.08)
 
@@ -60,12 +60,12 @@ class CurvedIslandTest : StringSpec({
         return out
     }
 
-    "the pin's cap printed in its own curved layers: on the cap, never above it, nothing flat inside the island above its start; without the island, no curved line (the control)" {
+    "the domed column's cap printed in its own curved layers: on the cap, never above it, nothing flat inside the island above its start; without the island, no curved line (the control)" {
         val r = CurvedRegions.survey(all, p)
         val found = CurvedRegions.shifted(r, p, soupLayerMm = 0.2, maxLayerMm = 0.3).mapNotNull { it.second as? CurvedRegions.Island }
         println("islands: " + found.joinToString("; "))
         val isl = CurvedIsland.of(r, found.maxByOrNull { it.followedMm2 }!!, p)
-        val slicer = IncrementalSlicer(parts, "test", "pin", technique = TechniquePlan.whole(PrintTechnique.FLAT_LAYERS).withIslands(listOf(isl)))
+        val slicer = IncrementalSlicer(parts, "test", "dome", technique = TechniquePlan.whole(PrintTechnique.FLAT_LAYERS).withIslands(listOf(isl)))
         val planned = slicer.planned(testSetup())
         val pts = points(slicer, planned)
         val curved = pts.filter { it.second }.map { it.first }
@@ -88,17 +88,17 @@ class CurvedIslandTest : StringSpec({
         nearTop.all { q -> capTop(q[0], q[1]).let { it.isNaN() || q[2] >= it - isl.layerMm - 0.01 } } shouldBe true
         // nothing flat inside the island's area above its start (away from its edge: 1 mm inside the column)
         pts.none { (q, c) -> !c && q[2] > isl.startMm + 0.3 && Math.hypot(q[0] - 15, q[1] - 15) < a - 1.0 } shouldBe true
-        // the control: the same pin without the island
-        val flat = IncrementalSlicer(parts, "test", "pin")
+        // the control: the same domed column without the island
+        val flat = IncrementalSlicer(parts, "test", "dome")
         points(flat, flat.planned(testSetup())).none { it.second } shouldBe true
     }
 
-    "an island is kept from the object's corner: the pin moved on the bed gets its curved layers over its cap where it now stands" {
+    "an island is kept from the object's corner: the domed column moved on the bed gets its curved layers over its cap where it now stands" {
         val r = CurvedRegions.survey(all, p)
         val isl = CurvedIsland.of(r, CurvedRegions.shifted(r, p, 0.2, 0.3).mapNotNull { it.second as? CurvedRegions.Island }.maxByOrNull { it.followedMm2 }!!, p)
         val dx = 50.0; val dy = 40.0
         val moved = parts.map { s -> TriangleSoup(FloatArray(s.coords.size) { i -> s.coords[i] + when (i % 3) { 0 -> dx.toFloat(); 1 -> dy.toFloat(); else -> 0f } }, s.count) }
-        val slicer = IncrementalSlicer(moved, "test", "pin", technique = TechniquePlan.whole(PrintTechnique.FLAT_LAYERS).withIslands(listOf(isl)))
+        val slicer = IncrementalSlicer(moved, "test", "dome", technique = TechniquePlan.whole(PrintTechnique.FLAT_LAYERS).withIslands(listOf(isl)))
         val curved = points(slicer, slicer.planned(testSetup())).filter { it.second }.map { it.first }
         println("moved by ($dx, $dy): ${curved.size} curved points")
         (curved.isNotEmpty()) shouldBe true

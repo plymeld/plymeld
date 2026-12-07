@@ -140,13 +140,13 @@ class FilamentAreasTest : StringSpec({
         FilamentAreas.precedence("earlier_part", slots) shouldBe listOf(0, 1, 2, 3)
         FilamentAreas.precedence("later_part", slots) shouldBe listOf(3, 2, 1, 0)
         plymeld.model.Catalog["job.part_overlap"].default shouldBe "started_first"
-        // a logo on filament 2 embedded in a base on filament 4 that started below it: the base keeps
-        // the shared area (no cut-out); control: lower_filament gives it to the logo
-        val base = listOf(rect(0, 0, 10, 10)); val logo = listOf(rect(3, 3, 2, 2))
-        val kept = FilamentAreas.split(listOf(base, logo), listOf("spool 4", "spool 2"), FilamentAreas.precedence("started_first", listOf(4, 2), listOf(0, 30)))
+        // a small square on filament 2 embedded in a base on filament 4 that started below it: the base keeps
+        // the shared area (no cut-out); control: lower_filament gives it to the square
+        val base = listOf(rect(0, 0, 10, 10)); val square = listOf(rect(3, 3, 2, 2))
+        val kept = FilamentAreas.split(listOf(base, square), listOf("spool 4", "spool 2"), FilamentAreas.precedence("started_first", listOf(4, 2), listOf(0, 30)))
         mm2(kept.bySpool["spool 4"]) shouldBe (100.0 plusOrMinus 1e-9)
         kept.bySpool["spool 2"] shouldBe null
-        val cut = FilamentAreas.split(listOf(base, logo), listOf("spool 4", "spool 2"), FilamentAreas.precedence("lower_filament", listOf(4, 2)))
+        val cut = FilamentAreas.split(listOf(base, square), listOf("spool 4", "spool 2"), FilamentAreas.precedence("lower_filament", listOf(4, 2)))
         mm2(cut.bySpool["spool 4"]) shouldBe (96.0 plusOrMinus 1e-9)
         // an inlay on filament 2 inside a body on filament 1: by default the body keeps the volume
         val body = listOf(rect(0, 0, 10, 10)); val inlay = listOf(rect(3, 3, 2, 2))

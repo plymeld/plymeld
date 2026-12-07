@@ -461,7 +461,7 @@ object Beads {
                     // nor, in a neck (a stretch the axis leaves at two places or more, not an end), a count of loops where the
                     // axis reads it narrower somewhere than the narrowest line: a loop's two sides cannot both lie there, each at
                     // its place from its own side, so its points on the neck's ribs were drawn onto the axis, a spike toward the
-                    // outline (round the inner corner of a slit 40 to 60 microns wide cut into an island between two strokes, the
+                    // outline (round the inner corner of a slit 40 to 60 microns wide cut into an island between two strips, the
                     // outline sampled coarser than the slit, the axis passed 12 and 43 microns from the outline: its count of
                     // two raised from one, the outer loop dipped 0.1 mm onto it); the loop turns at the neck's mouth, as at any
                     // place too narrow for it

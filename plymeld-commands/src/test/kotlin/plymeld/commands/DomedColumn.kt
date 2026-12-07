@@ -1,14 +1,14 @@
 package plymeld.commands
 
 /**
- * The curved islands' test model and machine (CurvedIslandLockTest, CurvedIslandCheckTest): a pin, a 30 x 30 x 2 mm plate with
+ * The curved islands' test model and machine (CurvedIslandLockTest, CurvedIslandCheckTest): a domed column, a 30 x 30 x 2 mm plate with
  * a column of radius 5 mm up to 12 mm, its center at (15, 15), topped by a rounded cap 3 mm tall (its rim steeper than 45
  * deg); a machine whose tool has a 45 deg, 4 mm nozzle and a 60 x 50 mm head (the values made up for the test), the object
  * as given, flat layers 0.2 mm. With a post (stage 6, an island shared with a taller part, as the 3DBenchy's chimney through
- * its cabin roof): a column of radius 1.2 mm at the pin's center from 8 mm up to the post's top, through the cap.
+ * its cabin roof): a column of radius 1.2 mm at the domed column's center from 8 mm up to the post's top, through the cap.
  */
-object IslandPin {
-    /** The pin's two parts, the plate and the column with its cap, each its triangles (x, y, z of three corners). */
+object DomedColumn {
+    /** The domed column's two parts, the plate and the column with its cap, each its triangles (x, y, z of three corners). */
     fun parts(postTop: Double? = null): List<Pair<String, List<DoubleArray>>> {
         val plate = ArrayList<DoubleArray>(); val column = ArrayList<DoubleArray>()
         fun tri(to: MutableList<DoubleArray>, a: DoubleArray, b: DoubleArray, c: DoubleArray) { to += doubleArrayOf(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]) }
@@ -42,7 +42,7 @@ object IslandPin {
         return listOf("plate" to plate, "column" to column, "post" to post)
     }
 
-    /** The pin as one ASCII STL (one part); with [postTop], its post up to there. */
+    /** The domed column as one ASCII STL (one part); with [postTop], its post up to there. */
     fun stl(postTop: Double? = null): String = TechniqueSamples.stl(parts(postTop).flatMap { it.second })
 
     val hardware = """
@@ -82,6 +82,6 @@ object IslandPin {
         layer.height = "0.2 mm"
     """.trimIndent()
 
-    /** A plan's lock of the island on the pin's cap (its middle), with [more] lines. */
-    fun lock(vararg more: String) = "[plan.object.\"pin.stl\"]\n" + (listOf("island.cap.x = \"15 mm\"", "island.cap.y = \"15 mm\"") + more).joinToString("\n") + "\n"
+    /** A plan's lock of the island on the domed column's cap (its middle), with [more] lines. */
+    fun lock(vararg more: String) = "[plan.object.\"dome.stl\"]\n" + (listOf("island.cap.x = \"15 mm\"", "island.cap.y = \"15 mm\"") + more).joinToString("\n") + "\n"
 }
