@@ -2685,7 +2685,7 @@ fast speed, the step from the slow speed to it, the lead-in from rest. A test ho
 the bundled Creator 5's evidence: a corner the extruder laid quietly below it, a step it squirted at above it.
 The extruder's highest filament speed is a tool's setting (`hardware.tool.<key>.extrude.speed.max`), unset by default:
 not known, the plate applies no push limit and says so. A machine model's toolhead may give one (the bundled Creator
-5's, 50.7 mm/s, the highest push seen laid quietly on one machine with PLA, the limit lying between it and the lowest seen to squirt: a bound for that machine, not a default for others). One
+5's, 50.7 mm/s, measured, its evidence in the bundled model: a bound for that machine, not a default for others). One
 margin serves both of the plate's limits (`hardware.tool.<key>.calibrate.pressure_advance.share`, 75 %): every line the
 plate lays, its base, its labels, and its walls' slow and fast stretches, runs at no more than that share of the
 filament's measured maximum flow, stricter than the general melt buffer (decision 3), and every move at a wall's value
