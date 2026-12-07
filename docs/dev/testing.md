@@ -7,9 +7,9 @@ models in `test-models/`, and test resources.
 
 The catalog ([Catalog.kt](../../plymeld-check/src/test/kotlin/plymeld/check/catalog/Catalog.kt)) is one list of small
 models built in code, each with a stable name and a line saying what it is for: one technique, or one known weakness
-(a lens growing from one line to two, a stroke about as wide as two lines become three, a web between a hole and the side, a thin ridge, a sliver of one filament on
+(a lens growing from one line to two, a bent strip about as wide as two lines become three, a web between a hole and the side, a thin ridge, a sliver of one filament on
 another's face, an inlay on a leaning face, a plate of a second filament buried just behind a leaning face, small teeth hanging off a second part's edge, slivers of one filament ending inside another's area, seams on a cylinder and a post, an overhang ladder, bridges, sloped and
-domed tops, an oval's top laid in round rings, a stepped top whose fills of several kinds share edges, a small pillar, holes and pins). Each is sliced with a rig (the machine and plan values over the slicing
+domed tops, an oval's top laid in round rings, a stepped top whose fills of several kinds share edges, a small pillar, holes and round posts). Each is sliced with a rig (the machine and plan values over the slicing
 tests' setup) under a few rows of settings that matter to it, the first always the rig as it is.
 
 It is for catching side effects during development, not for judging a printer. `CatalogTest` slices every model
@@ -31,9 +31,9 @@ The models' own limits stay with their techniques' tests (`WallsByWidthTest`, `T
 `SpeckNearPartTest`), which build their models from the catalog. `CatalogTest` holds the pre-print check: every
 model passes it under every row, or is refused only as its entry names. A named refusal is a finding not yet fixed;
 the test turns red when it goes, and the entry is updated with the fix. It also holds the outer wall of the models made
-of straight sides and true arcs (the block, posts, cylinder, holes, pins, fins, decks, slopes, dome, oval, pillar and
+of straight sides and true arcs (the block, square post, cylinder, holes, round posts, fins, decks, slopes, dome, oval, pillar and
 the two-color piece) to no move shorter than the slicing tolerance and no kink, and the outer wall of the models of narrow
-islands laid by their beads (the lenses, wedge, strip, ring, blob, letter E, pointed blob, bent stroke and teeth) to no
+islands laid by their beads (the lenses, wedge, strip, ring, blob, E-shaped area, pointed blob, bent strip and teeth) to no
 zigzag (a tip's line runs in and turns back, and a square end's corners are run into, by design, so their kinks are
 held by the baseline, as are the other features).
 
@@ -60,6 +60,17 @@ comes and goes from run to run; the code at fault gets a test of its own that do
 ```
 
 which writes the run as the new baseline, then read the file's diff and commit it with the change that moved it.
+
+## The pressure model
+
+[PressureModel.kt](../../plymeld-check/src/main/kotlin/plymeld/check/PressureModel.kt) reads a g-code file as a printer
+under pressure lays it: each run of printing moves planned with the acceleration in force, the plastic leaving the
+nozzle lagging the extruder by a first-order lag whose time constant is a true pressure advance, the extruder run ahead
+by the value the file sets with the machine's own command. A run's laid volume is kept along its length, so a test reads
+a line as a person reads a pressure-advance plate: thin, as asked, or fat just after a speed change. With the lag off
+every line is laid as asked: the control a reading must fail on.
+[PressureModelTest](../../plymeld-check/src/test/kotlin/plymeld/check/PressureModelTest.kt) holds it to the flip at the
+true value, for several true values and flow steps.
 
 ## The native executables
 

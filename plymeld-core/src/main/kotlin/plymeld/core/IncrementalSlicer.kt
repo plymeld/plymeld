@@ -301,8 +301,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
      * up to its top ([islandTopIndex]): there the island is printed in its own layers ([islandsStage]), so the flat layers'
      * paths in them are left out (Planner.paths' omit). A loop is the island's when most of its points lie in the island's
      * area (above its start the island is apart from the rest of the layer, by how its area was found). Planned without those
-     * loops, the flat layers read the island's ground as empty: a hidden top surface under its start (the pin's
-     * column got a bridge, solid infill, and a top surface under its island), and a taller part's first flat layer over its top
+     * loops, the flat layers read the island's ground as empty: a hidden top surface under its start (a column
+     * with a domed cap got a bridge, solid infill, and a top surface under its island), and a taller part's first flat layer over its top
      * read as laid on air.
      */
     private fun islandOmit(layers: List<Layer>, tops: LongArray): List<List<plymeld.geom.Polygon>>? {

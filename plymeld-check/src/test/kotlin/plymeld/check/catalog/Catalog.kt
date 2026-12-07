@@ -58,11 +58,11 @@ object Catalog {
         walls("ring", "a ring 1 mm wide: a narrow closed band", { listOf(Models.ring) }),
         walls("blob", "an ellipse 2.5 by 1 mm: a narrow island with round ends", { listOf(Models.blob) }),
         walls("two blobs and a neck", "two blobs joined by a neck 0.5 mm wide: a narrowing between two wider places", { listOf(Models.necked) }),
-        walls("letter E", "a letter E of strokes 0.9 mm wide: junctions, corners and ends", { listOf(Models.letter) }),
+        walls("E-shaped area", "an E-shaped area of strips 0.9 mm wide: junctions, corners and ends", { listOf(Models.eShape) }),
         walls("deep lens", "a lens 1.4 mm deep: tips, not corners", { listOf(Models.deepLens) }),
         walls("pointed blob", "a blob narrowing to points: wider than three lines in its middle", { listOf(Models.pointedBlob) }),
-        walls("bent stroke", "a stroke bent round three quarters of a circle, about as wide as two lines become three: the outer line where a middle line starts",
-            { listOf(Models.bentStroke) }, WallRead(0.15, 0.4)),
+        walls("bent strip", "a strip bent round three quarters of a circle, about as wide as two lines become three: the outer line where a middle line starts",
+            { listOf(Models.bentStrip) }, WallRead(0.15, 0.4)),
         walls("block", "a block 10 by 10 mm: an ordinary area, its walls and infill", { listOf(Models.block) }),
         Entry("web 1.0 mm", "a web 1.0 mm wide between a hole and the side: room for the two outer lines and a little", Slicing.WALLS,
             { listOf(Models.webBlock(1.0)) }, walls = webWindow(1.0)),
@@ -118,11 +118,11 @@ object Catalog {
             rows = listOf(BASE, Row("flat tops ironed", listOf("plan.faces.flat_top.technique" to "ironing")))),
         Entry("oval top in rings", "an oval's top in round rings (concentric-inside-out) running along its walls: no bare wedge between the rings and the walls",
             Slicing.TWO_TOOLS, { listOf(Models.ovalTop) }, walls = OVAL_TOP_LAYER, extra = listOf("plan.layer.top.pattern" to "concentric-inside-out")),
-        // small layers, holes and pins
+        // small layers, holes and round posts
         Entry("small pillar", "a pillar 3 mm across: short layers (the minimum layer time) and small loops", Slicing.ONE_TOOL, { listOf(Models.smallPillar) },
             rows = listOf(BASE, Row("no slowdown", listOf("hardware.filament.test-pla.cooling.slowdown.enabled" to false)))),
         Entry("holes", "round holes 1, 2, 3 and 5 mm across through a block", Slicing.ONE_TOOL, { listOf(Models.holes) }),
-        Entry("pins", "round pins 1, 2, 3 and 5 mm across on a plate", Slicing.ONE_TOOL, { listOf(Models.pins) }),
+        Entry("round posts", "round posts 1, 2, 3 and 5 mm across on a plate", Slicing.ONE_TOOL, { listOf(Models.roundPosts) }),
     )
 
     private val byName = entries.associateBy { it.name }.also { m -> require(m.size == entries.size) { "two entries of one name" } }
