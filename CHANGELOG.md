@@ -18,8 +18,7 @@ section the release's version and date.
 - The bundled Creator 5's and Q2's toolheads give the pressure-advance plate a ceiling of 0.2 s
   (`hardware.model.<key>.toolhead.<key>.calibrate.pressure_advance.max`): their extruders drive the filament at the
   nozzle, and values above about 0.2 s belong to a long filament path. The Creator 5's toolheads give the extruder's
-  highest filament speed for a push, 50.7 mm/s (`toolhead.<key>.extrude.speed.max`), the highest seen quiet on one machine with PLA; a
-  tool's own values win over its toolhead's.
+  highest filament speed for a push, 50.7 mm/s (`toolhead.<key>.extrude.speed.max`), measured, its evidence in the bundled model; a tool's own values win over its toolhead's.
 - `hardware.machine.<key>.firmware.own_pressure_advance = true`: the machine sets its own pressure advance, and plymeld
   writes none, whatever the machine, a tool, or a filament sets.
 - The g-code check reads pressure advance back: every command setting it sets the config's value for the tool in hand,
@@ -98,7 +97,7 @@ section the release's version and date.
   option where the printer's connection can (`plymeld printer send --print --level`), as the pressure-advance plate does.
   The melt and flow plates say it too, where they said nothing.
 - Every calibration plate's page has you set the printer's speed and flow to 100 % before printing, as the
-  pressure-advance page did: the plate's speeds and the plastic it lays are the readings' conditions.
+  pressure-advance page does: the plate's speeds and the plastic it lays are the readings' conditions.
 - A note in a values file or a readings sheet that ran over several lines is joined before it is wrapped, so it reads
   as one paragraph, its items each still their own.
 - The stroke font's "1", in every plate's raised labels, has a base and a flat flag at its top, where a slanted flag

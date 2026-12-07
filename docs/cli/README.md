@@ -264,7 +264,7 @@ the bracket's middle on that tenth, its neighbors exactly the bracket's ends). A
 
 ![The default first pressure-advance plate on a 250 x 250 mm bed, from above: two rows of walls on their strips with their values, arrows, speed-change holes, and corners; below, the three readings](../renders/pressure_advance_plate.png)
 
-![Reading a wall snapped out on its strip: held against a light, a groove shows brighter and a ridge darker just after the mark; in a raking light, a groove a bright line and a ridge a shadow](../renders/pressure_advance_reading.png)
+![Reading a wall snapped out on its strip: held against a light, a groove shows brighter and a ridge darker just after the mark; in a raking light from the left, a groove a dark edge then a bright one and a ridge a bright edge then a dark one](../renders/pressure_advance_reading.png)
 
 ![The same plate's g-code from above: the base's second layer, its strips and break-off tabs, with a hole at each speed change, and the first wall layer with each wall's value, arrow, and corner](../renders/pressure_advance_toolpath.png)
 
