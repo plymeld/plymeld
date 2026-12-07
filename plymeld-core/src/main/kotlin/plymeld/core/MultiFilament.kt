@@ -15,7 +15,9 @@ import plymeld.model.SliceSettings
  *    filament's paths rest on, are covered by, and bridge over;
  *  - each filament's areas get their own walls (a crisp edge where two colors meet), regions and
  *    paths, judged against the whole object;
- *  - brim and supports are made once, in the pass of [objectSpool] (the object's own spool);
+ *  - brim and supports are made once, in the pass of [objectSpool] (the object's own spool); the supports are then laid
+ *    by the filament the layer's order gives them, or, where the object names its support's filaments, each column in
+ *    the pass of its own support filament (SupportFilaments, [Result.supportBy]);
  *  - the filaments' order on each layer ([layerOrder]), then the print steps ([steps]): a tool change
  *    between object blocks, each followed by the new tool's purge into the [PurgeTower].
  * The g-code itself is the writer's (plymeld-gcode).
@@ -35,20 +37,25 @@ object MultiFilament {
      * [timingMs]: wall time of each phase of [plan] (split, whole object, then each filament's walls/regions/paths).
      * [support] / [supportInterface]: per layer, the object's support paths, kept apart from every
      * filament's paths: which filament prints them is decided when the layer is ordered ([steps]).
+     * [supportBy]: the support and interface paths per layer by the spool that lays them, where the object names its support's
+     * filaments (SupportFilaments.split; [support] and [supportInterface] are then empty); each laid first in its spool's pass.
      */
     class Result(val filaments: List<FilamentPlan>, val overlapUm2PerLayer: DoubleArray, val whole: Planner.Whole,
                  val timingMs: Map<String, Long> = emptyMap(),
-                 val support: List<List<ToolPath>> = emptyList(), val supportInterface: List<List<ToolPath>> = emptyList())
+                 val support: List<List<ToolPath>> = emptyList(), val supportInterface: List<List<ToolPath>> = emptyList(),
+                 val supportBy: Map<String, List<List<ToolPath>>> = emptyMap())
 
     /**
      * The spools with paths on each layer: every filament's, plus [supportSpool] / [interfaceSpool]
-     * where that layer has support / interface (null = whichever filament is loaded: no spool of its own).
+     * where that layer has support / interface (null = whichever filament is loaded: no spool of its own), and each spool of
+     * [Result.supportBy] where it lays support there.
      */
     fun present(r: Result, supportSpool: String?, interfaceSpool: String?): List<Set<String>> =
         r.overlapUm2PerLayer.indices.map { i ->
             r.filaments.filter { it.layers[i].paths.isNotEmpty() }.map { it.spool }.toSet() +
                 listOfNotNull(supportSpool?.takeIf { r.support.getOrNull(i)?.isNotEmpty() == true },
-                    interfaceSpool?.takeIf { r.supportInterface.getOrNull(i)?.isNotEmpty() == true })
+                    interfaceSpool?.takeIf { r.supportInterface.getOrNull(i)?.isNotEmpty() == true }) +
+                r.supportBy.filterValues { it.getOrNull(i)?.isNotEmpty() == true }.keys
         }
 
     /**
@@ -204,14 +211,16 @@ object MultiFilament {
      * One object's lines for [plateSteps]: its [filaments] (each a spool's layers, by layer index; an object shorter than the
      * plate has fewer), its support and interface paths per layer with the spools that print them (null = whichever
      * filament is loaded), under its program [name]; [zaa], its whole top (all its parts) its lines are lowered onto with Z
-     * anti-aliasing (ZAntiAlias.Top), null when it has that off.
+     * anti-aliasing (ZAntiAlias.Top), null when it has that off; [supportBy], its support by the spool that lays it
+     * ([Result.supportBy]).
      */
     class Laid(val name: String, val filaments: List<FilamentPlan>, val support: List<List<ToolPath>> = emptyList(),
                val supportInterface: List<List<ToolPath>> = emptyList(), val supportSpool: String? = null, val interfaceSpool: String? = null,
-               val zaa: ZAntiAlias.Top? = null) {
+               val zaa: ZAntiAlias.Top? = null, val supportBy: Map<String, List<List<ToolPath>>> = emptyMap()) {
         /** The spools with paths on layer [i] ([present], for one object of a plate). */
         fun present(i: Int): Set<String> = filaments.filter { it.layers.getOrNull(i)?.paths?.isNotEmpty() == true }.map { it.spool }.toSet() +
-            listOfNotNull(supportSpool?.takeIf { support.getOrNull(i)?.isNotEmpty() == true }, interfaceSpool?.takeIf { supportInterface.getOrNull(i)?.isNotEmpty() == true })
+            listOfNotNull(supportSpool?.takeIf { support.getOrNull(i)?.isNotEmpty() == true }, interfaceSpool?.takeIf { supportInterface.getOrNull(i)?.isNotEmpty() == true }) +
+            supportBy.filterValues { it.getOrNull(i)?.isNotEmpty() == true }.keys
     }
 
     /**
@@ -230,7 +239,7 @@ object MultiFilament {
               purgeInto: String = "tower", zaa: ZAntiAlias.Top? = null,
               /** An object's own layers among its flat ones (curved islands): as [plateSteps] takes them; null = none. */
               own: OwnLayers? = null): List<plymeld.program.Step> =
-        plateSteps(listOf(Laid(objectName, r.filaments, r.support, r.supportInterface, supportSpool, interfaceSpool, zaa)), order, toolOf, layerTopsUm, startTool, tower,
+        plateSteps(listOf(Laid(objectName, r.filaments, r.support, r.supportInterface, supportSpool, interfaceSpool, zaa, r.supportBy)), order, toolOf, layerTopsUm, startTool, tower,
             tempOf, idleOf, numberOf, loadedOn, purgeInto, own?.heightsUm, own?.objectLayers, own)
 
     /**
@@ -385,11 +394,14 @@ object MultiFilament {
                     val sup = obj.support.getOrNull(i).orEmpty(); val itf = obj.supportInterface.getOrNull(i).orEmpty()
                     val supHere = obj.supportSpool == sp || (obj.supportSpool == null && first)
                     val itfHere = obj.interfaceSpool == sp || (obj.interfaceSpool == null && first)
+                    // the support this spool lays where the object names its support's filaments (Laid.supportBy)
+                    val own = obj.supportBy[sp]?.getOrNull(i).orEmpty()
                     val planned = pathsOf(o, sp, i)
                     // on a plate, an object with nothing of this filament on the layer gets no block
-                    if (objects.size > 1 && planned.isEmpty() && !(supHere && sup.isNotEmpty()) && !(itfHere && itf.isNotEmpty())) continue
+                    if (objects.size > 1 && planned.isEmpty() && own.isEmpty() && !(supHere && sup.isNotEmpty()) && !(itfHere && itf.isNotEmpty())) continue
                     out += plymeld.program.ObjectStart(obj.name)
                     // support first on the layer (it holds up what this layer's model prints over)
+                    for (p in own) extrude(p, i, t, o)
                     if (supHere) for (p in sup) extrude(p, i, t, o)
                     if (itfHere) for (p in itf) extrude(p, i, t, o)
                     // after a change (or a swap by hand), the new filament's first lines on the model are its hidden infill (sparse and

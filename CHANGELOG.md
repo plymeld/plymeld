@@ -65,6 +65,16 @@ section the release's version and date.
   value is the geometric middle of the rows' overlapping spans (the plate spaces its values by a fixed ratio), the span
   is stated and written in the note, rows whose spans do not overlap are refused, and no finer or confirm plate is
   named, since neither would show more; the page says how to read a wall flat and what a flat span means.
+- Support in another filament than the material it holds up, set by the job for the plate or an object:
+  `plan.support.filament.petg = "pla"` lays the support under PETG in PLA, and `plan.support.interface.filament.pla =
+  "pva"` lays the interface under PLA in PVA. The keys are the filaments' keys in your config (`hardware.filament.<key>`),
+  not a model's filament numbers. A pair changes only the support it names: support under a filament with no pair, and
+  the support body under one with only an interface pair, prints where it prints without the setting; an interface with
+  no pair of its own follows its support's. Each support filament is laid with its own temperatures, flow, speeds,
+  retraction, and cooling, with tool changes, the purge tower, and preheat as for any filament. A column of support under
+  parts of several filaments takes the filament of the one it holds up most. A support filament must be loaded on a tool;
+  `slice` and `plan` say which filament lays each object's support, and the pre-print check refuses support laid in
+  another. With none set, support prints as before.
 
 ### Changed
 
