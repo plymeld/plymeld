@@ -23,7 +23,8 @@ first pull request, the CLA check comments with the line to reply with; replying
 once, for every contribution, and records your account name, the date, and the pull request. Every author
 of the pull request's commits accepts, so commit with an e-mail address that is on your GitHub account. A
 company contributing on its employees' behalf signs the [corporate CLA](legal/corporate-cla.md) and emails
-it to legal@plymeld.org; its employees' accounts are then added to the check. Nothing is needed to use,
+it to legal@plymeld.org; its employees' accounts are then added to the check. The repository's administrators
+need no acceptance: the check passes their own commits. Nothing is needed to use,
 fork, or build on plymeld, only to have a contribution merged here.
 
 ## Build
