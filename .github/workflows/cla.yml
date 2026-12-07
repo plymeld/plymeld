@@ -2,7 +2,12 @@ name: CLA
 
 # The contributor license agreement check (CONTRIBUTING.md, legal/). Every author of a pull request's commits has
 # accepted legal/individual-cla.md, or is on the allowlist (employees under a corporate CLA, bots, people who emailed
-# a signed copy). The result is the commit status `cla` on the pull request's head, which branch protection requires.
+# a signed copy), or administers this repository (its owners are not contributors and accept nothing). The result is
+# the commit status `cla` on the pull request's head, which branch protection requires.
+#
+# The repository's Actions policy must allow this workflow's pull_request_target and issue_comment events: GitHub
+# blocks pull_request_target in public repositories by default (Settings > Actions > Policies, a policy targeting
+# .github/workflows/cla.yml). Without it every run ends in a startup failure and no status is set.
 #
 # The records live in a private repository the Company owns ($RECORDS), written with the CLA_RECORDS_TOKEN secret:
 #   individual/v<version>.json  [{"account": "<login>", "date": "YYYY-MM-DD", "pull_request": "<owner/repo>#<n>"}]
@@ -112,6 +117,12 @@ jobs:
           for f in $ACCEPTED allowlist.json; do
             fetch "$f" records.json
             jq -r '.[].account' records.json | lower >> accepted.txt
+          done
+
+          # The repository's administrators (its owners) need no acceptance: they are not contributors.
+          for login in $(grep -v '^unlinked:' authors.txt || true); do
+            permission=$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission 2> /dev/null || echo none)
+            if [ "$permission" = admin ]; then printf '%s\n' "$login" | lower >> accepted.txt; fi
           done
 
           missing=$(grep -v '^unlinked:' authors.txt | lower | grep -vxF -f accepted.txt || true)

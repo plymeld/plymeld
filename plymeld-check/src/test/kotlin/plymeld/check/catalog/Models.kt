@@ -47,8 +47,8 @@ object Models {
     val block by lazy { box(CX - 5, CY - 5, 0.0, CX + 5, CY + 5, 1.0) }
     /** Two blobs 2 x 1.8 mm joined by a neck 0.5 mm wide, 1 mm long. */
     val necked by lazy { prism(union(listOf(ellipse(CX - 2, CY, 1.0, 0.9), rect(CX - 1.2, CY - 0.25, CX + 1.2, CY + 0.25), ellipse(CX + 2, CY, 1.0, 0.9))), 0.0, 1.0) }
-    /** A letter E of strokes 0.9 mm wide, 6 mm tall, 3 mm wide: junctions, corners, and ends. */
-    val letter by lazy { prism(union(listOf(rect(CX - 1.5, CY - 3, CX - 0.6, CY + 3), rect(CX - 1.5, CY - 3, CX + 1.5, CY - 2.1),
+    /** An E-shaped area of strips 0.9 mm wide, 6 mm tall, 3 mm wide: junctions, corners, and ends. */
+    val eShape by lazy { prism(union(listOf(rect(CX - 1.5, CY - 3, CX - 0.6, CY + 3), rect(CX - 1.5, CY - 3, CX + 1.5, CY - 2.1),
         rect(CX - 1.5, CY - 0.45, CX + 1.2, CY + 0.45), rect(CX - 1.5, CY + 2.1, CX + 1.5, CY + 3))), 0.0, 1.0) }
     /** A lens 2.4 mm long, 1.4 mm deep (its tips at about 34 deg to the flat): tips, not corners. */
     val deepLens by lazy { prism((0 until 61).map { k -> val t = -1 + 2.0 * k / 60; doubleArrayOf(CX + 1.2 * t, CY - 1.4 * (1 - t * t)) }, 0.0, 1.0) }
@@ -56,11 +56,11 @@ object Models {
     val pointedBlob by lazy { prism((0 until 60).map { k -> val t = -1 + 2.0 * k / 60; doubleArrayOf(CX + 1.3 * t, CY - 0.9 * (1 - t * t)) } +
         (0 until 60).map { k -> val t = 1 - 2.0 * k / 60; doubleArrayOf(CX + 1.3 * t, CY + 0.9 * (1 - t * t)) }, 0.0, 1.0) }
     /**
-     * A stroke 1.17 mm wide bent round three quarters of a circle (2 mm inside radius), 0.4 mm tall: about as wide as the
+     * A strip 1.17 mm wide bent round three quarters of a circle (2 mm inside radius), 0.4 mm tall: about as wide as the
      * rig's two lines become three (computed for 0.44 mm lines on 0.08 mm layers: 1.171 mm): a middle line starts and ends
      * along it.
      */
-    val bentStroke by lazy { prism((0..120).map { k -> val a = 1.5 * Math.PI * k / 120; doubleArrayOf(CX + 3.17 * Math.cos(a), CY + 3.17 * Math.sin(a)) } +
+    val bentStrip by lazy { prism((0..120).map { k -> val a = 1.5 * Math.PI * k / 120; doubleArrayOf(CX + 3.17 * Math.cos(a), CY + 3.17 * Math.sin(a)) } +
         (0..120).map { k -> val a = 1.5 * Math.PI * (120 - k) / 120; doubleArrayOf(CX + 2.0 * Math.cos(a), CY + 2.0 * Math.sin(a)) }, 0.0, 0.4) }
 
     /**
@@ -337,7 +337,7 @@ object Models {
         loft(rows)
     }
 
-    // ---- two filaments, small layers, holes and pins ----
+    // ---- two filaments, small layers, holes and round posts ----
 
     /** A small two-color piece: two halves 6 by 10 mm, 3 mm tall, side by side (A at the left, B at the right): a tool change on every layer. */
     val twoColorPiece: List<TriangleSoup> by lazy { listOf(box(CX - 6, CY - 5, 0.0, CX, CY + 5, 3.0), box(CX, CY - 5, 0.0, CX + 6, CY + 5, 3.0)) }
@@ -413,13 +413,13 @@ object Models {
     val SPIKES = listOf(Spike(CX + 0.8, 0.18, 0.2), Spike(CX + 1.8, 0.25, 0.3), Spike(CX + 2.8, 0.3, 0.35), Spike(CX + 3.5, 0.18, 0.3))
     /** A pillar 3 mm across, 12 mm tall: a small island, its layers short. */
     val smallPillar by lazy { Shapes.cylinder(CX, CY, 1.5, 0.0, 12.0, n = 64) }
-    /** The holes' and pins' diameters (mm). */
+    /** The holes' and round posts' diameters (mm). */
     val HOLE_DIAMETERS = listOf(1.0, 2.0, 3.0, 5.0)
     /** A block 36 by 10 mm, 3 mm tall, with a round hole through it per diameter of [HOLE_DIAMETERS], in a row. */
     val holes by lazy { Shapes.blockWithHoles(CX - 18, CY - 5, CX + 18, CY + 5, 0.0, 3.0,
         HOLE_DIAMETERS.withIndex().map { (i, d) -> doubleArrayOf(CX - 13.5 + 9.0 * i, CY, d / 2) }) }
-    /** A plate 36 by 8 mm, 1 mm thick, and on it a round pin 4 mm tall per diameter of [HOLE_DIAMETERS], in a row. */
-    val pins by lazy { join(box(CX - 18, CY - 4, 0.0, CX + 18, CY + 4, 1.0),
+    /** A plate 36 by 8 mm, 1 mm thick, and on it a round post 4 mm tall per diameter of [HOLE_DIAMETERS], in a row. */
+    val roundPosts by lazy { join(box(CX - 18, CY - 4, 0.0, CX + 18, CY + 4, 1.0),
         *HOLE_DIAMETERS.withIndex().map { (i, d) -> Shapes.cylinder(CX - 13.5 + 9.0 * i, CY, d / 2, 1.0, 5.0, n = 64) }.toTypedArray()) }
 
     // ---- one part's thin edge right in front of another part's tip (SpeckNearPartTest) ----

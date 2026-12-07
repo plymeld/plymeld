@@ -7,7 +7,7 @@ import plymeld.geom.Polygon
 /**
  * A narrow island's loop does not run through a place its medial axis reads narrower than the narrowest line (Beads,
  * smoothCounts). The island (µm): a band 2 mm long and 1 mm wide with a slit 40 microns wide cut 150 microns into it from
- * one edge (a sliver of another part between two strokes), the slit's inner corner carrying a 1 micron step (as a sliced
+ * one edge (a sliver of another part between two strips), the slit's inner corner carrying a 1 micron step (as a sliced
  * outline's corner can), laid by its beads (0.44 mm lines, the narrowest 0.3 mm, three walls: two lines across). The
  * outline sampled every 75 microns, the axis runs round the slit's inner corner through nodes a few tens of microns from
  * the outline: a stretch with a count of one line from its width, between two of two lines. Short, it would take their

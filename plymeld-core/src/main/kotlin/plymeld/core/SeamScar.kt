@@ -248,8 +248,8 @@ object SeamScar {
     /**
      * The blemish a point seam leaves (mm²), before how much it is seen and its jog: one line width [wMm] across, as long as
      * the shelf it sits on is wide ([shelfMm], the layer below's top left exposed where this layer's wall steps in: on a
-     * nearly flat surface each layer's seam shows from above as a band across it; a lying pin's top printed its
-     * seams as a trail), at least a line; [cornerShare] in a corner, else 1. THE definition: the measure, the least-visible
+     * nearly flat surface each layer's seam shows from above as a band across it; along the top of a cylinder lying on its
+     * side the seams show as a trail), at least a line; [cornerShare] in a corner, else 1. THE definition: the measure, the least-visible
      * placement, and the per-loop scarf rule all read it.
      */
     fun pointBlemish(wMm: Double, shelfMm: Double, cornerShare: Double = 1.0): Double = wMm * maxOf(wMm, shelfMm) * cornerShare
@@ -257,7 +257,7 @@ object SeamScar {
     /**
      * The blemish a scarf seam leaves (mm²): [scarfShare] of a point seam's line width squared, plus its ramp lying on the
      * exposed shelf beyond a line ([scarfLenMm] x ([shelfMm] - [wMm])): the ramp starts thin and low, and on a shelf it is seen
-     * from above along its length (the form is plymeld's choice, from the lying pin's scarf trail; not measured).
+     * from above along its length (the form is plymeld's choice, from the scarf trail along the top of a cylinder lying on its side; not measured).
      */
     fun scarfBlemish(wMm: Double, shelfMm: Double, scarfShare: Double, scarfLenMm: Double): Double =
         wMm * wMm * scarfShare + scarfLenMm * maxOf(0.0, shelfMm - wMm)

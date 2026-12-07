@@ -1103,7 +1103,7 @@ object Planner {
                         (s.scarf == "all" || (s.scarf == "smooth" && !placed.atCorner)) &&
                         coveredAt[i].value?.invoke(placed.loop.x(0), placed.loop.y(0)) != true) s.scarfLengthUm ?: 0L else 0L
                     // ... and only where it leaves less blemish than a point seam: not on a shelf wider than a line, where its ramp
-                    // lies seen from above (SeamScar.scarfPays; a lying pin's top printed its scarfs as a trail)
+                    // lies seen from above (SeamScar.scarfPays; along the top of a cylinder lying on its side, its scarfs show as a trail)
                     val scarfUm = if (scarfWanted > 0 && shelfAt(i)?.let { sh ->
                             !SeamScar.scarfPays(w / 1000.0, sh(placed.loop.x(0), placed.loop.y(0)), s.seamScarfShare, scarfWanted / 1000.0) } == true) 0L else scarfWanted
                     // overhang share per segment against the layer below (walls only, above layer 0),
@@ -1821,7 +1821,7 @@ object Planner {
                     val bx = b.xy[0]; val by = b.xy[1]
                     val p0 = plymeld.geom.IntPoint(ax, ay); val p1 = plymeld.geom.IntPoint(bx, by)
                     // a step between a wall and the outer one keeps its retraction unless it is a step, two line widths at most:
-                    // in a narrow stroke a longer step crosses the pocket's edge unretracted and draws strands
+                    // in a narrow strip a longer step crosses the pocket's edge unretracted and draws strands
                     if (seamStep) { if (Math.hypot((bx - ax).toDouble(), (by - ay).toDouble()) > 2.0 * s.outerWallWidthUm || !ontoOuterWallInside(p0, p1)) continue }
                     else if (!staysHidden(ax, ay, bx, by) || crossesOuterWall(p0, p1)) continue
                     ordered[k] = b.withRetract(false)

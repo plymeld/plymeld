@@ -1,49 +1,91 @@
 # The catalog's recorded measures (CatalogTest): model, row, measure, value; sorted. Written by
 # ./gradlew :plymeld-check:test --tests 'plymeld.check.catalog.CatalogTest' -Pplymeld.refreshCatalogBaseline
-bent stroke	base	check.problems	0
-bent stroke	base	feature.Brim.length_mm	222.52
-bent stroke	base	feature.Brim.paths	10
-bent stroke	base	feature.Inner wall.length_mm	15.94
-bent stroke	base	feature.Inner wall.paths	4
-bent stroke	base	feature.Outer wall.length_mm	73.88
-bent stroke	base	feature.Outer wall.paths	3
-bent stroke	base	feature.Prime line.length_mm	30.00
-bent stroke	base	feature.Prime line.paths	1
-bent stroke	base	filament.T0_mm	10.85
-bent stroke	base	filament_mm	10.85
-bent stroke	base	laid_twice.area_mm2	0.000
-bent stroke	base	laid_twice.layers	0
-bent stroke	base	laid_twice.spots	0
-bent stroke	base	laid_twice.widest_mm	0.000
-bent stroke	base	lines.outer_kinks	0
-bent stroke	base	lines.outer_zigzags	0
-bent stroke	base	lines.tiny_moves	1
-bent stroke	base	lines.tiny_moves.outer_wall	0
-bent stroke	base	seams.count	3
-bent stroke	base	seams.jog_mm	0.000
-bent stroke	base	seams.point	3
-bent stroke	base	seams.scar_mm2	0.165
-bent stroke	base	seams.scarf	0
-bent stroke	base	strings.restart_starved_mm	10.00
-bent stroke	base	strings.retractions	6
-bent stroke	base	strings.travel_mm	35.06
-bent stroke	base	strings.unretracted_across_tops_mm	0.00
-bent stroke	base	strings.unretracted_over_air_mm	8.83
-bent stroke	base	strings.unretracted_shown_mm	8.83
-bent stroke	base	strings.unretracted_travels	11
-bent stroke	base	strings.visible_restarts	2
-bent stroke	base	time_s	16.4
-bent stroke	base	walls.doubled_mm2	0.0367
-bent stroke	base	walls.largest_shift_mm	0.291
-bent stroke	base	walls.layers	2
-bent stroke	base	walls.outside_farthest_mm	0.018
-bent stroke	base	walls.outside_mm2	0.1234
-bent stroke	base	walls.paths	6
-bent stroke	base	walls.shortest_move_mm	0.016
-bent stroke	base	walls.shortest_path_mm	0.821
-bent stroke	base	walls.uncovered_mm2	0.2504
-bent stroke	base	walls.uncovered_wider_than_floor_mm2	0.0000
-bent stroke	base	walls.uncovered_widest_mm	0.090
+E-shaped area	base	check.problems	0
+E-shaped area	base	feature.Brim.length_mm	206.38
+E-shaped area	base	feature.Brim.paths	10
+E-shaped area	base	feature.Outer wall.length_mm	258.04
+E-shaped area	base	feature.Outer wall.paths	11
+E-shaped area	base	feature.Prime line.length_mm	30.00
+E-shaped area	base	feature.Prime line.paths	1
+E-shaped area	base	filament.T0_mm	12.38
+E-shaped area	base	filament_mm	12.38
+E-shaped area	base	laid_twice.area_mm2	0.000
+E-shaped area	base	laid_twice.layers	0
+E-shaped area	base	laid_twice.spots	0
+E-shaped area	base	laid_twice.widest_mm	0.000
+E-shaped area	base	lines.outer_kinks	0
+E-shaped area	base	lines.outer_zigzags	0
+E-shaped area	base	lines.tiny_moves	7
+E-shaped area	base	lines.tiny_moves.outer_wall	0
+E-shaped area	base	seams.count	11
+E-shaped area	base	seams.jog_mm	0.000
+E-shaped area	base	seams.point	11
+E-shaped area	base	seams.scar_mm2	0.000
+E-shaped area	base	seams.scarf	0
+E-shaped area	base	strings.restart_starved_mm	5.00
+E-shaped area	base	strings.retractions	1
+E-shaped area	base	strings.travel_mm	7.34
+E-shaped area	base	strings.unretracted_across_tops_mm	0.00
+E-shaped area	base	strings.unretracted_over_air_mm	4.12
+E-shaped area	base	strings.unretracted_shown_mm	4.12
+E-shaped area	base	strings.unretracted_travels	11
+E-shaped area	base	strings.visible_restarts	1
+E-shaped area	base	time_s	69.3
+E-shaped area	base	walls.doubled_mm2	0.3161
+E-shaped area	base	walls.largest_shift_mm	0.000
+E-shaped area	base	walls.layers	9
+E-shaped area	base	walls.outside_farthest_mm	0.030
+E-shaped area	base	walls.outside_mm2	0.3292
+E-shaped area	base	walls.paths	9
+E-shaped area	base	walls.shortest_move_mm	0.018
+E-shaped area	base	walls.shortest_path_mm	23.507
+E-shaped area	base	walls.uncovered_mm2	0.9835
+E-shaped area	base	walls.uncovered_wider_than_floor_mm2	0.0000
+E-shaped area	base	walls.uncovered_widest_mm	0.099
+bent strip	base	check.problems	0
+bent strip	base	feature.Brim.length_mm	222.52
+bent strip	base	feature.Brim.paths	10
+bent strip	base	feature.Inner wall.length_mm	15.94
+bent strip	base	feature.Inner wall.paths	4
+bent strip	base	feature.Outer wall.length_mm	73.88
+bent strip	base	feature.Outer wall.paths	3
+bent strip	base	feature.Prime line.length_mm	30.00
+bent strip	base	feature.Prime line.paths	1
+bent strip	base	filament.T0_mm	10.85
+bent strip	base	filament_mm	10.85
+bent strip	base	laid_twice.area_mm2	0.000
+bent strip	base	laid_twice.layers	0
+bent strip	base	laid_twice.spots	0
+bent strip	base	laid_twice.widest_mm	0.000
+bent strip	base	lines.outer_kinks	0
+bent strip	base	lines.outer_zigzags	0
+bent strip	base	lines.tiny_moves	1
+bent strip	base	lines.tiny_moves.outer_wall	0
+bent strip	base	seams.count	3
+bent strip	base	seams.jog_mm	0.000
+bent strip	base	seams.point	3
+bent strip	base	seams.scar_mm2	0.165
+bent strip	base	seams.scarf	0
+bent strip	base	strings.restart_starved_mm	10.00
+bent strip	base	strings.retractions	6
+bent strip	base	strings.travel_mm	35.06
+bent strip	base	strings.unretracted_across_tops_mm	0.00
+bent strip	base	strings.unretracted_over_air_mm	8.83
+bent strip	base	strings.unretracted_shown_mm	8.83
+bent strip	base	strings.unretracted_travels	11
+bent strip	base	strings.visible_restarts	2
+bent strip	base	time_s	16.4
+bent strip	base	walls.doubled_mm2	0.0367
+bent strip	base	walls.largest_shift_mm	0.291
+bent strip	base	walls.layers	2
+bent strip	base	walls.outside_farthest_mm	0.018
+bent strip	base	walls.outside_mm2	0.1234
+bent strip	base	walls.paths	6
+bent strip	base	walls.shortest_move_mm	0.016
+bent strip	base	walls.shortest_path_mm	0.821
+bent strip	base	walls.uncovered_mm2	0.2504
+bent strip	base	walls.uncovered_wider_than_floor_mm2	0.0000
+bent strip	base	walls.uncovered_widest_mm	0.090
 blob	base	check.problems	0
 blob	base	feature.Brim.length_mm	175.26
 blob	base	feature.Brim.paths	10
@@ -868,48 +910,6 @@ lens beside a second part	base	walls.shortest_path_mm	4.401
 lens beside a second part	base	walls.uncovered_mm2	0.2607
 lens beside a second part	base	walls.uncovered_wider_than_floor_mm2	0.0000
 lens beside a second part	base	walls.uncovered_widest_mm	0.064
-letter E	base	check.problems	0
-letter E	base	feature.Brim.length_mm	206.38
-letter E	base	feature.Brim.paths	10
-letter E	base	feature.Outer wall.length_mm	258.04
-letter E	base	feature.Outer wall.paths	11
-letter E	base	feature.Prime line.length_mm	30.00
-letter E	base	feature.Prime line.paths	1
-letter E	base	filament.T0_mm	12.38
-letter E	base	filament_mm	12.38
-letter E	base	laid_twice.area_mm2	0.000
-letter E	base	laid_twice.layers	0
-letter E	base	laid_twice.spots	0
-letter E	base	laid_twice.widest_mm	0.000
-letter E	base	lines.outer_kinks	0
-letter E	base	lines.outer_zigzags	0
-letter E	base	lines.tiny_moves	7
-letter E	base	lines.tiny_moves.outer_wall	0
-letter E	base	seams.count	11
-letter E	base	seams.jog_mm	0.000
-letter E	base	seams.point	11
-letter E	base	seams.scar_mm2	0.000
-letter E	base	seams.scarf	0
-letter E	base	strings.restart_starved_mm	5.00
-letter E	base	strings.retractions	1
-letter E	base	strings.travel_mm	7.34
-letter E	base	strings.unretracted_across_tops_mm	0.00
-letter E	base	strings.unretracted_over_air_mm	4.12
-letter E	base	strings.unretracted_shown_mm	4.12
-letter E	base	strings.unretracted_travels	11
-letter E	base	strings.visible_restarts	1
-letter E	base	time_s	69.3
-letter E	base	walls.doubled_mm2	0.3161
-letter E	base	walls.largest_shift_mm	0.000
-letter E	base	walls.layers	9
-letter E	base	walls.outside_farthest_mm	0.030
-letter E	base	walls.outside_mm2	0.3292
-letter E	base	walls.paths	9
-letter E	base	walls.shortest_move_mm	0.018
-letter E	base	walls.shortest_path_mm	23.507
-letter E	base	walls.uncovered_mm2	0.9835
-letter E	base	walls.uncovered_wider_than_floor_mm2	0.0000
-letter E	base	walls.uncovered_widest_mm	0.099
 oval top in rings	base	check.problems	0
 oval top in rings	base	feature.Bottom surface.length_mm	458.06
 oval top in rings	base	feature.Bottom surface.paths	3
@@ -1050,49 +1050,6 @@ overhang ladder	support	strings.unretracted_shown_mm	10.45
 overhang ladder	support	strings.unretracted_travels	157
 overhang ladder	support	strings.visible_restarts	11
 overhang ladder	support	time_s	211.0
-pins	base	check.problems	0
-pins	base	feature.Bottom surface.length_mm	464.26
-pins	base	feature.Bottom surface.paths	1
-pins	base	feature.Brim.length_mm	300.00
-pins	base	feature.Brim.paths	10
-pins	base	feature.Inner wall.length_mm	816.71
-pins	base	feature.Inner wall.paths	85
-pins	base	feature.Internal Bridge.length_mm	31.90
-pins	base	feature.Internal Bridge.paths	2
-pins	base	feature.Internal solid infill.length_mm	1873.44
-pins	base	feature.Internal solid infill.paths	16
-pins	base	feature.Outer wall.length_mm	1008.33
-pins	base	feature.Outer wall.paths	85
-pins	base	feature.Prime line.length_mm	30.00
-pins	base	feature.Prime line.paths	1
-pins	base	feature.Sparse infill.length_mm	238.97
-pins	base	feature.Sparse infill.paths	38
-pins	base	feature.Top surface.length_mm	816.71
-pins	base	feature.Top surface.paths	11
-pins	base	filament.T0_mm	174.99
-pins	base	filament_mm	174.99
-pins	base	laid_twice.area_mm2	0.000
-pins	base	laid_twice.layers	0
-pins	base	laid_twice.spots	0
-pins	base	laid_twice.widest_mm	0.000
-pins	base	lines.outer_kinks	0
-pins	base	lines.outer_zigzags	0
-pins	base	lines.tiny_moves	7
-pins	base	lines.tiny_moves.outer_wall	0
-pins	base	seams.count	85
-pins	base	seams.jog_mm	69.048
-pins	base	seams.point	85
-pins	base	seams.scar_mm2	12.548
-pins	base	seams.scarf	0
-pins	base	strings.restart_starved_mm	95.00
-pins	base	strings.retractions	124
-pins	base	strings.travel_mm	896.59
-pins	base	strings.unretracted_across_tops_mm	1.09
-pins	base	strings.unretracted_over_air_mm	4.25
-pins	base	strings.unretracted_shown_mm	5.34
-pins	base	strings.unretracted_travels	123
-pins	base	strings.visible_restarts	19
-pins	base	time_s	214.1
 plate behind a leaning face	base	check.problems	0
 plate behind a leaning face	base	feature.Bottom surface.length_mm	65.14
 plate behind a leaning face	base	feature.Bottom surface.paths	1
@@ -1555,6 +1512,49 @@ ring	base	walls.shortest_path_mm	14.130
 ring	base	walls.uncovered_mm2	0.9283
 ring	base	walls.uncovered_wider_than_floor_mm2	0.0000
 ring	base	walls.uncovered_widest_mm	0.020
+round posts	base	check.problems	0
+round posts	base	feature.Bottom surface.length_mm	464.26
+round posts	base	feature.Bottom surface.paths	1
+round posts	base	feature.Brim.length_mm	300.00
+round posts	base	feature.Brim.paths	10
+round posts	base	feature.Inner wall.length_mm	816.71
+round posts	base	feature.Inner wall.paths	85
+round posts	base	feature.Internal Bridge.length_mm	31.90
+round posts	base	feature.Internal Bridge.paths	2
+round posts	base	feature.Internal solid infill.length_mm	1873.44
+round posts	base	feature.Internal solid infill.paths	16
+round posts	base	feature.Outer wall.length_mm	1008.33
+round posts	base	feature.Outer wall.paths	85
+round posts	base	feature.Prime line.length_mm	30.00
+round posts	base	feature.Prime line.paths	1
+round posts	base	feature.Sparse infill.length_mm	238.97
+round posts	base	feature.Sparse infill.paths	38
+round posts	base	feature.Top surface.length_mm	816.71
+round posts	base	feature.Top surface.paths	11
+round posts	base	filament.T0_mm	174.99
+round posts	base	filament_mm	174.99
+round posts	base	laid_twice.area_mm2	0.000
+round posts	base	laid_twice.layers	0
+round posts	base	laid_twice.spots	0
+round posts	base	laid_twice.widest_mm	0.000
+round posts	base	lines.outer_kinks	0
+round posts	base	lines.outer_zigzags	0
+round posts	base	lines.tiny_moves	7
+round posts	base	lines.tiny_moves.outer_wall	0
+round posts	base	seams.count	85
+round posts	base	seams.jog_mm	69.048
+round posts	base	seams.point	85
+round posts	base	seams.scar_mm2	12.548
+round posts	base	seams.scarf	0
+round posts	base	strings.restart_starved_mm	95.00
+round posts	base	strings.retractions	124
+round posts	base	strings.travel_mm	896.59
+round posts	base	strings.unretracted_across_tops_mm	1.09
+round posts	base	strings.unretracted_over_air_mm	4.25
+round posts	base	strings.unretracted_shown_mm	5.34
+round posts	base	strings.unretracted_travels	123
+round posts	base	strings.visible_restarts	19
+round posts	base	time_s	214.1
 sliver tips inside a second part	base	check.problems	0
 sliver tips inside a second part	base	feature.Bottom surface.length_mm	38.54
 sliver tips inside a second part	base	feature.Bottom surface.paths	1

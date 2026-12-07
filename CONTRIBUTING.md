@@ -23,7 +23,8 @@ first pull request, the CLA check comments with the line to reply with; replying
 once, for every contribution, and records your account name, the date, and the pull request. Every author
 of the pull request's commits accepts, so commit with an e-mail address that is on your GitHub account. A
 company contributing on its employees' behalf signs the [corporate CLA](legal/corporate-cla.md) and emails
-it to legal@plymeld.org; its employees' accounts are then added to the check. Nothing is needed to use,
+it to legal@plymeld.org; its employees' accounts are then added to the check. The repository's administrators
+need no acceptance: the check passes their own commits. Nothing is needed to use,
 fork, or build on plymeld, only to have a contribution merged here.
 
 ## Build
@@ -151,7 +152,8 @@ printer. Keep your own config and plates outside the repository.
   the commit.
 - **Pressure advance belongs to the firmware by default.** plymeld emits none and never overrides the
   firmware's, except where it is wanted and set (a calibration plate that must carry a known value, a
-  print at a stated value): then it is a setting with its source like any other.
+  print at a stated value): then it is a setting with its source like any other, written with the machine model's
+  own command. A machine that sets its own (`firmware.own_pressure_advance`) gets none at all.
 - **Nothing of anyone's own in the repository**: no one's own models, slices of them, calibration plates,
   readings, renders, or printer configs. Test models in the repository are ones plymeld may carry (for
   example the CC0 3DBenchy) or are generated.

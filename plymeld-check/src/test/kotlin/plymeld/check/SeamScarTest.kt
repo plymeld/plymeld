@@ -87,8 +87,8 @@ class SeamScarTest : StringSpec({
         r.scarMm2 shouldBe (2 * 0.4 * 0.4 plusOrMinus 1e-9)
     }
 
-    // a seam on a shallow slope shows from above as a band across the shelf it sits on (a lying pin's top printed
-    // its seams as a trail): a 6 mm square set 2 mm in on a 10 mm one, its seam at (2, 2) on a shelf 2 - 0.2 = 1.8 mm wide
+    // a seam on a shallow slope shows from above as a band across the shelf it sits on (along the top of a cylinder
+    // lying on its side the seams show as a trail): a 6 mm square set 2 mm in on a 10 mm one, its seam at (2, 2) on a shelf 2 - 0.2 = 1.8 mm wide
     "a point seam on a shelf counts its width across the shelf; a scarf on it its ramp across the shelf; without sampling, as before (the control)" {
         val sampled = Visibility(0.3, 0.0, "test", sample = plymeld.core.decide.Exposure.Sample(16, 3, 60.0, 20_000, 250))
         val jog = Math.hypot(2.0, 2.0) * 0.4

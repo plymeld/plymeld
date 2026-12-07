@@ -154,7 +154,7 @@ object LedgeInlay {
 
     /**
      * A two-tool machine (TEST VALUES: a 0.4 mm bore, layers 0.08 to 0.3 mm, a 45 deg
-     * nozzle 4 mm tall; the head's outline [IslandPin]'s), the block on tool 1 and the inlay on tool 2, flat layers 0.08 mm.
+     * nozzle 4 mm tall; the head's outline [DomedColumn]'s), the block on tool 1 and the inlay on tool 2, flat layers 0.08 mm.
      */
     val hardware = """
         [hardware.machine.m]
