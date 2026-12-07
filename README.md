@@ -49,9 +49,9 @@ replace them with yours.
   undersides over air grown outward from what is printed beside them, without support.
 - Corner, back, and scarf seams; ironing; fuzzy skin; Z anti-aliasing of sloped tops (opt-in); arc fitting;
   exclude-object markers; one object at a time.
-- Multi-color on a tool changer, with a purge tower and purging into the object's infill; several spools on
-  one tool swapped by hand at a pause; pauses at a height or around an object; planned inserts (a pause
-  above a pocket for a magnet or a nut).
+- Multi-color on a tool changer, with a purge tower and purging into the object's infill; support in another
+  filament than the material it holds up; several spools on one tool swapped by hand at a pause; pauses at a
+  height or around an object; planned inserts (a pause above a pocket for a magnet or a nut).
 - Pressure advance per machine, tool, or filament; a preview picture for the printer's screen; a prime line
   placed next to the print, so you don't forget to remove it.
 - Curved techniques: curved top bands, layers that follow the underside, and lifted bridges.

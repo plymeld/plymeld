@@ -244,7 +244,7 @@ class PressureAdvancePlateTest : StringSpec({
         // the stem alone spans 0.8 mm at this size; with its base, as wide as the base (0.5 to 3.5 units, and the strokes)
         (width >= 3_500) shouldBe true
         // no slanted stroke: every edge of its outline runs across or along it, so no stroke meets the stem at an angle as an
-        // arrowhead's barb does (a slanted flag at the stem's top read as one)
+        // arrowhead's barb does (a slanted flag at the stem's top reads as one)
         for (p in one) for (i in 0 until p.xy.size / 2) {
             val j = (i + 1) % (p.xy.size / 2)
             withClue("edge ${p.xy[2 * i]},${p.xy[2 * i + 1]} to ${p.xy[2 * j]},${p.xy[2 * j + 1]}") { (p.xy[2 * i] == p.xy[2 * j] || p.xy[2 * i + 1] == p.xy[2 * j + 1]) shouldBe true }
@@ -254,7 +254,7 @@ class PressureAdvancePlateTest : StringSpec({
     "the decimal point is a short bar two beads tall, not one bead; the arrow is one outline, laid without fragments at its tip" {
         val dot = plymeld.core.calibrate.StrokeFont.polygons(".", 0, 0, 6_000, 800)
         val b = dot.single().bounds()
-        // a dot of one stroke was 0.8 x 0.8 mm here; the bar is a stroke wide and a sixth of the height more tall
+        // a dot of one stroke would be 0.8 x 0.8 mm here, a single short bead; the bar is a stroke wide and a sixth of the height more tall
         (b[3] - b[1] >= 1_800) shouldBe true
         val arrow = PressureAdvancePlate(find).arrow(10_000, 10_000)
         val (rings, _) = plymeld.core.calibrate.PlateFill.fill(listOf(arrow), 450, 200, 0.0)
