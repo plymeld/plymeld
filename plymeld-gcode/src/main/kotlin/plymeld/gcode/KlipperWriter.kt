@@ -205,7 +205,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         // for each object in a layer, the time printed between its paths here and its paths in its next layer (this
         // layer's rest after them, the layers between, the next layer's paths before them) counts, at the unslowed
         // speeds (a lower bound, so the slow-down never falls short); each object's paths in the layer are slowed by its
-        // own factor (a pin's 5 mm beside a base's 600 s does not slow the base). An object with no next layer counts as
+        // own factor (a small post's 5 mm beside a base's 600 s does not slow the base). An object with no next layer counts as
         // if one followed at once (its top layer slowed).
         // Each object's factors: [hidden lines, visible lines] (VISIBLE). plan.mechanism.cooling.slowdown.style = "even" scales every
         // line by one factor; "hidden_first" (with one factor, a small part's outer walls change speed every layer, which
@@ -555,7 +555,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         }
         /**
          * The cooling dwell after layer start [ls] (plan.mechanism.cooling.dwell.enabled; a gap found reviewing a
-         * slice: a pin's crown printed in 0.1-5 s a layer at the minimum speed, no wait): the nozzle parked where the head's
+         * slice: a small post's top printed in 0.1-5 s a layer at the minimum speed, no wait): the nozzle parked where the head's
          * edge just clears the layer's printed area (the head's reach from the nozzle, hardware.tool.head.size / head.nozzle.x/y),
          * on the nearest side that keeps it on the bed, waiting what the layer still falls short; without the head's size or
          * room on the bed, a comment says so and nothing waits (a hot nozzle held over the part would warm it).

@@ -22,7 +22,7 @@ import java.util.Locale
  * the first layer is not read (it is drawn in).
  *
  * The models (mm): the lens beside a second part and the lens alone, the wedge, the stepped strip, the ring, the blob, two
- * blobs and a neck, the letter E, the deep lens, the pointed blob, the bent stroke, the block, the webs between a hole and
+ * blobs and a neck, the E-shaped area, the deep lens, the pointed blob, the bent strip, the block, the webs between a hole and
  * the side, the finger of one part inside another ([Models] describes each).
  */
 class WallsByWidthTest : StringSpec({
@@ -38,8 +38,8 @@ class WallsByWidthTest : StringSpec({
         val w = Catalog.write(e)
         w to Slicing.wallReading(name, w, e.walls!!, maps = true)
     }
-    val names = listOf("lens beside a second part", "lens alone", "wedge", "strip", "ring", "blob", "two blobs and a neck", "letter E",
-        "deep lens", "pointed blob", "bent stroke", "block")
+    val names = listOf("lens beside a second part", "lens alone", "wedge", "strip", "ring", "blob", "two blobs and a neck", "E-shaped area",
+        "deep lens", "pointed blob", "bent strip", "block")
 
     /*
      * Fuzzy skin moves the outer wall's points in and out by up to its thickness, opening gaps between it and the next loop;
@@ -191,17 +191,17 @@ class WallsByWidthTest : StringSpec({
      * sample's ribs (from half the place to half the outer line's width from the outline), and the loop gives way to the
      * middle line's round start there. Each point moved along the way across from its neighbors, which on that step runs
      * along the track: the points before the step moved toward the outline, the step's points along it, and the outer line
-     * went down, back up the step and down again, laying plastic over itself (two such zigzags on the bent stroke's layer at
+     * went down, back up the step and down again, laying plastic over itself (two such zigzags on the bent strip's layer at
      * z 0.28). Now the outer loop moves across the outline at every point. Counted by the catalog's measure: a kink (a turn
      * of more than 150 degrees beside a move shorter than the outer line's width) where the line goes on the way it came.
      * Control: the outer line as that layer had it before is counted.
      */
-    "no zigzag on an outer line where a middle line starts (the bent stroke)" {
-        val e = Catalog.byName("bent stroke")
+    "no zigzag on an outer line where a middle line starts (the bent strip)" {
+        val e = Catalog.byName("bent strip")
         val s = SliceSettings.of(model(e.name).first.setup)
         fun zigzags(g: String) = plymeld.check.catalog.CatalogMeasures.jagged(TechniqueRender.read(g).moves, s.resolutionUm / 1000.0, s.outerWallWidthUm / 1000.0).zigzags
         val now = zigzags(model(e.name).first.g)
-        println("bent stroke: $now outer-line zigzags")
+        println("bent strip: $now outer-line zigzags")
         now shouldBe 0
         val before = "M83\n;LAYER_CHANGE\n;Z:0.28\n;TYPE:Outer wall\nG1 X100.081 Y102.294\nG1 X100.194 Y102.286 E0.00218\nG1 X100.207 Y102.25 E0.00069\n" +
             "G1 X100.221 Y102.237 E0.00031\nG1 X100.235 Y102.227 E0.00027\nG1 X100.247 Y102.217 E0.00024\nG1 X100.26 Y102.211 E0.00021\n" +
@@ -257,7 +257,7 @@ class WallsByWidthTest : StringSpec({
         picture("walls-by-width-ring.png", "A ring 1 mm wide", model("ring").first, listOf(0.6))
         picture("walls-by-width-blob.png", "A blob 2.5 by 1 mm", model("blob").first, listOf(0.6))
         picture("walls-by-width-two-blobs-and-a-neck.png", "Two blobs joined by a neck", model("two blobs and a neck").first, listOf(0.6))
-        picture("walls-by-width-letter-E.png", "A letter E of strokes 0.9 mm wide", model("letter E").first, listOf(0.6))
+        picture("walls-by-width-E-shaped-area.png", "An E-shaped area of strips 0.9 mm wide", model("E-shaped area").first, listOf(0.6))
         picture("walls-by-width-deep-lens.png", "A lens 2.4 mm long, 1.4 mm deep", model("deep lens").first, listOf(0.36, 0.6))
         picture("walls-by-width-pointed-blob.png", "A blob narrowing to points", model("pointed blob").first, listOf(0.6))
         for (n in webs) picture("walls-by-width-${n.replace(' ', '-')}.png", "A $n between a hole and the side", model(n).first, listOf(0.6))

@@ -388,7 +388,7 @@ with no wipe. Both of the scarf's ends carry a blob.
   end right behind the outer wall's scarf, in line with the seams, and a retraction standing there, a line width behind
   the face, every layer, shows through as a column of scars.
 - A step between an inner wall and the outer wall goes unretracted only within two line widths: in a narrow
-  stroke, a longer step crosses the pocket's edge unretracted and draws strands.
+  strip, a longer step crosses the pocket's edge unretracted and draws strands.
 
 The scarf's own speed, step and flow became settings beside them (`plan.technique.scarf_seam.speed`: half the visible
 lines' speed, a placeholder; `.step`: 1 mm, the constant it was; `.flow`: 100 %).
@@ -708,7 +708,7 @@ walling it, and a run under 2 mm as nothing, so a hole a line or two wide betwee
   at every corner, and what the walls leave to center lines and infill changed by far more (a curved layer's infill
   became center lines).
 - A loop piece shorter than `plan.layer.walls.transition_length` (its extent) is no loop: the line through the area takes
-  its place, unless no line reaches it (an isolated pin keeps its loop).
+  its place, unless no line reaches it (an isolated small disc keeps its loop).
 - A center line's end against a loop's bead (ahead of it, not beside it) reaches into it by `plan.layer.infill.wall_overlap`
   of its width past bead contact, as an interior line's end does: where two lines become one, the line meets the loop's
   turn with a lens of overlap rather than a notch.
@@ -1106,8 +1106,8 @@ onto the faces that show.
 **Context.** On an object of several parts, the paths leave out an outer-wall speck shorter than its own width where
 another part lies within a width of it: on the object's surface such a dot, stopped and restarted every layer, makes a
 column of blobs, and the part behind fills the outline there. The rule read the part's own outline, so it held along a
-part's edge inside the object too. Where a narrow stroke of one filament between two pockets of the other meets a wider
-band of its own through a neck too narrow for its loop, the pocket between the band's loop, the stroke's loop and the
+part's edge inside the object too. Where a narrow strip of one filament between two pockets of the other meets a wider
+band of its own through a neck too narrow for its loop, the pocket between the band's loop, the strip's loop and the
 pockets is laid by one short line, which the rule left out: the pre-print check (decision 30) refused a hole there.
 
 **Decision.** The speck is left out only where it runs along the whole object's outline (its surface), as
@@ -1785,8 +1785,8 @@ its cabin posts (inner wall +7 mm of 40 m). What is left: an unmoved point besid
 moved ones at a tip's run-in (the ray from it misses the middle line's round start that its neighbors' rays meet), and in
 the catalog the two blobs and a neck, the dipped ridges, the finger in a second part and the exposed wedge. The catalog
 records the outer wall's zigzags per model and row (lines.outer_zigzags) and holds the narrow islands' models to none; a
-new model, a stroke bent round three quarters of a circle about as wide as two lines become three, had two such zigzags
-on one layer and has none. Tests: WallsByWidthTest (no zigzag on the bent stroke; control: that layer's outer line as it
+new model, a strip bent round three quarters of a circle about as wide as two lines become three, had two such zigzags
+on one layer and has none. Tests: WallsByWidthTest (no zigzag on the bent strip; control: that layer's outer line as it
 was is counted), CatalogTest (a spike in a square's side is a zigzag, a run in and back out over itself is not).
 
 ## 57. A junction of a thin area's line joins one pair through it, the straightest that leaves no branch's pocket bare (2026-11-17)
@@ -1888,7 +1888,7 @@ a line wide, where the line laid through covers the corner at a few microns more
 **Consequences.** Regression cases: the plain and ironed Benchy 16 spots (4.429 mm²) on 8 layers to 13
 (4.119 mm²) on 6, the test plate 8 spots (1.309 mm²) to none, filament 1 mm less each; the hole block and its fuzzy-skin
 case lay one line of a layer through where it was cut (12 paths to 10). The catalog: no measure of the check, plastic laid
-twice or the walls moves; the holes' bottom surface 13 paths to 11 (4 fewer visible restarts), the pins' top 12 to 11;
+twice or the walls moves; the holes' bottom surface 13 paths to 11 (4 fewer visible restarts), the round posts' top 12 to 11;
 the overhang ladder's top 9 paths to 12 (2 more visible restarts, 31 mm more travel): its top's lines graze the corners
 of four square holes' walls with thin strips of the top between the holes and the outline, and a line laid through
 changes where the monotonic sweep's chains split and merge (Linker.link). Tests: HatchTest (a line grazing a diamond
@@ -1929,7 +1929,7 @@ the corner spike reads none).
 Amends 28.
 
 **Context.** A narrow island's outer loop dipped toward the outline and back where a slit narrower than the outline's
-sampling (75 microns) is cut into the island from its edge (a sliver of another part between two strokes). Its medial
+sampling (75 microns) is cut into the island from its edge (a sliver of another part between two strips). Its medial
 axis, from the triangulation of the samples, ran round the slit's inner corner through nodes a few tens of microns from
 the outline, between wider junctions: a stretch one line wide by its width, shorter than the transition length. Decision
 28's smoothing gave it its neighbors' count of two, so the outer loop ran over its ribs, each point at its place from
@@ -2288,7 +2288,7 @@ as before, the control); along the face's middle 6 mm, beside a slit at the edge
 and 0.067 mm, against 0.150 and 0.127 mm reaching in only where the nearest band is ahead (control). The pre-print
 check's hole rule is unchanged: the pocket was narrower than its floor, a spot a line could not have been laid in. The
 catalog: more center lines reach into the walls they meet (inner walls a few tenths of a millimeter longer a layer on the
-ridges, webs, lens, pins, sliver tips, and inlay); the web 2.2 mm's widest uncovered spot 0.045 to 0.014 mm, the web
+ridges, webs, lens, round posts, sliver tips, and inlay); the web 2.2 mm's widest uncovered spot 0.045 to 0.014 mm, the web
 1.0 mm's plastic laid twice 1.16 to 0.79 mm²; loops widen only beside their slits (a little less filament on the
 buried fin, exposed wedge, speck, finger, and ridges). Where line ends moved, paths are ordered differently: the web
 2.2 mm has one more retraction on most layers (87 to 98) and 1.7 s more, the steep and pointed ridges one more each,

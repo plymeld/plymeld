@@ -13,7 +13,7 @@ import java.nio.file.Path
 /**
  * A curved island on a whole model: the 3DBenchy in test-models/, as given and centered, its bow's cap (the survey's
  * island there, locked at 59.38, 15.63 from its corner; CurvedRegionsModelsTest prints it) printed in its own layers
- * on the [IslandPin] machine. Its geometry reaches what the pin does not (a sharp tip read bilinearly as steep; lines
+ * on the [DomedColumn] machine. Its geometry reaches what the domed column does not (a sharp tip read bilinearly as steep; lines
  * between bends of the grid off their surface); it must read back clean. Control: the same file with its island marks taken off is refused. And its island layers are 0.13 to 0.2 mm
  * thick along one loop: read on the layer's stated height, the walls' plastic read them a third narrower where the layer is
  * thin, and the hole rule refused slits between them; control: a stretch of an inner wall left out is still a hole.
@@ -23,7 +23,7 @@ class CurvedIslandBenchyTest : StringSpec({
         var root = Path.of("").toAbsolutePath()
         while (!Files.isDirectory(root.resolve("test-models"))) root = root.parent ?: error("test-models/ not found")
         val d = Files.createTempDirectory("plymeld-island-benchy")
-        Files.writeString(d.resolve("hw.toml"), IslandPin.hardware)
+        Files.writeString(d.resolve("hw.toml"), DomedColumn.hardware)
         Files.writeString(d.resolve("place.toml"), "[plan]\nplacement = \"center\"\n")
         Files.writeString(d.resolve("isl.toml"), "[plan.object.\"3DBenchy.stl\"]\nisland.bow.x = \"59.38 mm\"\nisland.bow.y = \"15.63 mm\"\n")
         val pr = Product(ConfigStack.load(listOf("hw.toml", "place.toml", "isl.toml"), emptyList(), d), listOf(root.resolve("test-models/3DBenchy.stl")), null) { }
