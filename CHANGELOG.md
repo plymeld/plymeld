@@ -9,6 +9,8 @@ section the release's version and date.
 
 ## [Unreleased]
 
+## [0.20261207.0] - 2026-12-07
+
 ### Added
 
 - Pressure advance is written with the machine model's own command: `hardware.model.<key>.pressure_advance.command`,
