@@ -80,5 +80,14 @@ object Units {
         return Parsed(number * factor, null)
     }
 
+    /**
+     * [v], in [dim]'s base unit, as a worked-out value is shown (`plymeld config`, the window, the setup): six significant
+     * digits, trailing zeros dropped, then the base unit (none for a plain number).
+     */
+    fun show(v: Double, dim: Dimension): String {
+        val n = "%.6g".format(Locale.ROOT, v).let { if ('.' in it && 'e' !in it) it.trimEnd('0').trimEnd('.') else it }
+        return if (dim.base.isEmpty()) n else "$n ${dim.base}"
+    }
+
     private fun fmt(v: Double) = if (v == Math.floor(v) && Math.abs(v) < 1e15) v.toLong().toString() else String.format(Locale.ROOT, "%s", v)
 }

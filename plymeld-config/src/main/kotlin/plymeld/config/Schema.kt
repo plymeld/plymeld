@@ -270,7 +270,7 @@ object Schema {
         for (a in listOf("x", "y", "z")) q("$t.offset.$a", Dimension.LENGTH, "its nozzle's offset from the first tool's, $a (not yet used)")
         // ---- hardware: filaments
         val f = "hardware.filament.<key>"
-        d("$f.like", Type.Ref("filament"), "start from another filament's values")
+        d("$f.like", Type.Ref("filament"), "start from another filament's values (one of plymeld's, such as pla-generic, or one of yours); a value set here wins over the one it starts from")
         d("$f.kind", Type.Text, "PLA, PETG, TPU, ...")
         d("$f.color", Type.Text, "color as #RRGGBB", feeds = true)
         q("$f.diameter", Dimension.LENGTH, "filament diameter", feeds = true)

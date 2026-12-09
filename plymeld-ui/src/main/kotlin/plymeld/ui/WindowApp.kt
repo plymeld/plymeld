@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /** What the stage shows. */
@@ -162,7 +163,7 @@ fun WindowApp(j: JobState, ui: WindowUi, onOpen: (() -> Unit)? = null, onSlice: 
     LaunchedEffect(j.previewing) { if (j.previewing != null) tab = StageTab.LAYERS }
     // the model stays as a faint ghost behind the lines (0.12: enough to place a layer in the shape, not enough to tint it)
     LaunchedEffect(tab) { j.viewer.usePaths(tab == StageTab.LAYERS); j.viewer.showMeshAt(if (tab == StageTab.LAYERS) JobState.GHOST else 1f) }
-    MaterialTheme(colorScheme = (if (Ink.dark) darkColorScheme(primary = Ink.accent, onPrimary = Ink.onAccent, background = Ink.bg, surface = Ink.surface, onSurface = Ink.text) else lightColorScheme(primary = Ink.accent, onPrimary = Ink.onAccent, background = Ink.bg, surface = Ink.surface, onSurface = Ink.text))) {
+    MaterialTheme(colorScheme = (if (Ink.dark) darkColorScheme(primary = Ink.accent, onPrimary = Ink.onAccent, background = Ink.bg, surface = Ink.surface, onSurface = Ink.text) else lightColorScheme(primary = Ink.accent, onPrimary = Ink.onAccent, background = Ink.bg, surface = Ink.surface, onSurface = Ink.text))) { WindowText {
         Column(Modifier.fillMaxSize().background(Ink.bg)) {
             Bar(j, onConsole = { consoleOpen = !consoleOpen }, onFind = { finderOpen = !finderOpen }, onDrop = onDrop, onSettings = { page = WindowUi.SETTINGS; ui.focus = null; why = true })
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -210,8 +211,26 @@ fun WindowApp(j: JobState, ui: WindowUi, onOpen: (() -> Unit)? = null, onSlice: 
                 }
             }
         }
-    }
+    } }
 }
+
+/**
+ * The window's text, window-wide: every size scaled by the text size chosen ([TextSize], on top of the system's display
+ * scale, which the density already carries), and a line's height a share of its own text's size, so a text given a size of
+ * its own wraps at that size's spacing (the theme's body style otherwise lends it a fixed 24 sp line, a tall gap under a
+ * small text).
+ */
+@Composable
+internal fun WindowText(content: @Composable () -> Unit) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * TextSize.scale),
+        androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(lineHeight = LINE_HEIGHT),
+        content = content)
+}
+
+/** A line's height as a share of its text's size: 1.35 (plymeld's choice, the spacing the window's own wrapped texts use). */
+internal val LINE_HEIGHT = 1.35.em
 
 /**
  * The update Velopack's feed offers (Updates.kt), checked once as the window opens when the user has turned checks on

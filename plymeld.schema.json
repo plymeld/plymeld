@@ -1450,7 +1450,7 @@
             "additionalProperties": false,
             "properties": {
               "like": {
-                "description": "start from another filament's values (the key of a filament)",
+                "description": "start from another filament's values (one of plymeld's, such as pla-generic, or one of yours); a value set here wins over the one it starts from (the key of a filament)",
                 "type": "string"
               },
               "kind": {

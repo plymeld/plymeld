@@ -2800,3 +2800,40 @@ interface, every other support line on its tool of the slice with nothing set, w
 moved support bodies; one filament's object; a column holding up two filaments
 taking the larger's pair, and the other's with the areas swapped; the refusals; the pre-print check refusing the file
 sliced without the pair; two slices byte-identical).
+
+## 77. First-time setup asks only what has no answer, and shows what a formula works out to; the window has a text size of its own (2026-12-09)
+
+**Context.** The setup (`plymeld init` and the window's form) asked every value one after another: the build area, the
+speeds, the accelerations, the g-code, the firmware switches, the layer heights, each at its default. A first-time user
+faced some twenty fields per printer, most of which the chosen model already answers. A default that is a formula
+(`= machine.motion.acceleration.max / 2`) showed only its text, so its value had to be worked out by hand; a g-code
+value was one line with `\n` written between commands; the window's text was 11 to 12 px, and a wrapped question took the
+theme's 24 sp line height, a tall gap under small text.
+
+**Decision.** Each question of the setup says whether it is asked first (`FirstUse.Ask.first`): a value with no answer of
+its own (no default and required), or one only the user knows (the nozzle fitted, the connection). Every other value,
+the model's and plymeld's starting values, is one of the model's values (`FirstUse.modelValues`, one list for both
+faces): folded in one group per printer in the window, with its count; listed by question and value in `plymeld init`,
+taken with one yes, or asked one by one. A model that names no highest acceleration or top speed has them asked first
+and required, as the motion formulas read them. A formula is worked out by the config's own evaluator
+(`plymeld.config.Formula`), from the answers so far in the setup and from the config in force in the window's setting
+pages and `plymeld config` (`Config.worked`, one rendering, `Units.show`). A value of commands is edited as lines in the
+window and kept as before. The window scales every text by a size of its own (12, 14, 16, or 18 px of body text at 100 %
+display scaling, 14 by default: about common desktop text; a placeholder until use says otherwise), on top of the
+system's display scale, and every text's line height follows its own size (1.35 em). What a first-time user reads is
+said in words, not keys: a filament "starting from plymeld's values for PLA (pla-generic)", the key last; step 3's
+summary names the choice the weights match (Balanced, Quality first, Custom with the goals that differ) and a measure's
+weight only where the user's own config sets one, by the measure's plain name (`Metric.words`), never a weight plymeld's
+bundled files set.
+
+**Rejected.** Each face deciding what to ask first: the window and `plymeld init` would drift apart, as the parity rule
+forbids. Hiding the model's values entirely: a user could not see or change what is written, and the values' sources
+would vanish. A wizard of pages: more clicks for the same fields, and the window's other pages are one scrolling form.
+Evaluating formulas with a second evaluator in the window: two languages would drift. Building a whole config on every
+keystroke to evaluate: a mistyped value elsewhere would make every formula fail to show. Raising each of the window's
+two hundred font sizes by hand: one scale keeps their proportions, and the user's size applies everywhere at once.
+
+**Consequences.** A first-time user answers about five questions per printer instead of twenty; the files written are
+the same. The generic printer's highest acceleration and top speed can no longer be left empty. Fixed-width parts of
+the window hold larger text; a text that no longer fits is a finding to fix where it shows. The setting page's own
+edit field stays one line: `plymeld edit` writes a value as one string.

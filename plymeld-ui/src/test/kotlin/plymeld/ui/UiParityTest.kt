@@ -75,6 +75,24 @@ class UiParityTest : StringSpec({
             .filter { p -> '<' in p || plymeld.config.Schema.find(p.split('.')) == null }
         bad.shouldBeEmpty()
     }
+    // plymeld init and the window's setup ask the same set in the same groups: what is asked first, then the model's values
+    // (FirstUse.modelValues), each tool with a nozzle of its own adding its values to the group
+    "the setup form groups the model's values as init does, for every model and its tools; control: a tool with a nozzle of its own adds its values" {
+        val c = plymeld.commands.FirstUse.choices()
+        for (m in c.models) {
+            val p = PrinterDraft(m, "p", c.plates.first())
+            p.modelValues.map { it.second.path } shouldBe plymeld.commands.FirstUse.modelValues(m, listOf(0)).map { it.second.path }
+            p.modelValues.none { it.second.first } shouldBe true
+            if (m.toolheads > 1) {
+                val own = plymeld.commands.FirstUse.toolAsks(m).count { !it.first }
+                val before = p.modelValues.size
+                p.same[1] = false
+                p.modelValues.size shouldBe before + own
+                p.modelValues.size shouldBe plymeld.commands.FirstUse.modelValues(m, listOf(0, 1)).size
+            }
+        }
+        c.models.any { it.toolheads > 1 } shouldBe true
+    }
     "control: a command the model does not have would be caught" {
         val stray = "plymeld nothing-of-the-kind"
         lines.contains(stray) shouldBe false

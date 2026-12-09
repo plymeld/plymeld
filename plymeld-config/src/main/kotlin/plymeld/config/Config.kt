@@ -325,6 +325,16 @@ class Config(stack: ConfigStack, models: List<ModelObject>, machineArg: String? 
         return Formula.evaluate(e.value as String, dim, what) { p -> reference(p, here, chain + e.key, what) }
     }
 
+    /**
+     * What [e] works out to at [site], as it is shown: a quantity in its base unit ([Units.show]), a switch true or false;
+     * null for a value of another type. Throws when it does not work out there.
+     */
+    fun worked(e: Entry, site: Site): String? = when (val t = Schema.find(e.path)?.type) {
+        is Schema.Type.Quantity -> Units.show(quantity(e, t.dim, site), t.dim)
+        is Schema.Type.Bool -> boolean(e, site).toString()
+        else -> null
+    }
+
     /** Switch [e]'s value at [site]: true or false as written, or a formula worked out ([Formula]). */
     fun boolean(e: Entry, site: Site): Boolean = boolean(e, site, emptyList())
 
