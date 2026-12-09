@@ -7,7 +7,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
@@ -46,11 +48,11 @@ internal fun Modifier.dropFiles(onDrop: ((List<String>) -> Unit)?): Modifier {
     return this.dragAndDropTarget(shouldStartDragAndDrop = { true }, target = target)
 }
 
-/** The 3D view: the latest frame, and the mouse. */
+/** The 3D view: the latest frame (read as it is drawn: a new frame redraws the view without composing it again), and the mouse. */
 @Composable
 internal fun ViewArea(s: ViewerState, modifier: Modifier, onTap: ((Offset, androidx.compose.ui.unit.IntSize) -> Unit)? = null) {
     Box(modifier.onSizeChanged { s.resize(it.width, it.height) }.viewGestures(s, onTap)) {
-        s.image?.let { img -> Canvas(Modifier.fillMaxSize()) { drawImage(img) } }
+        Canvas(Modifier.fillMaxSize()) { s.image?.let { drawImage(it) } }
     }
 }
 
@@ -59,9 +61,13 @@ internal fun ViewArea(s: ViewerState, modifier: Modifier, onTap: ((Offset, andro
  * release that did not move past the touch slop is a tap, given to [onTap] with the area's size. Anything drawn over the
  * view (the Plan tab's overlay) takes this too, so the view still turns and zooms under it: Compose gives a pointer event
  * to the topmost of overlapping siblings only (a full-size overlay with its own tap detector would take them all).
+ * The handler is keyed on the view alone and calls the newest [onTap]: a caller composed again during a drag passes a new
+ * lambda, and a key that changed would restart the handler mid-drag, which would then drop the rest of the drag.
  */
-internal fun Modifier.viewGestures(s: ViewerState, onTap: ((Offset, androidx.compose.ui.unit.IntSize) -> Unit)? = null): Modifier = pointerInput(s, onTap) {
-    awaitPointerEventScope {
+@Composable
+internal fun Modifier.viewGestures(s: ViewerState, onTap: ((Offset, androidx.compose.ui.unit.IntSize) -> Unit)? = null): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    return pointerInput(s) { awaitPointerEventScope {
         var last: Offset? = null
         var downAt: Offset? = null
         var moved = false
@@ -71,7 +77,7 @@ internal fun Modifier.viewGestures(s: ViewerState, onTap: ((Offset, androidx.com
             when (ev.type) {
                 PointerEventType.Press -> { last = ch.position; if (downAt == null) { downAt = ch.position; moved = false } }
                 PointerEventType.Release -> if (!ev.buttons.areAnyPressed) {
-                    if (downAt != null && !moved) onTap?.invoke(ch.position, size)
+                    if (downAt != null && !moved) tap?.invoke(ch.position, size)
                     last = null; downAt = null
                 }
                 PointerEventType.Move -> {
@@ -87,7 +93,7 @@ internal fun Modifier.viewGestures(s: ViewerState, onTap: ((Offset, androidx.com
                 else -> {}
             }
         }
-    }
+    } }
 }
 
 /**
@@ -97,7 +103,8 @@ internal fun Modifier.viewGestures(s: ViewerState, onTap: ((Offset, androidx.com
 @Composable
 internal fun ViewCube(s: ViewerState, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
-    val cam = s.frameCamera
+    // the frame's camera is read where it is used (the click, the drawing): a new frame redraws the cube without composing
+    // it again, and the click handler, keyed on the view alone, is not restarted by every frame
     val faces = listOf(
         Triple(doubleArrayOf(1.0, 0.0, 0.0), Camera.View.RIGHT, "Right"), Triple(doubleArrayOf(-1.0, 0.0, 0.0), Camera.View.LEFT, "Left"),
         Triple(doubleArrayOf(0.0, 1.0, 0.0), Camera.View.BACK, "Back"), Triple(doubleArrayOf(0.0, -1.0, 0.0), Camera.View.FRONT, "Front"),
@@ -109,26 +116,26 @@ internal fun ViewCube(s: ViewerState, modifier: Modifier) {
         val b = Camera.cross(n, a)
         return listOf(1.0 to 1.0, -1.0 to 1.0, -1.0 to -1.0, 1.0 to -1.0).map { (p, q) -> DoubleArray(3) { n[it] + a[it] * p + b[it] * q } }
     }
-    fun screen(p: DoubleArray, size: Float): Offset {
+    fun screen(cam: Camera, p: DoubleArray, size: Float): Offset {
         val r = cam.right(); val u = cam.up(); val k = size * 0.28f
         return Offset(size / 2 + (Camera.dot(p, r) * k).toFloat(), size / 2 - (Camera.dot(p, u) * k).toFloat())
     }
-    fun visible() = faces.filter { Camera.dot(it.first, cam.back()) > 1e-6 }
-    Canvas(modifier.pointerInput(cam) {
+    fun visible(cam: Camera) = faces.filter { Camera.dot(it.first, cam.back()) > 1e-6 }
+    Canvas(modifier.pointerInput(s) {
         detectTapGestures { pos ->
-            val sz = size.width.toFloat()
-            visible().firstOrNull { f -> inside(pos, corners(f.first).map { screen(it, sz) }) }?.let { s.preset(it.second) }
+            val cam = s.frameCamera; val sz = size.width.toFloat()
+            visible(cam).firstOrNull { f -> inside(pos, corners(f.first).map { screen(cam, it, sz) }) }?.let { s.preset(it.second) }
         }
     }) {
-        val sz = size.width
-        for (f in visible().sortedBy { Camera.dot(it.first, cam.back()) }) {
-            val pts = corners(f.first).map { screen(it, sz) }
+        val cam = s.frameCamera; val sz = size.width
+        for (f in visible(cam).sortedBy { Camera.dot(it.first, cam.back()) }) {
+            val pts = corners(f.first).map { screen(cam, it, sz) }
             val path = Path().apply { moveTo(pts[0].x, pts[0].y); for (p in pts.drop(1)) lineTo(p.x, p.y); close() }
             val lit = Camera.dot(f.first, cam.back()).toFloat()
             drawPath(path, Color(0.86f + 0.1f * lit, 0.88f + 0.1f * lit, 0.92f + 0.07f * lit, 0.95f))
             drawPath(path, Color(0xFF7A8496), style = Stroke(1.2f))
             if (lit > 0.25f) {
-                val center = screen(f.first, sz)
+                val center = screen(cam, f.first, sz)
                 val t = measurer.measure(f.third, TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = Color(0xFF2E3440)))
                 drawText(t, topLeft = Offset(center.x - t.size.width / 2f, center.y - t.size.height / 2f))
             }

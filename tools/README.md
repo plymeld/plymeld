@@ -17,7 +17,7 @@ Kotlin, in the modules.
 | `build-native.sh` / `.cmd`, `build-native-ui.sh` / `.cmd` | GraalVM native executables of the CLI and the window |
 | `native-smoke.sh check <executable> [--window <executable>] \| trace` | every command on small jobs, each held to its exit status and its output, and with `--window` the window's executable held to running commands through the command line beside it and refusing an argument it does not know; on Linux, `render` also run from copies of the command line's folder without `lib/`, writable and read-only: `check` fails when a case fails (CI runs it on the native command line on Linux and on the command line and the window on Windows, the release on every executable it packages, both platforms, before the draft); `trace` runs them on the JVM under GraalVM's tracing agent into the CLI's native-image metadata, on Linux and on Windows under Git's bash (`docs/dev/testing.md`) |
 | `package-velopack.cmd` | installers, portable zip, AppImage and update feed with Velopack |
-| `windows-ui-tests.ps1` | the window's tests (`WindowDriveTest`, `WindowRunsTest`) on a Windows JDK, Windows' own natives, from a WSL build (`gradlew :plymeld-ui:windowsTestLib`) with JUnit's console launcher |
+| `windows-ui-tests.ps1` | the window's tests (`WindowDriveTest`, `WindowRunsTest`, `ViewDragTest`) on a Windows JDK, Windows' own natives, from a WSL build (`gradlew :plymeld-ui:windowsTestLib`) with JUnit's console launcher |
 
 A version tag on `main` (`v0.YYYYMMDD.N`, the release's date in UTC) runs these in CI (`.github/workflows/release.yml`),
 built with that version (`-Pplymeld.version`; any other build is `0.0.0-dev`): the native builds on Linux and Windows

@@ -1,4 +1,4 @@
-# The window's tests (plymeld-ui's WindowDriveTest, WindowRunsTest) run on a Windows JDK, against Windows' own natives (Skia,
+# The window's tests (plymeld-ui's WindowDriveTest, WindowRunsTest, ViewDragTest) run on a Windows JDK, against Windows' own natives (Skia,
 # OpenGL), from a build made under WSL:
 #
 #   ./gradlew :plymeld-ui:windowsTestLib        (under WSL: the test classes and jars with Windows natives)

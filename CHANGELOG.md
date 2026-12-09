@@ -9,6 +9,12 @@ section the release's version and date.
 
 ## [Unreleased]
 
+### Fixed
+
+- In the window, dragging the 3D view on the stage's Plan tab turns it at full speed, as on the Model and Layers tabs.
+  It turned only a little and then stopped following the mouse: each new picture of the view, drawn while you dragged,
+  made the plan drawn over it lose the drag.
+
 ## [0.20261207.0] - 2026-12-07
 
 ### Added

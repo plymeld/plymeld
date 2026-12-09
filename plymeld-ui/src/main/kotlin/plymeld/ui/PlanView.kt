@@ -47,12 +47,14 @@ import java.util.Locale
 fun PlanOverlay(j: JobState, modifier: Modifier, onPick: (Int) -> Unit = {}) {
     val m = j.marks ?: return
     val measurer = rememberTextMeasurer()
-    val cam = j.viewer.frameCamera
     val label = TextStyle(fontSize = 11.sp, color = Ink.text, fontFamily = FontFamily.Monospace)
+    // the frame's camera is read where it is used (the tap, the drawing), not here: a new frame then redraws the overlay
+    // without composing it again
     // a tap on a spot's box or a band on the ruler opens its decision; a drag still turns the view and the wheel zooms it
     // (viewGestures: the overlay lies over the view, so it passes them on)
     Canvas(modifier.viewGestures(j.viewer) { pos, size ->
         run {
+            val cam = j.viewer.frameCamera
             val aspect = size.width.toDouble() / size.height
             fun at(x: Double, y: Double, z: Double): Offset {
                 val n = cam.project(doubleArrayOf(x, y, z), aspect)
@@ -70,6 +72,7 @@ fun PlanOverlay(j: JobState, modifier: Modifier, onPick: (Int) -> Unit = {}) {
             if (kotlin.math.abs(pos.x - x) < 40f) m.bands.firstOrNull { pos.y in yOf(it.hi)..yOf(it.lo) }?.let { onPick(it.decision) }
         }
     }) {
+        val cam = j.viewer.frameCamera
         val aspect = size.width.toDouble() / size.height
         fun at(x: Double, y: Double, z: Double): Offset {
             val n = cam.project(doubleArrayOf(x, y, z), aspect)
