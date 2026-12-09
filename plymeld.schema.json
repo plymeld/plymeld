@@ -729,7 +729,7 @@
                     "type": "string"
                   },
                   "gcode": {
-                    "description": "the evidence of gcode.start / .end / .pause / .pictures, \"kind: detail\" (one line each)",
+                    "description": "the evidence of gcode.start / .end / .pause / .pictures, one line each, \"kind: gcode.<name>: detail\" (the setup shows each value the line naming it)",
                     "type": "string"
                   }
                 }
@@ -1450,7 +1450,7 @@
             "additionalProperties": false,
             "properties": {
               "like": {
-                "description": "start from another filament's values (the key of a filament)",
+                "description": "start from another filament's values (one of plymeld's, such as pla-generic, or one of yours); a value set here wins over the one it starts from (the key of a filament)",
                 "type": "string"
               },
               "kind": {

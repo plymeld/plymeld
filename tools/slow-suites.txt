@@ -24,3 +24,5 @@ plymeld.mesh.LargeMeshTest                # writes a 245 MB STL and a 1.2M-trian
 plymeld.check.render.RenderLargeTest      # writes a 15 MB g-code file and draws it in 3D in a JVM of its own, a 64 MB heap: time and memory budget
 plymeld.ui.WindowRunsTest                 # the window driven: a plate made and a job sliced through its controls (needs a display: CI gives it Xvfb)
 plymeld.ui.WindowDriveTest                # the window driven: every command's form opened from the finder (needs a display: CI gives it Xvfb)
+plymeld.ui.SetupFormTest                  # the setup form driven: the model's values folded, a formula's value as typed, g-code as lines (needs a display: CI gives it Xvfb)
+plymeld.ui.WindowTextTest                 # the window's text size chosen on its settings page and kept (needs a display: CI gives it Xvfb)
