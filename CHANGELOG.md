@@ -35,6 +35,9 @@ section the release's version and date.
   quality counts 5, the others 1", or Custom with the goals that differ), and a measure's weight only where your own
   config sets one, by what it measures, instead of listing the settings' keys.
 - Step 2 with no printer says what to add in words ("a config file that describes a printer") instead of a config key.
+- `plymeld calibrate filament` and `plymeld calibrate melt` make and check their controls (the copies of the plate
+  deliberately made wrong, which the checks must catch) one at a time rather than all at once: a tall plate takes about
+  half the memory it did.
 
 ### Fixed
 
