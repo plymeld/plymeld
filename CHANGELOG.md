@@ -9,8 +9,40 @@ section the release's version and date.
 
 ## [Unreleased]
 
+### Added
+
+- A text size of the window's own, on its settings page (12, 14, 16, or 18 px of body text at 100 % display scaling;
+  14 by default), kept like the theme and applied to the whole window on top of the system's display scale, which the
+  page also shows.
+- Wherever the window shows a formula (`= machine.motion.acceleration.max / 2`), it shows what it works out to beside it
+  (`= 10000 mm/s2`), or what stops it; in the setup, from the answers so far, as they are typed. `plymeld init` shows a
+  formula's value the same way, and `plymeld config` now shows what a true-or-false formula works out to too.
+
+### Changed
+
+- First-time setup asks less. `plymeld init` and the window's **Set up a printer** ask first only what has no answer of
+  its own: the model, a name, the connection, each tool's nozzle, and anything the model does not say (the generic
+  Klipper printer's build area, highest acceleration, and top speed, now required, as the motion formulas read them). The model's
+  values and plymeld's starting values (speeds, g-code, limits) follow in one group: folded in the window, with their
+  count; in `plymeld init`, listed and taken with one yes, or asked one by one.
+- The window's start, end, and pause g-code are edited as lines, one command per line; the files they are written to
+  are unchanged.
+- The window's text is larger (14 px of body text by default, from 12), and a wrapped question or description is spaced
+  like the rest of the text instead of with a tall gap.
+- The setup's filaments say what they start from in plain words: "PLA, starting from plymeld's values for PLA
+  (pla-generic)", in the window and in `plymeld init`.
+- Step 3 (what matters) names the choice the weights match ("Balanced: every goal counts the same", "Quality first:
+  quality counts 5, the others 1", or Custom with the goals that differ), and a measure's weight only where your own
+  config sets one, by what it measures, instead of listing the settings' keys.
+- Step 2 with no printer says what to add in words ("a config file that describes a printer") instead of a config key.
+- `plymeld calibrate filament` and `plymeld calibrate melt` make and check their controls (the copies of the plate
+  deliberately made wrong, which the checks must catch) one at a time rather than all at once: a tall plate takes about
+  half the memory it did.
+
 ### Fixed
 
+- In the setup, the end, pause, and picture g-code each say where their own value comes from; where a model's evidence
+  did not name the value, the end g-code showed the start's evidence instead.
 - In the window, dragging the 3D view on the stage's Plan tab turns it at full speed, as on the Model and Layers tabs.
   It turned only a little and then stopped following the mouse: each new picture of the view, drawn while you dragged,
   made the plan drawn over it lose the drag.

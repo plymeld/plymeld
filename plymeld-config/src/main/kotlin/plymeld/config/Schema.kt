@@ -206,7 +206,7 @@ object Schema {
         d("$md.gcode.end", Type.Text, "the g-code after a print as the model's firmware defines it: the first-use setup's default; unset = plymeld's generic end")
         d("$md.gcode.pause", Type.Text, "the g-code that pauses a print on this model: the first-use setup's default for hardware.machine.<key>.gcode.pause; unset = none offered")
         d("$md.gcode.pictures", Type.Text, "the preview pictures this model's screen reads, as in hardware.machine.<key>.gcode.pictures: the first-use setup's default; unset = none offered")
-        d("$md.evidence.gcode", Type.Text, "the evidence of gcode.start / .end / .pause / .pictures, \"kind: detail\" (one line each)")
+        d("$md.evidence.gcode", Type.Text, "the evidence of gcode.start / .end / .pause / .pictures, one line each, \"kind: gcode.<name>: detail\" (the setup shows each value the line naming it)")
         d("$md.fan.<key>.role", Type.Choice(listOf("part_cooling", "auxiliary_part_cooling", "chamber_circulation", "automatic", "unassigned")), "what a fan (by its name) is for (not yet used)")
         d("$md.fan.<key>.command", Type.Text, "the command that drives a fan, {s255} standing for its speed 0-255 (not yet used)")
         d("$md.fan.<key>.evidence", Type.Text, "where a fan's facts come from (not yet used)")
@@ -270,7 +270,7 @@ object Schema {
         for (a in listOf("x", "y", "z")) q("$t.offset.$a", Dimension.LENGTH, "its nozzle's offset from the first tool's, $a (not yet used)")
         // ---- hardware: filaments
         val f = "hardware.filament.<key>"
-        d("$f.like", Type.Ref("filament"), "start from another filament's values")
+        d("$f.like", Type.Ref("filament"), "start from another filament's values (one of plymeld's, such as pla-generic, or one of yours); a value set here wins over the one it starts from")
         d("$f.kind", Type.Text, "PLA, PETG, TPU, ...")
         d("$f.color", Type.Text, "color as #RRGGBB", feeds = true)
         q("$f.diameter", Dimension.LENGTH, "filament diameter", feeds = true)

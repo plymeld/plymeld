@@ -40,3 +40,34 @@ internal object Ink {
     fun load() { try { if (Files.exists(file)) dark = Files.readString(file).trim() != "light" } catch (_: Exception) { } }
     fun toggle() { dark = !dark; try { Files.createDirectories(file.parent); Files.writeString(file, if (dark) "dark\n" else "light\n") } catch (_: Exception) { } }
 }
+
+/**
+ * The window's text size: its body text's size in px at 100 % display scaling (the system's display scale multiplies it,
+ * as it does every size in the window). The window's code sets its body text at [BODY] sp, so every text is drawn at
+ * [scale] = [px] / [BODY] of its own size (the window's font scale). A per-viewer convenience, kept in
+ * `window-text-size.txt` beside the theme; nothing in a print depends on it.
+ */
+internal object TextSize {
+    /** The body text size the window's code is written in (sp). */
+    const val BODY = 12
+    /** The sizes offered (px of body text). */
+    val SIZES = listOf(12, 14, 16, 18)
+    /**
+     * 14 px: about the body text of common desktop interfaces at 100 % display scaling (13 to 14 px); plymeld's choice,
+     * a placeholder until people's use says otherwise.
+     */
+    const val DEFAULT = 14
+
+    var px by mutableStateOf(DEFAULT)
+    val scale: Float get() = px / BODY.toFloat()
+
+    internal val file: Path get() = UserDirs.current().config.resolve("window-text-size.txt")
+    /** The size kept in [file]; [DEFAULT] when there is none or it is not one offered. */
+    fun load() { px = try { Files.readString(file).trim().toIntOrNull()?.takeIf { it in SIZES } } catch (_: Exception) { null } ?: DEFAULT }
+    /** [size] (one of [SIZES]) used and kept. */
+    fun choose(size: Int) {
+        require(size in SIZES) { "text size $size px: one of ${SIZES.joinToString()} px" }
+        px = size
+        try { Files.createDirectories(file.parent); Files.writeString(file, "$size\n") } catch (_: Exception) { }
+    }
+}

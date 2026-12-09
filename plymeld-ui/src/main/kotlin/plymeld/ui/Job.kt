@@ -455,7 +455,7 @@ class JobState(val viewer: ViewerState) {
                         machines = defined
                         title = ""
                         model = StepView(Status.NOW, listOf("Open a model, or drop one on the right."))
-                        printer = if (configFiles.isEmpty()) StepView(Status.NOW, listOf("No printer yet: set one up (Set up a printer), or add a config file naming one (hardware.machine.<key>) and its filaments, or drop it on the stage."), "no config file open")
+                        printer = if (configFiles.isEmpty()) StepView(Status.NOW, listOf("No printer yet: set one up (Set up a printer), or add a config file that describes a printer and its filaments, or drop one on the stage."), "no config file open")
                             else StepView(Status.WAIT, listOf("${configFiles.size} config file${if (configFiles.size == 1) "" else "s"} open: " + configFiles.joinToString { Path.of(it).fileName.toString() },
                                 // the machine chosen under Another printer, kept for the model to come and shown here
                                 (machine?.let { "to print on $it; " } ?: "") + "read with the model"))
@@ -480,7 +480,7 @@ class JobState(val viewer: ViewerState) {
                     Snapshot.withMutableSnapshot {
                         partNames = inputs.flatMap { i -> i.partNames.map { i.objectName to it } }
                         model = StepView(Status.DONE, listOf(title, "${inputs.size} object${if (inputs.size == 1) "" else "s"} · ${parts.size} part${if (parts.size == 1) "" else "s"} · ${mm(b[3] - b[0])} × ${mm(b[4] - b[1])} × ${mm(b[5] - b[2])} mm · ${"%,d".format(parts.sumOf { it.count })} triangles"))
-                        printer = StepView(Status.NOW, listOf("No printer: set one up (Set up a printer), or add a config file naming one (hardware.machine.<key>), or drop it on the stage."), "no config file open")
+                        printer = StepView(Status.NOW, listOf("No printer: set one up (Set up a printer), or add a config file that describes a printer, or drop one on the stage."), "no config file open")
                         matters = StepView(Status.WAIT, listOf("after a printer"))
                         plan = StepView(Status.WAIT, listOf("decided from the model, the printer, and what matters"))
                     }
@@ -948,8 +948,7 @@ class JobState(val viewer: ViewerState) {
         pr.result.setup.objects.flatMap { o -> o.parts.map { it.spool.removePrefix("spool ").toInt() } }
 
     private fun fillMatters(pr: Product) {
-        val pri = pr.config.values.values.filter { it.key.startsWith("job.priorities.") }.map { "${it.key.removePrefix("job.priorities.")} ${it.value}" }
-        Snapshot.withMutableSnapshot { matters = StepView(Status.DONE, listOf(if (pri.isEmpty()) "the bundled priorities" else pri.joinToString(" · "))) }
+        Snapshot.withMutableSnapshot { matters = StepView(Status.DONE, mattersSummary(pr.config.values.values)) }
     }
 
     /** The plan in plain sentences, one per object, then the pauses: what step 4 shows. */
@@ -1125,6 +1124,37 @@ class JobState(val viewer: ViewerState) {
     }
 
     companion object {
+        /**
+         * Step 3's summary of what matters, in words, from the config's [values]: the choice the goals' weights match, as its
+         * button names it (Balanced: every goal counts the same; Quality and the others: that goal counts 5, the others 1),
+         * or Custom with each goal that counts other than 1; then each measure's weight a config of the user's sets
+         * (`job.priorities.measure.<measure>`), by the measure's words ([plymeld.model.Metric.words]). A measure's weight
+         * plymeld's bundled files set is left out: nobody chose it. A goal no config sets counts 1, as in [goalWeights].
+         */
+        fun mattersSummary(values: Collection<plymeld.config.ConfigFiles.Entry>): List<String> {
+            val byKey = values.associateBy { it.key }
+            val w = plymeld.core.decide.Goal.entries.associateWith { g -> byKey["job.priorities.${g.id}"]?.value?.toString()?.toDoubleOrNull() ?: 1.0 }
+            fun n(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+            val preset = Preset.entries.firstOrNull { p -> p.weights.all { (g, k) -> w[g] == k.toDouble() } }
+            val goals = when {
+                preset == Preset.BALANCED -> "Balanced: every goal counts the same"
+                preset != null -> "${preset.label} first: ${preset.goal!!.id} counts 5, the others 1"
+                else -> "Custom: " + w.filterValues { it != 1.0 }.entries.joinToString(", ") { (g, v) -> if (v == 0.0) "${g.id} does not count" else "${g.id} counts ${n(v)}" } +
+                    (if (w.values.any { it == 1.0 }) ", the others 1" else "")
+            }
+            val measures = values.filter { it.path.size == 4 && it.path[0] == "job" && it.path[1] == "priorities" && it.path[2] == "measure" &&
+                !it.source.startsWith(plymeld.config.ConfigFiles.BUNDLED_SOURCE) }.mapNotNull { e ->
+                val m = plymeld.model.Metric.entries.firstOrNull { it.id == e.path[3] } ?: return@mapNotNull null
+                val v = e.value.toString().toDoubleOrNull() ?: return@mapNotNull null
+                when {
+                    m.goal == null -> "${m.words} counts ${n(v)} on its own"
+                    v == 0.0 -> "${m.words} do not count within ${m.goal!!.id}"
+                    else -> "${m.words} count ${n(v)}× within ${m.goal!!.id}"
+                }
+            }
+            return listOf(goals) + measures
+        }
+
         /**
          * [files] with [file] added where it belongs (a dropped file lands in its group by its number; file order decides
          * which value wins): before every plan

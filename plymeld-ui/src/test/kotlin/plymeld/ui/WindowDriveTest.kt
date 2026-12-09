@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -92,9 +93,9 @@ class WindowDriveTest : StringSpec({
                     val hasRun = onAllNodes(hasText("Run") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
                     if (hasRun != runs) problems += "${c.line}: the form ${if (hasRun) "offers" else "does not offer"} Run, but the command ${if (runs) "runs" else "needs a subcommand"}"
                     shot(c.path.joinToString("-").ifEmpty { "plymeld" })
-                    // a subcommand's name opens its form
+                    // a subcommand's name opens its form (scrolled to, as a user scrolls the drawer to a name below a long help)
                     c.subcommands.firstOrNull { it.line !in UiRegistry.notYet }?.let { s ->
-                        onAllNodes(hasClickAction() and hasText(s.name)).onFirst().performClick(); waitForIdle()
+                        onAllNodes(hasClickAction() and hasText(s.name)).onFirst().performScrollTo().performClick(); waitForIdle()
                         if (ui.page != "command:${s.line}") problems += "${c.line}: clicking ${s.name} did not open its form (the drawer shows ${ui.page})"
                     }
                     ui.why = false; ui.page = null

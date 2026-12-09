@@ -22,6 +22,56 @@ class InitFlowTest : StringSpec({
         InitFlow.sized(wide) shouldBeSameInstanceAs wide
     }
 
+    /**
+     * `plymeld init` run to its end in a recorded terminal on a Q2 with one PLA, each list answered by [down] presses and
+     * Enter, each line from [lines] (an empty line takes the default); what it printed, and the printers' file it wrote.
+     */
+    fun initRun(modelValues: List<String>, choicesInModelValues: Int): Pair<String, String> {
+        val c = FirstUse.choices()
+        val rec = com.github.ajalt.mordant.terminal.TerminalRecorder(ansiLevel = com.github.ajalt.mordant.rendering.AnsiLevel.NONE, width = 200, height = 50,
+            hyperlinks = false, outputInteractive = true, inputInteractive = true)
+        fun pick(down: Int) = List(down) { com.github.ajalt.mordant.input.KeyboardEvent("ArrowDown") } + com.github.ajalt.mordant.input.KeyboardEvent("Enter")
+        rec.inputEvents = (pick(c.models.indexOfFirst { it.id == "qidi-q2" }) +            // the model
+            List(choicesInModelValues) { pick(0) }.flatten() +                              // a choice among the model's values: its default
+            pick(0) +                                                                       // the build plate
+            pick(c.models.size) +                                                           // another printer? done
+            pick(c.filaments.indexOfFirst { it.key == "pla-generic" }) +                    // a filament: PLA
+            pick(c.filaments.size) +                                                        // another filament? done
+            pick(0)).toMutableList()                                                        // the filament in the tool
+        rec.inputLines = (listOf("", "", "", "") +                // its name, its address, tool 1's name, its bore
+            modelValues +                                         // the model's values: y, or n and an answer each
+            listOf("", "", "") +                                  // the filament's name and color, Write them? yes
+            emptyList()).toMutableList()
+        val dir = Files.createTempDirectory("plymeld-init-run")
+        val said = StringBuilder()
+        InitFlow(Terminal(terminalInterface = rec)) { said.append(it).append('\n') }.run(dir) shouldBe true
+        return (said.toString() + rec.output()) to Files.readString(dir.resolve("10_printers.toml"))
+    }
+
+    "init lists the model's values and yes takes them all; control: no asks each one, and the answer typed is written" {
+        val q2 = FirstUse.choices().models.first { it.id == "qidi-q2" }
+        val later = FirstUse.printerAsks(q2).filterNot { it.first } + FirstUse.toolAsks(q2).filterNot { it.first }
+        val (yesSaid, yesFile) = initRun(listOf("y"), 0)
+        yesSaid shouldContain "Use the model's values for these ${later.size}?"
+        // listed by question and value, a formula with what it works out to with the model's highest acceleration
+        val max = FirstUse.printerAsks(q2).first { it.path == "motion.acceleration.max" }.default!!
+        val half = plymeld.config.Units.show(plymeld.config.Units.parse(max, plymeld.config.Dimension.ACCEL, "t").value / 2, plymeld.config.Dimension.ACCEL)
+        yesSaid shouldContain "the acceleration it prints at: = machine.motion.acceleration.max / 2 ($half)"
+        yesFile shouldContain "motion.print.acceleration = \"= machine.motion.acceleration.max / 2\""
+        yesFile shouldContain "layer.height.max = \"= tool.bore * 0.75\""
+        // none asked one by one
+        yesSaid shouldNotContain "The g-code after every print (one line; \\n between commands)"
+
+        // no: each asked; the print acceleration typed, every other one left at its default
+        val texts = later.filter { it.choices.isEmpty() }
+        val answers = texts.map { if (it.path == "motion.print.acceleration") "7000 mm/s2" else "" }
+        val (noSaid, noFile) = initRun(listOf("n") + answers, later.size - texts.size)
+        noSaid shouldContain "The g-code after every print (one line; \\n between commands)"
+        noSaid shouldContain "The acceleration it prints at"
+        noFile shouldContain "motion.print.acceleration = \"7000 mm/s2\""
+        noFile shouldNotContain "motion.print.acceleration = \"= machine"
+    }
+
     "files written to another folder are read with -cf, named; control: plymeld's own folder needs none" {
         val own = Files.createTempDirectory("plymeld-own-config")
         val other = Files.createTempDirectory("plymeld-elsewhere")

@@ -176,6 +176,7 @@ fun SettingPage(j: JobState, path: String) {
                 // a formula is written with its own leading '='
                 Text(entry.value.toString().let { if (it.startsWith("=")) it else "= $it" }, color = Ink.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
             }
+            j.config?.let { c -> workedIn(c, entry) }?.let { WorkedLine(it) }
             Text(entry.source, color = Ink.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         }
         // the first-layer stand-ins: what applies instead (the window's choice, the filament's, or the machine's speed), as `plymeld config` says
@@ -187,6 +188,7 @@ fun SettingPage(j: JobState, path: String) {
                     ProvenanceChip(o, j, decl)
                     Text(o.value.toString().let { if (it.startsWith("=")) it else "= $it" }, color = Ink.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
                 }
+                j.config?.let { c -> workedIn(c, o) }?.let { WorkedLine(it) }
                 Text(o.source, color = Ink.faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
             }
         }
@@ -238,6 +240,29 @@ fun SettingPage(j: JobState, path: String) {
         }
         Text("the same as: plymeld edit ${target?.fileName ?: "FILE"} $scoped=VALUE", color = Ink.faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 4.dp))
     }
+}
+
+/**
+ * What formula entry [e] works out to in [c], where `plymeld config` works it out (the machine that prints, its loadout's
+ * first tool and filament): its value in its unit, or the problem that stops it; null when it is no formula.
+ */
+fun workedIn(c: plymeld.config.Config, e: plymeld.config.ConfigFiles.Entry): plymeld.commands.FirstUse.Worked? {
+    if (!plymeld.config.Formula.isFormula(e.value)) return null
+    // the drawer's reads are not the print's
+    return c.reading {
+        val machine = c.machine
+        val slots = machine?.let { plymeld.config.ConfigSetup.slots(c, it, ArrayList()) } ?: emptyList()
+        val site = plymeld.config.Site(machine = machine, plate = c.loadout("plate")?.value as String?, tool = slots.firstOrNull()?.tool, filament = slots.firstOrNull()?.filament)
+        try { c.worked(e, site)?.let { plymeld.commands.FirstUse.Worked(it, null) } }
+        catch (x: IllegalArgumentException) { plymeld.commands.FirstUse.Worked(null, "worked out where used: ${x.message}") }
+    }.first
+}
+
+/** A formula's worked-out value (or the problem that stops it), under the formula. */
+@Composable
+private fun WorkedLine(w: plymeld.commands.FirstUse.Worked) {
+    if (w.value != null) Text("works out to ${w.value}", color = Ink.ok, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+    else Text(w.problem ?: "", color = Ink.warn, fontSize = 11.sp)
 }
 
 /** A step's group of settings in the drawer: its title, a line on what setting them does, and the paths, each a page. */
@@ -367,16 +392,26 @@ fun commandWords(c: CommandModel.Command, values: Map<String, String>, flags: Ma
     return w
 }
 
+/**
+ * A labeled field: its label, its help under it, then the text. [lines]: text of several lines (a value of commands, one
+ * per line), drawn as an area that grows with them. [worked]: what a formula in it works out to ([Worked]), shown beside
+ * it, or the problem that stops it under it.
+ */
 @Composable
-internal fun Field(label: String, help: String, value: String, onValue: (String) -> Unit) {
+internal fun Field(label: String, help: String, value: String, lines: Boolean = false, worked: plymeld.commands.FirstUse.Worked? = null, onValue: (String) -> Unit) {
     Column {
         Text(label, color = Ink.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-        Text(help, color = Ink.muted, fontSize = 11.sp, lineHeight = 14.sp)
-        Box(Modifier.fillMaxWidth().padding(top = 3.dp).background(Ink.bg, RoundedCornerShape(6.dp)).border(1.dp, Ink.line, RoundedCornerShape(6.dp)).padding(8.dp, 5.dp)) {
-            BasicTextField(value, onValue, singleLine = true, textStyle = TextStyle(color = Ink.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace), cursorBrush = SolidColor(Ink.accent),
-                // named for what it is, as a screen reader (and the window's own tests) find it
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
+        Text(help, color = Ink.muted, fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).background(Ink.bg, RoundedCornerShape(6.dp)).border(1.dp, Ink.line, RoundedCornerShape(6.dp)).padding(8.dp, 5.dp)) {
+                BasicTextField(value, onValue, singleLine = !lines, minLines = if (lines) 3 else 1,
+                    textStyle = TextStyle(color = Ink.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = LINE_HEIGHT), cursorBrush = SolidColor(Ink.accent),
+                    // named for what it is, as a screen reader (and the window's own tests) find it
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
+            }
+            worked?.value?.let { Text("= $it", color = Ink.ok, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = "$label works out to" }) }
         }
+        worked?.problem?.let { Text(it, color = Ink.warn, fontSize = 11.sp, modifier = Modifier.semantics { contentDescription = "$label works out to" }) }
     }
 }
 
