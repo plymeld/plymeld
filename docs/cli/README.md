@@ -12,9 +12,12 @@ plymeld init
 ```
 
 `plymeld init` asks, in the terminal, which printers you have (each a model plymeld ships), their tools and build
-plates, your filaments, and what is loaded where. It writes the answers to plymeld's config folder and ends by
-slicing a test cube with them. Arrow keys choose, Enter confirms, and Ctrl+C stops without writing anything. A
-command run in a terminal with no `-cf` and an empty config folder starts it by itself.
+plates, your filaments, and what is loaded where. For each printer it asks first what has no answer of its own (the
+nozzle fitted, and the build area and speeds of a model that names none), then lists the model's values and asks once
+whether to use them all; no asks each in turn. It writes the answers to plymeld's config folder and ends by slicing a
+test cube with them. Arrow keys choose, Enter confirms, and Ctrl+C stops without writing anything. A command run in a
+terminal with no `-cf` and an empty config folder starts it by itself. The window's **Set up a printer** asks the same,
+the model's values folded in one group.
 
 ## The config
 

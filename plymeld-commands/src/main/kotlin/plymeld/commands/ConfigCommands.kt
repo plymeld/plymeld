@@ -260,12 +260,9 @@ class ShowConfigCommand : ConfigCommand("config") {
         val slots = plymeld.config.ConfigSetup.slots(c, machine, ArrayList())
         val site = plymeld.config.Site(machine = machine, plate = c.loadout("plate")?.value as String?, tool = slots.firstOrNull()?.tool, filament = slots.firstOrNull()?.filament)
         for (e in shown) {
-            val worked = if (!plymeld.config.Formula.isFormula(e.value)) "" else {
-                val dim = (plymeld.config.Schema.find(e.path)?.type as? plymeld.config.Schema.Type.Quantity)?.dim
-                if (dim == null) "" else runCatching { c.quantity(e, dim, site) }.fold(
-                    { v -> "  -> %s%s".format(java.util.Locale.ROOT, "%.6g".format(java.util.Locale.ROOT, v).let { if ('.' in it && 'e' !in it) it.trimEnd('0').trimEnd('.') else it }, if (dim.base.isEmpty()) "" else " ${dim.base}") },
-                    { "  -> (worked out where used: ${it.message})" })
-            }
+            // a quantity in its base unit, a switch true or false (Config.worked: as the window shows it)
+            val worked = if (!plymeld.config.Formula.isFormula(e.value)) "" else
+                runCatching { c.worked(e, site) }.fold({ v -> v?.let { "  -> $it" } ?: "" }, { "  -> (worked out where used: ${it.message})" })
             // kept (!): the value survives a re-plan; a plan file's other lines (a file carrying plan.source_fingerprint) are
             // locks for `plymeld slice` and decided again by `plymeld plan`, so for a plan they are not the value in force
             fun fileOf(source: String) = Regex("^(.*):\\d+$").find(source)?.groupValues?.get(1) ?: source
