@@ -9,6 +9,12 @@ section the release's version and date.
 
 ## [Unreleased]
 
+### Changed
+
+- `plymeld calibrate filament` and `plymeld calibrate melt` make and check their controls (the copies of the plate
+  deliberately made wrong, which the checks must catch) one at a time rather than all at once: a tall plate takes about
+  half the memory it did.
+
 ## [0.20261207.0] - 2026-12-07
 
 ### Added
