@@ -729,7 +729,7 @@
                     "type": "string"
                   },
                   "gcode": {
-                    "description": "the evidence of gcode.start / .end / .pause / .pictures, \"kind: detail\" (one line each)",
+                    "description": "the evidence of gcode.start / .end / .pause / .pictures, one line each, \"kind: gcode.<name>: detail\" (the setup shows each value the line naming it)",
                     "type": "string"
                   }
                 }

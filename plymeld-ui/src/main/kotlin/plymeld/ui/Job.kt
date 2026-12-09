@@ -455,7 +455,7 @@ class JobState(val viewer: ViewerState) {
                         machines = defined
                         title = ""
                         model = StepView(Status.NOW, listOf("Open a model, or drop one on the right."))
-                        printer = if (configFiles.isEmpty()) StepView(Status.NOW, listOf("No printer yet: set one up (Set up a printer), or add a config file naming one (hardware.machine.<key>) and its filaments, or drop it on the stage."), "no config file open")
+                        printer = if (configFiles.isEmpty()) StepView(Status.NOW, listOf("No printer yet: set one up (Set up a printer), or add a config file that describes a printer and its filaments, or drop one on the stage."), "no config file open")
                             else StepView(Status.WAIT, listOf("${configFiles.size} config file${if (configFiles.size == 1) "" else "s"} open: " + configFiles.joinToString { Path.of(it).fileName.toString() },
                                 // the machine chosen under Another printer, kept for the model to come and shown here
                                 (machine?.let { "to print on $it; " } ?: "") + "read with the model"))
@@ -480,7 +480,7 @@ class JobState(val viewer: ViewerState) {
                     Snapshot.withMutableSnapshot {
                         partNames = inputs.flatMap { i -> i.partNames.map { i.objectName to it } }
                         model = StepView(Status.DONE, listOf(title, "${inputs.size} object${if (inputs.size == 1) "" else "s"} · ${parts.size} part${if (parts.size == 1) "" else "s"} · ${mm(b[3] - b[0])} × ${mm(b[4] - b[1])} × ${mm(b[5] - b[2])} mm · ${"%,d".format(parts.sumOf { it.count })} triangles"))
-                        printer = StepView(Status.NOW, listOf("No printer: set one up (Set up a printer), or add a config file naming one (hardware.machine.<key>), or drop it on the stage."), "no config file open")
+                        printer = StepView(Status.NOW, listOf("No printer: set one up (Set up a printer), or add a config file that describes a printer, or drop one on the stage."), "no config file open")
                         matters = StepView(Status.WAIT, listOf("after a printer"))
                         plan = StepView(Status.WAIT, listOf("decided from the model, the printer, and what matters"))
                     }

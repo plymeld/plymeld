@@ -33,6 +33,25 @@ class FirstUseTest : StringSpec({
         return FirstUse.Printer(key, id, values, tools, c.plates.first(), secrets)
     }
 
+    "each g-code question says its own value's evidence, never another's; control: a value no line names says the model's name" {
+        val gcode = listOf("gcode.start", "gcode.end", "gcode.pause", "gcode.pictures")
+        var named = 0
+        for (m in c.models) for (a in FirstUse.printerAsks(m).filter { it.path in gcode }) withClue("${m.id} ${a.path}: ${a.why}") {
+            // the why quotes the model's evidence line naming this value, and no line naming another
+            val own = m.gcodeWhy?.lines().orEmpty().filter { "${a.path}:" in it }
+            for (l in own) { a.why shouldContain l; named++ }
+            for (other in gcode - a.path) for (l in m.gcodeWhy?.lines().orEmpty().filter { "$other:" in it && "${a.path}:" !in it }) a.why shouldNotContain l
+        }
+        // the bundled models' start and end each have their own line (the Q2's and the Creator 5's), so the check above ran
+        withClue("evidence lines quoted") { (named >= 4) shouldBe true }
+        FirstUse.printerAsks(model("qidi-q2")).first { it.path == "gcode.end" }.why.let { it shouldContain "PRINT_END"; it shouldNotContain "PRINT_START" }
+        // control: evidence naming only the start gives the end no evidence line, not the start's
+        val onlyStart = FirstUse.Model("x", "Model X", 1, "klipper", emptyMap(), false, false, emptySet(), start = "S", end = "E",
+            gcodeWhy = "firmware_config: gcode.start: the start macro")
+        FirstUse.printerAsks(onlyStart).first { it.path == "gcode.end" }.why shouldBe "the model's own sequence (Model X)"
+        FirstUse.printerAsks(onlyStart).first { it.path == "gcode.start" }.why shouldContain "the start macro"
+    }
+
     "each bundled model, set up with the setup's defaults alone, slices a test cube; control: no build size, it does not" {
         c.models.map { it.id }.toSet() shouldBe setOf("generic-klipper", "qidi-q2", "flashforge-c5")
         // the defaults come from the models: their build area, and the Q2's firmware start and end

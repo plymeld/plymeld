@@ -25,8 +25,11 @@ object FirstUse {
                 val printSpeed: String? = null, val printSpeedWhy: String? = null,
                 /** The hottest the maker lets the first toolhead's nozzle be set (toolhead.0.temperature.max) and the toolhead's evidence. */
                 val nozzleMax: String? = null, val nozzleMaxWhy: String? = null) {
-        /** The evidence line of g-code value [path] (gcode.start, gcode.pause, ...): the line naming it, else the first. */
-        fun gcodeWhy(path: String): String? = gcodeWhy?.lines()?.let { ls -> ls.firstOrNull { path in it } ?: ls.firstOrNull() }
+        /**
+         * The evidence line of g-code value [path] (gcode.start, gcode.pause, ...): the line naming it (`kind: gcode.end: ...`);
+         * null when none does, so one value never shows another's evidence.
+         */
+        fun gcodeWhy(path: String): String? = gcodeWhy?.lines()?.firstOrNull { "$path:" in it }
     }
 
     /** A bundled filament the setup offers to start from (its key, its kind: PLA, PETG, ...). */

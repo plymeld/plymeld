@@ -394,8 +394,8 @@ private fun Steps(j: JobState, ui: WindowUi, modifier: Modifier, rail: Boolean, 
             if (ui.choosingMachine) {
                 val now = j.config?.machine
                 val others = j.machines.filter { it != now }
-                Text(if (others.isEmpty()) (if (j.machines.isEmpty()) "No machine is defined yet" else "The config defines only ${j.machines.joinToString()}") +
-                    ": another printer is another hardware.machine.<key> table, in a config file of yours or one added here."
+                Text(if (others.isEmpty()) (if (j.machines.isEmpty()) "No printer is set up yet" else "The config defines only ${j.machines.joinToString()}") +
+                    ": set one up (Set up a printer), or add a config file that describes one."
                     else "Print on" + (now?.let { " (now $it)" } ?: "") + ":", color = Ink.muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp))
                 Actions(if (others.isEmpty()) listOf("Add a config file…" to onAddConfig) else others.map { m -> j.machineLabel(m) to { ui.pickMachine(j, m) } })
             }

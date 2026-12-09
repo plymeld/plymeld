@@ -34,6 +34,12 @@ section the release's version and date.
 - Step 3 (what matters) names the choice the weights match ("Balanced: every goal counts the same", "Quality first:
   quality counts 5, the others 1", or Custom with the goals that differ), and a measure's weight only where your own
   config sets one, by what it measures, instead of listing the settings' keys.
+- Step 2 with no printer says what to add in words ("a config file that describes a printer") instead of a config key.
+
+### Fixed
+
+- In the setup, the end, pause, and picture g-code each say where their own value comes from; where a model's evidence
+  did not name the value, the end g-code showed the start's evidence instead.
 
 ## [0.20261207.0] - 2026-12-07
 
