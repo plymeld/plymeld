@@ -63,8 +63,8 @@ class ToolHeatWriteTest : StringSpec({
         val change = if (i > 0 && layers[i - 1].first != tool) listOf<Step>(ToolChange(tool, "spool ${tool + 1}", tempC = 210, fromTool = 1 - tool, fromIdleC = 110)) else emptyList()
         change + listOf<Step>(LayerStart(i, um(z), 200, i), ObjectStart("o")) + zig(passes, z, tool) + ObjectEnd("o")
     }
-    // the test's own heater: 2 C/s after 5 s, cooling 1 C/s; a 30 s hold, a 10 % margin
-    val h = NozzleHeat(2.0, 5.0, 1.0)
+    // the test's own heater: 2 C/s after 5 s; a 30 s hold, a 10 % margin
+    val h = NozzleHeat(2.0, 5.0)
     val plan = ToolHeat(mapOf(0 to h, 1 to h), 30.0, 0.1)
     fun write(heat: ToolHeat?): Pair<List<String>, ToolHeat.Report?> {
         val all = ConfigFiles.bundled() + machine.map { (k, v) -> ConfigFiles.Entry(k.split('.'), v, "test") }

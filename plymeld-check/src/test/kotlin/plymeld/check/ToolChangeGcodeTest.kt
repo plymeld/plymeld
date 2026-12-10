@@ -44,7 +44,7 @@ class ToolChangeGcodeTest : StringSpec({
         for (k in tIdx) {
             val newT = lines[k].trim().substring(1).toInt()
             // the old tool set lower for its park (never past its idle temperature, print - 100), or kept as it is (a park
-            // too short to cool), then T, then the wait for the new tool
+            // too short for any drop), then T, then the wait for the new tool
             val park = Regex("M104 S(\\d+) T(\\d)").matchEntire(lines[k - 1].trim())
             if (park != null) {
                 park.groupValues[2].toInt() shouldBe toolNow
@@ -64,7 +64,7 @@ class ToolChangeGcodeTest : StringSpec({
         println("  parks: $kept kept hot, $lowered set lower")
         (kept > 0) shouldBe true                                                 // a layer of a small boat is a short park: kept hot
         // every reheat in time, by the pre-print check's own reading (the C5's bundled heater placeholders, the default hold)
-        val heater = plymeld.machine.NozzleHeat(2.0, 5.0, 1.0)
+        val heater = plymeld.machine.NozzleHeat(2.0, 5.0)
         val read = plymeld.core.check.ToolHeatCheck.check(lines.asSequence(), plymeld.core.check.ToolHeatCheck.Rule(mapOf(0 to heater, 1 to heater), 30.0),
             { it.startsWith(";LAYER_CHANGE") || it.startsWith("; CHANGE_LAYER") })
         read.problems.map { it.text } shouldBe emptyList()

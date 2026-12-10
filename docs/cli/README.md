@@ -156,11 +156,13 @@ Some printers (a Flashforge Creator 5) keep showing a finished print until told 
 until then. `printer send` says so, and `plymeld printer clear` tells the printer, once the print is off the bed: the
 printer takes your word for it.
 
-On a printer with several nozzles, a tool put down cools only as far as it can heat back in time for its next pickup,
-by each tool's heat-up and cool-down. `plymeld printer heat` measures them and writes them to each tool
-(`hardware.tool.<key>.heat.rate`, `heat.lag`, `cool.rate`). Where plymeld can set a nozzle's temperature (Moonraker) it
-heats, cools, and heats each tool itself; elsewhere `--gcode heat.gcode` writes a heat program to print, and `--watch`
-reads the printer while it runs.
+On a printer with several nozzles, a tool put down is set only as low as it can heat back from in time for its next
+pickup, by how its toolhead heats. `plymeld printer heat` measures one tool (tool 1, or `--tool N`) and writes its
+`heat.rate` and `heat.lag` to every toolhead of the machine's model, so every tool that sets none of its own takes them;
+`--per-tool` writes each measured tool's own instead, for heads that heat differently. Each tool is brought to the floor,
+heated to its printing temperature, let cool toward halfway, and heated again; both heats are shown beside the fitted
+model's time for them. Where plymeld can set a nozzle's temperature (Moonraker) it drives the steps itself; elsewhere
+`--gcode heat.gcode` writes a heat program to print, and `--watch` reads the printer while it runs.
 
 ```
 plymeld printer heat

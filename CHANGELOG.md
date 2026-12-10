@@ -17,11 +17,14 @@ section the release's version and date.
 - Wherever the window shows a formula (`= machine.motion.acceleration.max / 2`), it shows what it works out to beside it
   (`= 10000 mm/s2`), or what stops it; in the setup, from the answers so far, as they are typed. `plymeld init` shows a
   formula's value the same way, and `plymeld config` now shows what a true-or-false formula works out to too.
-- `plymeld printer heat` measures each tool's heat-up and cool-down and writes them to the tool
-  (`hardware.tool.<key>.heat.rate`, `heat.lag`, `cool.rate`, in the file that defines it; undone with `plymeld journal
-  --undo`). On a Moonraker printer it heats, cools, and heats each tool itself and reads its temperature; on a printer it
-  can read but not command (the Creator 5's HTTP API), `--gcode` writes a heat program to print and `--watch` reads it
-  while it runs; `--from-trace` fits a saved trace (`--trace` saves one).
+- `plymeld printer heat` measures how one tool heats (tool 1, or `--tool N`) and writes its `heat.rate` and `heat.lag`
+  to every toolhead of the machine's model, in your config, so every tool that sets none of its own takes them;
+  `--per-tool` writes each measured tool's own instead (`hardware.tool.<key>.heat.rate`, `heat.lag`), for heads that heat
+  differently. Undone with `plymeld journal --undo`. The tool is brought to the floor, heated to its printing temperature,
+  let cool toward halfway, and heated again: both heats are shown beside the fitted model's time for them. On a
+  Moonraker printer it drives these steps itself and reads the temperature; on a printer it can read but not command (the
+  Creator 5's HTTP API), `--gcode` writes a heat program to print and `--watch` reads it while it runs; `--from-trace`
+  fits a saved trace (`--trace` saves one).
 - The pre-print check refuses a tool picked up below the temperature it prints at, or reheated later than its heater's
   time plus the hold before its pickup, by its own reading of the g-code.
 - `hardware.machine.<key>.motion.speed.max`, the machine's top speed (Klipper's max_velocity), and
@@ -34,11 +37,12 @@ section the release's version and date.
 
 ### Changed
 
-- On a machine of several nozzles, a parked tool cools only as far as it can heat back in time for its next pickup,
-  and is at printing temperature `plan.mechanism.tool_change.heat.hold` before it (30 s unset); a park too short to cool
-  keeps it hot, a long one sets its idle temperature, which is now the lowest it goes rather than where it always goes.
-  Its reheat is written ahead of the pickup by its heater (`hardware.tool.<key>.heat.rate`, `heat.lag`, `cool.rate`,
-  else its machine model's toolhead's; the Creator 5's are placeholders until measured), with
+- On a machine of several nozzles, a parked tool is set only as low as it can heat back from in time for its next
+  pickup, and is at printing temperature `plan.mechanism.tool_change.heat.hold` before it (30 s unset); a park too short
+  for any drop keeps it hot, a long one sets its idle temperature, which is now the lowest it goes rather than where it
+  always goes. Its reheat is written ahead of the pickup by its heater (`hardware.tool.<key>.heat.rate`, `heat.lag`,
+  else its machine model's toolhead's; the Creator 5's are placeholders until measured), from the temperature it was set
+  to, which its heater holds it at or above, so however it cooled the reheat is not late; with
   `plan.mechanism.tool_change.heat.margin` for the time estimate running short (10 % unset); the pickup still waits.
   `slice` says how the parks were set and the least hold before a pickup.
 - `hardware.tool.<key>.heat.time` and a model toolhead's `heat.time` are removed: the reheat is timed by the heater's

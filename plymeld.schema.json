@@ -1041,19 +1041,6 @@
                         }
                       }
                     },
-                    "cool": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "rate": {
-                          "description": "how fast a toolhead's nozzle cools with its heater set lower; a tool on this toolhead that sets no cool.rate of its own takes it (hardware.tool.<key>.cool.rate) — a temperature rate (C/s); or a formula (= ...)",
-                          "type": [
-                            "string",
-                            "number"
-                          ]
-                        }
-                      }
-                    },
                     "evidence": {
                       "description": "where a toolhead's values come from, \"kind: detail\" per line (a value beside its geometry: \"kind: key: detail\", e.g. \"measured: extrude.speed.max: ...\")",
                       "type": "string"
@@ -1495,19 +1482,6 @@
                   },
                   "lag": {
                     "description": "the time a reheat takes beyond its rise at heat.rate: the heater's start and its settling at the target; `plymeld printer heat` measures it; unset = its machine model's toolhead's, the one of its index (hardware.model.<key>.toolhead.<index - 1>.heat.lag) — a time (s); or a formula (= ...)",
-                    "type": [
-                      "string",
-                      "number"
-                    ]
-                  }
-                }
-              },
-              "cool": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "rate": {
-                    "description": "how fast its nozzle cools with the heater set lower: a park too short to cool to the floor is let cool only as far as this rate and the reheat leave time for; `plymeld printer heat` measures it; unset = its machine model's toolhead's, the one of its index (hardware.model.<key>.toolhead.<index - 1>.cool.rate) — a temperature rate (C/s); or a formula (= ...)",
                     "type": [
                       "string",
                       "number"
@@ -5373,7 +5347,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "hold": {
-                      "description": "on a multi-nozzle machine, how long the next tool is at its printing temperature, by the print's time estimate, before it is picked up: a parked tool cools only as far as it can heat back by then (hardware.tool.<key>.heat.rate, heat.lag, cool.rate; never below its filament's temperature.idle), and its reheat starts the hold plus its heater's time before the pickup; unset = 30 s (plymeld's choice) — a time (s); or a formula (= ...)",
+                      "description": "on a multi-nozzle machine, how long the next tool is at its printing temperature, by the print's time estimate, before it is picked up: a parked tool is set only as low as it can heat back from by then (hardware.tool.<key>.heat.rate, heat.lag; never below its filament's temperature.idle), and its reheat starts the hold plus its heater's time before the pickup; unset = 30 s (plymeld's choice) — a time (s); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"

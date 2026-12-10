@@ -61,8 +61,8 @@ class FeedRateTest : StringSpec({
         listOf<Step>(LayerStart(i, um(z), 200, i), ObjectStart("o"), inner(70.0, z, tool), square(60.0, 80.0, 5.0, z, tool), none(85.0, 85.0, z, tool), ObjectEnd("o")).let {
             if (i == 2) change + it else it }
     }
-    // a heater for the new tool (2 C/s after 5 s, cooling 1 C/s), a 30 s hold, a 10 % margin: the test's own values
-    val heater = ToolHeat(mapOf(1 to NozzleHeat(2.0, 5.0, 1.0)), 30.0, 0.1)
+    // a heater for the new tool (2 C/s after 5 s), a 30 s hold, a 10 % margin: the test's own values
+    val heater = ToolHeat(mapOf(1 to NozzleHeat(2.0, 5.0)), 30.0, 0.1)
     fun write(program: List<Step>, heat: ToolHeat?, vararg extra: Pair<String, Any>): List<String> {
         val all = ConfigFiles.bundled() + (machine + extra).map { (k, v) -> ConfigFiles.Entry(k.split('.'), v, "test") }
         val setup = ConfigSetup.setup(Config(ConfigStack(all), listOf(o))).setup

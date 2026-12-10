@@ -40,7 +40,7 @@ class PrinterCommand : CliktCommand(name = "printer") {
     init { subcommands(PrinterStatusCommand(), PrinterWatchCommand(), PrinterCameraCommand(), PrinterFilesCommand(), PrinterSendCommand(), PrinterPauseCommand(), PrinterResumeCommand(), PrinterCancelCommand(), PrinterClearCommand(), PrinterLoadoutCommand(), PrinterHeatCommand(), PrinterCredentialCommand()) }
     override fun help(context: com.github.ajalt.clikt.core.Context) =
         "Talk to the machine's printer (--machine, over hardware.machine.<key>.connection in the config; credentials from the environment variables or secrets files named there): " +
-            "status (its state), watch (its state as it changes), camera (one picture from its camera), files (what is on it), send (upload a file; --print starts it), pause, resume, cancel, clear (tell it its bed is clear, the last print removed), loadout (what it has loaded, against the config), heat (measure each tool's heat-up and cool-down into the config), " +
+            "status (its state), watch (its state as it changes), camera (one picture from its camera), files (what is on it), send (upload a file; --print starts it), pause, resume, cancel, clear (tell it its bed is clear, the last print removed), loadout (what it has loaded, against the config), heat (measure a toolhead's heat-up into the config), " +
             "credential (set one in its secrets file; sends nothing). " +
             "Each says what it sends; what the machine's API cannot do is refused in one line."
     override fun run() = Unit

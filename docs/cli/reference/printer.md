@@ -4,7 +4,7 @@
 
 [Command reference](README.md)
 
-Talk to the machine's printer (--machine, over hardware.machine.&lt;key&gt;.connection in the config; credentials from the environment variables or secrets files named there): status (its state), watch (its state as it changes), camera (one picture from its camera), files (what is on it), send (upload a file; --print starts it), pause, resume, cancel, clear (tell it its bed is clear, the last print removed), loadout (what it has loaded, against the config), heat (measure each tool's heat-up and cool-down into the config), credential (set one in its secrets file; sends nothing). Each says what it sends; what the machine's API cannot do is refused in one line.
+Talk to the machine's printer (--machine, over hardware.machine.&lt;key&gt;.connection in the config; credentials from the environment variables or secrets files named there): status (its state), watch (its state as it changes), camera (one picture from its camera), files (what is on it), send (upload a file; --print starts it), pause, resume, cancel, clear (tell it its bed is clear, the last print removed), loadout (what it has loaded, against the config), heat (measure a toolhead's heat-up into the config), credential (set one in its secrets file; sends nothing). Each says what it sends; what the machine's API cannot do is refused in one line.
 
 Usage: `plymeld printer [<options>] <command> [<args>]...`
 
@@ -20,7 +20,7 @@ Subcommands:
 - [`cancel`](#plymeld-printer-cancel): Cancel the print.
 - [`clear`](#plymeld-printer-clear): Be told its bed is clear.
 - [`loadout`](#plymeld-printer-loadout): Read what the printer has loaded in each tool or slot and compare it with the machine's loadout in the config (-cf, -cv, --machine): for each, the printer's material and color, the config's filament, and which config filament matches (same kind as the printer's material, same color exactly).
-- [`heat`](#plymeld-printer-heat): Measure each tool's heat-up and cool-down and write them to the tool (hardware.tool.&lt;key&gt;.heat.rate, heat.lag and cool.rate, in the config file that defines it; recorded in the config journal): the values a parked tool's temperature and its reheat before the next pickup are planned by.
+- [`heat`](#plymeld-printer-heat): Measure how a toolhead heats and write it to the config (heat.rate and heat.lag; recorded in the config journal): the values a parked tool's temperature and its reheat before the next pickup are planned by.
 - [`credential`](#plymeld-printer-credential): Set one of the printer's credentials in the secrets file the machine's connection names (hardware.machine.&lt;key&gt;.connection.credential.NAME.file), the file's other lines kept.
 
 Options:
@@ -181,7 +181,7 @@ Options:
 
 ## `plymeld printer heat`
 
-Measure each tool's heat-up and cool-down and write them to the tool (hardware.tool.&lt;key&gt;.heat.rate, heat.lag and cool.rate, in the config file that defines it; recorded in the config journal): the values a parked tool's temperature and its reheat before the next pickup are planned by. On a printer plymeld can set a nozzle's temperature on (moonraker; its state reads the first extruder only), each tool is heated to --to, cooled to --from, and heated again, reading the state every --every seconds; refused while it prints; each tool's target is set back at the end. Otherwise (flashforge-http): --gcode FILE writes a heat program; send and start it on the printer, and read it with --watch. --from-trace fits a saved trace. Sends M104 T&lt;index&gt; S&lt;temperature&gt; for each step when it drives the heaters (moonraker: POST /printer/gcode/script) and one state request a reading (GET /printer/objects/query); with --watch, the state requests alone (flashforge-http: POST /detail); with --gcode or --from-trace, nothing. A tool's rise is the straight run of its heat, its lag the most any heat ran behind that line (so the time to a target is never short), its cool the fall over its time.
+Measure how a toolhead heats and write it to the config (heat.rate and heat.lag; recorded in the config journal): the values a parked tool's temperature and its reheat before the next pickup are planned by. One tool is measured (--tool, default 1) and its values written to every toolhead of the machine's model, in the config file that defines the model or else the machine, so every tool that sets none of its own takes them; --per-tool writes each measured tool's own instead, for heads that heat differently. Each tool is brought to the floor (--from), heated to the printing temperature (--to), let cool toward halfway, and heated again: the second heat checks that one line fits, and each heat is shown beside the model's time for it. On a printer plymeld can set a nozzle's temperature on (moonraker; its state reads the first extruder only), it drives these steps, reading the state every --every seconds; refused while it prints; each tool's target is set back at the end. Otherwise (flashforge-http): --gcode FILE writes a heat program; send and start it on the printer, and read it with --watch. --from-trace fits a saved trace. Sends M104 T&lt;index&gt; S&lt;temperature&gt; for each step when it drives the heaters (moonraker: POST /printer/gcode/script) and one state request a reading (GET /printer/objects/query); with --watch, the state requests alone (flashforge-http: POST /detail); with --gcode or --from-trace, nothing. A tool's rise is the slowest straight run of its heats to the printing temperature, its lag the most any heat ran behind that line (so the time to a target is never short). How a nozzle cools is not measured: a parked nozzle's heater holds its target, so a reheat planned from the target is never late.
 
 Usage: `plymeld printer heat [<options>]`
 
@@ -190,18 +190,19 @@ Options:
 - `-cf, --config-file=FILE|GLOB`: a config file (.toml or .json) or a glob of them; repeatable, read in order (a glob's matches in natural order); later files win; none given: every .toml file in plymeld's config folder (secrets.toml aside)
 - `-cv, --config-value=<path=value>`: one config value, e.g. job.priorities.speed=5 or plan.technique.flat.layer.height=0.2mm; repeatable; wins over every file
 - `--machine=<key>`: the machine that prints (hardware.machine.&lt;key&gt;; its loadout gives the plate, tools, and filaments); default: job.machine, else the only machine the config defines
-- `--tool=<n>`: a tool to measure, by its index from 1; repeatable; default: every tool of the machine
-- `--from=<c>`: the low temperature, where a parked tool may cool to; default: the filament on the first tool measured, its temperature.idle
-- `--to=<c>`: the high temperature, where a tool prints; default: the filament on the first tool measured, its temperature.print
+- `--tool=<n>`: the tool to measure, by its index from 1 (default 1); with --per-tool repeatable, and every tool of the machine by default
+- `--per-tool`: write each measured tool's own heat.rate and heat.lag (hardware.tool.&lt;key&gt;.\*) instead of its machine model's toolheads': for heads that heat differently
+- `--from=<c>`: the floor, the low temperature a parked tool may be set to; default: the filament on the first tool measured, its temperature.idle
+- `--to=<c>`: the printing temperature, where each heat ends; default: the filament on the first tool measured, its temperature.print
 - `--within=<c>`: how close to a target counts as there (default 1 C, plymeld's choice)
 - `--every=<seconds>`: how often the printer's state is read (default 1 s, plymeld's choice)
 - `--settle=<seconds>`: how long a tool is held at a target once there, before the next (default 5 s, plymeld's choice)
-- `--cool-time=<seconds>`: with --gcode: how long the heat program lets each tool cool (default 300 s, plymeld's choice: a dwell, as not every firmware's M109 waits for a fall)
+- `--cool-time=<seconds>`: with --gcode: how long the heat program lets each tool cool toward halfway before its second heat (default 300 s, plymeld's choice: a dwell, as not every firmware's M109 waits for a fall)
 - `--timeout=<seconds>`: the most a step may take, or --watch may wait for the program to start (default 900 s, plymeld's choice)
 - `--trace=<file>`: also write the readings to this CSV file (t\_s,tool,actual\_c,target\_c)
 - `--from-trace=<file>`: fit a saved trace (CSV, as --trace writes) instead of reading the printer; nothing is sent
 - `--watch`: read the printer while it runs the heat program --gcode wrote (sent and started by you), for a printer plymeld cannot set a temperature on; nothing is sent
-- `--gcode=<file>`: write the heat program (heat, cool, heat each tool; no move, no extrusion) to this file and stop; nothing is sent
+- `--gcode=<file>`: write the heat program (each measured tool to the floor, heated, let cool toward halfway, heated again; no move, no extrusion) to this file and stop; nothing is sent
 - `--dry-run`: print the values and the change to the config; write nothing
 - `--journal=<journal>`: record the change in this journal file; default: the config journal in plymeld's state folder (config.journal.json)
 - `-h, --help`: Show this message and exit

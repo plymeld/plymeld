@@ -100,7 +100,6 @@ object Catalog {
         // how the nozzle's temperature moves: a parked tool's temperature and its reheat before the next pickup (ToolHeat)
         s("hardware.tool.heat.rate", TOOL, Kind.TEMP_RATE, "how fast the heater raises this tool's nozzle once it is heating (the reheat takes heat.lag plus the rise over this); unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.heat.rate); `plymeld printer heat` measures it")
         s("hardware.tool.heat.lag", TOOL, TIME, "the time a reheat takes beyond its rise at heat.rate: the heater's start and its settling at the target; unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.heat.lag)")
-        s("hardware.tool.cool.rate", TOOL, Kind.TEMP_RATE, "how fast this tool's nozzle cools with its heater set lower: how far a parked tool cools before its reheat starts; unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.cool.rate)")
         // ---- material: the plastic
         s("hardware.filament.diameter", MATERIAL, LENGTH, "filament diameter")
         s("hardware.filament.density", MATERIAL, Kind.DENSITY, "filament density (mass per volume): the decisions compare material by mass with it; unset = by volume, and the decision says so")
@@ -455,7 +454,7 @@ object Catalog {
         s("plan.mechanism.purge.tower.side_share.min", INTENT, FRACTION, "each side of the purge tower at least this share of its height (a tall, thin tower sways); 0 = no minimum")
         s("plan.mechanism.purge.tower.width", INTENT, LENGTH, "purge tower width (along X): another slicer's (investigation); unset = plymeld's rule, a square tower sized by the purge (PurgeTower.square)")
         s("hardware.filament.purge.volume", MATERIAL_TOOL, Kind.VOLUME, "plastic purged into the tower after a change to this filament in this nozzle (hardware-owned)")
-        s("hardware.filament.temperature.idle_drop", INTENT, TEMP, "the most a parked nozzle on a multi-nozzle machine may cool below its printing temperature: its floor while parked (it cools only as far as its reheat allows before the next pickup, plan.mechanism.tool_change.heat.hold); 0 = kept at printing temperature")
+        s("hardware.filament.temperature.idle_drop", INTENT, TEMP, "the most a parked nozzle on a multi-nozzle machine may cool below its printing temperature: its floor while parked (it is set only as low as its reheat allows before the next pickup, plan.mechanism.tool_change.heat.hold); 0 = kept at printing temperature")
         s("plan.mechanism.tool_change.heat.hold", INTENT, TIME, "on a multi-nozzle machine, how long the next tool is at its printing temperature, by the print's time estimate, before it is picked up: a parked tool's reheat starts this long before the pickup plus the time its heater takes (hardware.tool.heat.rate, heat.lag)", 30.0,
             "plymeld's choice, not measured: half a minute at temperature for the nozzle and the filament in it to settle before the tool prints")
         s("plan.mechanism.tool_change.heat.margin", INTENT, FRACTION, "the share added to a parked tool's reheat lead (its heater's time and the hold) for the print's time estimate running short", 0.1,
