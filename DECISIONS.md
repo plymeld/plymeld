@@ -2626,8 +2626,9 @@ same flow step shows nothing more. Nor does the confirm plate: its three flow st
 whole of the find plate's step, so a span that reads flat at the find plate's step reads flat at all of them; only a
 larger flow step than the find plate's would separate the span's values, which takes a faster middle on the find plate
 (`--speeds`), within the filament's flow.
-The speeds are the config's (a visible wall's, the machine's print speed, each held to the plate's share of the
-filament's maximum flow, decision 75), the acceleration the machine's. A pressure model in plymeld's test tooling (a first-order lag of the true value, the set
+The speeds are the config's (the fast the machine's print speed, held to the plate's share of the filament's maximum
+flow, decision 75; the slow a share of the fast, `hardware.tool.<key>.calibrate.pressure_advance.slow`, decision 80), the
+acceleration the machine's. A pressure model in plymeld's test tooling (a first-order lag of the true value, the set
 value run ahead as Klipper runs it) proves the flip falls exactly at the true value. The slow-down mark reads opposite
 to the speed-up mark only where the pressure settles within the wall's lead-in and middle, so these grow together (from
 10 and 30 mm) until, by the same model at the plate's speeds, it settles at the plate's highest value. A first plate's
@@ -2657,8 +2658,8 @@ long filament path would read alike at both marks on every wall and be refused.
 **Rejected (the top).** Refusing a first plate whose ceiling's walls do not fit: with the default ceiling a user with no
 setting of their own could not start on most beds.
 
-**Consequences.** A higher value makes longer walls: at 100 and 170 mm/s and 10,000 mm/s2 (the repository's sample
-config) a lead-in and middle of 10 and 30 mm up to 0.1 s, 22 and 64 mm at 0.5 s, 43 and 127 mm at 1 s; two rows of the
+**Consequences.** A higher value makes longer walls: at 100 and 170 mm/s and 10,000 mm/s2 (an example) a
+lead-in and middle of 10 and 30 mm up to 0.1 s, 22 and 64 mm at 0.5 s, 43 and 127 mm at 1 s; two rows of the
 last do not fit a 250 mm bed, so there, with the generic 1 s ceiling, the first plate reaches about 0.4 s. A lower fast
 speed seldom shortens them: by the model the lead-in's settling at the slow speed sets their length as often as the
 middle's, and a step barely above the slow speed settles more slowly still. A filament path whose value lies above the
@@ -2950,7 +2951,8 @@ wrote others as formulas. A formula reading `machine.…` or `tool.…` saw a va
 `plymeld config` and the formulas could disagree with what the slice used. Some model values had no machine or tool
 counterpart at all (the top speed, a heater's highest temperature, the lid's height above the nozzle, the gantry's
 distance), so no formula could read them. The visible lines' stand-ins were one speed for every printer (100 mm/s) and
-half the printing acceleration.
+half the printing acceleration. The pressure-advance plate read its ceiling and the extruder's highest filament speed
+from the toolhead in code too, and printed its walls' slow stretches at a visible wall's speed.
 
 **Decision.** One rule, applied where the config is resolved (`Config`), so a formula, `plymeld config`, the source
 block, and the pipeline all see the same value with the same source:
@@ -2982,10 +2984,19 @@ config file of the user's, still win. The first-use setup writes a machine's
 top speed beside its highest acceleration (each the model's limit, where it gives one) and its print and travel speeds
 as formulas of the top speed, as it already wrote the accelerations (the maker's print speed where the model gives
 one).
+The pressure-advance plate takes its ceiling and the extruder's highest filament speed through the same rule, naming a
+toolhead's value by the toolhead its source names, with that toolhead's evidence line. Its walls' slow speed is a share
+of their fast speed, `hardware.tool.<key>.calibrate.pressure_advance.slow`, 60 % unless set: a placeholder, the ratio of
+the plate's documented example speeds (100 and 170 mm/s), not measured. A visible wall's speed no longer sets it: with
+the visible stand-in a quarter of the top speed, it reaches the plate's flow cap on a 600 mm/s machine, where the fast
+speed already sits, and the plate had no speed step to read. A share at or above 100 % is refused, naming the setting;
+`--speeds SLOW,FAST` still gives both.
 
 **Rejected.** Letting formulas read the model by a context name of its own beside `machine`: a second name for one
 value, and a value a machine sets would not be what a formula reads. Per-setting fallbacks in the code that reads each value: each reader
-decides alone, the config and the slice can disagree, and every new reader has to remember them. Flat constants for
+decides alone, the config and the slice can disagree, and every new reader has to remember them. The plate's slow speed
+as a speed of its own: the fast speed is worked out from the filament's flow, which no formula can read, so a set speed
+could land at or above it; a share keeps the step. Flat constants for
 the visible stand-ins (one speed for every printer): too fast for a slow printer and needlessly slow for a fast one.
 Copying every model value into the machine's config at first use: the copies go stale when the bundled model is
 corrected, and a machine configured by hand would still have none. Breaking the stand-in's loop by reporting the loop:
@@ -3000,4 +3011,5 @@ of being refused or reading the description; a tool its toolhead's, by its index
 head's outline, its clearances). Readers that took only the tool's own value now see the toolhead's too: on a Creator 5
 whose tools set no outline, travels rise over what the head's body would reach, and a park-style dwell parks clear by
 it. An imported profile's tools take the same toolhead values in the importer, where the rule's config is absent. A time
-prediction shows such a limit as the config's.
+prediction shows such a limit as the config's. The pressure-advance plate's walls step up from 60 % of their fast speed
+wherever the visible speed set their slow one, so its stretches, and the values whose walls fit the bed, move with it.

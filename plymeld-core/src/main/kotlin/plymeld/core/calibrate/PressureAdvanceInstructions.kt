@@ -45,6 +45,8 @@ object PressureAdvanceInstructions {
         val limits: String = "",
         /** Whether the printer can level the bed as a print starts when asked (`plymeld printer send --print --level`): mentioned as an option, never as a step. */
         val levelsOnStart: Boolean = false,
+        /** Where the walls' slow and fast speeds come from, as the plate states it. */
+        val speeds: String = "",
     ) {
         /** What the page says of levelling ([Levelling]). */
         val levelling: Levelling.State get() = Levelling.State(levels, levelSkipped, levelsOnStart)
@@ -98,7 +100,7 @@ object PressureAdvanceInstructions {
         l(if (spec.firstTempC != spec.tempC) "| nozzle temperature | the walls at ${spec.tempC} C (the filament's print temperature), waited for with the head parked in front of the plate; the base's first layer at ${spec.firstTempC} C |"
             else "| nozzle temperature | ${spec.tempC} C throughout (the filament's print temperature) |")
         l("| layer height, line width | ${n(spec.layerUm / 1000.0, 2)} mm, ${n(spec.widthUm / 1000.0, 2)} mm; the walls ${spec.wallLayers} layers above a ${g.baseLayers}-layer base |")
-        l("| the walls' speeds | a ${n(spec.leadUm / 1000.0, 0)} mm lead-in at ${n(spec.slowSpeed, 0)} mm/s, a ${n(spec.fastUm / 1000.0, 0)} mm middle at ${spec.walls.map { it.fastSpeed }.distinct().joinToString(", ") { n(it, 0) }} mm/s, a ${n(g.tail / 1000.0, 0)} mm tail at ${n(spec.slowSpeed, 0)} mm/s (a visible wall's speed and the machine's print speed, each held to the plate's share of the filament's maximum flow) |")
+        l("| the walls' speeds | a ${n(spec.leadUm / 1000.0, 0)} mm lead-in at ${n(spec.slowSpeed, 0)} mm/s, a ${n(spec.fastUm / 1000.0, 0)} mm middle at ${spec.walls.map { it.fastSpeed }.distinct().joinToString(", ") { n(it, 0) }} mm/s, a ${n(g.tail / 1000.0, 0)} mm tail at ${n(spec.slowSpeed, 0)} mm/s${if (info.speeds.isNotEmpty()) " (${info.speeds})" else ""} |")
         l("| the base and the labels | the first layer ${n(spec.firstWidthUm / 1000.0, 2)} mm lines (the first-layer line width) at ${n(spec.adhesion.speed, 0)} mm/s; above it ${n(spec.frame.speed, 0)} mm/s; the labels and arrows at ${n(spec.labels.speed, 0)} mm/s (a visible wall's speed) |")
         if (info.limits.isNotEmpty()) l("| the plate's limits | ${info.limits} |")
         l("| flow step | ${spec.walls.map { spec.flowStep(it) }.distinct().joinToString(", ") { n(it, 1) }} mm3/s (the defect grows with it) |")

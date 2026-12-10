@@ -21,6 +21,9 @@ section the release's version and date.
   `hardware.machine.<key>.heater.<heater>.temperature.max`, a heater's highest temperature, for formulas to read; and a
   tool's `lid.height` and `gantry.distance`, beside its `head.radius` and `gantry.height`, which now reach one object at a
   time's clearances over its model's toolhead's. Each is its model's (or toolhead's) where unset.
+- `hardware.tool.<key>.calibrate.pressure_advance.slow`: the pressure-advance plate's slow speed (each wall's lead-in and
+  tail) as a share of its fast speed, 60 % unless set, a placeholder (the ratio of the plate's documented example speeds,
+  100 and 170 mm/s). `--speeds SLOW,FAST` still gives both.
 
 ### Changed
 
@@ -71,6 +74,12 @@ section the release's version and date.
 - A formula that reads a machine's or tool's value nothing sets names the setting to add and what it means; for a top
   speed or acceleration, the travel value that would stand in for it, or why it cannot (a travel acceleration written as
   `= machine.motion.acceleration.max` is worked out from it).
+- The pressure-advance plate's walls print their lead-in and tail at a share of their fast speed
+  (`calibrate.pressure_advance.slow`, 60 %), where they printed at a visible wall's speed: the visible speed now follows
+  the machine, and on a 600 mm/s machine it would reach the plate's fast speed under its flow cap, leaving no speed step
+  to read. The plate's page and output say where both speeds come from. The plate's ceiling and the extruder's highest
+  filament speed reach a tool from its machine model's toolhead by the rule above, so `plymeld config` shows them on the
+  tool, and the plate names the toolhead and its evidence as before.
 
 ### Fixed
 
