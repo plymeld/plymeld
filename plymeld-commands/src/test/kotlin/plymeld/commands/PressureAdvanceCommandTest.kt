@@ -166,11 +166,20 @@ class PressureAdvanceCommandTest : StringSpec({
         // control: the tool's own ceiling wins over its toolhead's
         val own = plate(dir, "-cv", "hardware.machine.example-corexy.build.y=700 mm", "-cv", "hardware.tool.t1.calibrate.pressure_advance.max=0.3 s")
         Regex("""; values = (.*) s""").find(Files.readString(own))!!.groupValues[1].split(", ").map { it.toDouble() }.max() shouldBe (0.3 plusOrMinus 1e-9)
-        // the Creator 5's four toolheads: the ceiling and the push limit, with their evidence; the Q2's no push limit
-        val c5 = plymeld.config.Models.bundled.forModel("flashforge-c5").toolheads
-        c5.size shouldBe 4
-        for (th in c5) { th.paCeilingS shouldBe (0.2 plusOrMinus 1e-9); th.extrudeSpeedMax shouldBe (50.7 plusOrMinus 1e-9); th.extrudeSpeedEvidence!! shouldContain "measured"; th.paCeilingEvidence!! shouldContain "direct-drive" }
-        plymeld.config.Models.bundled.forModel("qidi-q2").toolheads.single().extrudeSpeedMax shouldBe null
+        // the Creator 5's four toolheads: the ceiling and the push limit, each with its line of the toolhead's evidence; the
+        // Q2's no push limit
+        val bundled = plymeld.config.Config(plymeld.config.ConfigStack(plymeld.config.ConfigFiles.bundled()), emptyList())
+        fun at(vararg p: String) = bundled.entry(listOf("hardware", "model") + p)
+        fun qty(dim: plymeld.config.Dimension, vararg p: String) = bundled.quantity(at(*p)!!, dim, plymeld.config.Site())
+        plymeld.config.Models.bundled.forModel("flashforge-c5").toolheads.size shouldBe 4
+        for (i in 0..3) {
+            qty(plymeld.config.Dimension.TIME, "flashforge-c5", "toolhead", "$i", "calibrate", "pressure_advance", "max") shouldBe (0.2 plusOrMinus 1e-9)
+            qty(plymeld.config.Dimension.SPEED, "flashforge-c5", "toolhead", "$i", "extrude", "speed", "max") shouldBe (50.7 plusOrMinus 1e-9)
+            val ev = (at("flashforge-c5", "toolhead", "$i", "evidence")!!.value as String).lines().map { it.trim() }
+            ev.single { ": extrude.speed.max: " in it } shouldContain "measured"
+            ev.single { ": calibrate.pressure_advance.max: " in it } shouldContain "direct-drive"
+        }
+        at("qidi-q2", "toolhead", "0", "extrude", "speed", "max") shouldBe null
         // a push limit through a model's toolhead (here the sample machine's model's) reaches the plate
         val limited = plate(dir, "-cv", "hardware.model.qidi-q2.toolhead.0.extrude.speed.max=50 mm/s", "-cv", "hardware.machine.example-corexy.build.y=700 mm")
         conditions(limited).single { it.startsWith("; limits = ") } shouldContain "37.5 mm/s of filament, 75 % of the extruder's 50 mm/s"

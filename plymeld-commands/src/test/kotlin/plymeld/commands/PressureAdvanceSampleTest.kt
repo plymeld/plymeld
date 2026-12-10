@@ -16,7 +16,7 @@ import java.nio.file.StandardCopyOption
  * `plymeld calibrate pressure-advance` makes it on the repo's sample config (a 250 x 250 mm bed, its machine a QIDI Q2):
  * the page's picture, as the command writes it beside the plate, and the plate's g-code from above. The first test asserts
  * from the plate's g-code that it is that plate: 0 and values each a fixed ratio below the next, its top the ceiling the
- * model's toolhead gives.
+ * model's toolhead gives; and that its walls' slow speed is the tool's share of the fast one, a share of 100 % refused.
  */
 class PressureAdvanceSampleTest : StringSpec({
     val samples = Path.of("..", "test-models", "config").toAbsolutePath().normalize()
@@ -35,6 +35,21 @@ class PressureAdvanceSampleTest : StringSpec({
         (ratios.max() - ratios.min() < 0.02) shouldBe true
         (ratios.min() > 1.1) shouldBe true
         text.lines().single { it.startsWith("; top = ") } shouldContain "toolhead.0.calibrate.pressure_advance.max"
+    }
+
+    "the walls' slow speed is the tool's share of their fast one (60 %, plymeld's placeholder), named on the page; a share of 100 % is refused, naming the setting" {
+        val m = Regex("""; speeds = slow ([0-9.]+) mm/s, fast ([0-9.]+) mm/s""").find(text)!!
+        val (slow, fast) = m.groupValues[1].toDouble() to m.groupValues[2].toDouble()
+        (Math.abs(slow / fast - 0.6) < 0.01) shouldBe true
+        Files.readString(dir.resolve("pa.md")) shouldContain "hardware.tool.<key>.calibrate.pressure_advance.slow, plymeld's placeholder"
+        // the control: a share with no step left is refused, naming the setting, before any plate is made
+        val msg = io.kotest.assertions.throwables.shouldThrow<IllegalArgumentException> {
+            CalibrateCommand().parse(listOf("pressure-advance", "-cf", dir.resolve("0*.toml").toString(), "-cv", "hardware.machine.example-corexy.model=qidi-q2",
+                "-cv", "hardware.tool.t1.calibrate.pressure_advance.slow=1", "-o", dir.resolve("refused.gcode").toString()))
+        }.message!!
+        msg shouldContain "no speed step to read"
+        msg shouldContain "hardware.tool.<key>.calibrate.pressure_advance.slow"
+        Files.exists(dir.resolve("refused.gcode")) shouldBe false
     }
 
     "the page's picture, as the command writes it beside the plate" {
