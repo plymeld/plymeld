@@ -2837,3 +2837,55 @@ two hundred font sizes by hand: one scale keeps their proportions, and the user'
 the same. The generic printer's highest acceleration and top speed can no longer be left empty. Fixed-width parts of
 the window hold larger text; a text that no longer fits is a finding to fix where it shows. The setting page's own
 edit field stays one line: `plymeld edit` writes a value as one string.
+
+## 78. The native command line can be built with profile-guided optimization, off by default (2026-12-09)
+
+**Context.** The release ships the command line as a GraalVM native image compiled without a profile. A profile of a
+slice showed where its time goes: the geometry kernel's boxed points and maps, the pre-print check's raster, and code
+compiled ahead of time without knowing which branches are hot. Native-image's profile-guided optimization compiles from
+a profile recorded by an instrumented build of the same program. It exists in Oracle GraalVM, under the GraalVM Free
+Terms and Conditions, and not in GraalVM Community. Whether those terms cover a plymeld also sold under a commercial
+license is an open question, so nothing the release ships may depend on it yet.
+
+**Decision.** `tools/build-native.sh` and `tools/build-native.cmd` take `PLYMELD_PGO=1`: they build an instrumented
+executable (`--pgo-instrument`), run `tools/pgo-train.sh` with it, and build the command line from the profiles that
+run writes (`--pgo`). The training run uses the repository's files only: slices of the 3DBenchy and the overhang coupon
+with support from their regression plans, of the hole block with fuzzy skin from its plan and with ironing deciding its
+own plan, a plan of the hole block, and the flow calibration plate; so the kernel, walls and fills, support, the
+decisions and the pose search, the g-code writer, and the pre-print check are all profiled. The profiles (about 13 MB
+each) are made by every build and are not committed. Without the variable the build is the release's, unchanged, and
+the release does not set it. The "Native PGO" workflow, on a pull request labelled `native-pgo` or a manual run, builds
+both on Linux and on Windows, holds them to the same g-code on the regression cases (`tools/regress.sh compare`), runs
+every command with the profile-guided one (`tools/native-smoke.sh check`), and times both (`tools/bench-native.sh`).
+
+Measured on Linux (18 processors, median of 5 runs, peak resident memory the largest of the runs; the same files from
+both on every job):
+
+| job | release build | profile-guided | wall | CPU | peak resident |
+|---|---|---|---|---|---|
+| slice of the 3DBenchy | 10.7 s, 35.9 s CPU | 5.9 s, 20.7 s CPU | 1.81x | 1.73x | 1285 MB to 751 MB |
+| slice of the coupon with support | 10.1 s, 11.3 s CPU | 7.4 s, 9.2 s CPU | 1.37x | 1.23x | 336 MB to 237 MB |
+| slice of the test plate (in no training job) | 3.7 s, 17.2 s CPU | 2.5 s, 11.0 s CPU | 1.48x | 1.56x | 551 MB to 432 MB |
+| plan of the 3DBenchy | 27.9 s, 136 s CPU | 18.2 s, 70 s CPU | 1.53x | 1.95x | 2972 MB to 1177 MB |
+| plan of the test plate (in no training job) | 14.5 s, 70.5 s CPU | 8.4 s, 35.0 s CPU | 1.72x | 2.01x | 1253 MB to 468 MB |
+
+The machine was not idle, so the wall times spread by up to half between runs; the CPU times spread by a few percent.
+The models no training job reads gain as much as those it does. The build takes 406 s instead of 86 s: an instrumented
+build of 116 s, a training run of 58 s, and an optimized build of 232 s; the builder's peak memory is the same (8.4 GB
+here). The executable is 81 MB instead of 90 MB.
+
+**Rejected.** Rewriting plymeld in another language, or moving the kernel's hot routines to a Rust core behind JNI: at
+equal data layout a Rust port of the kernel's triangulation ran 1.25x faster than a flat Kotlin form, and the kernel is
+about two fifths of a slice's CPU, so a whole job may gain 1.1-1.3x, at the cost of a second language, toolchain, and
+build on every platform, and for a rewrite the whole product; the profile and a flat kernel are in reach without
+either. A committed profile: a profile is tens of megabytes, made for one build of the code, and stale after any change
+to it; a training run from the repository's own files takes a minute. A profile from one platform used for another:
+each platform's build trains on its own instrumented executable, so no question of whether one serves the other
+arises. Profile-guided optimization as the release's default now: it rests on Oracle GraalVM's terms, which are not
+yet read for a commercially licensed plymeld. The G1 collector for the native image: also Oracle GraalVM only, Linux
+only, and several times the resident memory for a smaller gain.
+
+**Consequences.** Nothing a user gets changes. A pull request that wants the measurement takes the `native-pgo` label
+and waits for three native builds per platform. Turning it on for the release is one variable in the release's two
+build steps, once the license question is answered; GraalVM Community, the alternative if it is answered no, has no
+profile-guided optimization, and the release build stays as it is.

@@ -17,8 +17,12 @@
 #   tools/regress.sh record <dir>           record this tree's g-code in <dir>
 #   tools/regress.sh check <dir>            this tree vs <dir> (as recorded by `record`)
 #   tools/regress.sh plans                  write every case's plan file (tools/regress/<case>.plan.toml) with this tree
+#   tools/regress.sh compare <a> <b> [<dir>]  two given launchers (two native builds) against each other, in <dir>
 #
 # "This tree" is this checkout's installed launcher; the script runs installDist first (quick when up to date).
+# `compare` builds nothing: it slices every case with launcher <a> into <dir>/a and with <b> into <dir>/b (default: a
+# new temporary directory) and compares them as `check` does; it also runs under Git's bash on Windows, with Windows
+# executables.
 # A baseline is built from <commit> in a temporary worktree (installDist, with Gradle's build cache), recorded once,
 # and kept per commit for every worktree to share; it slices with this tree's cases, config and plans.
 #
@@ -26,12 +30,14 @@
 #   PLYMELD_REGRESS_DIR   where baselines are kept, one directory per commit (default: ~/.cache/plymeld-regress)
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-usage() { sed -n '/^# usage:$/,/^#   tools\/regress.sh plans /p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '/^# usage:$/,/^#   tools\/regress.sh compare /p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ $# -ge 1 ] || usage
 mode="$1"; shift
 
-models="$here/test-models"
-config="$here/test-models/config/0*.toml"
+# paths handed to a launcher in the platform's own form (under Git's bash on Windows, /d/... as D:/...)
+if command -v cygpath > /dev/null 2>&1; then p() { cygpath -m "$1"; }; export MSYS2_ARG_CONV_EXCL='*'; else p() { printf '%s' "$1"; }; fi
+models="$(p "$here/test-models")"
+config="$(p "$here/test-models/config")/0*.toml"
 plans="$here/tools/regress"
 store="${PLYMELD_REGRESS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/plymeld-regress}"
 
@@ -59,7 +65,7 @@ plan_all() {
   mkdir -p "$plans"
   for row in "${cases[@]}"; do
     fields "$row"
-    "$bin" plan -cf "$config" "${cv[@]}" -m "$model" -o "$plans/$name.plan.toml" > /dev/null
+    "$bin" plan -cf "$config" "${cv[@]}" -m "$model" -o "$(p "$plans/$name.plan.toml")" > /dev/null
     echo "plan: $plans/$name.plan.toml"
   done
 }
@@ -71,7 +77,7 @@ slice_all() {
   for row in "${cases[@]}"; do
     fields "$row"
     [ -f "$plans/$name.plan.toml" ] || { echo "regress: no plan for $name ($plans/$name.plan.toml): run tools/regress.sh plans" >&2; exit 2; }
-    "$bin" slice -cf "$config" -cf "$plans/$name.plan.toml" "${cv[@]}" -m "$model" -o "$dir/$name$suffix.gcode" > /dev/null
+    "$bin" slice -cf "$config" -cf "$(p "$plans/$name.plan.toml")" "${cv[@]}" -m "$model" -o "$(p "$dir/$name$suffix.gcode")" > /dev/null
   done
 }
 # whether g-code files $1 and $2 are the same byte for byte, apart from the version the version lines name, the line
@@ -162,5 +168,17 @@ case "$mode" in
       echo "this tree vs the baseline of $(git -C "$here" rev-parse --short "$base^{commit}") ($dir); new g-code in $out"
       compare_all "$dir" "$out" ""
     fi ;;
+  compare)
+    [ $# -ge 2 ] && [ $# -le 3 ] || usage
+    a="$1"; b="$2"
+    if [ $# -eq 3 ]; then dir="$3"; else dir="$(mktemp -d)"; fi
+    for bin in "$a" "$b"; do [ -x "$bin" ] || { echo "regress: $bin is not an executable" >&2; exit 2; }; done
+    # plymeld's own folders for these runs alone, never the user's
+    mkdir -p "$dir"
+    export PLYMELD_HOME="$(p "$dir")/home"
+    slice_all "$a" "$dir/a" ""
+    slice_all "$b" "$dir/b" ""
+    echo "$b vs $a; their g-code in $dir/b and $dir/a"
+    compare_all "$dir/a" "$dir/b" "" ;;
   *) usage ;;
 esac
