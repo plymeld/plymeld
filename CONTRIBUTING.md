@@ -90,6 +90,7 @@ changed lines, to be read, and does not fail:
 tools/regress.sh check                    # this tree vs the baseline of its merge-base with origin/main
 tools/regress.sh check --base <commit>    # this tree vs <commit>'s baseline
 tools/regress.sh baseline [<commit>]      # record a commit's baseline once
+tools/regress.sh compare <a> <b>          # two built executables (two native builds) against each other
 ```
 
 Each case slices a model in `test-models/` with the test config in `test-models/config/` and a plan file in `tools/regress/`, so
