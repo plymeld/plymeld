@@ -9,7 +9,7 @@ The catalog ([Catalog.kt](../../plymeld-check/src/test/kotlin/plymeld/check/cata
 models built in code, each with a stable name and a line saying what it is for: one technique, or one known weakness
 (a lens growing from one line to two, a bent strip about as wide as two lines become three, a web between a hole and the side, a thin ridge, a sliver of one filament on
 another's face, an inlay on a leaning face, a plate of a second filament buried just behind a leaning face, small teeth hanging off a second part's edge, slivers of one filament ending inside another's area, seams on a cylinder and a post, an overhang ladder, bridges, sloped and
-domed tops, an oval's top laid in round rings, a stepped top whose fills of several kinds share edges, a small pillar, holes and round posts). Each is sliced with a rig (the machine and plan values over the slicing
+domed tops, a wide stand with a spherical cup in its top, an oval's top laid in round rings, a stepped top whose fills of several kinds share edges, a small pillar, holes and round posts). Each is sliced with a rig (the machine and plan values over the slicing
 tests' setup) under a few rows of settings that matter to it, the first always the rig as it is.
 
 It is for catching side effects during development, not for judging a printer. `CatalogTest` slices every model

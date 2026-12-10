@@ -1887,6 +1887,47 @@ speck beside a part	base	strings.unretracted_shown_mm	0.46
 speck beside a part	base	strings.unretracted_travels	159
 speck beside a part	base	strings.visible_restarts	31
 speck beside a part	base	time_s	193.6
+stand with a spherical cup	base	check.problems	0
+stand with a spherical cup	base	feature.Bottom surface.length_mm	11263.64
+stand with a spherical cup	base	feature.Bottom surface.paths	11
+stand with a spherical cup	base	feature.Brim.length_mm	284.03
+stand with a spherical cup	base	feature.Brim.paths	10
+stand with a spherical cup	base	feature.Inner wall.length_mm	17405.86
+stand with a spherical cup	base	feature.Inner wall.paths	96
+stand with a spherical cup	base	feature.Internal solid infill.length_mm	55849.22
+stand with a spherical cup	base	feature.Internal solid infill.paths	246
+stand with a spherical cup	base	feature.Outer wall.length_mm	17225.81
+stand with a spherical cup	base	feature.Outer wall.paths	95
+stand with a spherical cup	base	feature.Prime line.length_mm	30.00
+stand with a spherical cup	base	feature.Prime line.paths	1
+stand with a spherical cup	base	feature.Sparse infill.length_mm	55367.11
+stand with a spherical cup	base	feature.Sparse infill.paths	358
+stand with a spherical cup	base	feature.Top surface.length_mm	712.89
+stand with a spherical cup	base	feature.Top surface.paths	13
+stand with a spherical cup	base	filament.T0_mm	5176.85
+stand with a spherical cup	base	filament_mm	5176.85
+stand with a spherical cup	base	laid_twice.area_mm2	0.000
+stand with a spherical cup	base	laid_twice.layers	0
+stand with a spherical cup	base	laid_twice.spots	0
+stand with a spherical cup	base	laid_twice.widest_mm	0.000
+stand with a spherical cup	base	lines.outer_kinks	0
+stand with a spherical cup	base	lines.outer_zigzags	0
+stand with a spherical cup	base	lines.tiny_moves	135
+stand with a spherical cup	base	lines.tiny_moves.outer_wall	0
+stand with a spherical cup	base	seams.count	95
+stand with a spherical cup	base	seams.jog_mm	257.310
+stand with a spherical cup	base	seams.point	95
+stand with a spherical cup	base	seams.scar_mm2	91.534
+stand with a spherical cup	base	seams.scarf	0
+stand with a spherical cup	base	strings.restart_starved_mm	100.00
+stand with a spherical cup	base	strings.retractions	102
+stand with a spherical cup	base	strings.travel_mm	7224.99
+stand with a spherical cup	base	strings.unretracted_across_tops_mm	3.68
+stand with a spherical cup	base	strings.unretracted_over_air_mm	4.25
+stand with a spherical cup	base	strings.unretracted_shown_mm	7.93
+stand with a spherical cup	base	strings.unretracted_travels	727
+stand with a spherical cup	base	strings.visible_restarts	20
+stand with a spherical cup	base	time_s	1267.9
 stepped top	base	check.problems	0
 stepped top	base	feature.Bottom surface.length_mm	361.09
 stepped top	base	feature.Bottom surface.paths	1
