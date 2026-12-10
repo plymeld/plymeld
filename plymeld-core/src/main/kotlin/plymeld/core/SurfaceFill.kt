@@ -138,7 +138,6 @@ object SurfaceFill {
         val n = ring.size
         // the ring as points with, for each stretch to the next point, whether it lies outside
         val px = ArrayList<Double>(); val py = ArrayList<Double>(); val keep = ArrayList<Boolean>()
-        var crosses = false
         for (i in 0 until n) {
             val ax = ring.x(i).toDouble(); val ay = ring.y(i).toDouble()
             val bx = ring.x((i + 1) % n).toDouble(); val by = ring.y((i + 1) % n).toDouble()
@@ -164,10 +163,11 @@ object SurfaceFill {
                 keep += !inside(ax + (bx - ax) * tm, ay + (by - ay) * tm)
                 t0 = t
             }
-            if (ts.isNotEmpty()) crosses = true
         }
         val m = px.size
-        if (!crosses && keep.all { it }) { out += Piece(ring.xy, true); return }
+        // no stretch inside: whole and closed, crossings or not (a ring grazing the keep-out reads as crossing its edges
+        // with every stretch outside, the dip between two crossings a fraction of a micron deep)
+        if (keep.all { it }) { out += Piece(ring.xy, true); return }
         if (keep.none { it }) return
         // runs of kept stretches, starting just after a dropped one so no run wraps the start
         val start = (0 until m).first { !keep[it] }

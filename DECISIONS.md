@@ -3216,7 +3216,11 @@ there (the outer loop's half width, half its spacing, and an inner spacing for e
 the loops and center lines most of whose points lie in the growth are left out, with the infill area beyond the part. The
 loops kept along the line are the deepest, the last of them with its outer edge on the line, as the two sides' outer walls
 met before; they are inner walls (inner width and speed, no seam of their own). A polygon that meets the model's surface
-anywhere keeps the full count all round: its loops along the surface and along the line are one. A point is on the
+anywhere keeps the full count all round: its loops along the surface and along the line are one. So does a polygon whose
+loops kept would not follow its whole outline: one the band it is grown by does not lie whole in the other part (a hole
+of the model beside the line, within the band: the grown area's outline runs along the polygon's own there, and the loop
+laid along it was left out with the rest of its loop), or one with a place narrower than an inner line (its opening by
+half a line loses more than the slicing tolerance: no kept loop reaches there). A point is on the
 line where it lies on the island's region's outline (within the slicing tolerance) and the model cut flat at its real
 height holds it off its surface by the slicing tolerance: on a flat layer, that layer's cut; on an island's layer, the
 flat layer's at the point's real height (an island's layer lies lower than its warped height where it dips: a cap's edge
@@ -3241,4 +3245,7 @@ sloping side keeping its three, and passes the pre-print check; with the setting
 control); a file whose line's walls are taken out is refused, on the flat layers and on the island's, as before. The cap on
 a block of 81 passes the check, and a file whose island layer has its outer wall labeled an inner wall where the region's
 outline is the cap's side is refused (the control: read on the outline alone, it passed). The check slices the model flat
-at the real heights it reads the line at, once a height.
+at the real heights it reads the line at, once a height. A layer's area walled along the line by inner walls alone has no
+outer wall: the travels read it as an island by its closed inner loop (`TravelRouter.islands`), and its walls are laid as
+a contour of their own, not among the inner walls of the nearest outer wall, whose travel to that outer wall would cross
+the walls laid between and retract on the visible face.

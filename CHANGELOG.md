@@ -42,7 +42,11 @@ section the release's version and date.
   such as a cup's edge against a flat rim, the top beyond prints in flat layers. The island's layers and the flat layers
   each lay walls along the line between them, and the pre-print check reads both sides: where the line runs inside the
   model, one wall a side (`plan.technique.curved.island.boundary.walls`, 1 by default: the line never shows, and one wall
-  bounds each side's fill), the deepest of the layer's loops there; where it meets the model's surface, the full count. An island on a stand with a cup
+  bounds each side's fill), the deepest of the layer's loops there; where it meets the model's surface, the full count,
+  as on a piece of a layer narrower than a line somewhere, or with a hole of the model beside the line, closer than the
+  walls it would leave out. An area walled along the line by inner walls alone is an island to the travels, as one with an
+  outer wall is (the travels routed round it, the strings measured), and its walls are laid apart from the nearest outer
+  wall's, which they would otherwise cut off from its inner walls with a retraction. An island on a stand with a cup
   in its top used to take the stand's sloping side too, through its flat rim, and was refused at every height; it now
   covers the cup alone. The plan says when an island is bounded at a crease, for a locked island and among the
   decision's candidates alike. On an object of parts in several filaments or settings the crease is not read yet: its
@@ -120,6 +124,9 @@ section the release's version and date.
 
 ### Fixed
 
+- `plymeld plan` and `plymeld slice` no longer stop with an error ("Collection contains no element matching the
+  predicate") where a band filled with loops round a hole has a loop that touches the hole's edge without entering it:
+  that loop is laid whole.
 - A band between walls whose leftover is about two inner lines wide (a ring between two faceted outlines, such as a
   flat rim beside a curved island's layers) gets its middle line all the way round. Where the leftover was a few microns
   wider than two lines, a speck of it was taken as infill, too small for any infill line: it was left bare, the middle

@@ -420,7 +420,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 val bounded = islands.filter { it.bounded }
                 fun grown(li: Int, part: List<plymeld.geom.Polygon>, other: List<plymeld.geom.Polygon>) = BoundaryWalls.extended(part, other,
                     BoundaryWalls.Interior(sl.first[li].loops, st.resolutionUm).let { flatCut -> { x: Long, y: Long -> bounded.any { BoundaryWalls.onLine(it, x, y, st.resolutionUm, flatCut) } } },
-                    BoundaryWalls.stripUm(st.wallLoops, st.islandBoundaryWalls, st.outerWallWidthUm, st.innerWallWidthUm, sl.second[li] - sl.second[li - 1]))
+                    BoundaryWalls.stripUm(st.wallLoops, st.islandBoundaryWalls, st.outerWallWidthUm, st.innerWallWidthUm, sl.second[li] - sl.second[li - 1]), st.innerWallWidthUm, st.resolutionUm)
                 val flat = Planner.walls(st, sl.first.indices.map { li -> split[li]?.let { grown(li, it.first, it.second) } ?: sl.first[li].loops }, sl.second, onBed = onBed, progress = progress, settingsKey = key(*WALL_KEYS))
                 val own = Planner.walls(st, sl.first.indices.map { li -> split[li]?.let { grown(li, it.second, it.first) }.orEmpty() }, sl.second, onBed = onBed, settingsKey = key(*WALL_KEYS))
                 Planner.WallsOut(sl.first.indices.map { li -> split[li]?.let { it.first + it.second } ?: flat.effOutlines[li] },
@@ -698,7 +698,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                     return BoundaryWalls.onLine(isl, x, y, st.resolutionUm, if (li < 0) null else interiors.getOrPut(li) { BoundaryWalls.Interior(layers[li].loops, st.resolutionUm) })
                 }
                 fun grown(i: Int): List<plymeld.geom.Polygon> = cut[i - nBelow].let { c -> BoundaryWalls.extended(loops[i], null, { x, y -> interiorAt(x, y, c.z) },
-                    BoundaryWalls.stripUm(st.wallLoops, st.islandBoundaryWalls, st.outerWallWidthUm, st.innerWallWidthUm, pTops[i] - pTops[i - 1])) }
+                    BoundaryWalls.stripUm(st.wallLoops, st.islandBoundaryWalls, st.outerWallWidthUm, st.innerWallWidthUm, pTops[i] - pTops[i - 1]), st.innerWallWidthUm, st.resolutionUm) }
                 val wl = Planner.walls(st, loops.indices.map { i -> if (ownAt(i)) grown(i) else loops[i] }, pTops).let { g ->
                     if (!isl.bounded) g else Planner.WallsOut(loops.indices.map { i -> if (ownAt(i)) loops[i] else g.effOutlines[i] },
                         g.walls.indices.map { i -> if (ownAt(i)) BoundaryWalls.kept(g.walls[i], loops[i]) else g.walls[i] }) }

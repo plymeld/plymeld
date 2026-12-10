@@ -49,6 +49,15 @@ class StringRiskTest : StringSpec({
         t.stringMm shouldBe (t.topMm plusOrMinus 1e-9)
     }
 
+    "an area walled by inner walls alone (an edge inside the model all round) is an island: a travel hidden inside it counts nothing; control: with no loop round it, over air" {
+        // a curved island's layer whose region's edge runs inside the model: one inner wall along it, no outer wall
+        val walled = program(square(0.0, 0.0, 20.0, "Inner wall"), line(2.0, 2.0, 18.0, 2.0, "Sparse infill", retractBefore = false), line(18.0, 6.0, 2.0, 6.0, "Sparse infill", retractBefore = false))
+        StringRisk.measure(walled, 1.0, 5.0, 1000).stringMm shouldBe (0.0 plusOrMinus 1e-9)
+        // control: the same lines with no loop round them: the 4 mm hop between them over air
+        val bare = program(line(2.0, 2.0, 18.0, 2.0, "Sparse infill", retractBefore = false), line(18.0, 6.0, 2.0, 6.0, "Sparse infill", retractBefore = false))
+        StringRisk.measure(bare, 1.0, 5.0, 1000).openMm shouldBe (4.0 plusOrMinus 1e-6)
+    }
+
     "a travel shorter than the filament's minimum travel does not retract: inside the island it is nothing, over air it is a string" {
         val short = program(line(0.0, 0.0, 10.0, 0.0, "Inner wall"), line(10.0, 0.5, 0.0, 0.5, "Inner wall"))
         val r = StringRisk.measure(short, 1.0, 5.0, 1000)

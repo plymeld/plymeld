@@ -1742,6 +1742,19 @@ object Planner {
                 // and inner walls are grouped by the real outer walls only; an island of specks alone keeps them as its outers
                 val outers = allOuters.filter { !it.speck }.ifEmpty { allOuters }
                 val specks = allOuters.filter { it.speck && it !in outers }
+                // inner walls no outer wall lies within the walls' depth of: an edge walled by inner walls alone (the line
+                // between two parts of a layer printed apart, inside the model: BoundaryWalls), a contour of its own. Put with
+                // the nearest outer wall's, they were laid among its inner walls, and the travel from them to the outer wall
+                // crossed the walls laid between, a retraction and a restart on the visible face
+                val depthUm = s.outerWallWidthUm + s.wallLoops.toLong() * maxOf(s.outerWallWidthUm, s.innerWallWidthUm)
+                val lone = if (outers.isEmpty()) emptyList() else ws.filter { p -> p.feature == Feature.INNER_WALL && outers.none { distToPath(it, p.xy[0], p.xy[1]) <= depthUm } }
+                if (lone.isNotEmpty()) {
+                    val loneSet = lone.toHashSet()
+                    val rest = ws.filter { it !in loneSet }
+                    fun near(g: List<ToolPath>) = g.minOf { p -> Math.hypot((p.xy[0] - lastX).toDouble(), (p.xy[1] - lastY).toDouble()) }
+                    if (near(lone) <= near(rest)) { emitContour(lone, emptyList()); emitWalls(rest) } else { emitWalls(rest); emitContour(lone, emptyList()) }
+                    return
+                }
                 if (outers.size <= 1) { emitContour(ws.filter { it.feature == Feature.INNER_WALL }, outers, specks); return }
                 val family = List(outers.size) { arrayListOf(outers[it]) }
                 val members = ws.filter { it.feature == Feature.INNER_WALL || it in specks }

@@ -138,4 +138,18 @@ class SurfaceFillTest : StringSpec({
         // control: without the reach the circles stop at their arcs
         SurfaceFill.circles(clipped, s, 2 * w).none { it.widths != null } shouldBe true
     }
+
+    "a ring that crosses a hole's edges but enters it nowhere stays one closed ring; control: a ring entering it is cut" {
+        // a ring grazing a hole's grown area reads as crossing its edges with no stretch inside (a crossing a fraction of a
+        // micron deep): here exactly, a hole given twice, once each way round, which cancel, so nothing is kept out
+        val ring = Polygon(longArrayOf(0, 0, 10_000, 0, 10_000, 10_000, 0, 10_000))
+        val hole = Polygon(longArrayOf(9_000, 5_000, 11_000, 7_000, 13_000, 5_000, 11_000, 3_000))
+        val pieces = SurfaceFill.outOfHoles(listOf(ring), listOf(hole, hole.reversed()), 0, 100)
+        pieces.size shouldBe 1
+        pieces[0].closed shouldBe true
+        // control: the hole once crosses the ring's side, which is cut round it
+        val cut = SurfaceFill.outOfHoles(listOf(ring), listOf(hole), 0, 100)
+        cut.size shouldBe 1
+        cut[0].closed shouldBe false
+    }
 })

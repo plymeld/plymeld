@@ -12,7 +12,8 @@ import plymeld.geom.Polygons
  * bounding (plan.technique.curved.island.boundary.walls).
  *
  * Laid by the walls' own construction: the part is grown across each of its edges that is boundary all round ([extended]:
- * one of its outline's polygons all of whose points lie on the line, inside the model, [onLine]) by the depth of the loops it is to lose
+ * one of its outline's polygons all of whose points lie on the line, inside the model, [onLine], where the loops kept follow its
+ * whole outline) by the depth of the loops it is to lose
  * there ([stripUm]), walled as one area, and the loops and lines lying in the growth left out ([kept]). The loops that stay
  * there are the deepest of the count, the first with its outer edge on the boundary (where the other part's meets it), each
  * its usual spacing from the next, as the walls lay them everywhere; they are inner walls. A polygon that meets the model's surface (a boundary running out to the outline) keeps the full count all
@@ -54,19 +55,45 @@ internal object BoundaryWalls {
      * [part] grown [stripUm] into [other] across each of its polygons that is boundary all round: every one of its points
      * [inside] the model, off its surface, on the line ([onLine]). [part] itself where none is. [other] null: wherever [part] is not (a
      * curved island's layers, whose cut beyond the line is of the warped model, not of what the flat layers print there).
+     *
+     * A polygon is grown only where the loops kept then follow its whole outline: the walls of the grown area are
+     * the loops of an area [stripUm] wider all round, so the band beyond the polygon must lie whole in [other] (where the
+     * model has a hole within it, the grown area's outline runs along the polygon's own there, and the loop laid along it,
+     * left out with the rest of its loop, left that stretch unwalled), and the polygon must be an inner wall's width
+     * ([lineUm]) wide everywhere (a narrower polygon holds no kept loop, and its outline was left unwalled). Such a polygon
+     * keeps its full count all round, as one that meets the model's surface does. [tolUm]: what is no difference (the
+     * slicing tolerance: the line between the two parts is one cut, split in two).
      */
-    fun extended(part: List<Polygon>, other: List<Polygon>?, inside: (Long, Long) -> Boolean, stripUm: Long): List<Polygon> {
+    fun extended(part: List<Polygon>, other: List<Polygon>?, inside: (Long, Long) -> Boolean, stripUm: Long, lineUm: Long, tolUm: Long): List<Polygon> {
         if (stripUm <= 0 || part.isEmpty() || other?.isEmpty() == true) return part
         val strips = ArrayList<Polygon>()
-        for (p in part) {
-            if ((0 until p.size).any { !inside(p.x(it), p.y(it)) }) continue
-            // the band beyond the polygon: outside an outer one, inside a hole
-            strips += if (p.isCcw()) Booleans.difference(Offset.offset(listOf(p), stripUm), listOf(p))
-                else listOf(p.reversed()).let { r -> Booleans.difference(r, Offset.offset(r, -stripUm)) }
+        for ((o, hs) in Polygons.group(part)) {
+            // (its piece of the part: narrower than a line somewhere, none of its polygons is grown)
+            val wide by lazy(LazyThreadSafetyMode.NONE) { lineWide(listOf(o) + hs, lineUm, tolUm) }
+            for (p in listOf(o) + hs) {
+                if ((0 until p.size).any { !inside(p.x(it), p.y(it)) }) continue
+                // the band beyond the polygon: outside an outer one, inside a hole
+                val strip = if (p.isCcw()) Booleans.difference(Offset.offset(listOf(p), stripUm), listOf(p))
+                    else listOf(p.reversed()).let { r -> Booleans.difference(r, Offset.offset(r, -stripUm)) }
+                if (other != null && Offset.offset(Booleans.difference(strip, other), -tolUm).isNotEmpty()) continue
+                if (!wide) continue
+                strips += strip
+            }
         }
         if (strips.isEmpty()) return part
         val grown = Booleans.unionPositive(strips)
         return Booleans.union(part, if (other == null) Booleans.difference(grown, part) else Booleans.intersection(grown, other))
+    }
+
+    /**
+     * Whether a line [lineUm] wide fits everywhere in [area] (an outer polygon with its holes): what is lost from it shrunk
+     * and grown back by half the line (its opening) is nowhere thicker than [tolUm] (a part narrower than the line, a
+     * corner sharper than the miter limit keeps).
+     */
+    internal fun lineWide(area: List<Polygon>, lineUm: Long, tolUm: Long): Boolean {
+        val r = lineUm / 2
+        val opened = Offset.offset(Offset.offset(area, -r), r)
+        return Offset.offset(Booleans.difference(area, opened), -tolUm).isEmpty()
     }
 
     /**
