@@ -94,7 +94,7 @@ tasks.register<Copy>("nativeLib") {
     into(layout.buildDirectory.dir("native/lib"))
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
-// The window's tests (WindowDriveTest, WindowRunsTest) with Windows natives, to drive the window on a Windows JDK from a build
+// The window's tests (WindowDriveTest, WindowRunsTest, ViewDragTest) with Windows natives, to drive the window on a Windows JDK from a build
 // made elsewhere (tools/windows-ui-tests.ps1 runs them with JUnit's console launcher)
 val windowsTestRuntime: Configuration by configurations.creating { extendsFrom(configurations.testRuntimeClasspath.get()) }
 dependencies {

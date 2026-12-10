@@ -82,6 +82,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val plan = pr.decide()
         plan.decisions.forEach { echo("decided ${it.step}: ${if (it.overridden) "(locked) " else ""}${it.why}") }
         pr.firstLayerLines().forEach { (step, why) -> echo("decided $step: $why") }
+        pr.supportFilamentLines().forEach { (step, why) -> echo("decided $step: $why") }
         echo(plan.timeLine())
         plan.warnings.forEach { echo("warning: $it") }
         output.parent?.let { Files.createDirectories(it) }
@@ -245,7 +246,10 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         progress.check()
         progress.at("check: the g-code", 0, 0)
         val allowedTools = partTools.toSet() + plymeld.config.LoadoutTools.supportTools(pr.config, setup)
-        val gProblems = plymeld.core.check.GcodeCheck.check(checkText, plymeld.core.check.Expectations.forSetup(setup, onSurface, partTools.toSet(), allowedTools, lifted, zaa))
+        // where the config names the support's filaments, the tools each support and interface line may be laid by
+        val supportTools = plymeld.config.LoadoutTools.supportFilamentTools(pr.config)
+        val gProblems = plymeld.core.check.GcodeCheck.check(checkText, plymeld.core.check.Expectations.forSetup(setup, onSurface, partTools.toSet(), allowedTools, lifted, zaa,
+            supportTools = supportTools?.first, interfaceTools = supportTools?.second))
         val tG = (System.nanoTime() - t1) / 1_000_000 - tCut
         progress.check()
         // the plan's support spots must have support printed in them (SupportCheck): x and y from the placed object's corner

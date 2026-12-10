@@ -5,9 +5,11 @@ import java.nio.file.Path
 
 /**
  * The first-use setup, one implementation for both faces (`plymeld init` in the terminal, the window's setup): the
- * printers, each a machine of a bundled model with its tools, build plate, and network address; the filaments, each like
- * one of the bundled ones; and which filament is loaded in which tool. [printerAsks], [toolAsks] and [connectionAsks]
- * list what to ask, each with the default offered and where that default comes from; [files] renders the answers as the
+ * printers, each a machine of a bundled model with its tools, build plate, and network address; the filaments, each
+ * starting from plymeld's values for its material; and which filament is loaded in which tool. [printerAsks], [toolAsks]
+ * and [connectionAsks] list what to ask, each with the default offered and where that default comes from, and whether it
+ * is asked first or is one of [MODEL_VALUES], offered together ([Ask.first]); [worked] says what a formula answer works
+ * out to with the answers so far; [files] renders the answers as the
  * config folder's files; [check] slices a test cube with them, as `plymeld slice` would, so a setup that comes out of it
  * plans, slices, and prints.
  */
@@ -23,12 +25,22 @@ object FirstUse {
                 val printSpeed: String? = null, val printSpeedWhy: String? = null,
                 /** The hottest the maker lets the first toolhead's nozzle be set (toolhead.0.temperature.max) and the toolhead's evidence. */
                 val nozzleMax: String? = null, val nozzleMaxWhy: String? = null) {
-        /** The evidence line of g-code value [path] (gcode.start, gcode.pause, ...): the line naming it, else the first. */
-        fun gcodeWhy(path: String): String? = gcodeWhy?.lines()?.let { ls -> ls.firstOrNull { path in it } ?: ls.firstOrNull() }
+        /**
+         * The evidence line of g-code value [path] (gcode.start, gcode.pause, ...): the line naming it (`kind: gcode.end: ...`);
+         * null when none does, so one value never shows another's evidence.
+         */
+        fun gcodeWhy(path: String): String? = gcodeWhy?.lines()?.firstOrNull { "$path:" in it }
     }
 
     /** A bundled filament the setup offers to start from (its key, its kind: PLA, PETG, ...). */
-    class Base(val key: String, val kind: String)
+    class Base(val key: String, val kind: String) {
+        /** What a filament made from it starts from, in words, its key last (`like` names it in the file). */
+        val startsFrom: String get() = "plymeld's values for $kind ($key)"
+    }
+
+    /** What a filament of the setup is, said where the filaments are asked (the window's and init's words). */
+    const val FILAMENTS_INTRO = "Add one for each spool you print with. Each starts from plymeld's values for its material " +
+        "(PLA, PETG, and so on), which you can change later."
 
     /**
      * What the bundled config offers: printer models, build plates, filaments; every key it already uses; and the filament
@@ -42,10 +54,20 @@ object FirstUse {
     /**
      * One value to ask for: the config path it sets under its entry, the question, the default offered (null: none, the
      * answer is required unless [optional]) and where that default comes from; [choices] for a value of a fixed set,
-     * [secret] for one that goes in a secrets file, not the config.
+     * [secret] for one that goes in a secrets file, not the config. [first]: asked before the model's values, as a value
+     * with no answer of its own (no default, and required: the generic printer's build area), or one only the user knows
+     * (the nozzle fitted); every other value is one of the model's values, offered together and taken at once or one by one.
+     * [lines]: commands, one per line, kept as one value with `\n` between them (each side shows it its own way: lines in the
+     * window, one line in the terminal).
      */
     class Ask(val path: String, val question: String, val default: String?, val why: String,
-              val choices: List<String> = emptyList(), val optional: Boolean = false, val secret: Boolean = false)
+              val choices: List<String> = emptyList(), val optional: Boolean = false, val secret: Boolean = false,
+              val first: Boolean = default == null && !optional, val lines: Boolean = false)
+
+    /** A [lines] value's commands as lines (its `\n` as line breaks), to edit as text of several lines. */
+    fun asLines(value: String): String = value.replace("\\n", "\n")
+    /** Text of several lines back as a [lines] value: one line, `\n` between the commands, as the setup keeps it. */
+    fun fromLines(text: String): String = text.replace("\r\n", "\n").replace("\n", "\\n")
 
     class Tool(val key: String, val index: Int, val values: Map<String, String>, val filament: String?)
     class Printer(val key: String, val model: String, val values: Map<String, String>, val tools: List<Tool>, val plate: String,
@@ -87,16 +109,21 @@ object FirstUse {
             Ask("build.x", "the build area's width (x)", m.build["x"], buildWhy),
             Ask("build.y", "the build area's depth (y)", m.build["y"], if (m.build.isEmpty()) buildWhy else "the model's, as above"),
             Ask("build.z", "the build height (z)", m.build["z"], if (m.build.isEmpty()) buildWhy else "the model's, as above"),
-            Ask("build.origin", "where x 0, y 0 is", "front-left", "most printers: the bed's front-left corner", listOf("front-left", "center")),
+            // asked with the build area where the model gives none (a printer whose size is typed is one whose corner is too)
+            Ask("build.origin", "where x 0, y 0 is", "front-left", "most printers: the bed's front-left corner", listOf("front-left", "center"), first = m.build.isEmpty()),
             // the top speed and acceleration: the model's limits as written (unset, the machine takes its model's); the speeds and
-            // accelerations below are formulas of them, so a changed limit carries through
+            // accelerations below are formulas of them, so a changed limit carries through. A model that gives no acceleration
+            // has it typed first (the travel acceleration below is worked out from it, so it cannot stand in); one that gives no
+            // top speed leaves it unset, its travel speed standing in
             Ask("motion.speed.max", "its top speed (the axes' fastest)", limit("max_velocity", "mm/s"),
                 if (m.limits["max_velocity"] != null) "the model's firmware limit (${m.name})" else "the model names none; empty: its travel speed stands in", optional = true),
             Ask("motion.acceleration.max", "its highest acceleration", limit("max_accel", "mm/s2"),
-                if (m.limits["max_accel"] != null) "the model's firmware limit (${m.name})" else "the model names none: Klipper's [printer] max_accel in its printer.cfg", optional = true),
+                if (m.limits["max_accel"] != null) "the model's firmware limit (${m.name})" else "the model names none: your printer's firmware limit (Klipper's max_accel)"),
+            // the maker's print speed, else the top speed as a formula; a model that gives neither has it typed first
             Ask("motion.print.speed", "the fastest it prints", m.printSpeed ?: "= machine.motion.speed.max".takeIf { m.limits["max_velocity"] != null },
-                (if (m.printSpeed != null) "the maker's top print speed (${m.printSpeedWhy ?: m.name})" else if (m.limits["max_velocity"] != null) "its top speed (the model names no print speed)" else "the model names none") +
-                    "; a slower print is a lower number", optional = true),
+                (if (m.printSpeed != null) "the maker's top print speed (${m.printSpeedWhy ?: m.name})"
+                    else if (m.limits["max_velocity"] != null) "its top speed (the model names no print speed)"
+                    else "the model names none: your printer's top speed (Klipper's max_velocity)") + "; a slower print is a lower number"),
             Ask("motion.print.acceleration", "the acceleration it prints at", "= machine.motion.acceleration.max / 2", "half its highest: plymeld's stand-in until a motion plate measures it"),
             // travel prints nothing, so it goes at the top speed where the model gives one, not at the print speed (where it gives
             // none, the top speed is the travel speed: a formula of it would go round)
@@ -107,20 +134,21 @@ object FirstUse {
                 if (m.arcs) "the model's command list has G2 and G3" else "the model's command list has no G2 / G3", listOf("true", "false")),
             Ask("firmware.exclude_object", "whether its firmware can cancel one object mid-print", m.excludeObject.toString(),
                 if (m.excludeObject) "the model's command list has EXCLUDE_OBJECT_DEFINE" else "the model's command list has no EXCLUDE_OBJECT_DEFINE", listOf("true", "false")),
-            Ask("gcode.start", "the g-code before every print (one line; \\n between commands)", m.start?.replace("\n", "\\n") ?: start(m),
+            Ask("gcode.start", "the g-code before every print", m.start?.replace("\n", "\\n") ?: start(m),
                 if (m.start != null) "the model's own sequence (${m.gcodeWhy("gcode.start") ?: m.name})"
-                else "plymeld's generic start, from the commands the model is known to accept: ${startSteps(m)}; your printer may have its own sequence"),
-            Ask("gcode.end", "the g-code after every print (one line; \\n between commands)", m.end?.replace("\n", "\\n") ?: end(m),
-                if (m.end != null) "the model's own sequence (${m.gcodeWhy("gcode.end") ?: m.name})" else "plymeld's generic end: ${endSteps(m)}"),
-            Ask("gcode.pause", "the g-code that pauses a print for you (a pause at a height, a planned insert)", m.pause,
-                if (m.pause != null) "the model's (${m.gcodeWhy("gcode.pause") ?: m.name})" else "the model names none; empty: plymeld cannot pause a print on it", optional = true),
+                else "plymeld's generic start, from the commands the model is known to accept: ${startSteps(m)}; your printer may have its own sequence", lines = true),
+            Ask("gcode.end", "the g-code after every print", m.end?.replace("\n", "\\n") ?: end(m),
+                if (m.end != null) "the model's own sequence (${m.gcodeWhy("gcode.end") ?: m.name})" else "plymeld's generic end: ${endSteps(m)}", lines = true),
+            Ask("gcode.pause", "the g-code that pauses a print for you (a pause at a height, a planned insert)", m.pause?.replace("\n", "\\n"),
+                if (m.pause != null) "the model's (${m.gcodeWhy("gcode.pause") ?: m.name})" else "the model names none; empty: plymeld cannot pause a print on it", optional = true, lines = true),
             Ask("gcode.pictures", "the preview pictures its screen shows, as WIDTHxHEIGHT sizes (commas between)", m.pictures,
                 if (m.pictures != null) "the model's screen (${m.gcodeWhy("gcode.pictures") ?: m.name})" else "the model names none; empty: no picture", optional = true))
     }
 
     /** What to ask for one tool of model [m] (paths under hardware.tool.<key>). */
     fun toolAsks(m: Model): List<Ask> = listOf(
-        Ask("bore", "the nozzle's bore (its opening)", "0.4 mm", "the most common nozzle; check the one fitted"),
+        // no model knows the nozzle fitted: asked first, its default only the most common one
+        Ask("bore", "the nozzle's bore (its opening)", "0.4 mm", "the most common nozzle; check the one fitted", first = true),
         Ask("layer.height.min", "the thinnest layer it lays", "= tool.bore / 5", "a fifth of the bore: plymeld's stand-in"),
         Ask("layer.height.max", "the thickest layer it lays", "= tool.bore * 0.75", "three quarters of the bore: plymeld's stand-in"),
         Ask("temperature.max", "the hottest its nozzle may be set", m.nozzleMax,
@@ -128,15 +156,77 @@ object FirstUse {
 
     /** How `plymeld printer` reaches a printer of model [m] (paths under hardware.machine.<key>.connection; secrets by name). */
     fun connectionAsks(m: Model): List<Ask> = listOf(Ask("host", "its address on your network (a host name or an IP address)", null,
-        "shown on the printer's screen or your router's list; empty: no connection, plymeld writes files you copy over", optional = true)) +
+        "shown on the printer's screen or your router's list; empty: no connection, plymeld writes files you copy over", optional = true, first = true)) +
         when (api(m)) {
             "flashforge-http" -> listOf(
                 // not a secret (it is on the printer's screen and its box): shown as typed; it is still kept in the secrets file
                 Ask("serial_number", "its serial number", null, "on the printer's screen (About)"),
                 Ask("check_code", "its check code", null, "on the printer's screen, with the serial number", secret = true))
-            "moonraker" -> listOf(Ask("api_key", "Moonraker's API key", null, "only if you set one; empty: none", optional = true, secret = true))
+            "moonraker" -> listOf(Ask("api_key", "Moonraker's API key", null, "only if you set one; empty: none", optional = true, secret = true, first = true))
             else -> emptyList()
         }
+
+    /** The name the setup gives the group of every value that is not asked first ([Ask.first]), the window's and init's. */
+    const val MODEL_VALUES = "The model's values"
+
+    /**
+     * [MODEL_VALUES] of a printer of [m] whose tools [ownTools] (by index from 0) have values of their own: the printer's
+     * questions not asked first (tool null), then each such tool's. The one list the window's group and init's show.
+     */
+    fun modelValues(m: Model, ownTools: List<Int>): List<Pair<Int?, Ask>> =
+        printerAsks(m).filterNot { it.first }.map { null to it } + ownTools.flatMap { t -> toolAsks(m).filterNot { it.first }.map { t to it } }
+
+    /** What a formula answer works out to: [value] in the setting's unit, or the [problem] that stops it. */
+    class Worked(val value: String?, val problem: String?)
+
+    /**
+     * What [text], the answer for [path] under [entry] (`machine` or `tool`), works out to with the answers so far, by the
+     * config's own formula evaluator ([plymeld.config.Formula]): null when it is no formula. A reference to `machine.<path>`
+     * reads [machine]'s answer, one to `tool.<path>` [tool]'s, each worked out in turn where it is a formula itself; one to
+     * anything else names no answer of the setup's.
+     */
+    fun worked(entry: String, path: String, text: String, machine: Map<String, String>, tool: Map<String, String> = emptyMap()): Worked? {
+        if (!plymeld.config.Formula.isFormula(text)) return null
+        return try {
+            Worked(when (val v = valueOf(entry, path, text, machine, tool, emptyList())) {
+                is plymeld.config.Formula.Q -> plymeld.config.Units.show(v.value, (typeOf(entry, path) as plymeld.config.Schema.Type.Quantity).dim)
+                is plymeld.config.Formula.B -> v.value.toString()
+                is plymeld.config.Formula.T -> v.value
+            }, null)
+        } catch (e: IllegalArgumentException) { Worked(null, e.message) }
+    }
+
+    /** [text] with what it works out to beside it, where it is a formula that does: `= … (15000 mm/s2)`. */
+    fun withWorked(entry: String, path: String, text: String, machine: Map<String, String>, tool: Map<String, String> = emptyMap()): String =
+        worked(entry, path, text, machine, tool)?.value?.let { "$text ($it)" } ?: text
+
+    private fun typeOf(entry: String, path: String) =
+        plymeld.config.Schema.find(listOf("hardware", entry, "answer") + path.split('.'))?.type ?: throw IllegalArgumentException("'$entry.$path' is not a setting")
+
+    private fun valueOf(entry: String, path: String, text: String, machine: Map<String, String>, tool: Map<String, String>, chain: List<String>): plymeld.config.Formula.V {
+        val type = typeOf(entry, path)
+        val what = "$entry.$path"
+        if (plymeld.config.Formula.isFormula(text)) {
+            if (what in chain) throw IllegalArgumentException("formulas form a loop: ${(chain.dropWhile { it != what } + what).joinToString(" -> ")}")
+            val look: (List<String>) -> plymeld.config.Formula.V = { p ->
+                val answers = when (p[0]) { "machine" -> machine; "tool" -> tool; else -> null }
+                    ?: throw IllegalArgumentException("${p.joinToString(".")}: not one of the setup's answers (machine.… or tool.…)")
+                val rest = p.drop(1).joinToString(".")
+                val v = answers[rest]?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("${p.joinToString(".")} has no value yet")
+                valueOf(p[0], rest, v, machine, tool, chain + what)
+            }
+            return when (type) {
+                is plymeld.config.Schema.Type.Quantity -> plymeld.config.Formula.Q(plymeld.config.Formula.evaluate(text, type.dim, what, look), plymeld.config.Formula.dimsOf(type.dim))
+                is plymeld.config.Schema.Type.Bool -> plymeld.config.Formula.B(plymeld.config.Formula.evaluateSwitch(text, what, look))
+                else -> plymeld.config.Formula.evaluate(text, what, look)
+            }
+        }
+        return when (type) {
+            is plymeld.config.Schema.Type.Quantity -> plymeld.config.Formula.Q(plymeld.config.Units.parse(text.trim(), type.dim, what).value, plymeld.config.Formula.dimsOf(type.dim))
+            is plymeld.config.Schema.Type.Bool -> plymeld.config.Formula.B(when (text.trim()) { "true" -> true; "false" -> false; else -> throw IllegalArgumentException("$what: '$text' is not true or false") })
+            else -> plymeld.config.Formula.T(text.trim())
+        }
+    }
 
     /** A key the user may give an entry: lower-case letters, digits, and '-', not one the bundled config or the answers use. */
     fun keyProblem(key: String, taken: Collection<String>): String? = when {
@@ -166,7 +256,7 @@ object FirstUse {
             }
         }
         out["10_printers.toml"] = printers.toString()
-        out["20_filaments.toml"] = HEADER + "# Your filaments (written by plymeld init): each starts from a bundled one (like) and may set its own values.\n" +
+        out["20_filaments.toml"] = HEADER + "# Your filaments (written by plymeld init): each starts from plymeld's values for its material (`like` names them) and may set its own.\n" +
             a.filaments.joinToString("") { f -> "\n[hardware.filament.${f.key}]\nlike = ${q(f.like)}\n" + (f.color?.let { "color = ${q(it)}\n" } ?: "") }
         out["30_loadout.toml"] = HEADER + "# What is on each printer now: its build plate and the filament in each tool. Changes with every spool swap.\n" +
             a.printers.joinToString("") { p ->
@@ -249,7 +339,7 @@ object FirstUse {
      * plymeld's generic start for [m]: the bed heated, the head homed, the bed waited for, absolute positioning, the print's
      * first tool selected, and its nozzle waited for, each step only with a command the model is known to accept (a printer
      * that homes by itself lists no G28); template variables for the temperatures and the tool. Lines joined by a written
-     * \\n, as the setup asks for one line.
+     * \\n, as the setup keeps a value of several lines ([Ask.lines]).
      */
     fun start(m: Model): String {
         val tool = if (selectsTools(m)) " T{initial_tool}" else ""

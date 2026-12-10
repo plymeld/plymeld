@@ -235,6 +235,17 @@ fun Setup.withObjects(names: List<String>): Setup {
     return withObjectSetups(names.map { ObjectSetup(it, base.intent, base.spool, Values(Entity.INTENT, "object '$it' overrides")) })
 }
 
+/**
+ * The same setup with object [objectIndex] on spool [spool] alone (its parts left out, its own values kept): what its lines
+ * laid in that spool's filament are laid with (its support in another filament, plan.support.filament), the filament's
+ * values for the spool's tool under the object's own. The plate's values, used lines and counting are this setup's.
+ */
+fun Setup.withObjectOn(objectIndex: Int, spool: String): Setup {
+    spool(spool)
+    val objs = objects.mapIndexed { k, o -> if (k == objectIndex) ObjectSetup(o.name, o.intent, spool, o.overrides) else o }
+    return Setup(machine, tools, materials, spools, materialTool, intents, objs, foreignTemplateVars, importReport, keysOf, plate, models, used, counting)
+}
+
 /** The same setup with these objects in place of its own. */
 fun Setup.withObjectSetups(objs: List<ObjectSetup>): Setup {
     for (o in objs) { spool(o.spool); require(o.intent in intents) { "object '${o.name}': no intent '${o.intent}'" } }

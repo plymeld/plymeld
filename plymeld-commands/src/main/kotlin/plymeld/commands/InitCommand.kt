@@ -16,7 +16,9 @@ import java.nio.file.Path
 class InitCommand : CliktCommand(name = "init") {
     override fun help(context: com.github.ajalt.clikt.core.Context) =
         "Set up plymeld: your printers (each a model plymeld ships), their tools and build plates, your filaments, and what is loaded " +
-            "where, written to plymeld's config folder; it ends by slicing a test cube with them. Arrow keys choose, Enter confirms, " +
+            "where, written to plymeld's config folder; it ends by slicing a test cube with them. It asks first what has no answer " +
+            "of its own (the nozzle fitted, and the build area and speeds of a model that names none), then lists the model's " +
+            "values (its speeds, g-code and limits) to take at once or one by one. Arrow keys choose, Enter confirms, " +
             "Ctrl+C stops without writing anything. A command run in a terminal with no -cf and an empty config folder starts it too."
 
     private val folder by option("--folder", metavar = "DIR",
@@ -29,7 +31,8 @@ class InitCommand : CliktCommand(name = "init") {
 
 /**
  * The questions of [FirstUse], asked in a terminal: arrow-key lists for every choice, a line for every value, each with its
- * default and why. Ctrl+C at any question stops it and nothing is written (a list stops cleanly; a line prompt ends the
+ * default and why; per printer, what is asked first ([FirstUse.Ask.first]), then the model's values listed and taken at once
+ * or asked one by one. Ctrl+C at any question stops it and nothing is written (a list stops cleanly; a line prompt ends the
  * program, before anything was written). Esc does not: the terminal library's lists and prompts take no Esc. Ends with the
  * files written and a test cube sliced.
  */
@@ -85,33 +88,45 @@ class InitFlow(terminal: Terminal, private val say: (String) -> Unit) {
                 }
                 val m = c.models.first { "${it.name} (${it.id})" == pick }
                 val key = key("A name for this printer", m.id.substringAfterLast('-'), taken)
+                // first what has no answer of its own (FirstUse.Ask.first), then the model's values in one go
                 val values = LinkedHashMap<String, String>()
-                for (a in FirstUse.printerAsks(m)) answer(a)?.let { values[a.path] = it }
+                for (a in FirstUse.printerAsks(m).filter { it.first }) answer(a, values)?.let { values[a.path] = it }
                 val secrets = LinkedHashMap<String, String>()
                 val conn = FirstUse.connectionAsks(m)
-                val host = answer(conn.first())
+                val host = answer(conn.first(), values)
                 if (host != null) {
                     values["connection.host"] = host
                     FirstUse.api(m)?.let { values["connection.api"] = it }
-                    for (a in conn.drop(1)) answer(a)?.let { secrets[a.path] = it }
+                    for (a in conn.drop(1)) answer(a, values)?.let { secrets[a.path] = it }
                 }
+                // a tool with the same nozzle as tool 1 shares its values (one map), so the model's values below fill both
                 val ts = ArrayList<FirstUse.Tool>()
+                val own = ArrayList<Pair<String, LinkedHashMap<String, String>>>()   // each tool with values of its own
                 for (i in 1..m.toolheads) {
                     val tk = key("A name for tool $i of $key", "$key-t$i", taken)
                     val same = i > 1 && yes("The same nozzle as tool 1?")
-                    val tv = if (same) ts.first().values else LinkedHashMap<String, String>().also { v -> for (a in FirstUse.toolAsks(m)) answer(a)?.let { v[a.path] = it } }
+                    val tv = if (same) own.first().second else LinkedHashMap<String, String>().also { v ->
+                        for (a in FirstUse.toolAsks(m).filter { it.first }) answer(a, values, v)?.let { v[a.path] = it }
+                        own += tk to v
+                    }
                     ts += FirstUse.Tool(tk, i, tv, null)
                 }
+                modelValues(key, FirstUse.modelValues(m, own.indices.toList()).map { (t, a) ->
+                    if (t == null) Later(a, "machine", "", values, values)
+                    else Later(a, "tool", if (m.toolheads > 1) "${own[t].first}: " else "", values, own[t].second)
+                })
                 val plate = select("Which build plate is on $key?", c.plates)
                 printers += FirstUse.Printer(key, m.id, values, ts, plate, secrets)
             }
             val filaments = ArrayList<FirstUse.Filament>()
+            say("Your filaments. ${FirstUse.FILAMENTS_INTRO}")
             while (true) {
                 val done = "done: no more filaments"
-                val pick = select(if (filaments.isEmpty()) "Which filament do you print with? (it starts from plymeld's own for its kind)" else "Another filament?",
-                    c.filaments.map { "${it.kind} (${it.key})" } + (if (filaments.isEmpty()) emptyList() else listOf(done)))
+                fun label(b: FirstUse.Base) = "${b.kind}, starting from ${b.startsFrom}"
+                val pick = select(if (filaments.isEmpty()) "What material is a filament you print with?" else "Another filament?",
+                    c.filaments.map(::label) + (if (filaments.isEmpty()) emptyList() else listOf(done)))
                 if (pick == done) break
-                val base = c.filaments.first { "${it.kind} (${it.key})" == pick }
+                val base = c.filaments.first { label(it) == pick }
                 val key = key("A name for this filament", base.kind.lowercase(), taken)
                 val color = text("Its color (#RRGGBB, for the pictures; empty: none)", null, optional = true)
                 filaments += FirstUse.Filament(key, base.key, color)
@@ -181,10 +196,47 @@ class InitFlow(terminal: Terminal, private val say: (String) -> Unit) {
         }
     }
 
-    private fun answer(a: FirstUse.Ask): String? {
+    /**
+     * [a] asked: its source said, then a list for a choice, else a line. A default that is a formula is shown with what it
+     * works out to with the answers so far ([machine], the printer's; [tool], this tool's). A value of several commands is
+     * typed on one line here, `\n` between them.
+     */
+    private fun answer(a: FirstUse.Ask, machine: Map<String, String>, tool: Map<String, String>? = null): String? {
         say("  ${a.why}")
-        return if (a.choices.isNotEmpty()) select(a.question.replaceFirstChar { it.uppercase() } + "?", a.choices.sortedByDescending { it == a.default })
-        else text(a.question.replaceFirstChar { it.uppercase() }, a.default, a.optional, a.secret)
+        val entry = if (tool == null) "machine" else "tool"
+        a.default?.let { d -> FirstUse.worked(entry, a.path, d, machine, tool.orEmpty())?.let { w -> say("  $d works out to ${w.value ?: "nothing yet (${w.problem})"}") } }
+        val question = a.question.replaceFirstChar { it.uppercase() } + (if (a.lines) " (one line; \\n between commands)" else "")
+        return if (a.choices.isNotEmpty()) select("$question?", a.choices.sortedByDescending { it == a.default })
+        else text(question, a.default, a.optional, a.secret)
+    }
+
+    /** One of the model's values: its question, its entry (`machine` or `tool`), a label before it (the tool's key), and the answers it goes in. */
+    private class Later(val ask: FirstUse.Ask, val entry: String, val label: String, val machine: Map<String, String>, val into: MutableMap<String, String>)
+
+    /**
+     * The model's values of printer [key] ([FirstUse.MODEL_VALUES]: every value not asked first), listed by question and
+     * value, a formula with what it works out to; taken all at once (the default), or asked one by one.
+     */
+    private fun modelValues(key: String, later: List<Later>) {
+        if (later.isEmpty()) return
+        // worked out with every default in place, as taking them all would leave them
+        fun withDefaults(answers: Map<String, String>) = answers + later.filter { it.into === answers && it.ask.default != null && it.ask.path !in answers }.associate { it.ask.path to it.ask.default!! }
+        say("${FirstUse.MODEL_VALUES} for $key (each with where it comes from; change any later with plymeld edit):")
+        for (l in later) {
+            val shown = l.ask.default?.let { d ->
+                if (l.entry == "machine") FirstUse.withWorked("machine", l.ask.path, d, withDefaults(l.into))
+                else FirstUse.withWorked("tool", l.ask.path, d, withDefaults(l.machine), withDefaults(l.into))
+            } ?: "none"
+            say("  ${l.label}${l.ask.question}: $shown  [${l.ask.why}]")
+        }
+        if (yes("Use the model's values for these ${later.size}?")) {
+            for (l in later) l.ask.default?.let { l.into[l.ask.path] = it }
+            return
+        }
+        for (l in later) {
+            if (l.label.isNotEmpty()) say("${l.label.removeSuffix(": ")}:")
+            (if (l.entry == "machine") answer(l.ask, l.into) else answer(l.ask, l.machine, l.into))?.let { l.into[l.ask.path] = it }
+        }
     }
 
     private fun key(question: String, default: String, taken: MutableSet<String>): String {

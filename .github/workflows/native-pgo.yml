@@ -1,0 +1,156 @@
+name: Native PGO
+
+# The profile-guided native command line (PLYMELD_PGO=1 in tools/build-native.sh and tools/build-native.cmd), an
+# experiment the release does not use (DECISIONS 78). On Linux and on Windows it builds the command line as the release
+# does and again with profile-guided optimization, holds the two to the same g-code on the regression cases
+# (tools/regress.sh compare), runs every command with the profile-guided one (tools/native-smoke.sh check), and times
+# both on the same jobs (tools/bench-native.sh); the build times and the table go to the run's summary. Not on every
+# pull request, for the time it takes: a pull request labelled `native-pgo` (on the label, then on every push while it
+# has it), or a manual run.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+concurrency:
+  group: native-pgo-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: PGO command line on Linux
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'native-pgo') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'native-pgo'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      # the release's pinned GraalVM (release.yml): Oracle GraalVM, which has profile-guided optimization
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '21.0.7'
+          distribution: graalvm
+          github-token: ${{ github.token }}
+          cache: gradle
+      - name: Check the Gradle wrapper jar
+        run: echo "238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+      - name: GNU time, for the peak memory of each run
+        run: /usr/bin/time --version || { sudo apt-get update && sudo apt-get install -y time; }
+      - name: The command line's jars
+        run: ./gradlew -Pkotlin.daemon.jvmargs=-Xmx2g :plymeld-cli:installDist
+      - name: The native command line as the release builds it
+        run: |
+          start=$SECONDS
+          tools/build-native.sh
+          echo "Linux, the release's build: $((SECONDS - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          mv plymeld-cli/build/native "$RUNNER_TEMP/release"
+      - name: The native command line with PGO
+        env:
+          PLYMELD_PGO: '1'
+        run: |
+          start=$SECONDS
+          tools/build-native.sh | tee "$RUNNER_TEMP/pgo-build.log"
+          echo "Linux, the PGO build: $((SECONDS - start)) s ($(grep '^PGO build' "$RUNNER_TEMP/pgo-build.log"))" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The same g-code from both
+        run: tools/regress.sh compare "$RUNNER_TEMP/release/plymeld" plymeld-cli/build/native/plymeld "$RUNNER_TEMP/regress"
+      - name: Every command, run by the PGO command line
+        run: tools/native-smoke.sh check plymeld-cli/build/native/plymeld "$RUNNER_TEMP/smoke"
+      - name: Both timed on the same jobs
+        run: |
+          tools/bench-native.sh release="$RUNNER_TEMP/release/plymeld" pgo=plymeld-cli/build/native/plymeld 3 "$RUNNER_TEMP/bench" | tee "$RUNNER_TEMP/bench.md"
+          { echo; echo "### Linux"; cat "$RUNNER_TEMP/bench.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the runs' files of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-pgo-linux
+          path: |
+            ${{ runner.temp }}/regress/
+            ${{ runner.temp }}/smoke/
+            ${{ runner.temp }}/bench/
+            plymeld-cli/build/native-pgo/profiles/work/
+          retention-days: 14
+
+  windows:
+    name: PGO command line on Windows
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'native-pgo') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'native-pgo'))
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      # the release's pinned GraalVM (release.yml)
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '21.0.7'
+          distribution: graalvm
+          github-token: ${{ github.token }}
+          cache: gradle
+      - name: Check the Gradle wrapper jar
+        run: echo "238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+      - name: Find Visual Studio's vcvars64.bat
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          "VS_VCVARS=$vs\VC\Auxiliary\Build\vcvars64.bat" >> $env:GITHUB_ENV
+      - name: The command line's jars and the icons
+        shell: cmd
+        run: gradlew.bat -Pkotlin.daemon.jvmargs=-Xmx2g :plymeld-cli:installDist :plymeld-ui:icons
+      - name: The native command line as the release builds it
+        env:
+          PLYMELD_LIB: ${{ github.workspace }}\plymeld-cli\build\install\plymeld\lib
+          PLYMELD_ICO: ${{ github.workspace }}\plymeld-ui\build\icons\plymeld.ico
+          OUT: ${{ runner.temp }}\release
+        run: |
+          start=$SECONDS
+          cmd //c 'tools\build-native.cmd'
+          echo "Windows, the release's build: $((SECONDS - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The native command line with PGO
+        env:
+          PLYMELD_LIB: ${{ github.workspace }}\plymeld-cli\build\install\plymeld\lib
+          PLYMELD_ICO: ${{ github.workspace }}\plymeld-ui\build\icons\plymeld.ico
+          OUT: ${{ runner.temp }}\cli
+          PLYMELD_PGO: '1'
+        run: |
+          start=$SECONDS
+          cmd //c 'tools\build-native.cmd' | tee "$RUNNER_TEMP/pgo-build.log"
+          echo "Windows, the PGO build: $((SECONDS - start)) s ($(grep '^training' "$RUNNER_TEMP/pgo-build.log"))" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The same g-code from both
+        run: |
+          t="$(cygpath -u "$RUNNER_TEMP")"
+          tools/regress.sh compare "$t/release/plymeld.exe" "$t/cli/plymeld.exe" "$t/regress"
+      - name: Every command, run by the PGO command line
+        run: |
+          t="$(cygpath -u "$RUNNER_TEMP")"
+          tools/native-smoke.sh check "$t/cli/plymeld.exe" "$t/smoke"
+      - name: Both timed on the same jobs
+        run: |
+          t="$(cygpath -u "$RUNNER_TEMP")"
+          tools/bench-native.sh release="$t/release/plymeld.exe" pgo="$t/cli/plymeld.exe" 3 "$t/bench" | tee "$t/bench.md"
+          { echo; echo "### Windows"; cat "$t/bench.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the runs' files of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-pgo-windows
+          path: |
+            ${{ runner.temp }}/regress/
+            ${{ runner.temp }}/smoke/
+            ${{ runner.temp }}/bench/
+            ${{ runner.temp }}/cli-pgo/profiles/work/
+          retention-days: 14
+      - name: Stop the build's daemons
+        if: always()
+        shell: cmd
+        run: taskkill /F /IM java.exe /T || exit /b 0

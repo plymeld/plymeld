@@ -69,14 +69,22 @@ abstract class ModelConfigCommand(name: String) : ConfigCommand(name) {
         help = "also print how each object's techniques were chosen: the proposals and their fate, the candidates and their measures, the handoffs, the scoring, and the decision").flag()
     protected val explainJson by option("--explain-json", metavar = "FILE", help = "write the same as --explain as JSON to FILE").path()
 
-    /** `--explain` (text) and `--explain-json` (the same as JSON) for [plan]. */
-    protected fun explainOut(plan: plymeld.core.decide.Plan) {
-        if (explain) plan.explains.forEach { echo(it.text().trimEnd()) }
+    /**
+     * `--explain` (text) and `--explain-json` (the same as JSON) for [plan]; with [pr], which filament lays each object's
+     * support where the config names one (a setting applied as given, not weighed).
+     */
+    protected fun explainOut(plan: plymeld.core.decide.Plan, pr: Product? = null) {
+        val support = pr?.supportFilamentLines().orEmpty()
+        if (explain) {
+            plan.explains.forEach { echo(it.text().trimEnd()) }
+            if (support.isNotEmpty()) echo("support filaments (as the config names them; not weighed):\n" + support.joinToString("\n") { (step, why) -> "  $step: $why" })
+        }
         explainJson?.let { out ->
             out.toAbsolutePath().parent?.let { java.nio.file.Files.createDirectories(it) }
             java.nio.file.Files.writeString(out, plymeld.core.decide.TechniqueExplain.json(linkedMapOf(
                 "about" to "how each object's techniques were chosen",
-                "objects" to plan.explains.map { it.tree() })) + "\n")
+                "objects" to plan.explains.map { it.tree() }) +
+                (if (support.isEmpty()) emptyMap() else mapOf("support_filaments" to support.map { (step, why) -> linkedMapOf("step" to step, "why" to why) }))) + "\n")
             echo("explain written to $out")
         }
     }
@@ -112,7 +120,7 @@ class SliceCommand : ModelConfigCommand("slice") {
         // slicers are let go once the file is written, not held through the check
         val session = SliceSession(keepSlicers = false)
         val w = session.write(from?.let(::fromGcode) ?: product(), output, ::echo)
-        explainOut(w.plan)
+        explainOut(w.plan, w.pr)
         session.check(w, ::echo).refusal?.let { error(it) }
     }
 
@@ -214,7 +222,8 @@ class PlanCommand : ModelConfigCommand("plan") {
         val plan = pr.decide()
         echo(plan.describe().trimEnd())
         pr.firstLayerLines().forEach { (step, why) -> echo("[$step] $why") }
-        explainOut(plan)
+        pr.supportFilamentLines().forEach { (step, why) -> echo("[$step] $why") }
+        explainOut(plan, pr)
         output?.let { out ->
             out.parent?.let { java.nio.file.Files.createDirectories(it) }
             java.nio.file.Files.writeString(out, pr.planFile(plan))
@@ -251,12 +260,9 @@ class ShowConfigCommand : ConfigCommand("config") {
         val slots = plymeld.config.ConfigSetup.slots(c, machine, ArrayList())
         val site = plymeld.config.Site(machine = machine, plate = c.loadout("plate")?.value as String?, tool = slots.firstOrNull()?.tool, filament = slots.firstOrNull()?.filament)
         for (e in shown) {
-            val worked = if (!plymeld.config.Formula.isFormula(e.value)) "" else {
-                val dim = (plymeld.config.Schema.find(e.path)?.type as? plymeld.config.Schema.Type.Quantity)?.dim
-                if (dim == null) "" else runCatching { c.quantity(e, dim, site) }.fold(
-                    { v -> "  -> %s%s".format(java.util.Locale.ROOT, "%.6g".format(java.util.Locale.ROOT, v).let { if ('.' in it && 'e' !in it) it.trimEnd('0').trimEnd('.') else it }, if (dim.base.isEmpty()) "" else " ${dim.base}") },
-                    { "  -> (worked out where used: ${it.message})" })
-            }
+            // a quantity in its base unit, a switch true or false (Config.worked: as the window shows it)
+            val worked = if (!plymeld.config.Formula.isFormula(e.value)) "" else
+                runCatching { c.worked(e, site) }.fold({ v -> v?.let { "  -> $it" } ?: "" }, { "  -> (worked out where used: ${it.message})" })
             // kept (!): the value survives a re-plan; a plan file's other lines (a file carrying plan.source_fingerprint) are
             // locks for `plymeld slice` and decided again by `plymeld plan`, so for a plan they are not the value in force
             fun fileOf(source: String) = Regex("^(.*):\\d+$").find(source)?.groupValues?.get(1) ?: source

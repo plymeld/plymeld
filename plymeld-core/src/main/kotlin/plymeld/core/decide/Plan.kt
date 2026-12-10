@@ -272,13 +272,15 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             setup.materials[spool.material]?.get("hardware.filament.density")?.let { (it.value as Number).toDouble() to "'${spool.material}': ${it.from}" }
 
         /**
-         * The density of the filament that prints object [k]'s support (plan.support.slot; 0 = whichever of the object's
-         * filaments is loaded, so those must agree), with its source; or null and why (support then compares by volume).
+         * The density of the filament that prints object [k]'s support (the filaments plan.support.filament / interface.filament
+         * lay it in, where the object names them; else plan.support.slot; 0 = whichever of the object's filaments is loaded),
+         * all of which must agree, with its source; or null and why (support then compares by volume).
          */
         fun supportDensity(setup: Setup, k: Int): Pair<Double?, String> {
             val ctx = plymeld.model.Context(k)
             val n = (Resolver.resolveOrNull(setup, "plan.support.slot", ctx)?.value as Number?)?.toInt() ?: 0
-            val spools = if (n > 0) listOfNotNull(setup.spools.getOrNull(n - 1)) else setup.objects[k].let { o -> (listOf(o.spool) + o.parts.map { it.spool }).distinct().map(setup::spool) }
+            val named = plymeld.core.SupportFilaments.of(setup, k)?.spools?.map(setup::spool)
+            val spools = named ?: if (n > 0) listOfNotNull(setup.spools.getOrNull(n - 1)) else setup.objects[k].let { o -> (listOf(o.spool) + o.parts.map { it.spool }).distinct().map(setup::spool) }
             if (spools.isEmpty()) return null to "plan.support.slot = $n names no loaded slot"
             val ds = spools.map { it to density(setup, it) }
             ds.firstOrNull { it.second == null }?.let { return null to "no density for '${it.first.material}' (hardware.filament.<key>.density)" }

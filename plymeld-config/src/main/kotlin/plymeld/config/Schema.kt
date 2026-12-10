@@ -51,8 +51,8 @@ object Schema {
     /**
      * The scopes a declared path may be set at. `plan.*` values are read per object and
      * per part (the resolver's context) unless the code reads them once for the plate: the pauses, the object order,
-     * the placement and the pose switch, the purge tower, the plan's fingerprints; a locked support spot and an insert
-     * belong to an object, not a part; `job.*` values are read per object at most (the weights, the techniques allowed).
+     * the placement and the pose switch, the purge tower, the plan's fingerprints; a locked support spot, an insert, and the
+     * support's filaments belong to an object, not a part; `job.*` values are read per object at most (the weights, the techniques allowed).
      * Everything else (`hardware.*`, `model.*`, `method.*`) is the plate's. A region's values are only [REGION_VALUES].
      */
     fun scopesOf(segments: List<String>): Set<Scope> {
@@ -61,6 +61,8 @@ object Schema {
         return when {
             under("plan.pause", "plan.objects.printing", "plan.objects.order", "plan.objects.gap", "plan.bridge_order", "plan.placement", "plan.pose", "plan.source_fingerprint", "plan.mechanism.purge.tower") -> setOf(Scope.PLATE)
             under("plan.insert") -> setOf(Scope.PLATE, Scope.OBJECT)
+            // the support's filaments are the object's: one column of support holds up several parts
+            under("plan.support.filament", "plan.support.interface.filament") -> setOf(Scope.PLATE, Scope.OBJECT)
             p in REGION_VALUES -> setOf(Scope.PLATE, Scope.OBJECT, Scope.PART, Scope.REGION)
             segments[0] == "plan" -> setOf(Scope.PLATE, Scope.OBJECT, Scope.PART)
             under("job.machine") -> setOf(Scope.PLATE)
@@ -256,7 +258,7 @@ object Schema {
         d("$md.gcode.end", Type.Text, "the g-code after a print as the model's firmware defines it; the first-use setup offers it, and where it is unset plymeld's generic end")
         d("$md.gcode.pause", Type.Text, "the g-code that pauses a print on this model; the first-use setup offers it")
         d("$md.gcode.pictures", Type.Text, "the preview pictures this model's screen reads, as in hardware.machine.<key>.gcode.pictures; the first-use setup offers it")
-        d("$md.evidence.gcode", Type.Text, "the evidence of gcode.start / .end / .pause / .pictures, \"kind: detail\" (one line each)")
+        d("$md.evidence.gcode", Type.Text, "the evidence of gcode.start / .end / .pause / .pictures, one line each, \"kind: gcode.<name>: detail\" (the setup shows each value the line naming it)")
         d("$md.fan.<key>.role", Type.Choice(listOf("part_cooling", "auxiliary_part_cooling", "chamber_circulation", "automatic", "unassigned")), "what a fan (by its name) is for (not yet used)")
         d("$md.fan.<key>.command", Type.Text, "the command that drives a fan, {s255} standing for its speed 0-255 (not yet used)")
         d("$md.fan.<key>.evidence", Type.Text, "where a fan's facts come from (not yet used)")
@@ -322,7 +324,7 @@ object Schema {
         for (a in listOf("x", "y", "z")) q("$t.offset.$a", Dimension.LENGTH, "its nozzle's offset from the first tool's, $a (not yet used)")
         // ---- hardware: filaments
         val f = "hardware.filament.<key>"
-        d("$f.like", Type.Ref("filament"), "start from another filament's values")
+        d("$f.like", Type.Ref("filament"), "start from another filament's values (one of plymeld's, such as pla-generic, or one of yours); a value set here wins over the one it starts from")
         d("$f.kind", Type.Text, "PLA, PETG, TPU, ...")
         d("$f.color", Type.Text, "color as #RRGGBB", feeds = true)
         q("$f.diameter", Dimension.LENGTH, "filament diameter", feeds = true)
@@ -677,8 +679,10 @@ object Schema {
         d("$su.from_bed_only", Type.Bool, "INHERITED: only support standing on the bed", feeds = true)
         q("$su.line.width", Dimension.LENGTH, "INHERITED: support line width", feeds = true)
         q("$su.angle", Dimension.ANGLE, "INHERITED: support line direction", feeds = true)
-        q("$su.slot", Dimension.COUNT, "the slot that prints support (0 = whichever is loaded)", feeds = true)
-        q("$su.interface.slot", Dimension.COUNT, "the slot that prints support interface (0 = whichever is loaded)", feeds = true)
+        q("$su.slot", Dimension.COUNT, "the slot that prints support (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides)", feeds = true)
+        q("$su.interface.slot", Dimension.COUNT, "the slot that prints support interface (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides)", feeds = true)
+        d("$su.filament.<key>", Type.Ref("filament"), "the filament that lays the support holding up material of filament <key>, both by their keys in the config (hardware.filament.<key>, not a model's filament number): plan.support.filament.petg = \"pla\" lays the support under PETG in PLA, with PLA's own temperatures, flow, speeds, retraction, and cooling; a support column holding up several filaments takes the pair of the one it holds up most, by area; the filament must be loaded on a tool. Unset = laid as without this setting (plan.support.slot, else whichever filament is loaded), also where another filament of the object has a pair. For the plate or an object; not with plan.support.slot / interface.slot")
+        d("$su.interface.filament.<key>", Type.Ref("filament"), "the filament that lays the support interface (the layers right under and on the model) holding up material of filament <key> (its key in the config, hardware.filament.<key>), as plan.support.filament.<key> does for the support; set alone, only the interface moves. Unset = the filament plan.support.filament.<key> names, else laid as without this setting. For the plate or an object")
         q("$su.tree.branch_diameter", Dimension.LENGTH, "INHERITED: largest branch diameter", feeds = true)
         q("$su.tree.widening", Dimension.ANGLE, "INHERITED: how fast a branch widens going down", feeds = true)
         q("$su.tree.tip_spacing", Dimension.LENGTH, "INHERITED: spacing of the tips under an overhang", feeds = true)
@@ -754,6 +758,9 @@ object Schema {
         "plan.faces.under.wave_overhang" to listOf("plan.faces.under.technique"),
         "plan.technique.scarf_seam.where" to listOf("plan.technique.scarf_seam.enabled", "plan.technique.scarf_seam.where"),
         "method.search.zero_scale" to MEASURES.map { "method.search.zero_scale.$it" },
+        // the support's filament per filament (by its key, hardware.filament.<key>): every pair the object's scope gives, in one text
+        "plan.support.filament" to listOf("plan.support.filament.<key>"),
+        "plan.support.interface.filament" to listOf("plan.support.interface.filament.<key>"),
         "plan.layer.walls.count" to listOf("plan.layer.walls.thickness", "plan.layer.walls.outer.line.width", "plan.layer.walls.inner.line.width"),
         "plan.layer.walls.line.width.min" to listOf("hardware.tool.<key>.line.width.min", "hardware.tool.<key>.bore"),
         "plan.layer.walls.feature.min" to listOf("hardware.tool.<key>.line.width.min", "hardware.tool.<key>.bore"),

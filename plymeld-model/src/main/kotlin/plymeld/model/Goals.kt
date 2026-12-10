@@ -80,5 +80,34 @@ enum class Metric(val id: String, val goal: Goal?, val better: Better, val unit:
     CURVED_BORDER("curved_border", Goal.QUALITY, Better.LESS, "mm²", "the line round a curved island's sides where its own layers start over the flat ones (a change of layers, seen as a line), as a blemish one outer line wide along it, each piece weighted by how much the side there is seen (the visibility map); on the seam scar's scale (the same kind of blemish: a line on the side) — part of quality; the form (one line wide) is a placeholder, not measured"),
     ;
     enum class Better { LESS, MORE }
+
+    /** The measure in plain words, as a person who did not write it reads it (the window's step 3, its weights' summary). */
+    val words: String get() = when (this) {
+        UNSUPPORTED_AREA -> "overhangs left to droop"
+        SUPPORT_INTERFACE -> "support scars"
+        HEIGHT -> "object height"
+        TRAVEL -> "travel between objects"
+        TIME -> "predicted print time"
+        FILAMENT_MASS -> "filament used, by mass"
+        FILAMENT_VOLUME -> "filament used, by volume"
+        BED_CONTACT -> "contact with the bed"
+        TIP_OFFSET -> "how far it could tip over"
+        SURFACE_STEP -> "stair-steps on sloped faces"
+        LAYER_LINES -> "visible layer lines"
+        WEAKEST_BOND -> "the thinnest bond between layers"
+        TIME_ESTIMATE -> "estimated print time"
+        SUPPORT_MASS -> "support plastic, by mass"
+        SUPPORT_VOLUME -> "support plastic, by volume"
+        ROUGH_TOP_AREA -> "rough flat tops"
+        SLENDERNESS -> "how tall and narrow it stands"
+        FIRST_LAYER_ISLANDS -> "separate islands in the first layer"
+        BOND_STRENGTH -> "the weakest bond between layers as laid"
+        COOLING_SHORTFALL -> "walls printed with too little cooling"
+        HEIGHT_ERROR -> "flat faces moved to a layer's top"
+        STRING_RISK -> "travels that may leave strings"
+        RESTART_STARVED -> "thin starts after a retraction"
+        SEAM_SCAR -> "seams"
+        CURVED_BORDER -> "lines where curved layers start"
+    }
 }
 

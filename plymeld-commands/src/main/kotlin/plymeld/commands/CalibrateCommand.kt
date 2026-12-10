@@ -566,63 +566,66 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val ownTimes = CalibrationCheck.layerTimes(noPause)
         val pauseMatters = spec.minLayerTimeS > 0 && ownTimes.any { it < spec.minLayerTimeS - 0.05 }
         val oneFan = bands.map { it.fanPct }.distinct().size == 1
-        val controls = listOfNotNull(
+        // each control a copy of the whole plate, made when it is checked and dropped after: a large plate's twenty-odd
+        // copies held at once would take several times the memory of the plate itself
+        val endLifted = removeEndLift(text)
+        val controls: List<Pair<String, () -> String>> = listOfNotNull(
             // the bands' fan: alternating, one band's changed; one level all along (the melt plate), turned off in a
             // band (or, off, on)
             when {
-                !oneFan -> "a band's fan changed" to alterFan(text)
-                bands[0].fanPct == 0.0 -> "the fan on in a band (it is off${if (kind == "melt") ": --melt-fan off" else ""})" to fanOnMidway(text)
-                else -> "the fan off in a band (it is the filament's own, ${n(bands[0].fanPct)} %)" to alterFan(text, toOff = true)
+                !oneFan -> "a band's fan changed" to { alterFan(text) }
+                bands[0].fanPct == 0.0 -> "the fan on in a band (it is off${if (kind == "melt") ": --melt-fan off" else ""})" to { fanOnMidway(text) }
+                else -> "the fan off in a band (it is the filament's own, ${n(bands[0].fanPct)} %)" to { alterFan(text, toOff = true) }
             },
-            if (spec.ruler) "the notches left out" to without("notches") else null,
-            "a retraction shortened" to alterRetraction(text),
-            "a travel across ${if (melt != null) "a melt strip" else "the post"} at print height" to addLowTravel(text, spec, plate),
-            removeEndLift(text)?.let { "the end's lift removed" to it },
+            if (spec.ruler) "the notches left out" to { without("notches") } else null,
+            "a retraction shortened" to { alterRetraction(text) },
+            "a travel across ${if (melt != null) "a melt strip" else "the post"} at print height" to { addLowTravel(text, spec, plate) },
+            endLifted?.let { "the end's lift removed" to { it } },
             // with one part on the plate (the melt plate) there is no gap to leave out
-            if (spec.parts.size > 1) "the parts packed with no gap between them" to without("familygap") else null,
-            "a base's notch filled in" to without("basefill"),
-            "a base's notch cut through its first layer" to without("basenotch1"),
-            "a base 5 mm short on one side" to without("baseshort"),
+            if (spec.parts.size > 1) "the parts packed with no gap between them" to { without("familygap") } else null,
+            "a base's notch filled in" to { without("basefill") },
+            "a base's notch cut through its first layer" to { without("basenotch1") },
+            "a base 5 mm short on one side" to { without("baseshort") },
             // the bases' fill
-            "the bases filled with concentric rings (as before)" to without("baserings"),
-            if (spec.baseLayers >= 2) "every base layer's lines at the same angle (not alternating)" to without("basesameangle") else null,
-            "a base's lines out of monotonic order (the back half of the sweep first)" to without("basehalves"),
-            "a base's lines across its notch" to without("basenotchfill"),
-            "the bands not moved up above the bases" to gcodeOf(CalibrationPlate(spec.withBands(bandsFrom(h)))),
+            "the bases filled with concentric rings (as before)" to { without("baserings") },
+            if (spec.baseLayers >= 2) "every base layer's lines at the same angle (not alternating)" to { without("basesameangle") } else null,
+            "a base's lines out of monotonic order (the back half of the sweep first)" to { without("basehalves") },
+            "a base's lines across its notch" to { without("basenotchfill") },
+            "the bands not moved up above the bases" to { gcodeOf(CalibrationPlate(spec.withBands(bandsFrom(h)))) },
         ) + (if (melt == null) emptyList() else listOf(
-            "the melt test's MID surface at the FAST speed" to without("meltmidfast"),
-            "a melt strip 0.05 mm wider than the plate's line width" to without("meltwidth"),
-            "a melt strip 0.04 mm above its thickness" to without("meltheight"),
-            "a second read layer on a melt step" to without("melt2read"),
-            "the melt floor left out (the grid under the read layer)" to without("meltnofloor"),
-            "a second solid layer, under each melt floor" to without("meltsolid"),
+            "the melt test's MID surface at the FAST speed" to { without("meltmidfast") },
+            "a melt strip 0.05 mm wider than the plate's line width" to { without("meltwidth") },
+            "a melt strip 0.04 mm above its thickness" to { without("meltheight") },
+            "a second read layer on a melt step" to { without("melt2read") },
+            "the melt floor left out (the grid under the read layer)" to { without("meltnofloor") },
+            "a second solid layer, under each melt floor" to { without("meltsolid") },
             // the strips stand above the layer grid: the nozzle must never meet one it has laid
             // (the writer lifts over every strip laid: its lifts taken out too, or the control cannot fail)
-            "a travel from a surface's thickest strip to the next surface without a lift" to plymeld.core.calibrate.MeltControls.withoutStripLifts(without("meltnolift")),
-            "band 1's FAST strips printed thickest first" to plymeld.core.calibrate.MeltControls.withoutStripLifts(without("meltthickfirst")),
+            "a travel from a surface's thickest strip to the next surface without a lift" to { plymeld.core.calibrate.MeltControls.withoutStripLifts(without("meltnolift")) },
+            "band 1's FAST strips printed thickest first" to { plymeld.core.calibrate.MeltControls.withoutStripLifts(without("meltthickfirst")) },
             // the melt plate's heights and waits: a read layer printed before its temperature is reached, a
             // step at the wrong height (the melt plate always has two bands or more: its range must rise)
-            "band 2's read layer printed before its wait (M104 at its start, the M109 only after its read layer)" to without("meltwaitlate"),
-            "band 2's step one layer low" to without("meltstep"),
+            "band 2's read layer printed before its wait (M104 at its start, the M109 only after its read layer)" to { without("meltwaitlate") },
+            "band 2's step one layer low" to { without("meltstep") },
         )) + (if (spec.firstWidthUm == w) emptyList() else listOf(
-            "the first layer's ordinary lines at the plate's own width" to without("firstwidth"),
+            "the first layer's ordinary lines at the plate's own width" to { without("firstwidth") },
         )) + (if (!pauseMatters) emptyList() else listOf(
-            "the cooling pause left out" to noPause,
+            "the cooling pause left out" to { noPause },
         )) + (if (ledges == null) emptyList() else listOf(
-            "the ledges' lean left out" to without("lean"),
+            "the ledges' lean left out" to { without("lean") },
         )) + (if (bridges == null) emptyList() else listOf(
-            "the bridge decks left out" to without("decks"),
+            "the bridge decks left out" to { without("decks") },
         )) + (if (bridges == null || bands.size < 2) emptyList() else listOf(
             // with one band the terraced decks are where the untiered ones were: these controls only differ with two or more
-            "the top band's bridge decks where the untiered row had them" to without("untiered"),
-            "the top band's bridge decks half a deck over the band below's" to without("deckoverlap"),
+            "the top band's bridge decks where the untiered row had them" to { without("untiered") },
+            "the top band's bridge decks half a deck over the band below's" to { without("deckoverlap") },
         )) + (if (strings == null || strings.lengthsMm.size < 2) emptyList() else listOf(
-            "a stringing hop's retraction given another length" to alterRingRetraction(text, strings),
-            "the stringing ring's lengths in reverse order" to without("ringreverse"),
+            "a stringing hop's retraction given another length" to { alterRingRetraction(text, strings) },
+            "the stringing ring's lengths in reverse order" to { without("ringreverse") },
         )) + (if (tubes == null || tubes.widthsUm.all { it == w }) emptyList() else listOf(
-            "the tubes all at the plate's own width" to without("widths"),
+            "the tubes all at the plate's own width" to { without("widths") },
         )) + (if (fit == null || fit.holesUm.all { it == fit.pegUm }) emptyList() else listOf(
-            "the fit holes all at the peg's size" to without("clearance"),
+            "the fit holes all at the peg's size" to { without("clearance") },
         ))
         // the frame's controls, which the frame check itself (against the config, not the specification) must catch: a frame
         // cell at the visible-line cap's speed, and at its acceleration, as before (where the config gives them the
@@ -631,15 +634,22 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             else frameSpeed / 2 to "half the frame's speed"
         val oldAccel = if (Math.abs(s.visibleAccel - frameAccel) > 1.0) s.visibleAccel to "the visible lines' ${n(s.visibleAccel)} mm/s2 (plan.mechanism.motion.visible.acceleration, as before)"
             else frameAccel / 2 to "half the machine's acceleration"
-        val frameControls = listOf("a frame cell at ${oldSpeed.second}" to alterFrame(text, oldSpeed.first),
-            "a frame cell at ${oldAccel.second}" to alterFrame(text, frameSpeed, oldAccel.first))
+        val frameControls: List<Pair<String, () -> String>> = listOf("a frame cell at ${oldSpeed.second}" to { alterFrame(text, oldSpeed.first) },
+            "a frame cell at ${oldAccel.second}" to { alterFrame(text, frameSpeed, oldAccel.first) })
         // the first layer's control, which the first-layer check (against the config) must catch: a first-layer cell 20 % past
         // the filament's maximum flow for its line
         val overFirst = 1.2 * s.maxVolumetric / (fhm * (spec.firstWidthUm / 1000.0 - fhm * (1 - Math.PI / 4)) * s.flowRatio)
-        val firstControls = listOf("a first-layer cell at ${n(overFirst)} mm/s, 20 % past the filament's maximum flow" to alterFirst(text, overFirst))
-        val controlMisses = (controls + frameControls + firstControls).filter { (_, t) -> allProblems(t).isEmpty() }.map { it.first } +
-            frameControls.filter { (_, t) -> frameProblems(t).isEmpty() }.map { "${it.first} (by the frame check)" } +
-            firstControls.filter { (_, t) -> firstProblems(t).isEmpty() }.map { "${it.first} (by the first-layer check)" }
+        val firstControls: List<Pair<String, () -> String>> = listOf("a first-layer cell at ${n(overFirst)} mm/s, 20 % past the filament's maximum flow" to { alterFirst(text, overFirst) })
+        // every control through every check, then the frame's through the frame check and the first layer's through the
+        // first-layer check: each copy made once, checked, and dropped
+        val missedByAll = ArrayList<String>(); val missedByFrame = ArrayList<String>(); val missedByFirst = ArrayList<String>()
+        for (c in controls + frameControls + firstControls) {
+            val t = c.second()
+            if (allProblems(t).isEmpty()) missedByAll += c.first
+            if (c in frameControls && frameProblems(t).isEmpty()) missedByFrame += "${c.first} (by the frame check)"
+            if (c in firstControls && firstProblems(t).isEmpty()) missedByFirst += "${c.first} (by the first-layer check)"
+        }
+        val controlMisses = missedByAll + missedByFrame + missedByFirst
         if (problems.isNotEmpty() || controlMisses.isNotEmpty()) {
             val msg = StringBuilder("the plate does not print as specified; not written\n")
             problems.forEach { msg.append("  $it\n") }

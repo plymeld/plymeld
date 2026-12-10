@@ -47,9 +47,11 @@ class CalibrateLinesTest : StringSpec({
         }
     }
 
-    "the filament plate with long keys (two of its families: all of them take more than a test's heap)" {
+    "the filament plate with long keys (every family, two bands)" {
         val r = Run(samples)
-        r.run("calibrate", "filament", *r.config, *r.model, "--tests", "overhangs,stringing", "-o", r.out("filament.gcode"))
+        // two bands, not the filament's whole range: the plate prints the same lines at any number of bands (one more a
+        // band, alike), and each band adds layers to the plate and to every control copy of it the command checks
+        r.run("calibrate", "filament", *r.config, *r.model, "--temps", "200-205", "-o", r.out("filament.gcode"))
         r.check(1)
     }
 

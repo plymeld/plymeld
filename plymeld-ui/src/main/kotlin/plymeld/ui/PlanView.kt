@@ -47,12 +47,14 @@ import java.util.Locale
 fun PlanOverlay(j: JobState, modifier: Modifier, onPick: (Int) -> Unit = {}) {
     val m = j.marks ?: return
     val measurer = rememberTextMeasurer()
-    val cam = j.viewer.frameCamera
     val label = TextStyle(fontSize = 11.sp, color = Ink.text, fontFamily = FontFamily.Monospace)
+    // the frame's camera is read where it is used (the tap, the drawing), not here: a new frame then redraws the overlay
+    // without composing it again
     // a tap on a spot's box or a band on the ruler opens its decision; a drag still turns the view and the wheel zooms it
     // (viewGestures: the overlay lies over the view, so it passes them on)
     Canvas(modifier.viewGestures(j.viewer) { pos, size ->
         run {
+            val cam = j.viewer.frameCamera
             val aspect = size.width.toDouble() / size.height
             fun at(x: Double, y: Double, z: Double): Offset {
                 val n = cam.project(doubleArrayOf(x, y, z), aspect)
@@ -70,6 +72,7 @@ fun PlanOverlay(j: JobState, modifier: Modifier, onPick: (Int) -> Unit = {}) {
             if (kotlin.math.abs(pos.x - x) < 40f) m.bands.firstOrNull { pos.y in yOf(it.hi)..yOf(it.lo) }?.let { onPick(it.decision) }
         }
     }) {
+        val cam = j.viewer.frameCamera
         val aspect = size.width.toDouble() / size.height
         fun at(x: Double, y: Double, z: Double): Offset {
             val n = cam.project(doubleArrayOf(x, y, z), aspect)
@@ -240,9 +243,9 @@ fun Drawer(j: JobState, modifier: Modifier, onClose: () -> Unit, page: String? =
 
 /**
  * The window's own settings (the bar's "settings"): per-viewer
- * conveniences only, nothing that changes a print (those are config values, found by the finder): the theme, whether
- * whether plymeld checks for updates (the same setting as `plymeld updates --set`), and where it keeps what it writes
- * and remembers.
+ * conveniences only, nothing that changes a print (those are config values, found by the finder): the theme, the text
+ * size ([TextSize]) with the display scale the window reads from the system, whether plymeld checks for updates (the same
+ * setting as `plymeld updates --set`), and where it keeps what it writes and remembers.
  */
 @Composable
 private fun WindowSettings(j: JobState) {
@@ -255,6 +258,18 @@ private fun WindowSettings(j: JobState) {
                 fontWeight = if (Ink.dark == dark) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier.clickable(enabled = Ink.dark != dark) { Ink.toggle(); j.viewer.vp.gl { this.dark = Ink.dark }; j.viewer.requestFrame() })
         }
+        Text("TEXT SIZE", color = Ink.faint, fontSize = 11.sp, letterSpacing = 0.6.sp, modifier = Modifier.padding(top = 6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (s in TextSize.SIZES) Text("$s px" + (if (s == TextSize.DEFAULT) " (standard)" else ""), color = if (TextSize.px == s) Ink.text else Ink.accent, fontSize = 12.sp,
+                fontWeight = if (TextSize.px == s) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.clickable(enabled = TextSize.px != s) { TextSize.choose(s) })
+        }
+        // the density carries the system's display scale (Windows' Scale, a desktop's scaling factor): said, so a text that
+        // looks too small or too large can be told apart from a scale the window did not get
+        val scale = androidx.compose.ui.platform.LocalDensity.current.density
+        Text("The body text's size at 100 % display scaling. The system's display scale multiplies it: the window reads " +
+            "${Math.round(scale * 100)} % from the system.", color = Ink.muted, fontSize = 12.sp, lineHeight = 17.sp)
+        Text("kept in ${TextSize.file}", color = Ink.faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Text("UPDATES", color = Ink.faint, fontSize = 11.sp, letterSpacing = 0.6.sp, modifier = Modifier.padding(top = 6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for (c in UpdateFeed.Pref.Mode.entries) Text(when (c) { UpdateFeed.Pref.Mode.OFF -> "off: never check"; UpdateFeed.Pref.Mode.NOTIFY -> "notify: say so, install on a click"; UpdateFeed.Pref.Mode.INSTALL -> "install: at the next start" },

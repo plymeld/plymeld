@@ -147,7 +147,7 @@ object Coordination {
         // support: stands on the bed or the model, leaves an interface the overhang starts on, prints before what it holds up
         PrintTechnique.SUPPORT -> Contract(listOf(Surface.BED, Surface.MODEL), Surface.INTERFACE,
             "what it stands on; it prints before the overhang it holds up, beside the model's layers (its order is searched: interleaved, or finished first)",
-            "the support slot's filament where plan.support.slot names one, else the object's; the object's nozzle temperature")
+            "the support filament plan.support.filament names for the material a column holds up most, with that filament's own temperatures; else the support slot's filament where plan.support.slot names one, else the object's, at the object's nozzle temperature")
         // flat layers start on the bed, a flat top, or a support interface (the overhang above a support column)
         else -> Contract(listOf(Surface.BED, Surface.FLAT_TOP, Surface.INTERFACE), Surface.FLAT_TOP, "everything below it", SAME_TOOL)
     }

@@ -9,7 +9,7 @@ The catalog ([Catalog.kt](../../plymeld-check/src/test/kotlin/plymeld/check/cata
 models built in code, each with a stable name and a line saying what it is for: one technique, or one known weakness
 (a lens growing from one line to two, a bent strip about as wide as two lines become three, a web between a hole and the side, a thin ridge, a sliver of one filament on
 another's face, an inlay on a leaning face, a plate of a second filament buried just behind a leaning face, small teeth hanging off a second part's edge, slivers of one filament ending inside another's area, seams on a cylinder and a post, an overhang ladder, bridges, sloped and
-domed tops, an oval's top laid in round rings, a stepped top whose fills of several kinds share edges, a small pillar, holes and round posts). Each is sliced with a rig (the machine and plan values over the slicing
+domed tops, a wide stand with a spherical cup in its top, an oval's top laid in round rings, a stepped top whose fills of several kinds share edges, a small pillar, holes and round posts). Each is sliced with a rig (the machine and plan values over the slicing
 tests' setup) under a few rows of settings that matter to it, the first always the rig as it is.
 
 It is for catching side effects during development, not for judging a printer. `CatalogTest` slices every model
@@ -106,3 +106,26 @@ at a host that does not exist; `init`, `updates --check` and `update` at their r
   build, unless the script's not-yet ledger (`not_yet "<command>" "<reason>"`) says why it cannot run there; and it
   holds the window's cases to `--version`, a command, `--help`, and a refused argument, and the cases of an install
   without `lib/` to both of theirs.
+
+### The profile-guided build (an experiment)
+
+`PLYMELD_PGO=1 tools/build-native.sh` (and `tools/build-native.cmd` on Windows) builds the command line with GraalVM's
+profile-guided optimization, which Oracle GraalVM has and GraalVM Community does not. The release does not use it
+(DECISIONS 78); without the variable the build is the release's, unchanged. It builds an instrumented executable
+(`native-image --pgo-instrument`, in `plymeld-cli/build/native-pgo/instrumented`, or `%OUT%-pgo` on Windows), runs
+`tools/pgo-train.sh` with it (slices of the 3DBenchy, the overhang coupon with support, and the hole block with fuzzy
+skin and with ironing, a plan of the hole block, the flow calibration plate; each job writes its own profile), and
+builds the executable from those profiles (`--pgo=<the files>`). The profiles are made by every build and are not
+committed. On Windows the training run needs Git for Windows' bash (`PLYMELD_BASH` names another).
+
+- `tools/regress.sh compare <a> <b> [dir]` slices the regression cases with two given executables and holds them to the
+  same g-code, as `check` does; it runs under Git's bash on Windows too.
+- `tools/bench-native.sh <name>=<executable> <name>=<executable> [runs] [dir]` times two builds on the same jobs (slices
+  of the 3DBenchy, the coupon, and the test plate, which no training job reads; plans of the 3DBenchy and the test plate,
+  the search's time limit out of reach so both search as far), each run a process of its own, the two taking turns. It
+  prints the median wall and CPU time and the largest peak resident memory of each as a Markdown table, and fails when
+  the two wrote different files. On Linux it needs GNU time; on Windows PowerShell 7, through `tools/measure-run.ps1`.
+- The "Native PGO" workflow (`.github/workflows/native-pgo.yml`) runs on a pull request labelled `native-pgo` and on a
+  manual run, not on every pull request: on Linux and on Windows it builds the command line as the release does and
+  with profile-guided optimization, runs `regress.sh compare` on the two and `native-smoke.sh check` on the second,
+  and `bench-native.sh` with three runs each; the build times and the table go to the run's summary.

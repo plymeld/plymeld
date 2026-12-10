@@ -12,9 +12,12 @@ plymeld init
 ```
 
 `plymeld init` asks, in the terminal, which printers you have (each a model plymeld ships), their tools and build
-plates, your filaments, and what is loaded where. It writes the answers to plymeld's config folder and ends by
-slicing a test cube with them. Arrow keys choose, Enter confirms, and Ctrl+C stops without writing anything. A
-command run in a terminal with no `-cf` and an empty config folder starts it by itself.
+plates, your filaments, and what is loaded where. For each printer it asks first what has no answer of its own (the
+nozzle fitted, and the build area and speeds of a model that names none), then lists the model's values and asks once
+whether to use them all; no asks each in turn. It writes the answers to plymeld's config folder and ends by slicing a
+test cube with them. Arrow keys choose, Enter confirms, and Ctrl+C stops without writing anything. A command run in a
+terminal with no `-cf` and an empty config folder starts it by itself. The window's **Set up a printer** asks the same,
+the model's values folded in one group.
 
 ## The config
 
@@ -264,7 +267,7 @@ the bracket's middle on that tenth, its neighbors exactly the bracket's ends). A
 
 ![The default first pressure-advance plate on a 250 x 250 mm bed, from above: two rows of walls on their strips with their values, arrows, speed-change holes, and corners; below, the three readings](../renders/pressure_advance_plate.png)
 
-![Reading a wall snapped out on its strip: held against a light, a groove shows brighter and a ridge darker just after the mark; in a raking light, a groove a bright line and a ridge a shadow](../renders/pressure_advance_reading.png)
+![Reading a wall snapped out on its strip: held against a light, a groove shows brighter and a ridge darker just after the mark; in a raking light from the left, a groove a dark edge then a bright one and a ridge a bright edge then a dark one](../renders/pressure_advance_reading.png)
 
 ![The same plate's g-code from above: the base's second layer, its strips and break-off tabs, with a hole at each speed change, and the first wall layer with each wall's value, arrow, and corner](../renders/pressure_advance_toolpath.png)
 

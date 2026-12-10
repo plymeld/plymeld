@@ -70,7 +70,7 @@ fun main(args: Array<String>) {
         // started with no console (the Windows executable is a GUI program; a shortcut; a double-click): what the
         // program and the JDK print goes to a log file beside the window's other files, not nowhere
         if (System.console() == null && opt("--screenshot") == null && !flag("--bench-edit")) logToFile()
-        Ink.load(); opt("--theme")?.let { Ink.dark = it != "light" }
+        Ink.load(); opt("--theme")?.let { Ink.dark = it != "light" }; TextSize.load()
         // --bench-edit [--height MM]: the edit cycle timed through the window's own path (open, slice, lock a layer height, slice again)
         if (flag("--bench-edit")) { BenchEdit.run(opts("-cf").ifEmpty { JobState.LastJob.read()?.configFiles ?: emptyList() }, opts("-m"), opt("--machine"), platform, opt("--height") ?: "0.16"); return }
         // a model alone: with the last job's config files (a convenience the window keeps; missing files and plan files left

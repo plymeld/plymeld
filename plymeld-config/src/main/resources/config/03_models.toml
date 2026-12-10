@@ -31,8 +31,8 @@ build.z = "256 mm"
 evidence.build = "manufacturer_spec: QIDI's published build volume, 270 x 270 x 256 mm"
 gcode.start = "PRINT_START BED={first_layer_bed_temperature} HOTEND={first_layer_nozzle_temperature}"
 gcode.end = "PRINT_END"
-evidence.gcode = """firmware_config: [gcode_macro PRINT_START] at q2_gcode_macro.cfg:213: heats the bed (BED), homes, cleans the nozzle, levels, heats the nozzle (HOTEND); CHAMBER unset = 0, the chamber fan on
-firmware_config: [gcode_macro PRINT_END] at q2_gcode_macro.cfg:396: heaters, fans and motors off"""
+evidence.gcode = """firmware_config: gcode.start: [gcode_macro PRINT_START] at q2_gcode_macro.cfg:213: heats the bed (BED), homes, cleans the nozzle, levels, heats the nozzle (HOTEND); CHAMBER unset = 0, the chamber fan on
+firmware_config: gcode.end: [gcode_macro PRINT_END] at q2_gcode_macro.cfg:396: heaters, fans and motors off"""
 pressure_advance.command = "SET_PRESSURE_ADVANCE ADVANCE={pressure_advance}"
 pressure_advance.unit = "s"
 evidence.pressure_advance = """used_by_firmware: the firmware's macro M900 calls SET_PRESSURE_ADVANCE at q2_gcode_macro.cfg:663

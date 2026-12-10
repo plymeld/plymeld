@@ -2685,7 +2685,7 @@ fast speed, the step from the slow speed to it, the lead-in from rest. A test ho
 the bundled Creator 5's evidence: a corner the extruder laid quietly below it, a step it squirted at above it.
 The extruder's highest filament speed is a tool's setting (`hardware.tool.<key>.extrude.speed.max`), unset by default:
 not known, the plate applies no push limit and says so. A machine model's toolhead may give one (the bundled Creator
-5's, 50.7 mm/s, the highest push seen laid quietly on one machine with PLA, the limit lying between it and the lowest seen to squirt: a bound for that machine, not a default for others). One
+5's, 50.7 mm/s, measured, its evidence in the bundled model: a bound for that machine, not a default for others). One
 margin serves both of the plate's limits (`hardware.tool.<key>.calibrate.pressure_advance.share`, 75 %): every line the
 plate lays, its base, its labels, and its walls' slow and fast stretches, runs at no more than that share of the
 filament's measured maximum flow, stricter than the general melt buffer (decision 3), and every move at a wall's value
@@ -2746,7 +2746,199 @@ with it. On a machine whose extruder's limit is known the push limit usually set
 direct-drive toolhead's 0.2 s ceiling. A machine whose extruder's limit is not known gets no push limit; its page says
 so, and a plate whose high values squirt is the measurement to set one.
 
-## 76. A machine's unset value is its model's, a tool's its toolhead's, resolved where every value is; the visible lines' stand-ins are a quarter of the machine's maximums (2026-11-28)
+## 76. Support is laid in a filament the job names for the filament it holds up; a pair changes only the support it names; a column takes the filament it holds up most (2026-11-30)
+
+**Context.** Support was made once per object and laid by whichever filament was loaded on the layer, or by one slot
+for every object (`plan.support.slot`). A print often wants support in another material than the part: one that bonds
+weakly to the part's (PLA under PETG) parts more cleanly, a soluble one washes out, a cheaper one saves the part's. What suits depends on the material held up, so one slot for the whole object does not say it: an
+object of PETG and PLA parts wants PLA under the PETG and PETG under the PLA.
+
+**Decision.** The job names, for the plate or an object, the filament that lays the support holding up material of
+each filament: `plan.support.filament.<key> = "<key>"`, and `plan.support.interface.filament.<key>` for its interface.
+Both keys are filaments' keys in the config (`hardware.filament.<key>`), not a model's filament numbers. A pair changes
+only the support it names: support of a filament with no pair is laid exactly where it is laid without the setting (the
+slot, else whichever filament is loaded on its layer), also when another filament of the same object has a pair; an
+interface pair alone moves that filament's interface and leaves its support body where it was. An interface without a
+pair of its own follows its support pair, else stays where it was. So a config without the setting slices byte for byte
+as before, and a pair for one filament does not move the support of the others (no tool changes added for them).
+Support is still planned once per object; a column of it (support lines that meet on a layer or between neighboring
+layers: a tree and its branches) takes the pair of the filament it holds up most, by area: each support line's samples a
+line width apart count toward the filament whose area lies over them within the top gap and one layer. A column whose
+filament has no pair is laid where it was. For an object alone, what stays is pinned to the filament that lays it
+without the setting (the slot's, else the first filament of its layer in the order without the pairs), so the pairs'
+filaments joining a layer's order move none of it; on a plate of several objects it is left to the layer's first
+filament, as before, which a pair's filament joining that layer's order may change. A named column's lines, support then
+interface, are laid first in that filament's pass on each layer, ordered among the layer's filaments as any filament is, with that filament's own temperatures,
+flow, speeds, retraction, and cooling (its settings for the object, on its tool), the tool changes, purge tower, and
+preheat as for any filament. A support filament not loaded on a tool is refused (unless support is locked off), naming
+the line, the filament and that it must be loaded; a pair naming a filament the config lacks is refused, naming both
+keys; a pair at a part's scope is refused (the support's filaments are the object's); a pair beside a slot that prints
+support is refused (one decides). `slice` and `plan` say which filament lays each object's support, `--explain` too.
+The pre-print check reads the pairs from the config and refuses a support or interface line laid by a tool that holds
+none of the filaments named for the object's filaments. The setting is applied as given: the search does not weigh it.
+
+**Rejected.** Strictly per held surface (support under each filament's surface in its own pair's filament, one column
+in several materials): a column whose top is in one material and its body in another bonds to neither and can part
+mid-column, and the column's base is where the materials would meet. The object's own filament decides (one pair per
+object): an object of two materials wants different support under each. A "support only" property on filaments or
+tools, and plymeld choosing the support filament: what parts from what is the user's knowledge of their materials and
+not one plymeld holds; the job names it as given, and weighing it in the search is not built. A filament with no pair
+having its support in itself, once some pair applies to the object: a pair for one filament would move the support of
+every other filament of the object into the filament it holds up, adding tool changes and print time no pair asked for.
+
+**Consequences.** An object whose support leaves its own filament is laid filament by filament (as an object of several
+filaments is), with a tool change and a purge for each support filament on the layers holding support. Gaps
+(`plan.support.gap.*`) stay as the job sets them, the brim stays in the object's filament. The support's line widths and
+spacing are planned once with the object's settings: where they follow the tool (`= tool.bore`, the bundled values) and
+the support filament's tool has another bore, they are the object's tool's, not the support tool's. On a tool holding
+two spools, the writer keeps one set of settings per tool. The pre-print check judges by the tools holding the named
+filaments, not by column; the support's (or the interface's) tools only where every filament of every object has a pair
+for it (else some of it is laid as without the setting, by any filament). Tests: SupportFilamentMappingTest (two shelves
+on posts in two filaments and a third filament on a third tool: support under one part laid by the third tool with its
+temperature and flow, the other's on the tools that lay it with nothing set; an interface pair alone moving only that
+interface, every other support line on its tool of the slice with nothing set, where the rule it replaced would have
+moved support bodies; one filament's object; a column holding up two filaments
+taking the larger's pair, and the other's with the areas swapped; the refusals; the pre-print check refusing the file
+sliced without the pair; two slices byte-identical).
+
+## 77. First-time setup asks only what has no answer, and shows what a formula works out to; the window has a text size of its own (2026-12-09)
+
+**Context.** The setup (`plymeld init` and the window's form) asked every value one after another: the build area, the
+speeds, the accelerations, the g-code, the firmware switches, the layer heights, each at its default. A first-time user
+faced some twenty fields per printer, most of which the chosen model already answers. A default that is a formula
+(`= machine.motion.acceleration.max / 2`) showed only its text, so its value had to be worked out by hand; a g-code
+value was one line with `\n` written between commands; the window's text was 11 to 12 px, and a wrapped question took the
+theme's 24 sp line height, a tall gap under small text.
+
+**Decision.** Each question of the setup says whether it is asked first (`FirstUse.Ask.first`): a value with no answer of
+its own (no default and required), or one only the user knows (the nozzle fitted, the connection). Every other value,
+the model's and plymeld's starting values, is one of the model's values (`FirstUse.modelValues`, one list for both
+faces): folded in one group per printer in the window, with its count; listed by question and value in `plymeld init`,
+taken with one yes, or asked one by one. A model that names no highest acceleration or print speed has them asked first
+and required, as the motion formulas read them. A formula is worked out by the config's own evaluator
+(`plymeld.config.Formula`), from the answers so far in the setup and from the config in force in the window's setting
+pages and `plymeld config` (`Config.worked`, one rendering, `Units.show`). A value of commands is edited as lines in the
+window and kept as before. The window scales every text by a size of its own (12, 14, 16, or 18 px of body text at 100 %
+display scaling, 14 by default: about common desktop text; a placeholder until use says otherwise), on top of the
+system's display scale, and every text's line height follows its own size (1.35 em). What a first-time user reads is
+said in words, not keys: a filament "starting from plymeld's values for PLA (pla-generic)", the key last; step 3's
+summary names the choice the weights match (Balanced, Quality first, Custom with the goals that differ) and a measure's
+weight only where the user's own config sets one, by the measure's plain name (`Metric.words`), never a weight plymeld's
+bundled files set.
+
+**Rejected.** Each face deciding what to ask first: the window and `plymeld init` would drift apart, as the parity rule
+forbids. Hiding the model's values entirely: a user could not see or change what is written, and the values' sources
+would vanish. A wizard of pages: more clicks for the same fields, and the window's other pages are one scrolling form.
+Evaluating formulas with a second evaluator in the window: two languages would drift. Building a whole config on every
+keystroke to evaluate: a mistyped value elsewhere would make every formula fail to show. Raising each of the window's
+two hundred font sizes by hand: one scale keeps their proportions, and the user's size applies everywhere at once.
+
+**Consequences.** A first-time user answers about five questions per printer instead of twenty; the files written are
+the same. The generic printer's highest acceleration and print speed can no longer be left empty. Fixed-width parts of
+the window hold larger text; a text that no longer fits is a finding to fix where it shows. The setting page's own
+edit field stays one line: `plymeld edit` writes a value as one string.
+
+## 78. The native command line can be built with profile-guided optimization, off by default (2026-12-09)
+
+**Context.** The release ships the command line as a GraalVM native image compiled without a profile. A profile of a
+slice showed where its time goes: the geometry kernel's boxed points and maps, the pre-print check's raster, and code
+compiled ahead of time without knowing which branches are hot. Native-image's profile-guided optimization compiles from
+a profile recorded by an instrumented build of the same program. It exists in Oracle GraalVM, under the GraalVM Free
+Terms and Conditions, and not in GraalVM Community. Whether those terms cover a plymeld also sold under a commercial
+license is an open question, so nothing the release ships may depend on it yet.
+
+**Decision.** `tools/build-native.sh` and `tools/build-native.cmd` take `PLYMELD_PGO=1`: they build an instrumented
+executable (`--pgo-instrument`), run `tools/pgo-train.sh` with it, and build the command line from the profiles that
+run writes (`--pgo`). The training run uses the repository's files only: slices of the 3DBenchy and the overhang coupon
+with support from their regression plans, of the hole block with fuzzy skin from its plan and with ironing deciding its
+own plan, a plan of the hole block, and the flow calibration plate; so the kernel, walls and fills, support, the
+decisions and the pose search, the g-code writer, and the pre-print check are all profiled. The profiles (about 13 MB
+each) are made by every build and are not committed. Without the variable the build is the release's, unchanged, and
+the release does not set it. The "Native PGO" workflow, on a pull request labelled `native-pgo` or a manual run, builds
+both on Linux and on Windows, holds them to the same g-code on the regression cases (`tools/regress.sh compare`), runs
+every command with the profile-guided one (`tools/native-smoke.sh check`), and times both (`tools/bench-native.sh`).
+
+Measured on Linux (18 processors, median of 5 runs, peak resident memory the largest of the runs; the same files from
+both on every job):
+
+| job | release build | profile-guided | wall | CPU | peak resident |
+|---|---|---|---|---|---|
+| slice of the 3DBenchy | 10.7 s, 35.9 s CPU | 5.9 s, 20.7 s CPU | 1.81x | 1.73x | 1285 MB to 751 MB |
+| slice of the coupon with support | 10.1 s, 11.3 s CPU | 7.4 s, 9.2 s CPU | 1.37x | 1.23x | 336 MB to 237 MB |
+| slice of the test plate (in no training job) | 3.7 s, 17.2 s CPU | 2.5 s, 11.0 s CPU | 1.48x | 1.56x | 551 MB to 432 MB |
+| plan of the 3DBenchy | 27.9 s, 136 s CPU | 18.2 s, 70 s CPU | 1.53x | 1.95x | 2972 MB to 1177 MB |
+| plan of the test plate (in no training job) | 14.5 s, 70.5 s CPU | 8.4 s, 35.0 s CPU | 1.72x | 2.01x | 1253 MB to 468 MB |
+
+The machine was not idle, so the wall times spread by up to half between runs; the CPU times spread by a few percent.
+The models no training job reads gain as much as those it does. The build takes 406 s instead of 86 s: an instrumented
+build of 116 s, a training run of 58 s, and an optimized build of 232 s; the builder's peak memory is the same (8.4 GB
+here). The executable is 81 MB instead of 90 MB.
+
+On the CI's 4-processor runners (median of 3 runs, the same jobs, the same files from both on every job and on the
+regression cases, every command passing with the profile-guided executable):
+
+| job | Linux wall | Linux CPU | Windows wall | Windows CPU |
+|---|---|---|---|---|
+| slice of the 3DBenchy | 13.9 s to 9.1 s, 1.53x | 31.1 s to 21.2 s | 13.6 s to 8.7 s, 1.57x | 30.6 s to 21.0 s |
+| slice of the coupon with support | 9.4 s to 6.9 s, 1.36x | 11.4 s to 8.3 s | 9.5 s to 6.1 s, 1.55x | 11.6 s to 7.6 s |
+| slice of the test plate | 6.9 s to 4.7 s, 1.47x | 16.9 s to 11.4 s | 6.9 s to 4.6 s, 1.48x | 17.2 s to 11.8 s |
+| plan of the 3DBenchy | 47.4 s to 32.0 s, 1.48x | 112.8 s to 73.0 s | 45.7 s to 30.1 s, 1.52x | 109.8 s to 70.4 s |
+| plan of the test plate | 28.1 s to 17.1 s, 1.65x | 63.5 s to 38.5 s | 27.5 s to 17.1 s, 1.61x | 63.1 s to 39.7 s |
+
+A second run on both gave speed-ups within 0.1x of these. Peak resident memory (the peak working set on Windows) on the
+runners fell for both plans in both runs (the 3DBenchy's about 1.0-1.1 GB to 0.8 GB, the test plate's about 0.4-0.6 GB
+to 0.2-0.3 GB) and moved either way for the slices, from run to run, by up to 160 MB: in a native image the heap grows
+as far as its collector allows, so a slice's peak follows the collector more than the job, and a lower peak is not a
+gain to count on there. The build takes 575-597 s instead of 248-253 s on Linux (instrumented about 280 s, training
+58-59 s, optimized about 245 s) and 613-786 s instead of 257-341 s on Windows (training 60-74 s).
+
+**Rejected.** Rewriting plymeld in another language, or moving the kernel's hot routines to a Rust core behind JNI: at
+equal data layout a Rust port of the kernel's triangulation ran 1.25x faster than a flat Kotlin form, and the kernel is
+about two fifths of a slice's CPU, so a whole job may gain 1.1-1.3x, at the cost of a second language, toolchain, and
+build on every platform, and for a rewrite the whole product; the profile and a flat kernel are in reach without
+either. A committed profile: a profile is tens of megabytes, made for one build of the code, and stale after any change
+to it; a training run from the repository's own files takes a minute. A profile from one platform used for another:
+each platform's build trains on its own instrumented executable, so no question of whether one serves the other
+arises. Profile-guided optimization as the release's default now: it rests on Oracle GraalVM's terms, which are not
+yet read for a commercially licensed plymeld. The G1 collector for the native image: also Oracle GraalVM only, Linux
+only, and several times the resident memory for a smaller gain.
+
+**Consequences.** Nothing a user gets changes. A pull request that wants the measurement takes the `native-pgo` label
+and waits for three native builds per platform. Turning it on for the release is one variable in the release's two
+build steps, once the license question is answered; GraalVM Community, the alternative if it is answered no, has no
+profile-guided optimization, and the release build stays as it is.
+
+## 79. The curved islands' scan keeps each start's measure, not its island, and works out as many starts at once as an eighth of the heap holds (2026-12-09)
+
+**Context.** The curved islands decision finds each cap's best start by working out its island from every start, one
+every 0.05 mm from just under the cap's top to the first layer (`CurvedRegions.bestIsland`), on the parallel pool. Each
+start's island was kept whole until all were compared: its cells, its surface, and the dilated surface over its window,
+several MB each over a wide top, so the scan's memory grew with the cap's depth times the footprint. The catalog's stand
+with a spherical cup at full size (`Models.cupStand`: 30 mm tall, 212 mm across, its cup 146 mm across) has about 570
+starts, each over most of the footprint: planned with the sample config and a 45 deg, 4 mm nozzle cone, it ran out of a
+5 GB heap (a class histogram during the scan: 455 islands alive, 2.9 GB of their surfaces and 0.5 GB of their cells,
+beside 4.6 million boxed cell indices) and needed 12 GB.
+
+**Decision.** A start compared is reduced to what the comparison reads (its own layer height and the stair-step it
+removes) as soon as it is worked out, and its island's arrays let go; the best start's island is worked out again
+whole, as it already was (with its corners held to the nozzle's angle). The cells' indices are kept in primitive arrays.
+The starts are worked out in batches of as many as an eighth of the heap holds of one start's working arrays (its island
+reaching over the whole grid), as the soup caches are bounded (`SoupCache.heapShare`), so the scan's memory is bounded
+by the heap and not by the model's size or the processors' number. The comparison, its order and its ties are
+unchanged, so the decisions are the same.
+
+**Rejected.** A larger default heap: the scan's memory grew with the footprint times the cup's depth, past any fixed
+heap. A coarser step or fewer starts on a large cap: it changes the decision. Keeping the best island so far instead
+of re-working it: the starts are compared after the parallel scan, in order, for the same ties; one more island's work
+per cap is small against hundreds.
+
+**Consequences.** The stand at 20, 25 and 30 mm plans in a 5 GB heap with the same plan file and the same report, but
+for the times, as the scan holding every island gave in 12 GB; at 30 mm it plans in 2 GB. `CurvedIslandMemoryTest`
+plans it at 30 mm, its curved islands decided, in a JVM of its own with a 1 GB heap (17 s on 18 threads; control: with
+every start's island kept, out of memory). A start's arrays are allocated as before, so the scan's time is about the
+same; on a small heap or a very large grid fewer starts run at once.
+
+## 80. A machine's unset value is its model's, a tool's its toolhead's, resolved where every value is; the visible lines' stand-ins are a quarter of the machine's maximums (2026-11-28)
 
 **Context.** A machine and its printer model share many settings (top speed and acceleration, Z and corner limits, the
 print speed, the build area, the start, end and pause g-code, the preview pictures), and a tool and its model's

@@ -337,10 +337,41 @@ object Models {
         loft(rows)
     }
 
+    /**
+     * A solid round stand [heightMm] tall with a spherical cup in its top: the cup a sphere 218.3 mm across sunk in to leave
+     * a floor 2 mm thick under its lowest point (146 mm across at its rim on a stand 30 mm tall, 120 mm at 20 mm), a flat
+     * rim 3 mm wide round it, and an outer wall at 45 deg widening to the bottom (212 mm across at 30 mm); every length times
+     * [scale]. Round the middle of the tests' 270 mm bed, so it stands on it as given. A wide top sloping from flat at its
+     * lowest point to 42 deg at its rim (at 30 mm): the curved islands' survey scans a start every 0.05 mm down through its
+     * height, each over most of its footprint.
+     */
+    fun cupStand(heightMm: Double, scale: Double = 1.0): TriangleSoup {
+        val r = 218.3 / 2 * scale; val floor = 2.0 * scale; val rim = 3.0 * scale; val h = heightMm * scale
+        val depth = h - floor
+        val rimR = Math.sqrt(2 * r * depth - depth * depth)
+        val topR = rimR + rim; val bottomR = topR + h
+        val rimAngle = Math.asin(rimR / r)
+        // the cup's rings, from its rim down to its lowest point on the axis
+        val cup = (CUP_RINGS - 1 downTo 0).map { k -> val a = rimAngle * k / CUP_RINGS; r * Math.sin(a) to floor + r - r * Math.cos(a) }
+        return Shapes.revolve(BED_MIDDLE, BED_MIDDLE, listOf(0.0 to 0.0, bottomR to 0.0, topR to h, rimR to h) + cup)
+    }
+    private const val CUP_RINGS = 120
+    /** The middle of the tests' bed (TEST_MACHINE: 270 by 270 mm), for a model too wide to stand round ([CX], [CY]). */
+    const val BED_MIDDLE = 135.0
+
     // ---- two filaments, small layers, holes and round posts ----
 
     /** A small two-color piece: two halves 6 by 10 mm, 3 mm tall, side by side (A at the left, B at the right): a tool change on every layer. */
     val twoColorPiece: List<TriangleSoup> by lazy { listOf(box(CX - 6, CY - 5, 0.0, CX, CY + 5, 3.0), box(CX, CY - 5, 0.0, CX + 6, CY + 5, 3.0)) }
+    /**
+     * A post with a flat shelf on top hanging out over air on every side, centered at x [cx] (mm): the post 4 mm square up to
+     * 6 mm, the shelf 12 by 10 mm and 1.6 mm thick on it.
+     */
+    fun shelfOnPost(cx: Double): TriangleSoup = Shapes.slabs((0..38).map { 0.2 * it }) { z ->
+        listOf(Shapes.um(if (z < 6.0) rect(cx - 2, CY - 2, cx + 2, CY + 2) else rect(cx - 6, CY - 5, cx + 6, CY + 5)))
+    }
+    /** Two shelves on posts 24 mm apart, A at the left and B at the right: each part's overhang has support of its own. */
+    val twoShelvesOnPosts: List<TriangleSoup> by lazy { listOf(shelfOnPost(CX - 12), shelfOnPost(CX + 12)) }
     /**
      * A tooth's outline (mm): its apex [d] below the edge y = [CY] at x [cx], its base [b] wide along that edge, its right side
      * bulging out by [bulge] at its middle (four points on a half sine): a triangle about two lines across, with no corner a

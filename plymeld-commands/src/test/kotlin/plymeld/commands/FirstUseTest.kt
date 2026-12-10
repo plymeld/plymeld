@@ -33,6 +33,25 @@ class FirstUseTest : StringSpec({
         return FirstUse.Printer(key, id, values, tools, c.plates.first(), secrets)
     }
 
+    "each g-code question says its own value's evidence, never another's; control: a value no line names says the model's name" {
+        val gcode = listOf("gcode.start", "gcode.end", "gcode.pause", "gcode.pictures")
+        var named = 0
+        for (m in c.models) for (a in FirstUse.printerAsks(m).filter { it.path in gcode }) withClue("${m.id} ${a.path}: ${a.why}") {
+            // the why quotes the model's evidence line naming this value, and no line naming another
+            val own = m.gcodeWhy?.lines().orEmpty().filter { "${a.path}:" in it }
+            for (l in own) { a.why shouldContain l; named++ }
+            for (other in gcode - a.path) for (l in m.gcodeWhy?.lines().orEmpty().filter { "$other:" in it && "${a.path}:" !in it }) a.why shouldNotContain l
+        }
+        // the bundled models' start and end each have their own line (the Q2's and the Creator 5's), so the check above ran
+        withClue("evidence lines quoted") { (named >= 4) shouldBe true }
+        FirstUse.printerAsks(model("qidi-q2")).first { it.path == "gcode.end" }.why.let { it shouldContain "PRINT_END"; it shouldNotContain "PRINT_START" }
+        // control: evidence naming only the start gives the end no evidence line, not the start's
+        val onlyStart = FirstUse.Model("x", "Model X", 1, "klipper", emptyMap(), false, false, emptySet(), start = "S", end = "E",
+            gcodeWhy = "firmware_config: gcode.start: the start macro")
+        FirstUse.printerAsks(onlyStart).first { it.path == "gcode.end" }.why shouldBe "the model's own sequence (Model X)"
+        FirstUse.printerAsks(onlyStart).first { it.path == "gcode.start" }.why shouldContain "the start macro"
+    }
+
     "each bundled model, set up with the setup's defaults alone, slices a test cube; control: no build size, it does not" {
         c.models.map { it.id }.toSet() shouldBe setOf("generic-klipper", "qidi-q2", "flashforge-c5")
         // the defaults come from the models: their build area, and the Q2's firmware start and end
@@ -189,6 +208,49 @@ class FirstUseTest : StringSpec({
         gone.joinToString("\n") shouldContain "127.0.0.1"
         // a printer given no address is not one to reach
         FirstUse.connected(FirstUse.Answers(listOf(printer("qidi-q2", "q2")), emptyList())) shouldBe emptyList()
+    }
+
+    // the window and init ask the same set in the same groups: both read Ask.first
+    "asked first: only what has no answer of its own; the rest are the model's values; control: the generic printer's size and speeds are asked first" {
+        fun first(id: String) = FirstUse.printerAsks(model(id)).filter { it.first }.map { it.path }
+        first("qidi-q2") shouldBe emptyList()
+        first("flashforge-c5") shouldBe emptyList()
+        first("generic-klipper") shouldBe listOf("build.x", "build.y", "build.z", "build.origin", "motion.acceleration.max", "motion.print.speed")
+        // the nozzle fitted is asked on every model; its layer heights and limit are the model's values
+        FirstUse.toolAsks(model("qidi-q2")).filter { it.first }.map { it.path } shouldBe listOf("bore")
+        FirstUse.connectionAsks(model("qidi-q2")).all { it.first } shouldBe true
+        // the g-code values are kept as one line, `\n` between the commands; their questions carry no input hint
+        val start = FirstUse.printerAsks(model("qidi-q2")).first { it.path == "gcode.start" }
+        start.lines shouldBe true
+        start.question shouldNotContain "\\n"
+        FirstUse.printerAsks(model("qidi-q2")).first { it.path == "build.x" }.lines shouldBe false
+    }
+
+    "a formula answer works out with the answers so far; control: a reference with no answer, and a loop, say so" {
+        val half = "= machine.motion.acceleration.max / 2"
+        FirstUse.worked("machine", "motion.print.acceleration", half, mapOf("motion.acceleration.max" to "20000 mm/s2"))!!.value shouldBe "10000 mm/s2"
+        FirstUse.worked("machine", "motion.print.acceleration", half, mapOf("motion.acceleration.max" to "12000 mm/s2"))!!.value shouldBe "6000 mm/s2"
+        FirstUse.withWorked("machine", "motion.print.acceleration", half, mapOf("motion.acceleration.max" to "12000 mm/s2")) shouldBe "$half (6000 mm/s2)"
+        // a formula reading another formula: worked out in turn
+        FirstUse.worked("machine", "motion.travel.speed", "= machine.motion.print.speed", mapOf("motion.print.speed" to "= 100 mm/s * 2"))!!.value shouldBe "200 mm/s"
+        // a tool's: its own bore
+        FirstUse.worked("tool", "layer.height.max", "= tool.bore * 0.75", emptyMap(), mapOf("bore" to "0.4 mm"))!!.value shouldBe "0.3 mm"
+        // no formula: nothing to work out
+        FirstUse.worked("machine", "motion.print.acceleration", "5000 mm/s2", emptyMap()) shouldBe null
+        // controls
+        val none = FirstUse.worked("machine", "motion.print.acceleration", half, mapOf("motion.acceleration.max" to ""))!!
+        none.value shouldBe null
+        none.problem!! shouldContain "machine.motion.acceleration.max has no value yet"
+        val loop = FirstUse.worked("machine", "motion.travel.speed", "= machine.motion.print.speed",
+            mapOf("motion.print.speed" to "= machine.motion.travel.speed", "motion.travel.speed" to "= machine.motion.print.speed"))!!
+        loop.problem!! shouldContain "loop"
+    }
+
+    "a value of several commands: lines to edit, one line with \\n kept; control: a value of one line is unchanged" {
+        FirstUse.asLines("G28\\nG90\\nM109 S{t}") shouldBe "G28\nG90\nM109 S{t}"
+        FirstUse.fromLines("G28\nG90\r\nM109 S{t}") shouldBe "G28\\nG90\\nM109 S{t}"
+        FirstUse.fromLines(FirstUse.asLines("M140 S0\\nM104 S0")) shouldBe "M140 S0\\nM104 S0"
+        FirstUse.asLines("M25") shouldBe "M25"
     }
 
     "keys: lower-case letters, digits, and '-', and none the bundled config or another answer uses" {

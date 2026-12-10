@@ -262,6 +262,11 @@ class Config(stack: ConfigStack, models: List<ModelObject>, machineArg: String? 
         // a filament's value for a machine or a tool names one that exists (a typo would never apply, silently)
         if (e.path.size > 5 && e.path[0] == "hardware" && e.path[1] == "filament" && (e.path[3] == "machine" || e.path[3] == "tool") && keys[e.path[4]] != e.path[3])
             problems += "${e.key} (${e.source}): there is no ${e.path[3]} '${e.path[4]}' (hardware.${e.path[3]}.<key>: ${keysOf(e.path[3]).joinToString().ifEmpty { "none" }})"
+        // the support's filament is named for a filament (plan.support.filament.<key>): one the config has (a typo would never apply)
+        if (decl.path == "plan.support.filament.<key>" || decl.path == "plan.support.interface.filament.<key>") {
+            val held = e.path.last()
+            if (keys[held] != "filament") problems += "${e.key} (${e.source}): there is no filament '$held' to lay the support of in '${e.value}' (the key after filament is the filament the support holds up; there are: ${keysOf("filament").joinToString().ifEmpty { "none" }})"
+        }
         // scopes name objects and parts on the plate; one that names nothing is reported, not an error
         if (objects.isNotEmpty() && e.path.size > 3 && (e.path[0] == "job" || e.path[0] == "plan") && e.path[1] == "object") {
             val o = objects.firstOrNull { it.key == e.path[2] || it.base == e.path[2] }
@@ -399,6 +404,16 @@ class Config(stack: ConfigStack, models: List<ModelObject>, machineArg: String? 
         if (e.key in chain) throw FormulaLoop(e.key, chain)
         val here = siteOf(e.path, site)
         return Formula.evaluate(e.value as String, dim, what) { p -> reference(p, here, chain + e.key, what) }
+    }
+
+    /**
+     * What [e] works out to at [site], as it is shown: a quantity in its base unit ([Units.show]), a switch true or false;
+     * null for a value of another type. Throws when it does not work out there.
+     */
+    fun worked(e: Entry, site: Site): String? = when (val t = Schema.find(e.path)?.type) {
+        is Schema.Type.Quantity -> Units.show(quantity(e, t.dim, site), t.dim)
+        is Schema.Type.Bool -> boolean(e, site).toString()
+        else -> null
     }
 
     /** Switch [e]'s value at [site]: true or false as written, or a formula worked out ([Formula]). */

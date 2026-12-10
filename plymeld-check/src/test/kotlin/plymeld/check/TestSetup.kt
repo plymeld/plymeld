@@ -58,11 +58,15 @@ val TEST_OBJECT = ModelObject("test", listOf("test"), listOf(1), "test.stl")
  * A setup from [TEST_MACHINE] and [TEST_PLAN] on the bundled files, [extra] over them (by config path), for [models];
  * [slots] filaments on the one tool (the first `test-pla`, the rest `test-pla-2`).
  */
-fun testSetup(vararg extra: Pair<String, Any>, models: List<ModelObject> = listOf(TEST_OBJECT), slots: Int = 1): Setup {
+fun testSetup(vararg extra: Pair<String, Any>, models: List<ModelObject> = listOf(TEST_OBJECT), slots: Int = 1): Setup =
+    ConfigSetup.setup(testConfig(*extra, models = models, slots = slots)).setup
+
+/** The config [testSetup] is made from (for a test that reads the config itself, as the pre-print check does). */
+fun testConfig(vararg extra: Pair<String, Any>, models: List<ModelObject> = listOf(TEST_OBJECT), slots: Int = 1): Config {
     val loadout = if (slots <= 1) listOf("hardware.machine.tm.loadout.tool.t1.filament" to "test-pla")
         else (1..slots).map { "hardware.machine.tm.loadout.slot.$it.filament" to (if (it == 1) "test-pla" else "test-pla-2") }
     // a value in [extra] replaces the test value of the same path (the last of a path wins)
     val values = LinkedHashMap<String, Any>().apply { for ((k, v) in TEST_MACHINE + loadout + TEST_PLAN + extra) { remove(k); if (v !== Unset) put(k, v) } }
     val entries = ConfigFiles.bundled() + values.map { (k, v) -> ConfigFiles.Entry(k.split('.'), v, "test") }
-    return ConfigSetup.setup(Config(ConfigStack(entries), models)).setup
+    return Config(ConfigStack(entries), models)
 }

@@ -11,6 +11,82 @@ section the release's version and date.
 
 ### Added
 
+- A text size of the window's own, on its settings page (12, 14, 16, or 18 px of body text at 100 % display scaling;
+  14 by default), kept like the theme and applied to the whole window on top of the system's display scale, which the
+  page also shows.
+- Wherever the window shows a formula (`= machine.motion.acceleration.max / 2`), it shows what it works out to beside it
+  (`= 10000 mm/s2`), or what stops it; in the setup, from the answers so far, as they are typed. `plymeld init` shows a
+  formula's value the same way, and `plymeld config` now shows what a true-or-false formula works out to too.
+- `hardware.machine.<key>.motion.speed.max`, the machine's top speed (Klipper's max_velocity), and
+  `hardware.machine.<key>.heater.<heater>.temperature.max`, a heater's highest temperature, for formulas to read; and a
+  tool's `lid.height` and `gantry.distance`, beside its `head.radius` and `gantry.height`, which now reach one object at a
+  time's clearances over its model's toolhead's. Each is its model's (or toolhead's) where unset.
+
+### Changed
+
+- First-time setup asks less. `plymeld init` and the window's **Set up a printer** ask first only what has no answer of
+  its own: the model, a name, the connection, each tool's nozzle, and anything the model does not say (the generic
+  Klipper printer's build area, highest acceleration, and fastest print speed, now required, as the motion formulas read them). The model's
+  values and plymeld's starting values (speeds, g-code, limits) follow in one group: folded in the window, with their
+  count; in `plymeld init`, listed and taken with one yes, or asked one by one.
+- The window's start, end, and pause g-code are edited as lines, one command per line; the files they are written to
+  are unchanged.
+- The window's text is larger (14 px of body text by default, from 12), and a wrapped question or description is spaced
+  like the rest of the text instead of with a tall gap.
+- The setup's filaments say what they start from in plain words: "PLA, starting from plymeld's values for PLA
+  (pla-generic)", in the window and in `plymeld init`.
+- Step 3 (what matters) names the choice the weights match ("Balanced: every goal counts the same", "Quality first:
+  quality counts 5, the others 1", or Custom with the goals that differ), and a measure's weight only where your own
+  config sets one, by what it measures, instead of listing the settings' keys.
+- Step 2 with no printer says what to add in words ("a config file that describes a printer") instead of a config key.
+- `plymeld calibrate filament` and `plymeld calibrate melt` make and check their controls (the copies of the plate
+  deliberately made wrong, which the checks must catch) one at a time rather than all at once: a tall plate takes about
+  half the memory it did.
+- Visible lines (outer walls, top and bottom surfaces) on a machine that sets no visible speed or acceleration of its own
+  (`hardware.machine.<key>.motion.visible.*`, from its motion plate) print at a quarter of its top speed and of its
+  highest acceleration, never above its print speed and print acceleration: plymeld's stand-ins
+  `plan.mechanism.motion.visible.speed` and `.visible.acceleration` follow the machine instead of being one speed for
+  every printer (100 mm/s) and half its print acceleration. On a Creator 5 or a QIDI Q2 (a top speed of 600 mm/s) the
+  visible lines print at 150 mm/s where they printed at 100; their acceleration is unchanged where `plymeld init` wrote
+  the machine (Creator 5: 30000 / 4 = 7500 mm/s2; Q2: 20000 / 4 = 5000 mm/s2), and moves where the print acceleration you
+  set is not half the highest. What follows the visible speed moves with it: short walls and scarf seams' ramps at half of
+  it (75 mm/s where 50), the purge tower above its first layer at it (150 mm/s on a Creator 5 where 100), the seam
+  decision's cost of a scarf's extra pass, the visible surfaces of calibration plates (each still held to the filament's
+  melt rate), and the time predicted. A machine plymeld ships no values for takes its travel speed and travel acceleration
+  as its top speed and acceleration. A value of yours, in the job or on the machine, still wins.
+- A machine takes every value it leaves unset from its printer model where the model has one (its top speed and
+  acceleration, Z and corner limits, print speed, build area, start, end, and pause g-code, preview pictures), and a tool
+  from its machine model's toolhead, the one of its index (the nozzle's cone and height, the head's outline and radius, the
+  gantry and lid heights above the nozzle, the hottest nozzle temperature, the preheat time): one rule, which formulas,
+  `plymeld config`, and the slice all read, each such value shown with the model's line it came from (e.g. `[bundled
+  03_models.toml:462 via the machine's model flashforge-c5]`). A machine of a bundled model no longer needs its build area
+  set; one of your own setting still wins. On a Creator 5 whose tools set no head outline (as `plymeld init` writes
+  them), travels now also rise over printed parts the head's body would reach, by its toolhead's outline (90 x 75 mm), as
+  they did only for a tool with its own outline; a park-style dwell (`plan.mechanism.cooling.dwell.style = "park"`)
+  parks clear of the layer by it; a tool's preheat is its own toolhead's (it was the longest of every toolhead's: the same
+  15 s on a Creator 5). A time prediction shows a limit taken this way as the config's.
+- `plymeld init` writes a new machine's top speed beside its highest acceleration (its model's limits, where the model
+  gives them) and its travel speed as a formula of it (`= machine.motion.speed.max`), and its print speed too where the
+  model gives no print speed of its own (a QIDI Q2), as it already wrote the accelerations.
+- A formula that reads a machine's or tool's value nothing sets names the setting to add and what it means; for a top
+  speed or acceleration, the travel value that would stand in for it, or why it cannot (a travel acceleration written as
+  `= machine.motion.acceleration.max` is worked out from it).
+
+### Fixed
+
+- In the setup, the end, pause, and picture g-code each say where their own value comes from; where a model's evidence
+  did not name the value, the end g-code showed the start's evidence instead.
+- In the window, dragging the 3D view on the stage's Plan tab turns it at full speed, as on the Model and Layers tabs.
+  It turned only a little and then stopped following the mouse: each new picture of the view, drawn while you dragged,
+  made the plan drawn over it lose the drag.
+- `plymeld plan` no longer runs out of memory weighing curved islands on a wide model with a deep curved top, such as a
+  stand with a large hollow dish in it: it needed several GB more than the usual heap, and now plans within it, with
+  the same decisions.
+
+## [0.20261207.0] - 2026-12-07
+
+### Added
+
 - Pressure advance is written with the machine model's own command: `hardware.model.<key>.pressure_advance.command`,
   `{pressure_advance}` standing for the value, and `.unit` (`s` or `ms`), with its evidence. The bundled models carry
   Klipper's, `SET_PRESSURE_ADVANCE ADVANCE={pressure_advance}` in seconds, so their files are as before. A pressure
@@ -18,8 +94,7 @@ section the release's version and date.
 - The bundled Creator 5's and Q2's toolheads give the pressure-advance plate a ceiling of 0.2 s
   (`hardware.model.<key>.toolhead.<key>.calibrate.pressure_advance.max`): their extruders drive the filament at the
   nozzle, and values above about 0.2 s belong to a long filament path. The Creator 5's toolheads give the extruder's
-  highest filament speed for a push, 50.7 mm/s (`toolhead.<key>.extrude.speed.max`), the highest seen quiet on one machine with PLA; a
-  tool's own values win over its toolhead's.
+  highest filament speed for a push, 50.7 mm/s (`toolhead.<key>.extrude.speed.max`), measured, its evidence in the bundled model; a tool's own values win over its toolhead's.
 - `hardware.machine.<key>.firmware.own_pressure_advance = true`: the machine sets its own pressure advance, and plymeld
   writes none, whatever the machine, a tool, or a filament sets.
 - The g-code check reads pressure advance back: every command setting it sets the config's value for the tool in hand,
@@ -65,10 +140,16 @@ section the release's version and date.
   value is the geometric middle of the rows' overlapping spans (the plate spaces its values by a fixed ratio), the span
   is stated and written in the note, rows whose spans do not overlap are refused, and no finer or confirm plate is
   named, since neither would show more; the page says how to read a wall flat and what a flat span means.
-- `hardware.machine.<key>.motion.speed.max`, the machine's top speed (Klipper's max_velocity), and
-  `hardware.machine.<key>.heater.<heater>.temperature.max`, a heater's highest temperature, for formulas to read; and a
-  tool's `lid.height` and `gantry.distance`, beside its `head.radius` and `gantry.height`, which now reach one object at a
-  time's clearances over its model's toolhead's. Each is its model's (or toolhead's) where unset.
+- Support in another filament than the material it holds up, set by the job for the plate or an object:
+  `plan.support.filament.petg = "pla"` lays the support under PETG in PLA, and `plan.support.interface.filament.pla =
+  "pva"` lays the interface under PLA in PVA. The keys are the filaments' keys in your config (`hardware.filament.<key>`),
+  not a model's filament numbers. A pair changes only the support it names: support under a filament with no pair, and
+  the support body under one with only an interface pair, prints where it prints without the setting; an interface with
+  no pair of its own follows its support's. Each support filament is laid with its own temperatures, flow, speeds,
+  retraction, and cooling, with tool changes, the purge tower, and preheat as for any filament. A column of support under
+  parts of several filaments takes the filament of the one it holds up most. A support filament must be loaded on a tool;
+  `slice` and `plan` say which filament lays each object's support, and the pre-print check refuses support laid in
+  another. With none set, support prints as before.
 
 ### Changed
 
@@ -92,40 +173,11 @@ section the release's version and date.
   option where the printer's connection can (`plymeld printer send --print --level`), as the pressure-advance plate does.
   The melt and flow plates say it too, where they said nothing.
 - Every calibration plate's page has you set the printer's speed and flow to 100 % before printing, as the
-  pressure-advance page did: the plate's speeds and the plastic it lays are the readings' conditions.
+  pressure-advance page does: the plate's speeds and the plastic it lays are the readings' conditions.
 - A note in a values file or a readings sheet that ran over several lines is joined before it is wrapped, so it reads
   as one paragraph, its items each still their own.
 - The stroke font's "1", in every plate's raised labels, has a base and a flat flag at its top, where a slanted flag
   made it read as an arrow; its decimal point is a short upright bar two lines long, where a dot was a single short line.
-- Visible lines (outer walls, top and bottom surfaces) on a machine that sets no visible speed or acceleration of its own
-  (`hardware.machine.<key>.motion.visible.*`, from its motion plate) print at a quarter of its top speed and of its
-  highest acceleration, never above its print speed and print acceleration: plymeld's stand-ins
-  `plan.mechanism.motion.visible.speed` and `.visible.acceleration` follow the machine instead of being one speed for
-  every printer (100 mm/s) and half its print acceleration. On a Creator 5 or a QIDI Q2 (a top speed of 600 mm/s) the
-  visible lines print at 150 mm/s where they printed at 100; their acceleration is unchanged where `plymeld init` wrote
-  the machine (Creator 5: 30000 / 4 = 7500 mm/s2; Q2: 20000 / 4 = 5000 mm/s2), and moves where the print acceleration you
-  set is not half the highest. What follows the visible speed moves with it: short walls and scarf seams' ramps at half of
-  it (75 mm/s where 50), the purge tower above its first layer at it (150 mm/s on a Creator 5 where 100), the seam
-  decision's cost of a scarf's extra pass, the visible surfaces of calibration plates (each still held to the filament's
-  melt rate), and the time predicted. A machine plymeld ships no values for takes its travel speed and travel acceleration
-  as its top speed and acceleration. A value of yours, in the job or on the machine, still wins.
-- A machine takes every value it leaves unset from its printer model where the model has one (its top speed and
-  acceleration, Z and corner limits, print speed, build area, start, end, and pause g-code, preview pictures), and a tool
-  from its machine model's toolhead, the one of its index (the nozzle's cone and height, the head's outline and radius, the
-  gantry and lid heights above the nozzle, the hottest nozzle temperature, the preheat time): one rule, which formulas,
-  `plymeld config`, and the slice all read, each such value shown with the model's line it came from (e.g. `[bundled
-  03_models.toml:462 via the machine's model flashforge-c5]`). A machine of a bundled model no longer needs its build area
-  set; one of your own setting still wins. On a Creator 5 whose tools set no head outline (as `plymeld init` writes
-  them), travels now also rise over printed parts the head's body would reach, by its toolhead's outline (90 x 75 mm), as
-  they did only for a tool with its own outline; a park-style dwell (`plan.mechanism.cooling.dwell.style = "park"`)
-  parks clear of the layer by it; a tool's preheat is its own toolhead's (it was the longest of every toolhead's: the same
-  15 s on a Creator 5). A time prediction shows a limit taken this way as the config's.
-- `plymeld init` writes a new machine's top speed beside its highest acceleration (its model's limits, where the model
-  gives them) and its travel speed as a formula of it (`= machine.motion.speed.max`), and its print speed too where the
-  model gives no print speed of its own (a QIDI Q2), as it already wrote the accelerations.
-- A formula that reads a machine's or tool's value nothing sets names the setting to add and what it means; for a top
-  speed or acceleration, the travel value that would stand in for it, or why it cannot (a travel acceleration written as
-  `= machine.motion.acceleration.max` is worked out from it).
 
 ## [0.20261128.0] - 2026-11-28
 

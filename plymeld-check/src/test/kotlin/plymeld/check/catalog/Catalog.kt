@@ -100,6 +100,8 @@ object Catalog {
             Slicing.WALLS, { Models.plateBehindFace }, walls = WallRead(0.9, 1.3)),
         Entry("two-color piece", "two halves of two filaments side by side: a tool change and a purge on every layer", Slicing.TWO_TOOLS,
             { Models.twoColorPiece }, rows = listOf(BASE, Row("purge into infill", listOf("plan.mechanism.purge.into" to "infill")))),
+        Entry("two shelves on posts", "two shelves on posts of two filaments, each hanging out over air: support under each part, laid by whichever filament is loaded (or, with plan.support.filament, by the one named; SupportFilamentMappingTest)",
+            Slicing.TWO_TOOLS, { Models.twoShelvesOnPosts }, extra = listOf("plan.support.enabled" to true)),
         Entry("teeth under a second part", "small teeth of one filament hanging off another's edge over air: islands laid by their beads, nothing bridged or filled over them",
             Slicing.WALLS, { Models.teethUnderBand }, rows = listOf(BASE, SEAM_ROWS[2])),
         Entry("sliver tips inside a second part", "tongues of one filament too thin for a line inside another's area, a few microns from it, and the other's blunt spikes into it: no crack, no loop over its notch",
@@ -116,6 +118,9 @@ object Catalog {
             Slicing.ONE_TOOL, { listOf(Models.steppedTop) }),
         Entry("domed top", "a dome on a cylinder: top surfaces shrinking to a point", Slicing.ONE_TOOL, { listOf(Models.domedTop) },
             rows = listOf(BASE, Row("flat tops ironed", listOf("plan.faces.flat_top.technique" to "ironing")))),
+        // at half size: the full one takes about 7 s a slice and its check (CurvedIslandMemoryTest plans it)
+        Entry("stand with a spherical cup", "a solid round stand 10 mm tall and 83 mm across with a spherical cup 60 mm across in its top: a wide hollow top, flat at its middle and steepening to its rim",
+            Slicing.ONE_TOOL, { listOf(Models.cupStand(20.0, scale = 0.5)) }),
         Entry("oval top in rings", "an oval's top in round rings (concentric-inside-out) running along its walls: no bare wedge between the rings and the walls",
             Slicing.TWO_TOOLS, { listOf(Models.ovalTop) }, walls = OVAL_TOP_LAYER, extra = listOf("plan.layer.top.pattern" to "concentric-inside-out")),
         // small layers, holes and round posts
