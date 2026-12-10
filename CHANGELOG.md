@@ -39,8 +39,9 @@ section the release's version and date.
   such as a cup's edge against a flat rim, the top beyond prints in flat layers. The island's layers and the flat layers
   each lay walls along the line between them, and the pre-print check reads both sides. An island on a stand with a cup
   in its top used to take the stand's sloping side too, through its flat rim, and was refused at every height; it now
-  covers the cup alone. On an object of parts in several filaments or settings the crease is not read yet: its island
-  takes the top beyond a crease as before, and the plan says so.
+  covers the cup alone. The plan says when an island is bounded at a crease, for a locked island and among the
+  decision's candidates alike. On an object of parts in several filaments or settings the crease is not read yet: its
+  island takes the top beyond a crease as before, and the plan says so.
 
 ### Changed
 
@@ -121,6 +122,11 @@ section the release's version and date.
   of the surface's bends (a wall along the island's edge) could run out of splits and stray past the tolerance, and a
   short move at a bend whose plastic rounded to nothing was merged without regard to its height. The pre-print check
   refused such lines ("straying off the layer's surface").
+- With flat tops ironed, the flat layer over a curved island's start irons only its own part of the top. Where a crease
+  bounds the island, the ironing over the floor of a cup ran on over the ground the island's layers print, at the flat
+  layer's height, and the pre-print check refused those lines as outside the model.
+- The pre-print check's reading of a curved island's head clearance no longer takes time by the print's whole footprint
+  for every few lines: on a wide model it took minutes, and now takes seconds.
 - The pre-print check finds a curved island's start on the same flat layer as the slice: an island whose start lay a
   fraction of a µm under a layer's top was read from the layer under it, and every line of its layers was refused as off
   its surface.

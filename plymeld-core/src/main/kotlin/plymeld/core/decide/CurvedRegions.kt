@@ -305,7 +305,7 @@ object CurvedRegions {
                  /** For an island a crease bounds: its area's outline (µm from the grid's corner; [creaseOutline]). */
                  val outline: List<LongArray> = emptyList()) {
         override fun toString() = "cap %d (%.1f mm2, z %.2f..%.2f): own layers from %.2f to %.2f mm, dip %.2f mm, layers %.3f mm, follows %.1f mm2 of an island of %.1f mm2, stair-step %+.3f mm3%s"
-            .format(Locale.ROOT, cap.id, cap.areaMm2, cap.zLoMm, cap.zHiMm, startMm, topMm, dipMm, layerMm, followedMm2, areaMm2, -gainMm3, if (bounded) ", bounded at a crease" else "")
+            .format(Locale.ROOT, cap.id, cap.areaMm2, cap.zLoMm, cap.zHiMm, startMm, topMm, dipMm, layerMm, followedMm2, areaMm2, -gainMm3, if (bounded) CurvedIsland.BOUNDED_WORDS else "")
     }
 
     /**

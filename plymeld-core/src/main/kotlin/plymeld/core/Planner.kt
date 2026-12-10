@@ -432,7 +432,9 @@ object Planner {
               /**
                * Per layer, areas planned for what the layers round them read (shells, bridges, overhangs) but not laid here: a curved
                * island's loops above its start, printed in its own layers (IncrementalSlicer); a path starting inside one is left out
-               * before the layer is ordered. Null or empty: every path is laid.
+               * before the layer is ordered, and the ironing, whose area is the layer's exposed top walls included, stops short of
+               * them as of the layer's edges (a line running on into one would be laid at the flat layer's height over ground its
+               * island's layers print). Null or empty: every path is laid.
                */
               omit: List<List<Polygon>>? = null,
               /**
@@ -637,6 +639,9 @@ object Planner {
             if (otherParts != null) kb.text("others").polys(otherPartsAt[i].value)
             // and the whole object's outline, a speck on its surface told from one inside it
             if (whole != null) kb.text("whole").polys(whole.w.effOutlines[i])
+            // and the areas whose paths are left out, which the ironing stops short of
+            val omitted = omit?.getOrNull(i).orEmpty()
+            if (omitted.isNotEmpty()) kb.text("omit").polys(omitted)
             LayerCache.get(kb.build(), { b: Built -> LayerCache.bytesOfPaths(b.paths) }, s) {
             var droppedHere = 0.0
             val first = i == 0
@@ -1538,12 +1543,13 @@ object Planner {
             // finishing layers)
             surface(topRegion, Feature.TOP, topW, Walls.spacing(topW, h), listOf(usualAngle), s.topPattern, ownersOf(6))
             // Ironing (ironing_type "top"): the layer's whole exposed top — this layer minus the next,
-            // walls included — shrunk by half a line (+ ironing_inset) so the nozzle stays inside the
-            // edges. Other ironing types are not implemented.
+            // walls included, less the areas left out ([omit]) — shrunk by half a line (+ ironing_inset) so
+            // the nozzle stays inside the edges. Other ironing types are not implemented.
             if (!first && s.ironingType != "none") {
                 require(s.ironingType == "top") { "ironing_type '${s.ironingType}' is not implemented yet (only 'top')" }
                 val above = if (i + 1 < n) allEff[i + 1] else emptyList()
-                val exposed = if (above.isEmpty()) effOutlines[i] else Booleans.difference(effOutlines[i], above)
+                val exposedAll = if (above.isEmpty()) effOutlines[i] else Booleans.difference(effOutlines[i], above)
+                val exposed = if (omitted.isEmpty() || exposedAll.isEmpty()) exposedAll else Booleans.difference(exposedAll, omitted)
                 val region = if (exposed.isEmpty()) exposed else Offset.offset(exposed, -(s.nozzleDiameterUm / 2 + s.ironingInsetUm))
                 if (region.isNotEmpty()) {
                     val fd = s.filamentDiameterMm

@@ -40,8 +40,8 @@ object CurvedCheck {
      * the plastic laid before it and its own (before, every
      * line of a layer was judged against the whole layer's plastic, so a foot's wall laid before an arch's beads was refused
      * for the beads' height). Within a block each line counts only the block's lines before it (counting the
-     * whole block refused a foot's line for an arch's middle X laid just after it). plymeld's choice, a balance of one
-     * sliding maximum per block against the line-by-line pass within it.
+     * whole block refused a foot's line for an arch's middle X laid just after it). plymeld's choice: the block's own lines
+     * are read exactly, line by line, the plastic before it from the grid, to whole cells.
      */
     const val HEAD_BLOCK = 16
     /** The tool's thinnest and thickest layer, the slicing resolution (mm), the tip (null: not set, refused). */
@@ -97,8 +97,9 @@ object CurvedCheck {
      * The head's rule with its outline: with the nozzle at a point, the head covers the rectangle
      * [reach] around it, its underside the nozzle height above the tip; the plastic printed there must stay under that.
      * The highest plastic printed so far is kept per cell of [HEAD_CELL_MM] (every line walked in half-cell steps, Z
-     * along it), the rectangle widened to whole cells (so it is never smaller than the head), and its maximum taken
-     * over each cell's rectangle in two sliding passes. A block of a layer's lines is judged against the plastic before
+     * along it), the rectangle widened to whole cells (so it is never smaller than the head), and its maximum over a
+     * nozzle's rectangle asked of a [RectMax] (in time by the logarithms of the grid's sides, whatever the print's
+     * footprint). A block of a layer's lines is judged against the plastic before
      * it and, line by line, the block's own lines laid before ([judge]), then added: nothing printed after a point counts.
      */
     private class HeadGrid(lines: List<Line>, r: plymeld.core.decide.Arrange.Reach) {
@@ -106,19 +107,19 @@ object CurvedCheck {
         private val x0 = lines.minOf { minOf(it.x0, it.x1) }; private val y0 = lines.minOf { minOf(it.y0, it.y1) }
         private val nx = ((lines.maxOf { maxOf(it.x0, it.x1) } - x0) / c).toInt() + 1
         private val ny = ((lines.maxOf { maxOf(it.y0, it.y1) } - y0) / c).toInt() + 1
-        private val g = DoubleArray(nx * ny) { Double.NEGATIVE_INFINITY }
+        private val g = RectMax(nx, ny)
         // the rectangle in cells about the nozzle's cell, rounded out
         private val left = Math.ceil(r.minusX / c).toInt(); private val right = Math.ceil(r.plusX / c).toInt()
         private val front = Math.ceil(r.minusY / c).toInt(); private val back = Math.ceil(r.plusY / c).toInt()
-        private fun cell(x: Double, y: Double) = ((x - x0) / c).toInt().coerceIn(0, nx - 1) + nx * ((y - y0) / c).toInt().coerceIn(0, ny - 1)
+        private fun ci(x: Double) = ((x - x0) / c).toInt().coerceIn(0, nx - 1)
+        private fun cj(y: Double) = ((y - y0) / c).toInt().coerceIn(0, ny - 1)
 
         fun add(ls: List<Line>) {
             for (s in ls) {
                 val n = maxOf(1, Math.ceil(Math.hypot(s.x1 - s.x0, s.y1 - s.y0) / (c / 2)).toInt())
                 for (t in 0..n) {
                     val f = t.toDouble() / n
-                    val i = cell(s.x0 + (s.x1 - s.x0) * f, s.y0 + (s.y1 - s.y0) * f)
-                    g[i] = maxOf(g[i], s.z0 + (s.z1 - s.z0) * f)
+                    g.raise(ci(s.x0 + (s.x1 - s.x0) * f), cj(s.y0 + (s.y1 - s.y0) * f), s.z0 + (s.z1 - s.z0) * f)
                 }
             }
         }
@@ -130,10 +131,6 @@ object CurvedCheck {
          * refused a foot's line laid before an arch's middle X, laid just after it in the same block).
          */
         fun judge(ls: List<Line>): Worst? {
-            val rows = DoubleArray(nx * ny)
-            for (j in 0 until ny) slide(g, j * nx, 1, nx, left, right, rows)
-            val w = DoubleArray(nx * ny)
-            for (i in 0 until nx) slide(rows, i, nx, ny, front, back, w)
             // each block line's points as the grid would hold them (every half cell along it)
             val pts = ls.map { s ->
                 val n = maxOf(1, Math.ceil(Math.hypot(s.x1 - s.x0, s.y1 - s.y0) / (c / 2)).toInt())
@@ -143,7 +140,8 @@ object CurvedCheck {
             var out: Worst? = null
             for ((i, s) in ls.withIndex()) for (end in 0..1) {
                 val x = if (end == 0) s.x0 else s.x1; val y = if (end == 0) s.y0 else s.y1; val z = if (end == 0) s.z0 else s.z1
-                var top = w[cell(x, y)]
+                val i0 = ci(x); val j0 = cj(y)
+                var top = g.max(i0 - left, i0 + right, j0 - front, j0 + back)
                 for (j in 0..(if (end == 0) i - 1 else i)) {
                     val p = pts[j]
                     for (k in 0 until p.size / 3) {
@@ -156,19 +154,6 @@ object CurvedCheck {
             }
             add(ls)
             return out
-        }
-
-        /**
-         * dst[k] = the maximum of src over [k - a, k + b] (clipped to 0 until n), for the n values of src at start +
-         * k * stride: van Herk's running maxima in blocks of the window's length, two per value whatever the window.
-         */
-        private fun slide(src: DoubleArray, start: Int, stride: Int, n: Int, a: Int, b: Int, dst: DoubleArray) {
-            val len = a + b + 1; val m = n + a + b
-            fun w(t: Int) = (t - a).let { if (it in 0 until n) src[start + it * stride] else Double.NEGATIVE_INFINITY }
-            val pre = DoubleArray(m); val suf = DoubleArray(m)
-            for (t in 0 until m) pre[t] = if (t % len == 0) w(t) else maxOf(pre[t - 1], w(t))
-            for (t in m - 1 downTo 0) suf[t] = if (t % len == len - 1 || t == m - 1) w(t) else maxOf(suf[t + 1], w(t))
-            for (k in 0 until n) dst[start + k * stride] = maxOf(suf[k], pre[k + len - 1])
         }
     }
 

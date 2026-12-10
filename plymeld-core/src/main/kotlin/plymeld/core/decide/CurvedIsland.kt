@@ -151,7 +151,7 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
     /** For an island a crease bounds: whether (x, y) (mm) lies within [tolMm] of its region's outline (the line between its layers and the flat ones). */
     fun onBound(x: Double, y: Double, tolMm: Double): Boolean = bounded && boundGrid.nearest(x, y, tolMm) <= tolMm
 
-    override fun toString() = "island '%s' at (%.2f, %.2f): own layers from %.2f to %.2f mm, %.3f mm thick".format(java.util.Locale.ROOT, key, seedXMm, seedYMm, startMm, topMm, layerMm)
+    override fun toString() = "island '%s' at (%.2f, %.2f): own layers from %.2f to %.2f mm, %.3f mm thick%s".format(java.util.Locale.ROOT, key, seedXMm, seedYMm, startMm, topMm, layerMm, if (bounded) BOUNDED_WORDS else "")
 
     /** Its warp, with the object's bottom at [bottomMm]. */
     fun warp(bottomMm: Double): ShiftWarp = warp(bottomMm + startMm, bottomMm + topMm)
@@ -194,6 +194,9 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
          * the island's lines against a warp other than the one they were laid on.
          */
         fun atOrUnderStart(topMm: Double, startMm: Double): Boolean = Math.round(topMm * 1000) <= Math.round(startMm * 1000) + 1
+
+        /** How an island a crease bounds ([bounded]) is said wherever it is described: the plan's locked islands and its decision alike. */
+        const val BOUNDED_WORDS = ", bounded at a crease of the top (the top beyond it in flat layers)"
 
 
         /**

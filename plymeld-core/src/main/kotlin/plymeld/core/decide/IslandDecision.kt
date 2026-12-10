@@ -88,7 +88,7 @@ object IslandDecision {
         val ranked = cands.filter { gain.getValue(it) > 1e-9 }.sortedByDescending { gain.getValue(it) }
         cands.filter { gain.getValue(it) <= 1e-9 }.forEach { notCandidates += "'${it.key}': removes no stair-step (the mean %+.6f mm; z %.2f..%.2f, own layers %.3f mm)".format(Locale.ROOT, -gain.getValue(it), it.startMm, it.topMm, it.layerMm) }
         if (ranked.isEmpty()) return Decision(step, flat, "no curved island removes any stair-step", faces + notCandidates.take(10), standIns = standIns)
-        fun words(isl: CurvedIsland) = "'%s' (z %.2f..%.2f, %.3f mm layers, stair-step -%.4f mm)".format(Locale.ROOT, isl.key, isl.startMm, isl.topMm, isl.layerMm, gain.getValue(isl))
+        fun words(isl: CurvedIsland) = "'%s' (z %.2f..%.2f, %.3f mm layers, stair-step -%.4f mm%s)".format(Locale.ROOT, isl.key, isl.startMm, isl.topMm, isl.layerMm, gain.getValue(isl), if (isl.bounded) CurvedIsland.BOUNDED_WORDS else "")
         if (look == Look.LINES_FOLLOW_CURVE) return Decision(step, flat.withIslands(ranked), "job.faces.sloped_top.look = lines_follow_curve: every candidate, unweighed: " + ranked.joinToString("; ") { words(it) },
             listOf("look: ${look.words}"), standIns = standIns, overridden = true)
         if (predict == null) return Decision(step, flat, "not weighed: the plan's full prediction is not available here (time unknown), so no curved island",
