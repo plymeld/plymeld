@@ -611,8 +611,10 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     // beyond a crease too, as the facts say
                     val perPart = laidPerPart(setup, k, posed[k].second.size)
                     val crease = numOrNull(CurvedRegions.CREASE_KEY, k)
+                    // its start no lower than the first layer's top, as the decision's (a start under it has no flat layer to stand on)
                     val p = CurvedRegions.Params(cone.angleDeg, cone.heightMm,
-                        d.value.layerHeightMm ?: need("plan.technique.flat.layer.height"), need("hardware.tool.layer.height.min"), creaseDeg = islandCrease(setup, k, posed[k].second.size))
+                        d.value.layerHeightMm ?: need("plan.technique.flat.layer.height"), need("hardware.tool.layer.height.min"),
+                        minStartMm = numOrNull("plan.mechanism.adhesion.first_layer.height", k) ?: 0.0, creaseDeg = islandCrease(setup, k, posed[k].second.size))
                     val isl = try { CurvedIsland.resolve(posed[k].second, locked, p, p.layerMm, need("hardware.tool.layer.height.max")) }
                         catch (e: IllegalArgumentException) { error("'$name': ${e.message}") }
                     Decision(d.step, d.value.withIslands(isl), d.why + "; curved islands locked: " + isl.joinToString("; "),

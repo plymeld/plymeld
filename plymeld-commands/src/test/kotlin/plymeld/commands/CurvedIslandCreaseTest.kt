@@ -1,5 +1,6 @@
 package plymeld.commands
 
+import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -7,7 +8,9 @@ import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import plymeld.config.ConfigStack
 import plymeld.core.decide.CurvedIsland
 import plymeld.core.decide.CurvedRegions
@@ -255,6 +258,30 @@ class CurvedIslandCreaseTest : StringSpec({
         val k = atSide.first().index
         val p = problems(dome, innerNear(dome.w.text, k, onLine))
         withClue(p.joinToString("\n")) { p.any { "island 'dome'" in it && "no wall along" in it } shouldBe true }
+    }
+
+    // the stand at full size, 25 mm tall, flat layers 0.095 mm over the test tool's thinnest 0.08: the island's own layers are
+    // as thin as the tool allows where they dip most from every start, so the lower its start the more it takes in, and its
+    // best start is the lowest the survey reads (CurvedRegions.Params.minStartMm)
+    "an island locked by a point alone starts no lower than the first layer's top; one locked to start under it is refused at the plan, saying why" {
+        val tris = CreaseModels.cupStand(25.0, 1.0, around = 48, cupRings = 12)
+        val half = (tris.maxOf { maxOf(it[0], it[3], it[6]) } - tris.minOf { minOf(it[0], it[3], it[6]) }) / 2
+        val d = Files.createTempDirectory("plymeld-crease-start")
+        Files.writeString(d.resolve("hw.toml"), TechniqueSamples.HARDWARE)
+        Files.writeString(d.resolve("plan.toml"), TechniqueSamples.PLAN)
+        Files.writeString(d.resolve("more.toml"), "[plan]\ntechnique.flat.layer.height = \"0.095 mm\"\nmechanism.adhesion.first_layer.height = \"0.2 mm\"\n")
+        Files.writeString(d.resolve("cup.stl"), TechniqueSamples.stl(tris))
+        fun decide(start: String?): plymeld.core.decide.Plan {
+            Files.writeString(d.resolve("isl.toml"), "[plan.object.\"cup.stl\"]\nisland.cup.x = \"${half + 30.0} mm\"\nisland.cup.y = \"$half mm\"\n" + (start?.let { "island.cup.start = \"$it\"\n" } ?: ""))
+            return Product(ConfigStack.load(listOf("hw.toml", "plan.toml", "more.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("cup.stl")), null) { }.decide()
+        }
+        val isl = decide(null).layout.techniques.single().islands.single()
+        println("locked by a point: $isl")
+        withClue("its start ${isl.startMm} mm") { (isl.startMm >= 0.2 - 1e-9) shouldBe true }
+        // its start locked at the first layer's top is taken; under it, refused
+        decide("0.2 mm").layout.techniques.single().islands.single().startMm shouldBe (0.2 plusOrMinus 1e-9)
+        val e = shouldThrowAny { decide("0.1 mm") }.message!!
+        e shouldContain "is under the first layer's top (0.20 mm, plan.mechanism.adhesion.first_layer.height)"
     }
 }) {
     companion object {

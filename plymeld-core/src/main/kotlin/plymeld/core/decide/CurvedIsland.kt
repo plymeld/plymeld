@@ -110,12 +110,15 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
      * to its top): the span in equal layers, as near [layerMm] as keeps every layer at least [minLayerMm] where it dips most
      * (1 - dip / span of its height) and at most [maxLayerMm] where it does not dip; null when no whole number of layers does.
      * (Layers of [layerMm] with what is left on top would leave a remainder layer, dipped, far thinner than any other.)
+     * The layers' tops are put on the grid when sliced ([plymeld.geom.Units.STEP_MM]), so one may come out up to a step
+     * thinner or thicker than planned: every layer is kept that much over [minLayerMm] where it dips most, and under
+     * [maxLayerMm].
      */
     fun ownLayerMm(spanMm: Double, minLayerMm: Double, maxLayerMm: Double): Double? {
         val factor = 1.0 - (dip.maxOrNull() ?: 0.0) / spanMm
         if (factor <= 0) return null
-        val lo = maxOf(1, Math.ceil(spanMm / maxLayerMm - 1e-9).toInt())
-        val hi = Math.floor(spanMm * factor / minLayerMm + 1e-9).toInt()
+        val lo = maxOf(1, Math.ceil(spanMm / (maxLayerMm - plymeld.geom.Units.STEP_MM) - 1e-9).toInt())
+        val hi = Math.floor(spanMm * factor / (minLayerMm + plymeld.geom.Units.STEP_MM) + 1e-9).toInt()
         if (lo > hi) return null
         return spanMm / Math.round(spanMm / layerMm).toInt().coerceIn(lo, hi)
     }
@@ -204,8 +207,8 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
          * from its start (unless locked, the survey's best: the start whose own layers remove the most stair-step from its top,
          * or, where none removes any, the one that steps least, its loss kept in [gainMm3]), in its own layer height (the thinnest
          * that keeps every layer at least the tool's thinnest unless locked, within it and [maxLayerMm]). Refused
-         * (IllegalArgumentException, saying why) when the point is on no cap, the cap has no island within the tool's layers, or
-         * two islands share ground.
+         * (IllegalArgumentException, saying why) when the point is on no cap, its start is locked under the first layer's top
+         * ([CurvedRegions.Params.minStartMm]), the cap has no island within the tool's layers, or two islands share ground.
          */
         fun resolve(parts: List<plymeld.mesh.TriangleSoup>, locks: List<Lock>, p: CurvedRegions.Params, soupLayerMm: Double, maxLayerMm: Double,
                     /** The survey of [parts] with [p], when the caller has made it (the decision, one for every candidate); null = made here. */
@@ -218,6 +221,10 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
                 val cap = capOf(r, l) ?: throw IllegalArgumentException("$at: no cap holds that point (a top sloping %.0f to %.1f deg, under the nozzle angle by the survey's margin, joined where the top is continuous): ".format(java.util.Locale.ROOT, CurvedRegions.FLAT_DEG, p.surveyDeg) +
                     (nearCells(r, l).firstOrNull()?.let { a -> r.top[a].takeIf { !it.isNaN() }?.let { "the top there is at ${f(it)} mm, flat or steeper" } } ?: "it is outside the object's footprint") +
                     "; the points are from the posed object's corner")
+                // a start under the first layer's top has no flat layer to stand on: refused here, in the plan, with the reason
+                // (the survey's own starts are scanned no lower: Params.minStartMm)
+                require(l.startMm == null || l.startMm >= p.minStartMm - PLAN_PRECISION_MM) {
+                    "$at: its start (${f(l.startMm!!)} mm) is under the first layer's top (${f(p.minStartMm)} mm, plan.mechanism.adhesion.first_layer.height): an island stands on a flat layer; start it at ${f(p.minStartMm)} mm or higher" }
                 // with no start, the survey's best, even where its own layers step more than flat ones (the lock asks for it; its
                 // plan's facts say by how much: [gainMm3]); within the tool's thinnest and thickest layers, or refused
                 val s = if (l.startMm != null) CurvedRegions.islandAt(r, p, cap, l.startMm, soupLayerMm) else CurvedRegions.bestIsland(r, p, cap, soupLayerMm, maxLayerMm, acceptLoss = true)

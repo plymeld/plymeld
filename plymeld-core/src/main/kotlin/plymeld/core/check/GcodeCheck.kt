@@ -50,8 +50,8 @@ import java.util.Locale
  * without a retraction to restore, and the end may retract without restoring).
  */
 object GcodeCheck {
-    /** The Z step the writer prints to (mm): three decimals (KlipperWriter's number format). */
-    private const val Z_STEP = 0.001
+    /** The Z step the writer prints to (mm): the grid's ([plymeld.geom.Units.STEP_MM]; three decimals, KlipperWriter's number format). */
+    private const val Z_STEP = plymeld.geom.Units.STEP_MM
 
     class Expect(
         val bedMinX: Double, val bedMinY: Double, val bedMaxX: Double, val bedMaxY: Double, val maxZ: Double,

@@ -53,8 +53,8 @@ class ZaaRule(parts: List<TriangleSoup>, private val zBase: Double, val minMm: D
     companion object {
         /** As the slicer's (ZAntiAlias.PROBE_MM): the file's µm above the layer's bottom. */
         const val PROBE_MM = 0.001
-        /** The file's rounding of a position (mm): X and Y are written to three decimals. */
-        const val ROUND_MM = 0.001
+        /** The file's rounding of a position (mm): X and Y are on the grid, a step apart ([plymeld.geom.Units.STEP_MM]). */
+        const val ROUND_MM = plymeld.geom.Units.STEP_MM
         private val AROUND = listOf(0.0 to 0.0, 1.0 to 0.0, -1.0 to 0.0, 0.0 to 1.0, 0.0 to -1.0, 1.0 to 1.0, 1.0 to -1.0, -1.0 to 1.0, -1.0 to -1.0)
         /** How far apart a lowered line is sampled against the top (mm), as the curved check's lines are. */
         const val ALONG_MM = 0.5

@@ -152,6 +152,17 @@ section the release's version and date.
 - The pre-print check finds a curved island's start on the same flat layer as the slice: an island whose start lay a
   fraction of a µm under a layer's top was read from the layer under it, and every line of its layers was refused as off
   its surface.
+- A curved island locked by a point on its cap (`plan.object.<key>.island.<key>.x` and `y`, no start) starts no lower
+  than the first layer's top, as an island the plan decides does. With thin flat layers, the best start can be the
+  lowest one read, and a locked island could start under the first layer, which `plymeld slice` then refused. A start
+  locked under the first layer's top (`island.<key>.start`) is now refused when planning, saying why and the lowest
+  start allowed.
+- A curved island whose own layers are as thin as the tool allows where they dip most
+  (`hardware.tool.<key>.layer.height.min`), as with flat layers little thicker than that, no longer has a layer
+  refused by the pre-print check as a µm under the tool's thinnest. Its layers' tops are put on the file's µm grid,
+  which could leave one up to a µm thinner than planned, and the check rounded the heights it read from the file
+  again. The island's layers are now planned a µm over the tool's thinnest (and under its thickest), and the check
+  reads each curved layer's height without rounding it again, judging a thickness within the file's µm step.
 
 ## [0.20261207.0] - 2026-12-07
 

@@ -22,6 +22,13 @@ object Units {
     /** Grid units per millimetre. 1 µm resolution. */
     const val PER_MM: Long = 1_000
 
+    /**
+     * One grid step (mm), the precision of every position plymeld plans and writes: a position read back from its g-code
+     * is within half a step of where it was planned, and a difference of two (a layer's thickness, from its top and the
+     * height under it) within one step. What a check reading the file allows for its rounding, and nothing more.
+     */
+    const val STEP_MM: Double = 1.0 / PER_MM
+
     fun mm(v: Double): Long = Math.round(v * PER_MM)
     fun toMm(v: Long): Double = v.toDouble() / PER_MM
 }
