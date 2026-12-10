@@ -14,7 +14,8 @@ import plymeld.program.Step
  * instead, outside its outer wall by a margin, so a string it draws lies over nothing.
  *
  * The islands are read from the program itself: every closed, counter-clockwise outer-wall loop on the layer is an
- * island, taken as its convex hull grown by [MARGIN_UM] plus half the wall's width (a hull, not the outline: the walk
+ * island (and an inner-wall one no outer wall holds: an area walled by inner walls alone, [islands]), taken as its convex
+ * hull grown by [MARGIN_UM] plus half the wall's width (a hull, not the outline: the walk
  * around it is short and simple, and the travel stays outside the island either way). An island that holds the
  * travel's start or end cannot be avoided and is not an obstacle; crossing the island being printed is the retraction
  * rules' business (no_retract_in_island), not this. The detour walks the hull from the entry point to the exit point the
@@ -38,6 +39,7 @@ object TravelRouter {
     /** The interior test's shrink, µm: a travel along a hull's edge is not a crossing. */
     private const val EPS_UM = 20.0
     private const val OUTER_WALL = "Outer wall"
+    private const val INNER_WALL = "Inner wall"
 
     /** A convex polygon (counter-clockwise), coordinates in µm as doubles. */
     class Hull(val xy: DoubleArray, /** the island's own hull before the margin: whether a travel's end is IN the island is judged on it */ val raw: DoubleArray = xy) {
@@ -592,17 +594,22 @@ object TravelRouter {
 
     /**
      * The layer's islands as grown hulls: every closed counter-clockwise outer wall, and every chain of open outer-wall pieces
-     * laid end to end (a scarfed loop is three open pieces, Scarf.extrudes; once missed) that runs counter-clockwise.
+     * laid end to end (a scarfed loop is three open pieces, Scarf.extrudes; once missed) that runs counter-clockwise; and
+     * every closed counter-clockwise inner wall that no such island holds, the largest first: an area whose edge runs
+     * inside the model all round has inner walls along it and no outer wall (a curved island's layers, where the line
+     * between them and the flat layers lies inside the model, BoundaryWalls), and it is an island all the same.
      */
     internal fun islands(layer: List<Step>, marginUm: Long = MARGIN_UM): List<Hull> {
         val out = ArrayList<Hull>()
         var chain: ArrayList<Long>? = null; var chainW = 0L
+        val innerLoops = ArrayList<Extrude>()
         fun flush() {
             chain?.let { c -> val xy = c.toLongArray(); if (xy.size >= 6 && signedArea2(xy) > 0) hull(xy, marginUm + chainW / 2)?.let(out::add) }
             chain = null
         }
         for (st in layer) {
             if (st !is Extrude) continue
+            if (st.feature == INNER_WALL && st.closed && st.exact == null && st.xy.size >= 6 && signedArea2(st.xy) > 0) innerLoops += st
             if (st.feature != OUTER_WALL || st.exact != null) { flush(); continue }
             if (st.closed) { flush(); if (signedArea2(st.xy) > 0) hull(st.xy, marginUm + st.widthUm / 2)?.let(out::add); continue }
             val c = chain
@@ -612,6 +619,10 @@ object TravelRouter {
             chainW = maxOf(chainW, st.widthUm)
         }
         flush()
+        for (st in innerLoops.sortedByDescending { signedArea2(it.xy) }) {
+            val held = out.any { h -> (0 until st.xy.size / 2).all { i -> h.contains(st.xy[2 * i].toDouble(), st.xy[2 * i + 1].toDouble()) } }
+            if (!held) hull(st.xy, marginUm + st.widthUm / 2)?.let(out::add)
+        }
         return out
     }
 

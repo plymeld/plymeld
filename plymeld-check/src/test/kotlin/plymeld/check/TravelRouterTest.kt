@@ -87,6 +87,22 @@ class TravelRouterTest : StringSpec({
         val unchained: List<Step> = listOf(LayerStart(0, 200, 200), ObjectStart("box"), a, c, up, restBack, ObjectEnd("box"))
         (TravelRouter.route(PrintProgram(unchained, emptyList())).steps.filterIsInstance<Extrude>().first { it.xy[0] == 40_000L }.via == null) shouldBe true
     }
+    "an area walled by inner walls alone is an island the travel goes around; an inner loop inside an outer one adds none (the controls)" {
+        // b laid as one closed inner wall with no outer wall round it (an area whose edge runs inside the model all round)
+        val bInner = Extrude("Inner wall", b.xy, true, 200, 440, 200)
+        val around = TravelRouter.route(PrintProgram(listOf(LayerStart(0, 200, 200), ObjectStart("box"), a, c, bInner, ObjectEnd("box")), emptyList())).steps.filterIsInstance<Extrude>()
+        (around.first { it.xy[0] == 40_000L }.via != null) shouldBe true
+        // control: the same inner loop as an open chain is no island, and the travel goes straight
+        val open = Extrude("Inner wall", b.xy, false, 200, 440, 200)
+        val straight = TravelRouter.route(PrintProgram(listOf(LayerStart(0, 200, 200), ObjectStart("box"), a, c, open, ObjectEnd("box")), emptyList())).steps.filterIsInstance<Extrude>()
+        (straight.first { it.xy[0] == 40_000L }.via == null) shouldBe true
+        // control: an inner loop inside an outer one (a's own, 1 mm in) is no island of its own: the travel from a to c is
+        // routed as with a alone
+        val aInner = Extrude("Inner wall", longArrayOf(1_000, 1_000, 9_000, 1_000, 9_000, 9_000, 1_000, 9_000), true, 200, 440, 200)
+        fun viaOf(vararg extra: Extrude) = TravelRouter.route(PrintProgram(listOf(LayerStart(0, 200, 200), ObjectStart("box"), *extra, a, c, b, ObjectEnd("box")), emptyList()))
+            .steps.filterIsInstance<Extrude>().first { it.xy[0] == 40_000L }.via?.toList()
+        viaOf(aInner) shouldBe viaOf()
+    }
     "an island holding the travel's end is not avoided; a detour past the cap is not taken" {
         val hb = TravelRouter.hull(b.xy, 1000)!!
         TravelRouter.detour(0.0, 0.0, 25_000.0, 0.0, listOf(hb)) shouldBe null          // ends inside B
