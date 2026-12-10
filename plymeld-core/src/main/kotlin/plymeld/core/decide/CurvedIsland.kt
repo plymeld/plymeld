@@ -34,7 +34,16 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
                     * zero or below, they step more than flat layers there (taken only when a plan locks it with no start); NaN = not
                     * measured.
                     */
-                   val gainMm3: Double = Double.NaN) {
+                   val gainMm3: Double = Double.NaN,
+                   /**
+                    * A crease bounds it (CurvedRegions.Island.bounded): more of the top above its start lies beside it, printed in
+                    * flat layers, so a layer's loop may run partly in it and partly outside. Its layers then take what of each layer
+                    * lies in its [region] ([islandPart]), the flat layers the rest ([flatPart]), each with walls along the line
+                    * between them. False: it holds whole loops ([holds]), nothing of the top above its start beside it.
+                    */
+                   val bounded: Boolean = false,
+                   /** Its region's outline, for one a crease bounds (µm from its frame's corner; [region]). */
+                   val outline: List<LongArray> = emptyList()) {
     /**
      * For each cell of the grid grown by one all round ((i + 1) * (ny + 2) + j + 1), whether it or a cell next to it is the
      * island's: what [covers] reads, one lookup a point (a pose search asks it of every sloped face under every plan). It
@@ -112,13 +121,44 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
     }
 
     /** The island with its grid moved by ([dx], [dy]): from the object's corner to where the object's corner is placed. */
-    fun placed(dx: Double, dy: Double) = CurvedIsland(capId, startMm, topMm, layerMm, x0 + dx, y0 + dy, cellMm, nx, ny, cells, dip, fi0, fj0, fwx, fwy, fdip, key, seedXMm, seedYMm, shared, gainMm3)
+    fun placed(dx: Double, dy: Double) = CurvedIsland(capId, startMm, topMm, layerMm, x0 + dx, y0 + dy, cellMm, nx, ny, cells, dip, fi0, fj0, fwx, fwy, fdip, key, seedXMm, seedYMm, shared, gainMm3, bounded, outline)
         .also { it.nearCache = near() }
+
+    /**
+     * Its region, for an island a crease bounds ([bounded]; µm, in its frame): [outline] (CurvedRegions.creaseOutline: its cells'
+     * outline moved onto the crease, grown by half a cell), placed with it.
+     */
+    fun region(): List<plymeld.geom.Polygon> = regionCache ?: run {
+        val bx = Math.round(x0 * 1000); val by = Math.round(y0 * 1000)
+        outline.map { r -> plymeld.geom.Polygon(LongArray(r.size) { if (it % 2 == 0) r[it] + bx else r[it] + by }) }.also { regionCache = it }
+    }
+    private var regionCache: List<plymeld.geom.Polygon>? = null
+    /** Its region's outline as segments (x0, y0, x1, y1, mm), for [onBound]. */
+    private val boundGrid by lazy { plymeld.core.check.ModelCheck.Grid(region().flatMap { p -> (0 until p.size).map { i -> val q = (i + 1) % p.size
+        doubleArrayOf(p.x(i) / 1000.0, p.y(i) / 1000.0, p.x(q) / 1000.0, p.y(q) / 1000.0) } }) }
+
+    /**
+     * What of a layer's loops [loops] (µm, one layer's, holes in them) is the island's: the loops it holds ([holds]); for one a
+     * crease bounds, what of them lies in its [region].
+     */
+    fun islandPart(loops: List<plymeld.geom.Polygon>): List<plymeld.geom.Polygon> =
+        if (!bounded) loops.filter { holds(it) } else if (loops.isEmpty()) loops else plymeld.geom.Booleans.intersection(loops, region())
+
+    /** What of a layer's loops [loops] is the flat layers' where the island's layers print ([islandPart]'s rest). */
+    fun flatPart(loops: List<plymeld.geom.Polygon>): List<plymeld.geom.Polygon> =
+        if (!bounded) loops.filterNot { holds(it) } else if (loops.isEmpty()) loops else plymeld.geom.Booleans.difference(loops, region())
+
+    /** For an island a crease bounds: whether (x, y) (mm) lies within [tolMm] of its region's outline (the line between its layers and the flat ones). */
+    fun onBound(x: Double, y: Double, tolMm: Double): Boolean = bounded && boundGrid.nearest(x, y, tolMm) <= tolMm
 
     override fun toString() = "island '%s' at (%.2f, %.2f): own layers from %.2f to %.2f mm, %.3f mm thick".format(java.util.Locale.ROOT, key, seedXMm, seedYMm, startMm, topMm, layerMm)
 
     /** Its warp, with the object's bottom at [bottomMm]. */
-    fun warp(bottomMm: Double): ShiftWarp = ShiftWarp(bottomMm + startMm, bottomMm + topMm, cellMm, window()) { x, y -> dipAt(x, y) }
+    fun warp(bottomMm: Double): ShiftWarp = warp(bottomMm + startMm, bottomMm + topMm)
+
+    /** Its warp from [startAbsMm] (where its layers begin, as laid) to [topAbsMm], both above the bed. */
+    fun warp(startAbsMm: Double, topAbsMm: Double): ShiftWarp =
+        ShiftWarp(startAbsMm, topAbsMm, cellMm, window(), doubleArrayOf(x0 + (fi0 + 0.5) * cellMm, y0 + (fj0 + 0.5) * cellMm)) { x, y -> dipAt(x, y) }
 
     /** The box the dip is read over (x0, y0, x1, y1, mm), with a cell round it: beyond it the dip is 0. */
     fun window(): DoubleArray = doubleArrayOf(x0 + (fi0 - 1) * cellMm, y0 + (fj0 - 1) * cellMm, x0 + (fi0 + fwx + 1) * cellMm, y0 + (fj0 + fwy + 1) * cellMm)
@@ -143,8 +183,18 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
             val fdip = DoubleArray(island.field.size) { q -> minOf(island.topMm - island.field[q], p.nozzleHeightMm, island.dipMm).coerceAtLeast(0.0) }
             // the survey's grid starts at the surveyed object's corner, so from the corner it starts at 0
             return CurvedIsland(island.cap.id, island.startMm, island.topMm, layerMm, 0.0, 0.0, r.cellMm, r.nx, r.ny, cells, dip,
-                island.window[0], island.window[1], island.window[2], island.window[3], fdip, key, seedXMm, seedYMm, island.shared, island.gainMm3)
+                island.window[0], island.window[1], island.window[2], island.window[3], fdip, key, seedXMm, seedYMm, island.shared, island.gainMm3, island.bounded, island.outline)
         }
+
+        /**
+         * Whether a flat layer whose top is [topMm] lies at or under an island's start [startMm] (the same frame, mm): to the µm,
+         * with one µm to spare, as a start the survey reads off the model's single-precision heights may lie a fraction of a µm
+         * under the flat layer it starts on. The slice and the pre-print check both find the island's start (the flat layer its
+         * layers begin on) with this one rule: read apart, they could take different flat layers, and the check would judge
+         * the island's lines against a warp other than the one they were laid on.
+         */
+        fun atOrUnderStart(topMm: Double, startMm: Double): Boolean = Math.round(topMm * 1000) <= Math.round(startMm * 1000) + 1
+
 
         /**
          * The islands [locks] name on the object of [parts] (as posed): each the cap holding its point (or a cell next to it),

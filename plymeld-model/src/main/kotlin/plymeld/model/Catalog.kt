@@ -390,6 +390,7 @@ object Catalog {
         s("plan.technique.bridge.wave.strip.width", INTENT, LENGTH, "each edge strip's width when a waved first layer starts with edge strips")
         s("plan.technique.bridge.wave.front", INTENT, CHOICE, "the shape of a waved first layer's fronts: straight, or chevrons")
         s("plan.technique.bridge.wave.chevron.lead", INTENT, LENGTH, "how far a chevron front's leading part leads the rest along the span")
+        s("plan.technique.curved.island.crease", INTENT, ANGLE, "where a curved island's area stops: the turn of the top's facing between neighboring points that makes a crease")
         s("plan.technique.curved.top_order", INTENT, CHOICE, "the order of a curved band's top lines: one sweep, or uphill from each side to the highest line")
         s("plan.technique.bridge.wave.chevron.leading", INTENT, CHOICE, "which part of a chevron front leads: the edges, or the middle")
         s("plan.technique.bridge.wave.chevron.lines", INTENT, CHOICE, "how a chevron's lines run: along the fronts, or across, parallel to the support's edge")

@@ -159,6 +159,13 @@ speed = "= plan.mechanism.motion.visible.speed * 0.5"
 length = "30 mm"
 gap = "5 mm"
 
+# Curved islands: where an island's area stops growing over the top (a crease: the top's facing turning by more than
+# this between neighboring points a quarter millimeter apart). PLACEHOLDER (plymeld's choice), not measured: under the
+# sharp edges a rounded top meets (a 33 deg cup meeting a flat rim, a flat rim meeting a 45 deg side), and over the turn a
+# smooth top makes between two such points where it is rounded over a millimeter or more.
+[plan.technique.curved.island]
+crease = "25 deg"
+
 # Tacking a lifted bridge's layers to its first, an experiment: off. PLACEHOLDERS (plymeld's choice),
 # not measured: a 1.5 mm tack, rising over 1 mm, tacked lines 1.5 mm apart across the bridge.
 [plan.technique.bridge]

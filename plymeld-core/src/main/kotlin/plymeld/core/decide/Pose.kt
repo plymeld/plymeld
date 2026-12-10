@@ -371,12 +371,14 @@ object PoseDecision {
      * the loops the island holds), each edge's length x [lineMm], weighted by how much a side facing out there is seen ([vis]).
      */
     private fun islandBorderMm2(p: TriangleSoup, isl: CurvedIsland, zMin: Double, lineMm: Double, vis: Visibility?): Double {
-        val cut = plymeld.mesh.Slicer.slice(p, doubleArrayOf(zMin + isl.startMm + BORDER_ABOVE_MM))[0].loops.filter { isl.holds(it) }
+        val cut = isl.islandPart(plymeld.mesh.Slicer.slice(p, doubleArrayOf(zMin + isl.startMm + BORDER_ABOVE_MM))[0].loops)
         var sum = 0.0
         for (lp in cut) for (i in 0 until lp.size) {
             val ax = lp.x(i) / 1000.0; val ay = lp.y(i) / 1000.0; val bx = lp.x((i + 1) % lp.size) / 1000.0; val by = lp.y((i + 1) % lp.size) / 1000.0
             val len = Math.hypot(bx - ax, by - ay)
             if (len <= 0) continue
+            // a bounded island's region's outline is inside the model (the flat layers' part beside it), not a border seen
+            if (isl.onBound((ax + bx) / 2, (ay + by) / 2, plymeld.core.check.CurvedCheck.ON_BOUND_MM)) continue
             // material on an edge's left (outer loops counter-clockwise, holes clockwise): it faces out to its right
             val ox = (by - ay) / len; val oy = -(bx - ax) / len
             val seen = vis?.of(0.0, false, 0.0, vis.awayDot(ox, oy, 0.0)) ?: 1.0

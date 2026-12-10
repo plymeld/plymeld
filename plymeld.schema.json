@@ -3680,6 +3680,19 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "island": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "crease": {
+                      "description": "curved islands: where an island's area stops. It grows from its cap over the top only where the top turns smoothly; where the top's facing turns by more than this between two neighboring points of the survey's grid (a quarter millimeter apart), a crease (a cup's edge against a flat rim, a rim's edge against a sloping side), it stops, and the top beyond prints in flat layers, the island's layers and the flat layers each walled along the line between them. A step up to a part standing on the top (a wall between them) is not a crease: the island takes that part's column in up to its own top. Not read yet on an object laid per part (several filaments or part settings), whose island takes the top beyond a crease too. Bundled 25 deg, a placeholder, not measured — a angle (deg); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
+                },
                 "top_order": {
                   "description": "the order of a curved band's top surface lines: one_way (unset) = one sweep across the surface, as any top, so on one side of a peak each new line goes down beside the one before, below it; uphill = the lines split where the surface is highest, each side laid from its lowest line up to it, so each new line goes down beside the one before on its low side (plate 8's solid arch came out rough on the half its top was swept down)",
                   "enum": [
@@ -5877,6 +5890,19 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "island": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "crease": {
+                      "description": "curved islands: where an island's area stops. It grows from its cap over the top only where the top turns smoothly; where the top's facing turns by more than this between two neighboring points of the survey's grid (a quarter millimeter apart), a crease (a cup's edge against a flat rim, a rim's edge against a sloping side), it stops, and the top beyond prints in flat layers, the island's layers and the flat layers each walled along the line between them. A step up to a part standing on the top (a wall between them) is not a crease: the island takes that part's column in up to its own top. Not read yet on an object laid per part (several filaments or part settings), whose island takes the top beyond a crease too. Bundled 25 deg, a placeholder, not measured — a angle (deg); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
+                },
                 "top_order": {
                   "description": "the order of a curved band's top surface lines: one_way (unset) = one sweep across the surface, as any top, so on one side of a peak each new line goes down beside the one before, below it; uphill = the lines split where the surface is highest, each side laid from its lowest line up to it, so each new line goes down beside the one before on its low side (plate 8's solid arch came out rough on the half its top was swept down)",
                   "enum": [
@@ -8029,14 +8055,14 @@
             "additionalProperties": false,
             "properties": {
               "x": {
-                "description": "a curved island (locked only, for now): a cap of the top (sloping 1 deg to the nozzle angle, joined where the top is continuous) printed in its own layers over the flat ones, its layers dipping to follow the cap (by the nozzle's height at most), merged by height with the other layers; the island named by a point on its cap, its x from the posed object's corner (its least x). Its area is every part of the top above its start joined to the cap; in an object of parts in several filaments or settings, every part inside it follows its layers, each laid by its own filament, settings and tool in its turn of the layer. The object's other layers must be flat (no band); an object laid per part with an island is sliced on its own, not on a plate of several objects — a length (mm); or a formula (= ...)",
+                "description": "a curved island (locked only, for now): a cap of the top (sloping 1 deg to the nozzle angle, joined where the top is continuous) printed in its own layers over the flat ones, its layers dipping to follow the cap (by the nozzle's height at most), merged by height with the other layers; the island named by a point on its cap, its x from the posed object's corner (its least x). Its area is the top above its start joined to the cap up to a crease (plan.technique.curved.island.crease), where the flat layers take over, each side walled along the line between them; in an object of parts in several filaments or settings, every part inside it follows its layers, each laid by its own filament, settings and tool in its turn of the layer (the crease is not read on such an object yet: its island takes the top beyond a crease too). The object's other layers must be flat (no band); an object laid per part with an island is sliced on its own, not on a plate of several objects — a length (mm); or a formula (= ...)",
                 "type": [
                   "string",
                   "number"
                 ]
               },
               "y": {
-                "description": "a curved island (locked only, for now): a cap of the top (sloping 1 deg to the nozzle angle, joined where the top is continuous) printed in its own layers over the flat ones, its layers dipping to follow the cap (by the nozzle's height at most), merged by height with the other layers; the island named by a point on its cap, its y from the posed object's corner (its least y). Its area is every part of the top above its start joined to the cap; in an object of parts in several filaments or settings, every part inside it follows its layers, each laid by its own filament, settings and tool in its turn of the layer. The object's other layers must be flat (no band); an object laid per part with an island is sliced on its own, not on a plate of several objects — a length (mm); or a formula (= ...)",
+                "description": "a curved island (locked only, for now): a cap of the top (sloping 1 deg to the nozzle angle, joined where the top is continuous) printed in its own layers over the flat ones, its layers dipping to follow the cap (by the nozzle's height at most), merged by height with the other layers; the island named by a point on its cap, its y from the posed object's corner (its least y). Its area is the top above its start joined to the cap up to a crease (plan.technique.curved.island.crease), where the flat layers take over, each side walled along the line between them; in an object of parts in several filaments or settings, every part inside it follows its layers, each laid by its own filament, settings and tool in its turn of the layer (the crease is not read on such an object yet: its island takes the top beyond a crease too). The object's other layers must be flat (no band); an object laid per part with an island is sliced on its own, not on a plate of several objects — a length (mm); or a formula (= ...)",
                 "type": [
                   "string",
                   "number"
@@ -8167,6 +8193,19 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "island": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "crease": {
+                      "description": "curved islands: where an island's area stops. It grows from its cap over the top only where the top turns smoothly; where the top's facing turns by more than this between two neighboring points of the survey's grid (a quarter millimeter apart), a crease (a cup's edge against a flat rim, a rim's edge against a sloping side), it stops, and the top beyond prints in flat layers, the island's layers and the flat layers each walled along the line between them. A step up to a part standing on the top (a wall between them) is not a crease: the island takes that part's column in up to its own top. Not read yet on an object laid per part (several filaments or part settings), whose island takes the top beyond a crease too. Bundled 25 deg, a placeholder, not measured — a angle (deg); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
+                },
                 "top_order": {
                   "description": "the order of a curved band's top surface lines: one_way (unset) = one sweep across the surface, as any top, so on one side of a peak each new line goes down beside the one before, below it; uphill = the lines split where the surface is highest, each side laid from its lowest line up to it, so each new line goes down beside the one before on its low side (plate 8's solid arch came out rough on the half its top was swept down)",
                   "enum": [

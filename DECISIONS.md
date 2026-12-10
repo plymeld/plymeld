@@ -3014,7 +3014,65 @@ it. An imported profile's tools take the same toolhead values in the importer, w
 prediction shows such a limit as the config's. The pressure-advance plate's walls step up from 60 % of their fast speed
 wherever the visible speed set their slow one, so its stretches, and the values whose walls fit the bed, move with it.
 
-## 81. A parked tool is set only as low as it can heat back from in time, by its measured heater, and is at temperature a hold before its pickup (2026-12-09)
+## 81. A curved island stops at a crease of the top; the flat layers take the top beyond, each side walled along the line between (2026-12-09)
+
+**Context.** A curved island's area was every part of the top above its start joined to its cap, whole loops of each
+layer held or not by it (`CurvedIsland.holds`). On the catalog's stand with a spherical cup (`Models.cupStand`) the cup
+meets a flat rim 3 mm wide, and the rim meets the stand's 45 deg side: the rim joins the cup to the side, so the island
+took the side too, and its layers followed it down. The pre-print check refused every start: the side cut flat had no
+wall of the island's layers along long stretches, and lines strayed off the layer's surface by more than the slicing
+tolerance.
+
+**Decision.** An island grows across the top only over smooth edges. Each cell of the survey's grid has the top's normal
+at its center (`TopSurface.normal`); a neighbor joins it when the two normals turn by no more than
+`plan.technique.curved.island.crease` (25 deg bundled, a placeholder, not measured), or when the two cells are a cliff
+apart (their heights differ by more than 1.25 times what the steeper of their slopes rises between them, and 0.01 mm: a
+wall stands between them, a part standing on the top, which an island takes in as before). 25 deg lies under the sharp
+edges a rounded top meets (a cup steepening to 33 deg at its rim, against a flat rim; a flat rim against a 45 deg side)
+and over the turn between two neighboring cells of a top rounded over a millimeter or more. An island a crease stopped
+is bounded: its region (`CurvedIsland.region`) is its cells' outline with each edge toward the top left out moved onto
+the crease, where the two cells' tangent planes meet, and grown by half a cell, so the crease and the side rising from it
+lie inside it. Each layer from the island's start up is cut by the region: what lies in it prints in the island's layers,
+the rest in flat layers, and each part is walled apart (planned together, touching, they would be one area), so a wall
+of each runs along the line between them. A crease neighbor taller than the cap ends the island at the cap's top, the
+flat layers going on above it (as for a part taller than the cap inside it). The pre-print check reads the flat layers
+without the region and the island's layers with it alone; the line between them is an outline of each, so each side's
+walls along it are checked by the bare-outline and hole rules, and the island's walls rule (which reads the model's own
+side) leaves it out. On an object of parts in several filaments or settings (laid per part) the crease is not read
+yet, its islands taking the top beyond a crease as before, and the plan's facts say so (the plan and the pre-print check
+read the crease through one rule, `Plan.islandCrease`, and find the same island): such an object's island lays
+each part's whole loops by its own tool, and splitting them at the region is not built there yet. The slice refuses a
+bounded island on such an object, should one reach it.
+
+Three faults the bounded island brought out are fixed with it. The warped model is split where the warp bends by its
+edges' own extent, not their triangles', so two triangles sharing an edge split it at the same points: split by
+triangle, a triangle reaching over the island's window split an edge its neighbor left whole, and the warped model's
+slices broke open where the window ends inside the model (it did not, while an island took the whole top). An edge is
+split where its box, grown by its own length, meets the window: every point of a triangle lies within its longest
+edge's length of that edge's ends, so a large face with the window inside it is split too. The slice and
+the pre-print check find the island's start on the flat layers with one rule (`CurvedIsland.atOrUnderStart`): the check
+allowed 1e-6 mm where the slice allowed a µm, and read an island whose start lay a fraction of a µm under a layer's top
+from the layer under it. A curved line is read against its surface also where it crosses the lines the dip bends on, and
+split up to 48 times over (a line along the island's edge crosses many bends, each split once; 12 ran out), and the
+writer merges a move whose plastic rounds to nothing only where its height too lies within the tolerance of the move
+that replaces it: either let a line stray past the tolerance between its ends.
+
+**Rejected.** Holding whole loops, as before: a layer's loop runs partly in the island and partly outside (the stand's
+cut above its cup's floor is one ring from the cup's wall to the side), and either side printed it whole. Bounding the
+island by its slope alone (the nozzle's angle): the rim is level and joined both sides. The region as the cells grown by
+a cell, or its steps averaged along the outline: the grid's steps (a quarter millimeter, every few cells along a shallow
+diagonal, a run of many cells near an axis) stayed in the flat layers' walls along it, and the narrow ring of flat
+layers between the region and the side left holes where its width wavered. An explicit bound (a radius or box locked
+with the island): kept for later; the crease bounds the islands seen so far.
+
+**Consequences.** On the stand at half size and 20 mm tall, the island locked 20 mm off the middle covers the cup alone
+(none of its cells past the rim's crease; with the crease angle at 60 deg, the control, it takes the side), slices and
+passes the pre-print check, with walls of both sides along the line between them on every layer from 2 to 9 mm; a flat
+layer's walls along it taken out, or an island layer's, are refused (`CurvedIslandCreaseTest`). A cap of a sphere on a
+block's flat top, meeting it at 30 deg, stops at the cap's edge the same way. An island no crease stops prints as
+before, by whole loops; its warped model is split by edges, the same surface with its points in other places.
+
+## 82. A parked tool is set only as low as it can heat back from in time, by its measured heater, and is at temperature a hold before its pickup (2026-12-09)
 
 **Context.** On a machine of several nozzles, each tool put down went to its idle temperature (its filament's
 `temperature.idle`, 100 C below printing unset), and the next tool was heated a fixed time ahead of its change

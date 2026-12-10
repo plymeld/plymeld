@@ -54,10 +54,17 @@ object CurvedRegions {
                   * start (its layers begin on a flat one). 0 = no bound (the survey alone). the scan reached 0.05 mm
                   * and a dome on an 8 mm cylinder got a start at 0.08, under its 0.28 mm first layer, which the slicer refused.
                   */
-                 val minStartMm: Double = 0.0) {
+                 val minStartMm: Double = 0.0,
+                 /**
+                  * The crease an island stops growing at (plan.technique.curved.island.crease, degrees): two neighboring cells
+                  * of the top whose surfaces' normals turn by more than this meet at a crease, which an island's area does not
+                  * cross ([joinsOf]). Null: no crease bounds an island (the survey alone, as a report).
+                  */
+                 val creaseDeg: Double? = null) {
         init {
             require(angleDeg > FLAT_DEG && angleDeg < 90.0) { "the nozzle's angle is between $FLAT_DEG and 90 deg: $angleDeg" }
             require(nozzleHeightMm > 0 && layerMm > 0 && minLayerMm > 0 && cellMm > 0 && stepMm > 0) { "the survey's lengths are positive" }
+            require(creaseDeg == null || (creaseDeg > 0.0 && creaseDeg < 180.0)) { "the crease angle is between 0 and 180 deg: $creaseDeg" }
         }
         /** The angle the caps and the dilated surface are held to: the nozzle's, its slope less [INTERP_ERR]. */
         val surveyDeg: Double get() = Math.toDegrees(Math.atan(Math.tan(Math.toRadians(angleDeg)) / INTERP_ERR))
@@ -86,7 +93,14 @@ object CurvedRegions {
                  /** Pairs of bands whose cells overlap: one column takes one warp, so they must be merged or one dropped. */
                  val overlaps: List<Pair<Band, Band>>,
                  /** The top's slope per cell (degrees from horizontal; NaN outside the footprint). */
-                 val slope: DoubleArray = DoubleArray(0))
+                 val slope: DoubleArray = DoubleArray(0),
+                 /**
+                  * Per cell, which of its eight neighbors ([NEIGHBORS], bit d) an island's area may grow to from it ([joinsOf]):
+                  * no crease between them. Empty: every neighbor (no crease angle given).
+                  */
+                 val joins: ByteArray = ByteArray(0),
+                 /** Per cell, the top's unit normal (x, y, z), read with [joins]; empty with them. */
+                 val normals: FloatArray = FloatArray(0))
 
     /**
      * [withBands]: also each cap's band by the proportional warp (a report); the islands read the caps alone (on a large
@@ -108,8 +122,10 @@ object CurvedRegions {
         }
         val k = Math.tan(Math.toRadians(p.surveyDeg))
         val caps = caps(t, slope, nx, ny, cell, p.surveyDeg, k)
+        val normals = if (p.creaseDeg == null) FloatArray(0) else normalsOf(ts, b[0], b[1], t, nx, ny, cell)
+        val joins = p.creaseDeg?.let { joinsOf(normals, t, slope, nx, ny, cell, it) } ?: ByteArray(0)
         var bands = ArrayList<Band>(); val rejected = ArrayList<Rejected>()
-        if (!withBands) return Result(nx, ny, b[0], b[1], cell, z0, t, caps, bands, rejected, emptyList(), slope)
+        if (!withBands) return Result(nx, ny, b[0], b[1], cell, z0, t, caps, bands, rejected, emptyList(), slope, joins, normals)
         val kGrid = k / CHAMFER_ERR
         for (c in caps) bandOf(c, t, nx, ny, cell, kGrid, p).let { r -> if (r is Band) bands += r else rejected += r as Rejected }
         // one column takes one warp: bands sharing cells are merged (their caps one region, its band worked out again);
@@ -134,7 +150,122 @@ object CurvedRegions {
             if (next.size == bands.size) { bands = next; break }
             bands = next
         }
-        return Result(nx, ny, b[0], b[1], cell, z0, t, caps, bands, rejected, overlapGroups(bands).filter { it.size > 1 }.flatMap { g -> g.zipWithNext() }, slope)
+        return Result(nx, ny, b[0], b[1], cell, z0, t, caps, bands, rejected, overlapGroups(bands).filter { it.size > 1 }.flatMap { g -> g.zipWithNext() }, slope, joins, normals)
+    }
+
+    /** The top's unit normal at each cell's center (x, y, z per cell; 0 outside the footprint). [ts]: the top surface; ([bx], [by]) the grid's corner. */
+    private fun normalsOf(ts: TopSurface, bx: Double, by: Double, t: DoubleArray, nx: Int, ny: Int, cell: Double): FloatArray {
+        val n = FloatArray(nx * ny * 3); val tmp = DoubleArray(3)
+        for (i in 0 until nx) for (j in 0 until ny) {
+            val a = i * ny + j
+            if (t[a].isNaN() || !ts.normal(bx + (i + 0.5) * cell, by + (j + 0.5) * cell, tmp)) continue
+            n[3 * a] = tmp[0].toFloat(); n[3 * a + 1] = tmp[1].toFloat(); n[3 * a + 2] = tmp[2].toFloat()
+        }
+        return n
+    }
+
+    /**
+     * The outline of an island a crease bounds (rings of x, y in µm from the grid's corner, its area on their left): its cells'
+     * outline, each cell's edge toward a cell left out moved to the crease between them, and the whole grown by half a cell.
+     * Where the cell left out is the top above the start beyond a crease, the crease is where the two cells' tangent planes
+     * (their heights and normals) meet along the line between their centers (a sharp edge between two faces: exactly on it);
+     * elsewhere (the top under the start, off the model) the edge stays. On the crease, the outline runs as smoothly as the
+     * crease does: the cells' own steps (a quarter of a millimeter, every few cells along a shallow diagonal) would go into the
+     * flat layers' walls along it. Grown by half a cell, the crease lies inside it, and the side rising from it with it.
+     */
+    private fun creaseOutline(r: Result, inF: BooleanArray, cells: IntArray, zs: Double): List<LongArray> {
+        val nx = r.nx; val ny = r.ny; val cell = r.cellMm; val t = r.top; val nv = r.normals
+        val c = Math.round(cell * 1000)
+        val rects = ArrayList<plymeld.geom.Polygon>()
+        for ((i, cs) in cells.groupBy { it / ny }) {
+            val js = cs.map { it % ny }.sorted()
+            var k = 0
+            while (k < js.size) {
+                var e = k
+                while (e + 1 < js.size && js[e + 1] == js[e] + 1) e++
+                val xa = i * c; val xb = xa + c; val ya = js[k] * c; val yb = (js[e] + 1) * c
+                rects += plymeld.geom.Polygon(longArrayOf(xa, ya, xb, ya, xb, yb, xa, yb))
+                k = e + 1
+            }
+        }
+        fun cellAt(x: Double, y: Double): Int {
+            val i = Math.floor(x / cell).toInt(); val j = Math.floor(y / cell).toInt()
+            return if (i < 0 || j < 0 || i >= nx || j >= ny) -1 else i * ny + j
+        }
+        val rings = plymeld.geom.Booleans.unionPositive(rects).mapNotNull { ring ->
+            val pts = ArrayList<Long>()
+            for (q in 0 until ring.size) {
+                val ax = ring.x(q) / 1000.0; val ay = ring.y(q) / 1000.0
+                val bx = ring.x((q + 1) % ring.size) / 1000.0; val by = ring.y((q + 1) % ring.size) / 1000.0
+                val len = Math.hypot(bx - ax, by - ay)
+                val steps = Math.round(len / cell).toInt().coerceAtLeast(1)
+                val ex = (bx - ax) / len; val ey = (by - ay) / len
+                // the area lies on the left: the cell in it half a cell that way, the cell left out half a cell the other
+                val lx = -ey; val ly = ex
+                for (st in 0 until steps) {
+                    val mx = ax + ex * (st + 0.5) * cell; val my = ay + ey * (st + 0.5) * cell
+                    val a = cellAt(mx + lx * cell / 2, my + ly * cell / 2); val o = cellAt(mx - lx * cell / 2, my - ly * cell / 2)
+                    var sAt = cell / 2
+                    if (a >= 0 && o >= 0 && nv.isNotEmpty() && !inF[o] && !t[o].isNaN() && t[o] > zs && nv[3 * a + 2] > 1e-6f && nv[3 * o + 2] > 1e-6f) {
+                        // along u (from the cell in toward the one left out): each plane's rise per mm
+                        val ux = -lx; val uy = -ly
+                        val gIn = -(nv[3 * a] * ux + nv[3 * a + 1] * uy) / nv[3 * a + 2]
+                        val gOut = -(nv[3 * o] * ux + nv[3 * o + 1] * uy) / nv[3 * o + 2]
+                        val den = gIn - gOut
+                        if (Math.abs(den) > 1e-9) sAt = ((t[o] - t[a] - gOut * cell) / den).coerceIn(0.0, cell)
+                    }
+                    val px = mx + lx * (cell / 2 - sAt); val py = my + ly * (cell / 2 - sAt)
+                    pts += Math.round(px * 1000); pts += Math.round(py * 1000)
+                }
+            }
+            plymeld.geom.Polygon(pts.toLongArray()).takeIf { it.size >= 3 }
+        }
+        return plymeld.geom.Offset.offset(plymeld.geom.Booleans.normalize(rings), c / 2, plymeld.geom.Offset.Join.ROUND)
+            .map { it.douglasPeucker(c / 8) }.filter { it.size >= 3 }.map { it.xy }
+    }
+
+    /** The setting [Params.creaseDeg] is read from. */
+    const val CREASE_KEY = "plan.technique.curved.island.crease"
+
+    /** The eight neighbors of a cell (di, dj), in the order of [Result.joins]' bits. */
+    val NEIGHBORS: Array<IntArray> = (-1..1).flatMap { di -> (-1..1).map { dj -> intArrayOf(di, dj) } }.filter { it[0] != 0 || it[1] != 0 }.toTypedArray()
+
+    /**
+     * Two neighboring cells are a cliff apart, not a crease, when their tops differ by more than [CLIFF_RATIO] times what the
+     * steeper of their own slopes rises over the distance between them, and [CLIFF_MM]: a side too steep to be top (a wall)
+     * stands between them. plymeld's choice: on a continuous top the rise between two cells is at most the steeper slope's
+     * over the distance; the ratio and the slack leave room for the facets' bends between the cells' centers.
+     */
+    const val CLIFF_RATIO = 1.25
+    const val CLIFF_MM = 0.01
+
+    /**
+     * Per cell of the survey's grid, which neighbors ([NEIGHBORS], bit d) an island's area may grow to: those whose top's
+     * normal turns from the cell's by no more than [creaseDeg] (a smooth edge), and those a cliff apart (a part standing on
+     * the top, taken in as before: [Island.shared]); not across a crease, where the top's slope or facing changes sharply (a cup's
+     * edge against a flat rim, a rim's edge against a sloping side). [n]: the top's normal per cell ([normalsOf]).
+     */
+    private fun joinsOf(n: FloatArray, t: DoubleArray, slope: DoubleArray, nx: Int, ny: Int, cell: Double, creaseDeg: Double): ByteArray {
+        val cosLim = Math.cos(Math.toRadians(creaseDeg))
+        val out = ByteArray(nx * ny)
+        for (i in 0 until nx) for (j in 0 until ny) {
+            val a = i * ny + j
+            if (t[a].isNaN()) continue
+            var bits = 0
+            for ((d, dd) in NEIGHBORS.withIndex()) {
+                val ii = i + dd[0]; val jj = j + dd[1]
+                if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue
+                val o = ii * ny + jj
+                if (t[o].isNaN()) continue
+                val dot = n[3 * a].toDouble() * n[3 * o] + n[3 * a + 1].toDouble() * n[3 * o + 1] + n[3 * a + 2].toDouble() * n[3 * o + 2]
+                val dist = cell * Math.hypot(dd[0].toDouble(), dd[1].toDouble())
+                val rise = dist * Math.tan(Math.toRadians(minOf(89.0, maxOf(slope[a].takeIf { !it.isNaN() } ?: 0.0, slope[o].takeIf { !it.isNaN() } ?: 0.0))))
+                val cliff = Math.abs(t[a] - t[o]) > CLIFF_RATIO * rise + CLIFF_MM
+                if (dot >= cosLim || cliff) bits = bits or (1 shl d)
+            }
+            out[a] = bits.toByte()
+        }
+        return out
     }
 
     /**
@@ -165,9 +296,16 @@ object CurvedRegions {
                   * It holds a part taller than the cap (stage 6): that part's column is printed level in the island's layers up to
                   * [topMm], which the flat layers then land on and go on from.
                   */
-                 val shared: Boolean = false) {
-        override fun toString() = "cap %d (%.1f mm2, z %.2f..%.2f): own layers from %.2f to %.2f mm, dip %.2f mm, layers %.3f mm, follows %.1f mm2 of an island of %.1f mm2, stair-step %+.3f mm3"
-            .format(Locale.ROOT, cap.id, cap.areaMm2, cap.zLoMm, cap.zHiMm, startMm, topMm, dipMm, layerMm, followedMm2, areaMm2, -gainMm3)
+                 val shared: Boolean = false,
+                 /**
+                  * A crease bounds it (Params.creaseDeg): beside it lies more of the top above its start, left to the flat
+                  * layers, so its area cuts a layer's loops where it ends (CurvedIsland.bounded).
+                  */
+                 val bounded: Boolean = false,
+                 /** For an island a crease bounds: its area's outline (µm from the grid's corner; [creaseOutline]). */
+                 val outline: List<LongArray> = emptyList()) {
+        override fun toString() = "cap %d (%.1f mm2, z %.2f..%.2f): own layers from %.2f to %.2f mm, dip %.2f mm, layers %.3f mm, follows %.1f mm2 of an island of %.1f mm2, stair-step %+.3f mm3%s"
+            .format(Locale.ROOT, cap.id, cap.areaMm2, cap.zLoMm, cap.zHiMm, startMm, topMm, dipMm, layerMm, followedMm2, areaMm2, -gainMm3, if (bounded) ", bounded at a crease" else "")
     }
 
     /**
@@ -252,21 +390,38 @@ object CurvedRegions {
         // a part taller than the cap within the island (the 3DBenchy's chimney through its cabin roof): its column is the
         // island's up to the cap's top, printed level there (no dip), and goes on in flat layers above it (Island.shared)
         var shared = false
+        // the island grows over smooth edges of the top and over cliffs only, never across a crease (Result.joins)
+        val joins = r.joins
         while (sp > 0) {
             val a = stack[--sp]; fCells.add(a)
             if (t[a] > c.zHiMm + 1e-6) shared = true
             val i = a / ny; val j = a % ny
             i0 = minOf(i0, i); i1 = maxOf(i1, i); j0 = minOf(j0, j); j1 = maxOf(j1, j)
-            for (di in -1..1) for (dj in -1..1) {
-                if (di == 0 && dj == 0) continue
-                val ii = i + di; val jj = j + dj
+            for ((d, dd) in NEIGHBORS.withIndex()) {
+                val ii = i + dd[0]; val jj = j + dd[1]
                 if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue
                 val o = ii * ny + jj
-                if (!inF[o] && !t[o].isNaN() && t[o] > zs) { inF[o] = true; push(o) }
+                if (!inF[o] && !t[o].isNaN() && t[o] > zs && (joins.isEmpty() || (joins[a].toInt() shr d) and 1 != 0)) { inF[o] = true; push(o) }
             }
         }
         if (fCells.size == 0) return "the cap lies wholly below the start (%.2f mm)".format(Locale.ROOT, zs)
         val cellsArr = fCells.toIntArray()
+        // bounded: a crease stopped it, a cell of the top above its start beside it left out (its region then cuts a layer's
+        // loops: CurvedIsland.bounded); one taller than the cap there ends it at the cap's top, the flat layers going on
+        // above it (as for a part taller than the cap inside it: shared)
+        var bounded = false
+        if (whole && joins.isNotEmpty()) for (a in cellsArr) {
+            val i = a / ny; val j = a % ny
+            for (dd in NEIGHBORS) {
+                val ii = i + dd[0]; val jj = j + dd[1]
+                if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue
+                val o = ii * ny + jj
+                if (inF[o] || t[o].isNaN() || t[o] <= zs) continue
+                bounded = true
+                if (t[o] > c.zHiMm + 1e-6) shared = true
+            }
+        }
+        val outline = if (bounded) creaseOutline(r, inF, cellsArr, zs) else emptyList()
         // the window the surface is dilated over: the island's box and FIELD_MARGIN cells round it, past the grid where the island
         // reaches the object's edge (cells there hold nothing; the dip fades over them). Held to the grid, an island out to the
         // object's edge (a pillow's whole top, taken in since stage 6) had its dip drop to nothing within half a cell of the
@@ -304,7 +459,7 @@ object CurvedRegions {
         } else if (!layer.isFinite()) gain = Double.NEGATIVE_INFINITY
         if (!whole) return StartMeasure(zs, layer, gain)
         val surf = DoubleArray(cellsArr.size) { q -> val a = cellsArr[q]; tt[(a / ny - i0) * wy + (a % ny - j0)] }
-        return Island(c, zs, zTop, dip, layer, followed * cell * cell, cellsArr.size * cell * cell, cellsArr, surf, intArrayOf(i0, j0, wx, wy), tt, gain, shared)
+        return Island(c, zs, zTop, dip, layer, followed * cell * cell, cellsArr.size * cell * cell, cellsArr, surf, intArrayOf(i0, j0, wx, wy), tt, gain, shared, bounded, outline)
     }
 
     /**
