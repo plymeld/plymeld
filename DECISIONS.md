@@ -2837,3 +2837,33 @@ two hundred font sizes by hand: one scale keeps their proportions, and the user'
 the same. The generic printer's highest acceleration and top speed can no longer be left empty. Fixed-width parts of
 the window hold larger text; a text that no longer fits is a finding to fix where it shows. The setting page's own
 edit field stays one line: `plymeld edit` writes a value as one string.
+
+## 78. The curved islands' scan keeps each start's measure, not its island, and works out as many starts at once as an eighth of the heap holds (2026-12-09)
+
+**Context.** The curved islands decision finds each cap's best start by working out its island from every start, one
+every 0.05 mm from just under the cap's top to the first layer (`CurvedRegions.bestIsland`), on the parallel pool. Each
+start's island was kept whole until all were compared: its cells, its surface, and the dilated surface over its window,
+several MB each over a wide top, so the scan's memory grew with the cap's depth times the footprint. The catalog's stand
+with a spherical cup at full size (`Models.cupStand`: 30 mm tall, 212 mm across, its cup 146 mm across) has about 570
+starts, each over most of the footprint: planned with the sample config and a 45 deg, 4 mm nozzle cone, it ran out of a
+5 GB heap (a class histogram during the scan: 455 islands alive, 2.9 GB of their surfaces and 0.5 GB of their cells,
+beside 4.6 million boxed cell indices) and needed 12 GB.
+
+**Decision.** A start compared is reduced to what the comparison reads (its own layer height and the stair-step it
+removes) as soon as it is worked out, and its island's arrays let go; the best start's island is worked out again
+whole, as it already was (with its corners held to the nozzle's angle). The cells' indices are kept in primitive arrays.
+The starts are worked out in batches of as many as an eighth of the heap holds of one start's working arrays (its island
+reaching over the whole grid), as the soup caches are bounded (`SoupCache.heapShare`), so the scan's memory is bounded
+by the heap and not by the model's size or the processors' number. The comparison, its order and its ties are
+unchanged, so the decisions are the same.
+
+**Rejected.** A larger default heap: the scan's memory grew with the footprint times the cup's depth, past any fixed
+heap. A coarser step or fewer starts on a large cap: it changes the decision. Keeping the best island so far instead
+of re-working it: the starts are compared after the parallel scan, in order, for the same ties; one more island's work
+per cap is small against hundreds.
+
+**Consequences.** The stand at 20, 25 and 30 mm plans in a 5 GB heap with the same plan file and the same report, but
+for the times, as the scan holding every island gave in 12 GB; at 30 mm it plans in 2 GB. `CurvedIslandMemoryTest`
+plans it at 30 mm, its curved islands decided, in a JVM of its own with a 1 GB heap (17 s on 18 threads; control: with
+every start's island kept, out of memory). A start's arrays are allocated as before, so the scan's time is about the
+same; on a small heap or a very large grid fewer starts run at once.

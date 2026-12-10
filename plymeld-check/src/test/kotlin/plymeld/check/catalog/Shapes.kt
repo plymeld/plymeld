@@ -93,6 +93,24 @@ object Shapes {
         return soup(tris)
     }
 
+    /**
+     * A solid of revolution round the upright axis through ([cx], [cy]): [profile] (radius, height) counter-clockwise in the
+     * radius-height plane, from a point on the axis round to another, the solid closed along the axis between them; its
+     * circles of [n] points (a point on the axis makes its rings' triangles a fan).
+     */
+    fun revolve(cx: Double, cy: Double, profile: List<Pair<Double, Double>>, n: Int = 256): TriangleSoup {
+        require(profile.first().first == 0.0 && profile.last().first == 0.0) { "the profile runs from the axis round to it" }
+        val tris = ArrayList<DoubleArray>()
+        fun pt(q: Pair<Double, Double>, k: Int) = doubleArrayOf(cx + q.first * Math.cos(2 * Math.PI * k / n), cy + q.first * Math.sin(2 * Math.PI * k / n), q.second)
+        for (m in 0 until profile.size - 1) {
+            val a = profile[m]; val b = profile[m + 1]
+            for (k in 0 until n) { val j = (k + 1) % n
+                if (a.first > 0) tris += pt(a, k) + pt(a, j) + pt(b, j)
+                if (b.first > 0) tris += pt(a, k) + pt(b, j) + pt(b, k) }
+        }
+        return soup(tris)
+    }
+
     /** How far from ([cx], [cy]) along direction [a] (rad) the convex counter-clockwise polygon [poly], which holds that point, ends. */
     fun convexReach(poly: List<DoubleArray>, cx: Double, cy: Double, a: Double): Double {
         val dx = Math.cos(a); val dy = Math.sin(a)

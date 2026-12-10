@@ -46,6 +46,9 @@ section the release's version and date.
 - In the window, dragging the 3D view on the stage's Plan tab turns it at full speed, as on the Model and Layers tabs.
   It turned only a little and then stopped following the mouse: each new picture of the view, drawn while you dragged,
   made the plan drawn over it lose the drag.
+- `plymeld plan` no longer runs out of memory weighing curved islands on a wide model with a deep curved top, such as a
+  stand with a large hollow dish in it: it needed several GB more than the usual heap, and now plans within it, with
+  the same decisions.
 
 ## [0.20261207.0] - 2026-12-07
 

@@ -184,27 +184,32 @@ object CurvedRegions {
      * which asks for the island whatever the measure says: [Island.gainMm3] says by how much it is worse); false, refused.
      */
     fun bestIsland(r: Result, p: Params, c: Cap, soupLayerMm: Double, maxLayerMm: Double, acceptLoss: Boolean = false): Any {
-        var best: Island? = null
+        var best: StartMeasure? = null
         var bestLayer = Double.POSITIVE_INFINITY
         val stop = maxOf(p.stepMm, p.minStartMm, c.zLoMm - SCAN_BELOW_MM)
         // the starts, top down, each worked out on its own (in parallel: they share only the read-only survey; a large
         // model's caps take minutes on one thread) and then judged in this order, so the choice and its ties are the same
         val starts = ArrayList<Double>()
         run { var zs = c.zHiMm - p.stepMm; while (zs >= stop) { starts += zs; zs -= p.stepMm } }
-        val islands = arrayOfNulls<Any>(starts.size)
-        java.util.stream.IntStream.range(0, starts.size).parallel().forEach { k -> islands[k] = islandAt(r, p, c, starts[k], soupLayerMm, limit = false) }
+        // each start kept as its measure alone (StartMeasure), its island's arrays let go as soon as it is measured: kept whole,
+        // a cap hundreds of starts deep over a large footprint held every start's surface at once (several GB). The starts
+        // worked out at once are as many as an eighth of the heap holds of one's working arrays (startBytes), so the memory
+        // the scan takes is bounded by the heap, not by the model's size or the processors' number
+        val capSet = BooleanArray(r.nx * r.ny).also { m -> c.cells.forEach { m[it] = true } }
+        val measures = arrayOfNulls<StartMeasure>(starts.size)
+        val atOnce = (plymeld.mesh.SoupCache.heapShare() / startBytes(r)).coerceIn(1L, maxOf(1, starts.size).toLong()).toInt()
+        for (from in starts.indices step atOnce)
+            java.util.stream.IntStream.range(from, minOf(starts.size, from + atOnce)).parallel()
+                .forEach { k -> measures[k] = islandAt(r, p, c, starts[k], soupLayerMm, limit = false, capSet = capSet, whole = false) as? StartMeasure }
         // the starts compared without limitCorners (its raise is within a cell or a few of a sharp tip), the best one with it
-        for (s in islands) {
-            when (s) {
-                is Island -> {
-                    if (s.layerMm < bestLayer) bestLayer = s.layerMm
-                    // the most stair-step removed from its top (Island.gainMm3: what the decision weighs, estimated on the grid); of
-                    // starts removing as much, the thinnest own layers. Chosen by the cap followed most, a cap could take a start
-                    // whose own layers (far thicker than the flat ones) step more than they save, and the island remove none
-                    if (s.layerMm <= maxLayerMm + 1e-9 && (best == null || s.gainMm3 > best.gainMm3 + 1e-9 ||
-                            (s.gainMm3 > best.gainMm3 - 1e-9 && s.layerMm < best.layerMm - 1e-9))) best = s
-                }
-            }
+        for (s in measures) {
+            if (s == null) continue
+            if (s.layerMm < bestLayer) bestLayer = s.layerMm
+            // the most stair-step removed from its top (Island.gainMm3: what the decision weighs, estimated on the grid); of
+            // starts removing as much, the thinnest own layers. Chosen by the cap followed most, a cap could take a start
+            // whose own layers (far thicker than the flat ones) step more than they save, and the island remove none
+            if (s.layerMm <= maxLayerMm + 1e-9 && (best == null || s.gainMm3 > best.gainMm3 + 1e-9 ||
+                    (s.gainMm3 > best.gainMm3 - 1e-9 && s.layerMm < best.layerMm - 1e-9))) best = s
         }
         best?.let { b ->
             if (b.gainMm3 <= 0 && !acceptLoss) return "no start removes stair-step from its top: its own layers step more than it follows (at best %+.3f mm³ at %.2f mm, %.3f mm layers against flat %.3f mm)"
@@ -221,17 +226,34 @@ object CurvedRegions {
      * a reason it has none (the cap is all below the start). [limit]: its surface held within the nozzle's angle
      * read between the cells ([limitCorners]); false only to compare starts.
      */
-    fun islandAt(r: Result, p: Params, c: Cap, zs: Double, soupLayerMm: Double, limit: Boolean = true): Any {
+    fun islandAt(r: Result, p: Params, c: Cap, zs: Double, soupLayerMm: Double, limit: Boolean = true): Any =
+        islandAt(r, p, c, zs, soupLayerMm, limit, BooleanArray(r.nx * r.ny).also { m -> c.cells.forEach { m[it] = true } }, whole = true)
+
+    /** What [bestIsland] compares a start by, without the island's arrays: its own layer height and the stair-step it removes. */
+    private class StartMeasure(val startMm: Double, val layerMm: Double, val gainMm3: Double)
+
+    /**
+     * The most bytes one start's measure ([islandAt], not whole) works with at once, its island reaching over the whole grid
+     * (and [FIELD_MARGIN] round it): a flag a grid cell; a cell's index on the stack, in the island, and in its copy; the
+     * window's source and dilated surface.
+     */
+    private fun startBytes(r: Result): Long =
+        r.nx.toLong() * r.ny * (1 + 4 + 4 + 4) + (r.nx + 2L * FIELD_MARGIN) * (r.ny + 2L * FIELD_MARGIN) * (8 + 8)
+
+    /** [islandAt] with cap [c]'s cells flagged in [capSet]; [whole] false: its [StartMeasure] alone (a reason, as ever, when it has none). */
+    private fun islandAt(r: Result, p: Params, c: Cap, zs: Double, soupLayerMm: Double, limit: Boolean, capSet: BooleanArray, whole: Boolean): Any {
         val t = r.top; val nx = r.nx; val ny = r.ny; val cell = r.cellMm
         val kGrid = Math.tan(Math.toRadians(p.surveyDeg)) / CHAMFER_ERR
-        val inF = BooleanArray(nx * ny); val stack = ArrayDeque<Int>(); val fCells = ArrayList<Int>()
-        for (a in c.cells) if (t[a] > zs && !inF[a]) { inF[a] = true; stack.addLast(a) }
+        // the cells' indices flat: no boxed Integer a cell (hundreds of thousands of them for an island over a large footprint)
+        val inF = BooleanArray(nx * ny); var stack = IntArray(64); var sp = 0; val fCells = plymeld.geom.IntList()
+        fun push(a: Int) { if (sp == stack.size) stack = stack.copyOf(sp * 2); stack[sp++] = a }
+        for (a in c.cells) if (t[a] > zs && !inF[a]) { inF[a] = true; push(a) }
         var i0 = nx; var i1 = -1; var j0 = ny; var j1 = -1
         // a part taller than the cap within the island (the 3DBenchy's chimney through its cabin roof): its column is the
         // island's up to the cap's top, printed level there (no dip), and goes on in flat layers above it (Island.shared)
         var shared = false
-        while (stack.isNotEmpty()) {
-            val a = stack.removeLast(); fCells += a
+        while (sp > 0) {
+            val a = stack[--sp]; fCells.add(a)
             if (t[a] > c.zHiMm + 1e-6) shared = true
             val i = a / ny; val j = a % ny
             i0 = minOf(i0, i); i1 = maxOf(i1, i); j0 = minOf(j0, j); j1 = maxOf(j1, j)
@@ -240,11 +262,11 @@ object CurvedRegions {
                 val ii = i + di; val jj = j + dj
                 if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue
                 val o = ii * ny + jj
-                if (!inF[o] && !t[o].isNaN() && t[o] > zs) { inF[o] = true; stack.addLast(o) }
+                if (!inF[o] && !t[o].isNaN() && t[o] > zs) { inF[o] = true; push(o) }
             }
         }
-        if (fCells.isEmpty()) return "the cap lies wholly below the start (%.2f mm)".format(Locale.ROOT, zs)
-        val capSet = BooleanArray(nx * ny).also { m -> c.cells.forEach { m[it] = true } }
+        if (fCells.size == 0) return "the cap lies wholly below the start (%.2f mm)".format(Locale.ROOT, zs)
+        val cellsArr = fCells.toIntArray()
         // the window the surface is dilated over: the island's box and FIELD_MARGIN cells round it, past the grid where the island
         // reaches the object's edge (cells there hold nothing; the dip fades over them). Held to the grid, an island out to the
         // object's edge (a pillow's whole top, taken in since stage 6) had its dip drop to nothing within half a cell of the
@@ -254,13 +276,13 @@ object CurvedRegions {
         val src = DoubleArray(wx * wy) { NEG }
         val zTop = c.zHiMm
         // a taller part held at the cap's top: no dip over it, and the dip fades in from its edge no steeper than the nozzle allows
-        for (a in fCells) src[(a / ny - i0) * wy + (a % ny - j0)] = minOf(t[a], zTop)
+        for (a in cellsArr) src[(a / ny - i0) * wy + (a % ny - j0)] = minOf(t[a], zTop)
         val tt = dilate(src, wx, wy, kGrid * cell)
         // read between the cells (the dip is bilinear) a sharp peak of the dilated surface is up to sqrt 2 steeper than at them
         // (the Benchy's bow, 49.5 deg on a 45 deg nozzle): raised until every cell's corners are within the angle
         if (limit) limitCorners(tt, wx, wy, Math.tan(Math.toRadians(p.angleDeg)) * cell)
         var dip = 0.0; var followed = 0
-        for (a in fCells) {
+        for (a in cellsArr) {
             val w = (a / ny - i0) * wy + (a % ny - j0)
             val d = minOf(zTop - tt[w], p.nozzleHeightMm)
             dip = maxOf(dip, d)
@@ -268,12 +290,10 @@ object CurvedRegions {
         }
         val factor = 1.0 - dip / (zTop - zs)
         val layer = if (factor <= 0) Double.POSITIVE_INFINITY else maxOf(soupLayerMm, p.minLayerMm / factor)
-        val cellsArr = fCells.toIntArray()
-        val surf = DoubleArray(cellsArr.size) { q -> val a = cellsArr[q]; tt[(a / ny - i0) * wy + (a % ny - j0)] }
         // the stair-step it removes from its top (Island.gainMm3): its sloped cells' area x lean x (flat layer height less its own
         // there: none where it follows the cap, its own layer height thinned by the dip elsewhere)
         var gain = 0.0
-        if (layer.isFinite() && r.slope.isNotEmpty()) for (a in fCells) {
+        if (layer.isFinite() && r.slope.isNotEmpty()) for (a in cellsArr) {
             val sl = r.slope[a]
             // a taller part's top is above the island, printed in flat layers
             if (sl.isNaN() || sl <= FLAT_DEG || t[a] > zTop + 1e-6) continue
@@ -282,7 +302,9 @@ object CurvedRegions {
             val own = if (follows) 0.0 else layer * (1.0 - minOf(zTop - tt[w], p.nozzleHeightMm).coerceAtLeast(0.0) / (zTop - zs))
             gain += cell * cell * Math.cos(Math.toRadians(sl)) * (soupLayerMm - own)
         } else if (!layer.isFinite()) gain = Double.NEGATIVE_INFINITY
-        return Island(c, zs, zTop, dip, layer, followed * cell * cell, fCells.size * cell * cell, cellsArr, surf, intArrayOf(i0, j0, wx, wy), tt, gain, shared)
+        if (!whole) return StartMeasure(zs, layer, gain)
+        val surf = DoubleArray(cellsArr.size) { q -> val a = cellsArr[q]; tt[(a / ny - i0) * wy + (a % ny - j0)] }
+        return Island(c, zs, zTop, dip, layer, followed * cell * cell, cellsArr.size * cell * cell, cellsArr, surf, intArrayOf(i0, j0, wx, wy), tt, gain, shared)
     }
 
     /**

@@ -118,6 +118,9 @@ object Catalog {
             Slicing.ONE_TOOL, { listOf(Models.steppedTop) }),
         Entry("domed top", "a dome on a cylinder: top surfaces shrinking to a point", Slicing.ONE_TOOL, { listOf(Models.domedTop) },
             rows = listOf(BASE, Row("flat tops ironed", listOf("plan.faces.flat_top.technique" to "ironing")))),
+        // at half size: the full one takes about 7 s a slice and its check (CurvedIslandMemoryTest plans it)
+        Entry("stand with a spherical cup", "a solid round stand 10 mm tall and 83 mm across with a spherical cup 60 mm across in its top: a wide hollow top, flat at its middle and steepening to its rim",
+            Slicing.ONE_TOOL, { listOf(Models.cupStand(20.0, scale = 0.5)) }),
         Entry("oval top in rings", "an oval's top in round rings (concentric-inside-out) running along its walls: no bare wedge between the rings and the walls",
             Slicing.TWO_TOOLS, { listOf(Models.ovalTop) }, walls = OVAL_TOP_LAYER, extra = listOf("plan.layer.top.pattern" to "concentric-inside-out")),
         // small layers, holes and round posts
