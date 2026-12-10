@@ -110,6 +110,11 @@ section the release's version and date.
 
 ### Fixed
 
+- A band between walls whose leftover is about two inner lines wide (a ring between two faceted outlines, such as a
+  flat rim beside a curved island's layers) gets its middle line all the way round. Where the leftover was a few microns
+  wider than two lines, a speck of it was taken as infill, too small for any infill line: it was left bare, the middle
+  line stopped short on each side of it, and the pre-print check refused the hole. Such a speck is now laid by the
+  middle line; a leftover wider than two lines by more than the slicing tolerance a side is infill as before.
 - In the setup, the end, pause, and picture g-code each say where their own value comes from; where a model's evidence
   did not name the value, the end g-code showed the start's evidence instead.
 - In the window, dragging the 3D view on the stage's Plan tab turns it at full speed, as on the Model and Layers tabs.

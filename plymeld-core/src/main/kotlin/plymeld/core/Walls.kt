@@ -60,8 +60,8 @@ object Walls {
      *     joined again where the exact shrink keeps them ([necksJoined]). Two loops of a level grown from pieces of the fit
      *     less than two spacings apart (a pinch narrower than the loop needs between them) are kept a spacing apart, the
      *     smaller cut back from the larger ([apart]).
-     *  2. What the loops leave uncovered is split by width: pieces at least two inner lines wide
-     *     are the infill region; narrower pieces get ONE center line along their skeleton, as wide
+     *  2. What the loops leave uncovered is split by width: pieces at least two inner lines wide, and somewhere wider than
+     *     that by [toleranceUm] a side, are the infill region; narrower pieces get ONE center line along their skeleton, as wide
      *     as the piece is thick there, clamped to [minBeadUm, maxBeadUm]. Where a piece is thinner than
      *     [minFeatureUm] no line is laid, however short the stretch (min_feature_size); between walls, pieces thinner than the
      *     narrowest line less what an interior line may overlap the walls a side ([endOverlap] of its width, the infill's
@@ -112,7 +112,9 @@ object Walls {
                 /** False: a loop widened at a slit keeps no point before the slit along an edge ([shareSlits]; a test's control). */
                 slitsAnchored: Boolean = true,
                 /** False: an outer wall shares a slit beside it as an inner one does ([shareSlits]; a test's control). */
-                outerWallsFixed: Boolean = true): LayerWalls {
+                outerWallsFixed: Boolean = true,
+                /** False: every piece of the leftover at least two inner lines wide is infill, however little wider ([toleranceUm]; a test's control). */
+                thickPastTolerance: Boolean = true): LayerWalls {
         val so = spacing(outerWidthUm, layerHeightUm)
         val si = spacing(innerWidthUm, layerHeightUm)
         // each loop's fit region (where its bead fits: its strict pieces, each an outer polygon and its holes) and its looser fit
@@ -220,8 +222,16 @@ object Walls {
                 covered = if (covered.isEmpty()) band else Booleans.union(covered, band)
             }
             val left = if (covered.isEmpty()) outline else Booleans.difference(outline, covered)
-            // thick leftovers are infill; the rest, if not too thin, gets center lines
-            val thick = if (left.isEmpty()) left else Offset.offset(Offset.offset(left, -innerWidthUm, Offset.Join.MITER), innerWidthUm, Offset.Join.MITER)
+            // thick leftovers are infill (at least two inner lines wide); the rest, if not too thin, gets center lines. A thick
+            // piece is infill only where it is somewhere wider than that by the slicing tolerance a side ([toleranceUm], the
+            // walls' hysteresis): where a leftover's width hovers at two inner lines (a band between two faceted outlines), the
+            // spots a few microns over it are pieces too small for an infill line to land in, each of which would cut the band's
+            // center line; the band's center line lays them
+            val opened = if (left.isEmpty()) left else Offset.offset(Offset.offset(left, -innerWidthUm, Offset.Join.MITER), innerWidthUm, Offset.Join.MITER)
+            val thick = if (opened.isEmpty() || toleranceUm <= 0 || !thickPastTolerance) opened else {
+                val core = Offset.offset(left, -(innerWidthUm + toleranceUm), Offset.Join.MITER).filter { it.isCcw() }
+                plymeld.geom.Polygons.group(opened).filter { (o, hs) -> core.any { c -> inIsland(o, hs, c.x(0), c.y(0)) } }.flatMap { (o, hs) -> listOf(o) + hs }
+            }
             val thin0 = if (left.isEmpty()) left else if (thick.isEmpty()) left else Booleans.difference(left, thick)
             // corner slivers: cutting the infill region out of what is left leaves a sliver in every
             // corner of it, and each became a short center line. Only what is

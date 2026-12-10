@@ -17,10 +17,12 @@ import plymeld.model.SliceSettings
  * walls' loop fits each only as a scrap shorter than the transition length, a center line in its place, so the walls hand
  * most of the tooth to infill, a piece whose first point (a mitred tip) lies a few hundredths past the tooth's apex. Taken out
  * by that first point alone, the piece stays, and a bridge (the tooth hangs over air) or solid infill is laid across the
- * tooth's own beads: plastic laid twice, a bridge or solid infill over an outer wall.
+ * tooth's own beads: plastic laid twice, a bridge or solid infill over an outer wall. (The piece is also barely two inner lines
+ * wide, by less than the slicing tolerance a side, so the walls lay it by a center line and hand it to infill only where it is
+ * wider: the control takes both rules away.)
  *  - each tooth, with the walls of the catalog's walls rig: its loop is laid by its beads, and nothing inside it is handed to
- *    infill; control: taken out by first point (Walls.arachne innerTakenByArea = false), 0.33 and 0.29 mm² of the first
- *    two teeth are (at least 0.2 mm² required);
+ *    infill; control: taken out by first point (Walls.arachne innerTakenByArea = false) and every piece two inner lines wide
+ *    handed to infill (thickPastTolerance = false), 0.33 and 0.29 mm² of the first two teeth are (at least 0.2 mm² required);
  *  - the catalog's teeth under a second part, sliced: no spot laid twice (taken out by first point, run by hand: 33 spots,
  *    6.5 mm², bridge over outer wall, on 19 of the teeth's 20 layers).
  */
@@ -28,11 +30,11 @@ class BeadIslandInfillTest : StringSpec({
     val s = SliceSettings.of(testSetup(*Slicing.WALLS.values.toTypedArray()))
     fun walls(o: List<Polygon>, byArea: Boolean) = Walls.arachne(o, s.wallLoops, s.outerWallWidthUm, s.innerWallWidthUm, 80, s.minBeadUm, s.minFeatureUm,
         s.minLengthFactor, s.transitionLengthUm, toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(s.innerWallWidthUm),
-        innerTakenByArea = byArea)
+        innerTakenByArea = byArea, thickPastTolerance = byArea)
     /** The area (mm²) of [w]'s infill region inside [o]. */
     fun handedIn(w: plymeld.core.LayerWalls, o: List<Polygon>) = if (w.inner.isEmpty()) 0.0 else Booleans.intersection(w.inner, o).sumOf { it.signedAreaMm2() }
 
-    "each tooth is laid by its beads and hands nothing to infill; control: taken out by first point, a tooth's most is handed to infill" {
+    "each tooth is laid by its beads and hands nothing to infill; control: taken out by first point and every two-line piece infill, a tooth's most is handed to infill" {
         var controlMax = 0.0
         for ((k, t) in Models.TEETH.withIndex()) {
             val o = listOf(Shapes.um(t))
