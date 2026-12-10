@@ -65,7 +65,9 @@ object CurvedCheck {
                 /** The part of each cut of [parts] its layers are judged against (ModelCheck.Surface's clip); null: all of it. */
                 val clip: ((Double, List<plymeld.geom.Polygon>) -> List<plymeld.geom.Polygon>)? = null,
                 /** Its curved layers' real thickness along them (ModelCheck.Surface's thickness); null: its layers flat. */
-                val thickness: ModelCheck.Thickness? = null)
+                val thickness: ModelCheck.Thickness? = null,
+                /** Where its cut's outline is a line between two parts printed apart, inside the model (ModelCheck.Surface's innerEdge); null: nowhere. */
+                val innerEdge: ((Double, Double, Double, Double) -> Boolean)? = null)
 
     /**
      * How far a printed line's end may sit off its layer's surface (mm): the writer gives Z in whole µm, so half a µm
@@ -704,7 +706,27 @@ object CurvedCheck {
             for (f in islands.indices) if (zMesh > zBase + startG[f] + 1e-9 && zMesh < topMesh[f]) out = islands[f].flatPart(out)
             out
         }
-        val frames = listOf(Frame("flat layers", frameText(-1), parts.indices.toList(), parts, flat = true, clip = flatClip)) +
+        // (and its outline along that region's edge, where it is inside the model, is the line between the island's layers and
+        // the flat ones, each side walled there by plan.technique.curved.island.boundary.walls: inner walls along it count, by the
+        // walls' own rule, BoundaryWalls.onLine, read on the model cut flat at the point's real height: a flat layer's own, an
+        // island layer's the flat layer's there; where the line meets the model's surface an outer wall is asked for, as anywhere)
+        val sortedTops = flatTops.sorted()
+        val cuts = java.util.concurrent.ConcurrentHashMap<Pair<Long, Long>, plymeld.core.BoundaryWalls.Interior>()
+        fun realCut(zMesh: Double, tolUm: Long) = cuts.computeIfAbsent(Math.round(zMesh * 1000) to tolUm) { (zu, _) ->
+            plymeld.core.BoundaryWalls.Interior(parts.flatMap { p -> plymeld.mesh.Slicer.slice(p, doubleArrayOf(zu / 1000.0))[0].loops }
+                .let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }, tolUm) }
+        /** The model's cut on the flat layer at real height [zr] (the parts' frame): the flat layer whose top is the first at or over it, cut at its middle. */
+        fun flatCutAt(zr: Double, tolUm: Long): plymeld.core.BoundaryWalls.Interior? {
+            val j = sortedTops.indexOfFirst { it + zBase >= zr - 1e-9 }
+            if (j < 0) return null
+            val lo = if (j == 0) bottom - zBase else sortedTops[j - 1]
+            return realCut((lo + sortedTops[j]) / 2 + zBase, tolUm)
+        }
+        fun um(v: Double) = Math.round(v * 1000)
+        val flatEdge: (Double, Double, Double, Double) -> Boolean = { zMesh, x, y, tolMm ->
+            islands.indices.any { f -> islands[f].bounded && zMesh > zBase + startG[f] + 1e-9 && zMesh < topMesh[f] &&
+                plymeld.core.BoundaryWalls.onLine(islands[f], um(x), um(y), um(tolMm), realCut(zMesh, um(tolMm))) } }
+        val frames = listOf(Frame("flat layers", frameText(-1), parts.indices.toList(), parts, flat = true, clip = flatClip, innerEdge = flatEdge)) +
             islands.indices.map { fr ->
                 val isl = islands[fr]
                 // each of its layers' real thickness along it (by its warped height): its lines' widths are read from their
@@ -712,7 +734,8 @@ object CurvedCheck {
                 // 0.13 to 0.2 mm along one loop)
                 val byZ = HashMap<Long, Int>(); for (k in 0 until layers) if (frame(k) == fr && curved(k)) byZ[lzUm[k]] = k
                 Frame("island '${isl.key}'", frameText(fr), parts.indices.toList(), parts.map { warps[fr].warpSoup(it) }, flat = false,
-                    clip = { _, loops -> isl.islandPart(loops) },
+                    clip = { _, loops -> isl.islandPart(loops) }, innerEdge = { zMesh, x, y, tolMm -> isl.bounded &&
+                        plymeld.core.BoundaryWalls.onLine(isl, um(x), um(y), um(tolMm), flatCutAt(warps[fr].unwarp(x, y, zMesh), um(tolMm))) },
                     thickness = { z, x, y -> byZ[Math.round(z * 1000)]?.let { k -> u(k, x, y, lz(k)) - u(k, x, y, below(k)) } ?: Double.NaN })
             }
         return Read(out.toString(), parts, problems, curvedCount, frames)

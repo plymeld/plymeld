@@ -237,7 +237,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val checkTools = lone?.second ?: partTools
         // several lifted bridges in a lone object: each frame (what stands on the bed, each bridge) read against its own parts
         val frames = curved?.frames
-        val frameSurfaces = frames?.map { plymeld.core.check.ModelCheck.Surface(it.parts, zBase, it.text, zaaMinMm = if (it.flat) zaa?.minMm else null, clip = it.clip, thickness = it.thickness) }
+        val frameSurfaces = frames?.map { plymeld.core.check.ModelCheck.Surface(it.parts, zBase, it.text, zaaMinMm = if (it.flat) zaa?.minMm else null, clip = it.clip, thickness = it.thickness, innerEdge = it.innerEdge) }
         val surface = if (frames == null) plymeld.core.check.ModelCheck.Surface(checkParts, zBase, checkText, zaaMinMm = zaa?.minMm, cut = if (several) null else cutOf(0),
             thickness = if (plate == null) curved?.thickness else null) else null
         val onSurface: (Double, Double, Double, Double) -> Boolean = when {

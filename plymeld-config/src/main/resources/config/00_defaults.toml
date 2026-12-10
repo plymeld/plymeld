@@ -165,6 +165,10 @@ gap = "5 mm"
 # smooth top makes between two such points where it is rounded over a millimeter or more.
 [plan.technique.curved.island]
 crease = "25 deg"
+# The walls each side lays along the line between an island's layers and the flat layers, where that line is inside the
+# model (plymeld's default): it never shows, and one wall a side bounds each side's fill; where it meets the model's
+# surface the full count stays.
+boundary.walls = "1"
 
 # Tacking a lifted bridge's layers to its first, an experiment: off. PLACEHOLDERS (plymeld's choice),
 # not measured: a 1.5 mm tack, rising over 1 mm, tacked lines 1.5 mm apart across the bridge.

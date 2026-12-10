@@ -517,6 +517,8 @@ object ModelCheck {
             val walls = model.filter { it.wall }
             val w = walls.maxOfOrNull { it.w } ?: model.maxOf { it.w }
             val wallGrid = Grid(walls.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) })
+            // inner walls: what walls a line between two parts printed apart inside the model (Surface.innerEdge)
+            val innerGrid by lazy(LazyThreadSafetyMode.NONE) { Grid(model.filter { it.feature == "Inner wall" }.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) }) }
             class Uncovered(val total: Double, val longest: Double, val x: Double, val y: Double, val pts: List<DoubleArray>)
             fun uncoveredOf(outline: List<Polygon>): Uncovered {
                 // where a line's center could go: the cross-section shrunk by half a line. An outline point farther than
@@ -537,7 +539,8 @@ object ModelCheck {
                         for (j in 0 until n) {
                             val px = ax + (bx - ax) * (j + 0.5) / n; val py = ay + (by - ay) * (j + 0.5) / n
                             // a section left open: its cut sides are not walled, by intent
-                            val near = wallGrid.nearest(px, py, w + tol) <= w + tol || sf.onCut(px, py, tol)
+                            val near = wallGrid.nearest(px, py, w + tol) <= w + tol || sf.onCut(px, py, tol) ||
+                                (sf.onInnerEdge(k, px, py, tol) && innerGrid.nearest(px, py, w + tol) <= w + tol)
                             val wallable = !near && centerGrid.nearest(px, py, w) <= w / 2 + tol
                             if (!near && wallable) { uncovered += len / n; run += len / n; pts += doubleArrayOf(px, py); if (run > longest) { longest = run; ux = px; uy = py } } else run = 0.0
                         }
@@ -777,7 +780,16 @@ object ModelCheck {
                    */
                   val cut: DoubleArray? = null,
                   /** A curved layer's real thickness along it (CurvedCheck's Read and Frame), for its lines' beads ([layers]); null: every layer flat. */
-                  internal val thickness: Thickness? = null) {
+                  internal val thickness: Thickness? = null,
+                  /**
+                   * Where an outline point (x, y, mm) of the cut at a height (the parts' frame) lies, within a tolerance (mm), on a
+                   * line between two parts of the model printed apart, inside the model ([clip]'s cut: a curved island's region's
+                   * edge where the model holds it, BoundaryWalls.onLine, CurvedCheck): an inner wall along it walls it, as an outer one does elsewhere (such a line never shows;
+                   * plan.technique.curved.island.boundary.walls). Null: none.
+                   */
+                  private val innerEdge: ((Double, Double, Double, Double) -> Boolean)? = null) {
+        /** Whether outline point ([x], [y]) of layer [k]'s cut lies on a line between two parts printed apart, inside the model ([innerEdge]). */
+        internal fun onInnerEdge(k: Int, x: Double, y: Double, tolMm: Double): Boolean = innerEdge?.invoke(cutZ[k], x, y, tolMm) == true
         /** Whether an outline point lies on the open section's cut (within [tolMm] of a side of the box). */
         fun onCut(x: Double, y: Double, tolMm: Double): Boolean = cut != null &&
             (Math.abs(x - cut[0]) <= tolMm || Math.abs(x - cut[1]) <= tolMm || Math.abs(y - cut[2]) <= tolMm || Math.abs(y - cut[3]) <= tolMm)

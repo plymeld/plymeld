@@ -407,17 +407,25 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             plymeld.geom.Booleans.normalize(parts.flatMap { Slicer.slice(it, z)[0].loops })
         }
     }
-    private val wallsStage = Stage("walls", { sliceStage.key() + "|" + key(*WALL_KEYS) }) {
+    private val wallsStage = Stage("walls", { sliceStage.key() + "|" + key(*WALL_KEYS) + (if (islands.any { it.bounded }) "|" + key(BOUNDARY_WALLS) else "") }) {
         val sl = sliceStage.get(); progress.check()
         timed("walls") {
             val split = boundedSplit(sl.first, sl.second)
             if (split == null) Planner.walls(s!!, sl.first.map { it.loops }, sl.second, onBed = onBed, progress = progress, settingsKey = key(*WALL_KEYS))
             else {
-                // a bounded island's part of a layer and the flat layers' part, each with its own walls (boundedSplit)
-                val flat = Planner.walls(s!!, sl.first.indices.map { li -> split[li]?.first ?: sl.first[li].loops }, sl.second, onBed = onBed, progress = progress, settingsKey = key(*WALL_KEYS))
-                val own = Planner.walls(s!!, sl.first.indices.map { li -> split[li]?.second.orEmpty() }, sl.second, onBed = onBed, settingsKey = key(*WALL_KEYS))
-                Planner.WallsOut(flat.effOutlines.indices.map { li -> flat.effOutlines[li] + own.effOutlines[li] },
-                    flat.walls.indices.map { li -> if (split[li] == null) flat.walls[li] else mergedWalls(flat.walls[li], own.walls[li]) })
+                // a bounded island's part of a layer and the flat layers' part, each with its own walls (boundedSplit): the full
+                // count along the model's surface, plan.technique.curved.island.boundary.walls along the line between them
+                // (BoundaryWalls), each part walled grown across that line by the loops it loses there, those left out after
+                val st = s!!
+                val bounded = islands.filter { it.bounded }
+                fun grown(li: Int, part: List<plymeld.geom.Polygon>, other: List<plymeld.geom.Polygon>) = BoundaryWalls.extended(part, other,
+                    BoundaryWalls.Interior(sl.first[li].loops, st.resolutionUm).let { flatCut -> { x: Long, y: Long -> bounded.any { BoundaryWalls.onLine(it, x, y, st.resolutionUm, flatCut) } } },
+                    BoundaryWalls.stripUm(st.wallLoops, st.islandBoundaryWalls, st.outerWallWidthUm, st.innerWallWidthUm, sl.second[li] - sl.second[li - 1]))
+                val flat = Planner.walls(st, sl.first.indices.map { li -> split[li]?.let { grown(li, it.first, it.second) } ?: sl.first[li].loops }, sl.second, onBed = onBed, progress = progress, settingsKey = key(*WALL_KEYS))
+                val own = Planner.walls(st, sl.first.indices.map { li -> split[li]?.let { grown(li, it.second, it.first) }.orEmpty() }, sl.second, onBed = onBed, settingsKey = key(*WALL_KEYS))
+                Planner.WallsOut(sl.first.indices.map { li -> split[li]?.let { it.first + it.second } ?: flat.effOutlines[li] },
+                    flat.walls.indices.map { li -> val sp = split[li]
+                        if (sp == null) flat.walls[li] else mergedWalls(BoundaryWalls.kept(flat.walls[li], sp.first), BoundaryWalls.kept(own.walls[li], sp.second)) })
             }
         }
     }
@@ -661,7 +669,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 }
                 val st = s!!
                 // its part of each layer: the loops it holds; for one a crease bounds, what lies in its region, walled along it
-                val ownLayers = cleanUp(raw, st).map { l -> Layer(l.z, isl.islandPart(l.loops), emptyList()) }
+                val cut = cleanUp(raw, st)
+                val ownLayers = cut.map { l -> Layer(l.z, isl.islandPart(l.loops), emptyList()) }
                 // the flat layers under it, from the first (the planner reads its first layer as the one on the bed: brim, first-layer
                 // widths; a context starting part-way up got a brim round the island's column), for what its shells and bottom read;
                 // the layers the flat plan already made come from the layer cache
@@ -678,7 +687,21 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                     i < nBelow + own.count -> Math.round((own.tops[i - nBelow] - b[2]) * 1000)
                     else -> tops[above[i - nBelow - own.count].first]
                 } }
-                val wl = Planner.walls(st, loops, pTops)
+                // an island a crease bounds: its layers walled as the flat layers are along the line between them, the full count
+                // along the model's surface and plan.technique.curved.island.boundary.walls along the line (BoundaryWalls)
+                fun ownAt(i: Int) = i >= nBelow && i < nBelow + own.count && isl.bounded
+                // (a point on the line, BoundaryWalls.onLine: read on the flat layer at its real height)
+                val interiors = HashMap<Int, BoundaryWalls.Interior>()
+                fun interiorAt(x: Long, y: Long, zw: Double): Boolean {
+                    val zr = Math.round((w.unwarp(x / 1000.0, y / 1000.0, zw) - b[2]) * 1000)
+                    val li = tops.indexOfFirst { it >= zr }
+                    return BoundaryWalls.onLine(isl, x, y, st.resolutionUm, if (li < 0) null else interiors.getOrPut(li) { BoundaryWalls.Interior(layers[li].loops, st.resolutionUm) })
+                }
+                fun grown(i: Int): List<plymeld.geom.Polygon> = cut[i - nBelow].let { c -> BoundaryWalls.extended(loops[i], null, { x, y -> interiorAt(x, y, c.z) },
+                    BoundaryWalls.stripUm(st.wallLoops, st.islandBoundaryWalls, st.outerWallWidthUm, st.innerWallWidthUm, pTops[i] - pTops[i - 1])) }
+                val wl = Planner.walls(st, loops.indices.map { i -> if (ownAt(i)) grown(i) else loops[i] }, pTops).let { g ->
+                    if (!isl.bounded) g else Planner.WallsOut(loops.indices.map { i -> if (ownAt(i)) loops[i] else g.effOutlines[i] },
+                        g.walls.indices.map { i -> if (ownAt(i)) BoundaryWalls.kept(g.walls[i], loops[i]) else g.walls[i] }) }
                 val r = Planner.regions(st, wl, if (adaptive) Planner.shellCounts(st, pTops) else null)
                 val planned = Planner.paths(st, loops, wl, r, pTops)
                 IslandLayers(k, w, planned.drop(nBelow).take(own.count).filter { it.paths.isNotEmpty() })
@@ -1942,6 +1965,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         val WALL_KEYS = arrayOf("hardware.plate.first_layer.squish", "plan.layer.walls.count", "plan.layer.walls.outer.line.width", "plan.layer.walls.inner.line.width", "plan.mechanism.adhesion.first_layer.line.width",
             "plan.layer.walls.style", "plan.layer.walls.line.width.min", "plan.layer.walls.feature.min", "plan.layer.walls.length_factor.min", "plan.layer.walls.transition_length",
             "plan.layer.walls.line.width.max", "plan.layer.sliver.width", "plan.layer.sliver.at_surface", "method.slicing.tolerance", "plan.layer.infill.wall_overlap")
+        /** The walls along the line between a bounded curved island's layers and the flat ones: read (and keyed) only where an island is bounded. */
+        const val BOUNDARY_WALLS = "plan.technique.curved.island.boundary.walls"
         val REGION_KEYS = arrayOf("plan.layer.top.thickness", "plan.layer.bottom.thickness",
             "plan.layer.infill.density", "plan.layer.infill.area.min", "plan.layer.top.under_parts")
         val PATH_KEYS = arrayOf(

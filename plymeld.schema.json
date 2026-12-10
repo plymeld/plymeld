@@ -3717,6 +3717,19 @@
                         "string",
                         "number"
                       ]
+                    },
+                    "boundary": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "walls": {
+                          "description": "curved islands bounded at a crease: the walls each side lays along the line between the island's layers and the flat layers where that line runs inside the model (the island's layers on their side, the flat layers on theirs): the deepest of the layer's wall loops there, the rest of the count left out. Where the line meets the model's surface the full count (plan.layer.walls.count) stays. At least 1; the count or more = the full count. Bundled 1, plymeld's default: the line never shows, and one wall a side bounds each side's fill — a count; or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
                     }
                   }
                 },
@@ -5927,6 +5940,19 @@
                         "string",
                         "number"
                       ]
+                    },
+                    "boundary": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "walls": {
+                          "description": "curved islands bounded at a crease: the walls each side lays along the line between the island's layers and the flat layers where that line runs inside the model (the island's layers on their side, the flat layers on theirs): the deepest of the layer's wall loops there, the rest of the count left out. Where the line meets the model's surface the full count (plan.layer.walls.count) stays. At least 1; the count or more = the full count. Bundled 1, plymeld's default: the line never shows, and one wall a side bounds each side's fill — a count; or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
                     }
                   }
                 },
@@ -8082,14 +8108,14 @@
             "additionalProperties": false,
             "properties": {
               "x": {
-                "description": "a curved island (locked only, for now): a cap of the top (sloping 1 deg to the nozzle angle, joined where the top is continuous) printed in its own layers over the flat ones, its layers dipping to follow the cap (by the nozzle's height at most), merged by height with the other layers; the island named by a point on its cap, its x from the posed object's corner (its least x). Its area is the top above its start joined to the cap up to a crease (plan.technique.curved.island.crease), where the flat layers take over, each side walled along the line between them; in an object of parts in several filaments or settings, every part inside it follows its layers, each laid by its own filament, settings and tool in its turn of the layer (the crease is not read on such an object yet: its island takes the top beyond a crease too). The object's other layers must be flat (no band); an object laid per part with an island is sliced on its own, not on a plate of several objects — a length (mm); or a formula (= ...)",
+                "description": "a curved island (locked only, for now): a cap of the top (sloping 1 deg to the nozzle angle, joined where the top is continuous) printed in its own layers over the flat ones, its layers dipping to follow the cap (by the nozzle's height at most), merged by height with the other layers; the island named by a point on its cap, its x from the posed object's corner (its least x). Its area is the top above its start joined to the cap up to a crease (plan.technique.curved.island.crease), where the flat layers take over, each side walled along the line between them (plan.technique.curved.island.boundary.walls); in an object of parts in several filaments or settings, every part inside it follows its layers, each laid by its own filament, settings and tool in its turn of the layer (the crease is not read on such an object yet: its island takes the top beyond a crease too). The object's other layers must be flat (no band); an object laid per part with an island is sliced on its own, not on a plate of several objects — a length (mm); or a formula (= ...)",
                 "type": [
                   "string",
                   "number"
                 ]
               },
               "y": {
-                "description": "a curved island (locked only, for now): a cap of the top (sloping 1 deg to the nozzle angle, joined where the top is continuous) printed in its own layers over the flat ones, its layers dipping to follow the cap (by the nozzle's height at most), merged by height with the other layers; the island named by a point on its cap, its y from the posed object's corner (its least y). Its area is the top above its start joined to the cap up to a crease (plan.technique.curved.island.crease), where the flat layers take over, each side walled along the line between them; in an object of parts in several filaments or settings, every part inside it follows its layers, each laid by its own filament, settings and tool in its turn of the layer (the crease is not read on such an object yet: its island takes the top beyond a crease too). The object's other layers must be flat (no band); an object laid per part with an island is sliced on its own, not on a plate of several objects — a length (mm); or a formula (= ...)",
+                "description": "a curved island (locked only, for now): a cap of the top (sloping 1 deg to the nozzle angle, joined where the top is continuous) printed in its own layers over the flat ones, its layers dipping to follow the cap (by the nozzle's height at most), merged by height with the other layers; the island named by a point on its cap, its y from the posed object's corner (its least y). Its area is the top above its start joined to the cap up to a crease (plan.technique.curved.island.crease), where the flat layers take over, each side walled along the line between them (plan.technique.curved.island.boundary.walls); in an object of parts in several filaments or settings, every part inside it follows its layers, each laid by its own filament, settings and tool in its turn of the layer (the crease is not read on such an object yet: its island takes the top beyond a crease too). The object's other layers must be flat (no band); an object laid per part with an island is sliced on its own, not on a plate of several objects — a length (mm); or a formula (= ...)",
                 "type": [
                   "string",
                   "number"
@@ -8230,6 +8256,19 @@
                         "string",
                         "number"
                       ]
+                    },
+                    "boundary": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "walls": {
+                          "description": "curved islands bounded at a crease: the walls each side lays along the line between the island's layers and the flat layers where that line runs inside the model (the island's layers on their side, the flat layers on theirs): the deepest of the layer's wall loops there, the rest of the count left out. Where the line meets the model's surface the full count (plan.layer.walls.count) stays. At least 1; the count or more = the full count. Bundled 1, plymeld's default: the line never shows, and one wall a side bounds each side's fill — a count; or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
                     }
                   }
                 },
