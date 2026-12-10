@@ -2885,11 +2885,12 @@ regression cases, every command passing with the profile-guided executable):
 | plan of the 3DBenchy | 47.4 s to 32.0 s, 1.48x | 112.8 s to 73.0 s | 45.7 s to 30.1 s, 1.52x | 109.8 s to 70.4 s |
 | plan of the test plate | 28.1 s to 17.1 s, 1.65x | 63.5 s to 38.5 s | 27.5 s to 17.1 s, 1.61x | 63.1 s to 39.7 s |
 
-Peak resident memory (the peak working set on Windows) fell on every job but one: 289-1026 MB to 219-802 MB on Linux,
-239-1104 MB to 186-793 MB on Windows, except the Windows slice of the 3DBenchy, 392 MB to 549 MB (in a native image the
-heap grows as far as its collector allows, so the peak follows the collector more than the job). The build there
-takes 597 s instead of 253 s on Linux (instrumented 290 s, training 58 s, optimized 249 s) and 613 s instead of 257 s
-on Windows (training 60 s).
+A second run on both gave speed-ups within 0.1x of these. Peak resident memory (the peak working set on Windows) on the
+runners fell for both plans in both runs (the 3DBenchy's about 1.0-1.1 GB to 0.8 GB, the test plate's about 0.4-0.6 GB
+to 0.2-0.3 GB) and moved either way for the slices, from run to run, by up to 160 MB: in a native image the heap grows
+as far as its collector allows, so a slice's peak follows the collector more than the job, and a lower peak is not a
+gain to count on there. The build takes 575-597 s instead of 248-253 s on Linux (instrumented about 280 s, training
+58-59 s, optimized about 245 s) and 613-786 s instead of 257-341 s on Windows (training 60-74 s).
 
 **Rejected.** Rewriting plymeld in another language, or moving the kernel's hot routines to a Rust core behind JNI: at
 equal data layout a Rust port of the kernel's triangulation ran 1.25x faster than a flat Kotlin form, and the kernel is
