@@ -30,13 +30,14 @@ class CurvedIslandCreaseTest : StringSpec({
     fun soup(tris: List<DoubleArray>) = plymeld.mesh.TriangleSoup(FloatArray(tris.size * 9) { tris[it / 9][it % 9].toFloat() }, tris.size)
 
     class Sliced(val w: SliceSession.Written, val island: CurvedIsland)
-    fun slice(name: String, tris: List<DoubleArray>, x: Double, y: Double, start: Double? = null): Sliced {
+    fun slice(name: String, tris: List<DoubleArray>, x: Double, y: Double, start: Double? = null, plan: String = ""): Sliced {
         val d = Files.createTempDirectory("plymeld-crease")
         Files.writeString(d.resolve("hw.toml"), TechniqueSamples.HARDWARE)
         Files.writeString(d.resolve("plan.toml"), TechniqueSamples.PLAN)
+        Files.writeString(d.resolve("more.toml"), plan)
         Files.writeString(d.resolve("$name.stl"), TechniqueSamples.stl(tris))
         Files.writeString(d.resolve("isl.toml"), "[plan.object.\"$name.stl\"]\nisland.$name.x = \"$x mm\"\nisland.$name.y = \"$y mm\"\n" + (start?.let { "island.$name.start = \"$it mm\"\n" } ?: ""))
-        val pr = Product(ConfigStack.load(listOf("hw.toml", "plan.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("$name.stl")), null) { }
+        val pr = Product(ConfigStack.load(listOf("hw.toml", "plan.toml", "more.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("$name.stl")), null) { }
         val w = session.write(pr, d.resolve("$name.gcode"), { })
         val parts = w.plan.parts
         val isl = w.plan.layout.techniques.single().islands.single().placed(parts.minOf { it.bounds()[0] }, parts.minOf { it.bounds()[1] })
@@ -69,12 +70,58 @@ class CurvedIslandCreaseTest : StringSpec({
         farthest(past, standR, standR) shouldBeGreaterThan rimR + 1.5 + 1.0
     }
 
+    "the plan says an island is bounded at a crease: the locked island, and the decision's candidates; control: an island no crease bounds is not said to be" {
+        withClue(cup.w.plan.decisions.joinToString("\n") { it.why }) { cup.w.plan.decisions.any { CurvedIsland.BOUNDED_WORDS in it.why } shouldBe true }
+        // the same stand with no island locked: the decision weighs its cup's island, a crease bounding it
+        val d = Files.createTempDirectory("plymeld-crease-decided")
+        Files.writeString(d.resolve("hw.toml"), TechniqueSamples.HARDWARE)
+        Files.writeString(d.resolve("plan.toml"), TechniqueSamples.PLAN)
+        Files.writeString(d.resolve("cup.stl"), TechniqueSamples.stl(cupTris))
+        val decided = Product(ConfigStack.load(listOf("hw.toml", "plan.toml"), emptyList(), d), listOf(d.resolve("cup.stl")), null) { }.decide()
+        val islands = decided.decisions.filter { it.step.startsWith("curved islands") }
+        withClue(islands.joinToString("\n") { it.why + "\n" + it.facts.joinToString("\n") }) {
+            islands.any { i -> i.facts.any { "candidates" in it && CurvedIsland.BOUNDED_WORDS in it } } shouldBe true
+        }
+        // the control: the same lock with the crease angle above the rim's turn, its island unbounded
+        val e = Files.createTempDirectory("plymeld-crease-unbounded")
+        Files.writeString(e.resolve("hw.toml"), TechniqueSamples.HARDWARE)
+        Files.writeString(e.resolve("plan.toml"), TechniqueSamples.PLAN + "\n[plan.technique.curved.island]\ncrease = \"60 deg\"\n")
+        Files.writeString(e.resolve("cup.stl"), TechniqueSamples.stl(cupTris))
+        Files.writeString(e.resolve("isl.toml"), "[plan.object.\"cup.stl\"]\nisland.cup.x = \"${standR + 20.0} mm\"\nisland.cup.y = \"$standR mm\"\n")
+        val unbounded = Product(ConfigStack.load(listOf("hw.toml", "plan.toml", "isl.toml"), emptyList(), e), listOf(e.resolve("cup.stl")), null) { }.decide()
+        val locked = unbounded.decisions.filter { "curved islands locked" in it.why }
+        locked.size shouldBe 1
+        locked.none { CurvedIsland.BOUNDED_WORDS in it.why } shouldBe true
+    }
+
     "the cup stand slices with its island bounded at the crease and passes the pre-print check" {
         cup.island.bounded shouldBe true
         val marked = cup.w.text.lines().count { it.startsWith(plymeld.program.LayerStart.ISLAND_MARK) }
         marked shouldBeGreaterThan 20
         val p = problems(cup)
         withClue(p.joinToString("\n")) { p.shouldBeEmpty() }
+    }
+
+    "with the flat tops ironed, the cup stand passes the pre-print check: the ironing over the cup's floor stops short of the island's ground; the island's own layers keep theirs" {
+        // the island started 0.15 mm over the cup's bottom (1 mm up), in the upper half of the flat layer from 1.0 to 1.2 mm:
+        // that layer, cut at 1.1 mm, holds a ring of the cup's floor inside the island's ground (the cup's surface above the
+        // start), and its exposed top, the floor out to where the next layer's cut meets the cup, runs on under the island's
+        // first layer; ironing laid at the flat layer's height over that ground would be off the flat layers' part of the model
+        val start = 1.15
+        val ironed = slice("cup", cupTris, standR + 20.0, standR, start = start, plan = "[plan]\nfaces.flat_top.technique = \"ironing\"\n")
+        val p = problems(ironed)
+        withClue(p.joinToString("\n")) { p.shouldBeEmpty() }
+        var island = false; var ironing = false; var z = 0.0; var islandIroned = 0; var floorIroned = 0
+        for (l in ironed.w.text.lineSequence()) {
+            if (l.startsWith(";LAYER_CHANGE")) island = false
+            if (l.startsWith(";Z:")) z = l.substring(3).toDouble()
+            if (l.startsWith(plymeld.program.LayerStart.ISLAND_MARK)) island = true
+            if (l.startsWith(";TYPE:")) ironing = l == ";TYPE:Ironing"
+            if (ironing && l.startsWith("G1") && " E" in l) { if (island) islandIroned++ else if (z > start && z < start + 0.1) floorIroned++ }
+        }
+        // the case is there: the flat layer over the start irons its ring of the floor, and the island's layers their tops
+        floorIroned shouldBeGreaterThan 0
+        islandIroned shouldBeGreaterThan 0
     }
 
     "the walls run along both sides of the line between the island's layers and the flat ones, layer after layer" {
