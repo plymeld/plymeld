@@ -3072,6 +3072,9 @@ layer's walls along it taken out, or an island layer's, are refused (`CurvedIsla
 block's flat top, meeting it at 30 deg, stops at the cap's edge the same way. An island no crease stops prints as
 before, by whole loops; its warped model is split by edges, the same surface with its points in other places.
 
+Amended by 84: where the line runs inside the model, each side lays `plan.technique.curved.island.boundary.walls` walls
+along it (one unless set), not the layer's full count.
+
 ## 82. A parked tool is set only as low as it can heat back from in time, by its measured heater, and is at temperature a hold before its pickup (2026-12-09)
 
 **Context.** On a machine of several nozzles, each tool put down went to its idle temperature (its filament's
@@ -3195,3 +3198,45 @@ other. The ambient on the toolhead: it is the room's, not the head's.
 82 set it and its reheat starts later, so the nozzle is cooler for most of the park; a long park is unchanged; a short
 one keeps its tool hot as before. A tool with no loss known is planned as in 82. The bundled Creator 5's loss is a
 placeholder until `plymeld printer heat` measures it; a wrong one makes the parks less cool than they could be, never late.
+
+## 84. Along the line between a curved island's layers and the flat layers, inside the model, each side lays one wall (2026-12-10)
+
+Amends 81's walls along that line.
+
+**Context.** Decision 81 walls a bounded island's part of each layer and the flat layers' part apart, each with the
+layer's full wall count, so the line between them carried the full count on each side: six loops where the line runs
+through solid material, which never shows, each loop taking its filament and time.
+
+**Decision.** Where the line runs inside the model, each side lays `plan.technique.curved.island.boundary.walls` walls
+along it (a count, at least 1; bundled 1, plymeld's default: the line never shows, and one wall a side bounds each side's
+fill); where the line meets the model's surface, the layer's full count (`plan.layer.walls.count`) stays. The count or
+more is the full count. The walls are laid by the walls' own construction: a part's polygon all of whose points lie inside
+the model, off its surface by the slicing tolerance, is grown across the line by the depth of the loops it is to lose
+there (the outer loop's half width, half its spacing, and an inner spacing for each further loop), walled as one area, and
+the loops and center lines most of whose points lie in the growth are left out, with the infill area beyond the part. The
+loops kept along the line are the deepest, the last of them with its outer edge on the line, as the two sides' outer walls
+met before; they are inner walls (inner width and speed, no seam of their own). A polygon that meets the model's surface
+anywhere keeps the full count all round: its loops along the surface and along the line are one. On the island's layers,
+a point is on the line only on the region's outline, and inside the model where the flat layer at its real height holds
+it (an island's layer lies lower than its warped height where it dips: a cap's edge meeting a block's top is inside the
+block below the top and at the surface above it). The pre-print check reads an outline point on the line (within the
+slicing tolerance of a bounded island's region's outline, on the flat layers above the island's start and on its own
+layers) as walled by an inner wall as well as an outer one; elsewhere only an outer wall walls the outline, as before.
+
+**Rejected.** A wall setting already there: `plan.layer.walls.count` is the visible walls' count, and the line's walls
+are hidden ones that only bound the fill. Laying the full count and dropping the outer loops after: the loops kept would
+lie two spacings from the line, a gap no fill reaches. Insetting each part from the line by the loops it loses: the
+kept loop would be the part's outer loop, at the outer width and speed, with a seam. Growing the island's layers only into
+the warped cut beyond the region: past a cap's edge the warped model does not reach as far, the growth was cut short, and
+the loop kept lay inside the line, bare ground between. Reading any point of the island's layers, not only the region's
+outline, by the flat layer at its real height: the island's own surface, on a slope, falls inside a flat layer's cut, and
+the cup's own side lost its loops.
+
+**Consequences.** Along the line inside the model each side lays the setting's count of loops in place of the full
+count: with three walls, four loops fewer across the line, their filament and time saved, on every layer the line crosses.
+The cup stand of 81 (`CurvedIslandCreaseTest`) lays one wall a side along the line on every layer from 2 to 7 mm, its
+sloping side keeping its three, and passes the pre-print check; with the setting at 3 the line carries three a side (the
+control); a file whose line's walls are taken out is refused, on the flat layers and on the island's, as before. The cap on
+a block of 81 passes the check.
+The check takes an inner wall for an outer one anywhere on the region's outline: it does not read whether the line lies
+inside the model there, so a missing outer wall where the line meets the surface is not refused by this rule.

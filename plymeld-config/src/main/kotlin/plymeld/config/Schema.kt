@@ -478,7 +478,8 @@ object Schema {
         for (a in listOf("x", "y")) q("$isl.$a", Dimension.LENGTH, "a curved island (locked only, for now): a cap of the top (sloping 1 deg to the nozzle angle, " +
             "joined where the top is continuous) printed in its own layers over the flat ones, its layers dipping to follow the cap (by the nozzle's height at most), " +
             "merged by height with the other layers; the island named by a point on its cap, its $a from the posed object's corner (its least $a). Its area is the top above its " +
-            "start joined to the cap up to a crease (plan.technique.curved.island.crease), where the flat layers take over, each side walled along the line between them; in an " +
+            "start joined to the cap up to a crease (plan.technique.curved.island.crease), where the flat layers take over, each side walled along the line between them " +
+            "(plan.technique.curved.island.boundary.walls); in an " +
             "object of parts in several filaments or settings, every part inside it follows its layers, each laid by its own filament, settings and tool in its turn of the layer " +
             "(the crease is not read on such an object yet: its island takes the top beyond a crease too). The object's other layers must be flat (no band); an object laid per part with an island is sliced " +
             "on its own, not on a plate of several objects")
@@ -499,6 +500,10 @@ object Schema {
             "(a cup's edge against a flat rim, a rim's edge against a sloping side), it stops, and the top beyond prints in flat layers, the island's layers and the flat " +
             "layers each walled along the line between them. A step up to a part standing on the top (a wall between them) is not a crease: the island takes that part's " +
             "column in up to its own top. Not read yet on an object laid per part (several filaments or part settings), whose island takes the top beyond a crease too. Bundled 25 deg, a placeholder, not measured", feeds = true)
+        q("plan.technique.curved.island.boundary.walls", Dimension.COUNT, "curved islands bounded at a crease: the walls each side lays along the line between the island's " +
+            "layers and the flat layers where that line runs inside the model (the island's layers on their side, the flat layers on theirs): the deepest of the layer's wall " +
+            "loops there, the rest of the count left out. Where the line meets the model's surface the full count (plan.layer.walls.count) stays. At least 1; the count or " +
+            "more = the full count. Bundled 1, plymeld's default: the line never shows, and one wall a side bounds each side's fill", feeds = true)
         d("plan.technique.curved.top_order", Type.Choice(listOf("one_way", "uphill")), "the order of a curved band's top surface lines: one_way (unset) = one sweep across the surface, as any top, so on one side of a peak each new line goes down beside the one before, below it; uphill = the lines split where the surface is highest, each side laid from its lowest line up to it, so each new line goes down beside the one before on its low side (plate 8's solid arch came out rough on the half its top was swept down)", feeds = true)
         q("plan.technique.flat.layer.height", Dimension.LENGTH, "flat layers: the layer height where they keep one height (and of the flat layers under a curved band or holding up a lifted bridge); decided by the search over the tool's thinnest to thickest layer unless set in a config (the bundled value is only the stand-in other values are worked out from)", feeds = true)
         q("plan.technique.flat.step.max", Dimension.LENGTH, "flat layers following the surfaces: the deepest stair-step a layer may leave (unset: the layer height)", feeds = true)

@@ -20,8 +20,10 @@ import java.nio.file.Files
  * 33 deg, the rim a 45 deg side at another), its island locked on the cup off its middle; and a convex cap on a round block
  * (meeting the block's flat top at 30 deg). For each: the island stops at the crease (none of its cells past it; with the
  * crease angle above the edge's turn, the control, it takes the top beyond); the slice passes the pre-print check; the walls
- * run along both sides of the line between the island's layers and the flat ones, layer after layer. Controls on the cup's
- * file, which the check must refuse: a flat layer's walls along that line taken out (made travels), and an island layer's.
+ * run along both sides of the line between the island's layers and the flat ones, layer after layer: on the cup stand, where
+ * the line runs inside the model, one wall a side (plan.technique.curved.island.boundary.walls), the stand's sloping side
+ * keeping its three (control: the setting at 3 lays three a side). Controls on the cup's file, which the check must refuse:
+ * a flat layer's walls along that line taken out (made travels), and an island layer's.
  */
 class CurvedIslandCreaseTest : StringSpec({
     val session = SliceSession()
@@ -151,6 +153,59 @@ class CurvedIslandCreaseTest : StringSpec({
         }
         flatLayers shouldBeGreaterThan 30
         islandLayers shouldBeGreaterThan 20
+    }
+
+    /**
+     * On [s] (the cup stand), from 2 to 7 mm: [n] walls a side along the line between the island's layers and the flat ones,
+     * at every 10 deg round it, on every layer; the stand's sloping side keeps its three.
+     */
+    fun wallsAlongLine(s: Sliced, n: Int) {
+        val walls = WallsByLayer(s.w.text)
+        val axis = s.w.plan.parts[0].bounds().let { b -> doubleArrayOf((b[0] + b[3]) / 2, (b[1] + b[4]) / 2) }
+        // the line's radius by direction: the region's outline's points, by angle
+        val ring = s.island.region().single()
+        fun angleOf(x: Double, y: Double) = Math.toDegrees(Math.atan2(y - axis[1], x - axis[0]))
+        val line = (0 until ring.size).map { i -> val x = ring.x(i) / 1000.0; val y = ring.y(i) / 1000.0; angleOf(x, y) to Math.hypot(x - axis[0], y - axis[1]) }
+        fun lineAt(a: Double) = line.minBy { Math.abs(Math.IEEEremainder(it.first - a, 360.0)) }.second
+        /** How many wall lines lie one beside the next across [lo]..[hi] (mm from the axis) in direction [a] (deg): where the wall lines cross the ray from the axis, in groups 0.2 mm apart. */
+        fun across(l: WallsByLayer.L, a: Double, lo: Double, hi: Double): Int {
+            val dx = Math.cos(Math.toRadians(a)); val dy = Math.sin(Math.toRadians(a))
+            val rs = l.walls.mapNotNull { s ->
+                // the ray axis + r (dx, dy) against the segment s[0..1] + t (s[2..3] - s[0..1])
+                val ex = s[2] - s[0]; val ey = s[3] - s[1]; val den = dx * ey - dy * ex
+                if (Math.abs(den) < 1e-12) return@mapNotNull null
+                val qx = s[0] - axis[0]; val qy = s[1] - axis[1]
+                val r = (qx * ey - qy * ex) / den; val t = (qx * dy - qy * dx) / den
+                if (t < 0 || t > 1 || r <= lo || r >= hi) null else r
+            }.sorted()
+            return if (rs.isEmpty()) 0 else 1 + (1 until rs.size).count { rs[it] - rs[it - 1] > 0.2 }
+        }
+        // layers from 2 to 7 mm: the line lies in the stand's solid there, the flat layers' ring between it and the side over
+        // 3.5 mm wide (the windows below apart)
+        var flatLayers = 0; var islandLayers = 0
+        for (l in walls.layers) {
+            val flat = !l.island
+            val z = if (flat) l.z else l.zMid
+            if (z < 2.0 || z > 7.0) continue
+            if (flat) flatLayers++ else islandLayers++
+            for (a in (0 until 36).map { it * 10.0 - 175.0 }) {
+                val r0 = lineAt(a)
+                withClue("${if (flat) "flat layer at z ${l.z}" else "island layer ${l.index}"}, at $a deg: the walls along the line on its side") {
+                    across(l, a, if (flat) r0 else r0 - 1.2, if (flat) r0 + 1.2 else r0) shouldBe n }
+                // the stand's side at this height: 45 deg out to the bottom, standR across there
+                if (flat) withClue("flat layer at z ${l.z}, at $a deg: the walls along the stand's side") { across(l, a, standR - l.z - 1.4, standR - l.z + 0.1) shouldBe 3 }
+            }
+        }
+        flatLayers shouldBeGreaterThan 20
+        islandLayers shouldBeGreaterThan 15
+    }
+
+    "one wall a side along the line between the island's layers and the flat ones (plan.technique.curved.island.boundary.walls); the stand's sloping side keeps its three" {
+        wallsAlongLine(cup, 1)
+    }
+
+    "control: with plan.technique.curved.island.boundary.walls at 3, three walls a side along the line" {
+        wallsAlongLine(slice("cup", cupTris, standR + 20.0, standR, plan = "[plan.technique.curved.island]\nboundary.walls = \"3\"\n"), 3)
     }
 
     "control: a flat layer's walls along the line taken out (made travels) are refused" {

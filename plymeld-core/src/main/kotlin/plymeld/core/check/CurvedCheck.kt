@@ -65,7 +65,9 @@ object CurvedCheck {
                 /** The part of each cut of [parts] its layers are judged against (ModelCheck.Surface's clip); null: all of it. */
                 val clip: ((Double, List<plymeld.geom.Polygon>) -> List<plymeld.geom.Polygon>)? = null,
                 /** Its curved layers' real thickness along them (ModelCheck.Surface's thickness); null: its layers flat. */
-                val thickness: ModelCheck.Thickness? = null)
+                val thickness: ModelCheck.Thickness? = null,
+                /** Where its cut's outline is a line between two parts printed apart, inside the model (ModelCheck.Surface's innerEdge); null: nowhere. */
+                val innerEdge: ((Double, Double, Double, Double) -> Boolean)? = null)
 
     /**
      * How far a printed line's end may sit off its layer's surface (mm): the writer gives Z in whole µm, so half a µm
@@ -704,7 +706,11 @@ object CurvedCheck {
             for (f in islands.indices) if (zMesh > zBase + startG[f] + 1e-9 && zMesh < topMesh[f]) out = islands[f].flatPart(out)
             out
         }
-        val frames = listOf(Frame("flat layers", frameText(-1), parts.indices.toList(), parts, flat = true, clip = flatClip)) +
+        // (and its outline along that region's edge is the line between the island's layers and the flat ones, inside the model,
+        // each side walled there by plan.technique.curved.island.boundary.walls: inner walls along it count)
+        val flatEdge: (Double, Double, Double, Double) -> Boolean = { zMesh, x, y, tolMm ->
+            islands.indices.any { f -> islands[f].bounded && zMesh > zBase + startG[f] + 1e-9 && zMesh < topMesh[f] && islands[f].onBound(x, y, maxOf(ON_BOUND_MM, tolMm)) } }
+        val frames = listOf(Frame("flat layers", frameText(-1), parts.indices.toList(), parts, flat = true, clip = flatClip, innerEdge = flatEdge)) +
             islands.indices.map { fr ->
                 val isl = islands[fr]
                 // each of its layers' real thickness along it (by its warped height): its lines' widths are read from their
@@ -712,7 +718,7 @@ object CurvedCheck {
                 // 0.13 to 0.2 mm along one loop)
                 val byZ = HashMap<Long, Int>(); for (k in 0 until layers) if (frame(k) == fr && curved(k)) byZ[lzUm[k]] = k
                 Frame("island '${isl.key}'", frameText(fr), parts.indices.toList(), parts.map { warps[fr].warpSoup(it) }, flat = false,
-                    clip = { _, loops -> isl.islandPart(loops) },
+                    clip = { _, loops -> isl.islandPart(loops) }, innerEdge = { _, x, y, tolMm -> isl.onBound(x, y, maxOf(ON_BOUND_MM, tolMm)) },
                     thickness = { z, x, y -> byZ[Math.round(z * 1000)]?.let { k -> u(k, x, y, lz(k)) - u(k, x, y, below(k)) } ?: Double.NaN })
             }
         return Read(out.toString(), parts, problems, curvedCount, frames)

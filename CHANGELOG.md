@@ -40,7 +40,9 @@ section the release's version and date.
 - A curved island stops at a crease of the top: it follows its cap across the top only where the top turns smoothly, and
   where the top's facing turns more sharply than `plan.technique.curved.island.crease` (25 deg by default, a placeholder),
   such as a cup's edge against a flat rim, the top beyond prints in flat layers. The island's layers and the flat layers
-  each lay walls along the line between them, and the pre-print check reads both sides. An island on a stand with a cup
+  each lay walls along the line between them, and the pre-print check reads both sides: where the line runs inside the
+  model, one wall a side (`plan.technique.curved.island.boundary.walls`, 1 by default: the line never shows, and one wall
+  bounds each side's fill), the deepest of the layer's loops there; where it meets the model's surface, the full count. An island on a stand with a cup
   in its top used to take the stand's sloping side too, through its flat rim, and was refused at every height; it now
   covers the cup alone. The plan says when an island is bounded at a crease, for a locked island and among the
   decision's candidates alike. On an object of parts in several filaments or settings the crease is not read yet: its
