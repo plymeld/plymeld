@@ -17,9 +17,25 @@ section the release's version and date.
 - Wherever the window shows a formula (`= machine.motion.acceleration.max / 2`), it shows what it works out to beside it
   (`= 10000 mm/s2`), or what stops it; in the setup, from the answers so far, as they are typed. `plymeld init` shows a
   formula's value the same way, and `plymeld config` now shows what a true-or-false formula works out to too.
+- `plymeld printer heat` measures each tool's heat-up and cool-down and writes them to the tool
+  (`hardware.tool.<key>.heat.rate`, `heat.lag`, `cool.rate`, in the file that defines it; undone with `plymeld journal
+  --undo`). On a Moonraker printer it heats, cools, and heats each tool itself and reads its temperature; on a printer it
+  can read but not command (the Creator 5's HTTP API), `--gcode` writes a heat program to print and `--watch` reads it
+  while it runs; `--from-trace` fits a saved trace (`--trace` saves one).
+- The pre-print check refuses a tool picked up below the temperature it prints at, or reheated later than its heater's
+  time plus the hold before its pickup, by its own reading of the g-code.
 
 ### Changed
 
+- On a machine of several nozzles, a parked tool cools only as far as it can heat back in time for its next pickup,
+  and is at printing temperature `plan.mechanism.tool_change.heat.hold` before it (30 s unset); a park too short to cool
+  keeps it hot, a long one sets its idle temperature, which is now the lowest it goes rather than where it always goes.
+  Its reheat is written ahead of the pickup by its heater (`hardware.tool.<key>.heat.rate`, `heat.lag`, `cool.rate`,
+  else its machine model's toolhead's; the Creator 5's are placeholders until measured), with
+  `plan.mechanism.tool_change.heat.margin` for the time estimate running short (10 % unset); the pickup still waits.
+  `slice` says how the parks were set and the least hold before a pickup.
+- `hardware.tool.<key>.heat.time` and a model toolhead's `heat.time` are removed: the reheat is timed by the heater's
+  values instead. A config that sets one reads with a note saying so; `plymeld migrate` drops it.
 - First-time setup asks less. `plymeld init` and the window's **Set up a printer** ask first only what has no answer of
   its own: the model, a name, the connection, each tool's nozzle, and anything the model does not say (the generic
   Klipper printer's build area, highest acceleration, and top speed, now required, as the motion formulas read them). The model's

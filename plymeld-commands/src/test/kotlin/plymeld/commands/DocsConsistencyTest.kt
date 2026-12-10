@@ -44,7 +44,9 @@ class DocsConsistencyTest : StringSpec({
     val ids: Set<String> by lazy { Catalog.settings.map { it.id }.toSet() }
     /**
      * Whether [written] names a declared path or a setting, or a section of one (`plan.layer`, `plan.object.<key>`): a
-     * `<…>` segment on either side stands for any name, and a `*` in a segment for any text (a trailing `.*`).
+     * `<…>` segment on either side stands for any name, and a `*` in a segment for any text (a trailing `.*`). A path a
+     * migration names as renamed or removed (plymeld.config.Migrations) is known too: the changelog and the decisions say
+     * what a setting was.
      */
     fun known(written: String): Boolean {
         val want = written.split('.').let { if (it.last() == "*") it.dropLast(1) else it }
@@ -56,7 +58,8 @@ class DocsConsistencyTest : StringSpec({
         // an object's or a part's value is the general path under plan.object.<key> / job.object.<key> (.part.<key>)
         val unscoped = if (want.size > 3 && want[1] == "object" && (want[0] == "plan" || want[0] == "job"))
             listOf(want[0]) + (if (want.size > 5 && want[3] == "part") want.drop(5) else want.drop(3)) else null
-        return declared.any { under(it) } || ids.any { id -> under(id.split('.')) } || (unscoped != null && known(unscoped.joinToString(".")))
+        return declared.any { under(it) } || ids.any { id -> under(id.split('.')) } || (unscoped != null && known(unscoped.joinToString("."))) ||
+            plymeld.config.Migrations.CHANGES.any { c -> (c.oldSegments.size == want.size && under(c.oldSegments)) || c.oldSegments.filter { it != "<key>" } == want }   // its path, or its setting id
     }
     val pathToken = Regex("`(${roots.joinToString("|")})\\.([A-Za-z0-9_<>*.-]+)")
     /** The config paths written in backticks in [text]: (line, path); file names (`plan.toml`) are not paths. */
@@ -75,6 +78,8 @@ class DocsConsistencyTest : StringSpec({
     }
     "control: a path no one declares is caught, and real ones in the same shapes are not" {
         unknownPaths("t", "`plan.layer.walls.no_such_thing` and `hardware.tool.<key>.made.up`").size shouldBe 2
+        // a removed setting, named as history, is known; a made-up one beside it is not
+        unknownPaths("t", "`hardware.tool.<key>.heat.time` and `hardware.tool.<key>.heat.timer`").map { it.substringAfterLast(": ") } shouldBe listOf("hardware.tool.<key>.heat.timer")
         unknownPaths("t", "`plan.seam = \"back\"`, `hardware.filament.<key>.melt.flow.max`, `plan.technique.ironing.*`, " +
             "`plan.object.<key>.layer.walls.thickness`, `job.object.<key>`, `plan.layer`, `plan.toml`").shouldBeEmpty()
     }

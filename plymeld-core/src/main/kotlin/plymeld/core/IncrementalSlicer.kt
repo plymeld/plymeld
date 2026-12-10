@@ -1662,6 +1662,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     var lastPlanned: List<LayerPlanOut> = emptyList(); private set
     /** string_risk and restart_starved of the last [slice]'s program as written (StringRisk); null before one. */
     var lastStrings: plymeld.gcode.StringRisk.Result? = null; private set
+    /** How the last [slice]'s parked tools were set and reheated (ToolHeat); null before one, or for an object of one filament. */
+    var lastHeat: plymeld.gcode.ToolHeat.Report? = null; private set
 
     /**
      * The seam measure of [lastPlanned] (SeamScar): seam_scar as seen, with the config's visibility map and scarf
@@ -1715,11 +1717,12 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         ran.clear(); stageMs.clear()
         if (multiFilament) {
             val program = withPauses(multiProgram(setup))
-            val preheat = preheatS(setup, ctx, s!!)
-            timed("gcode") { val w = KlipperWriter(s!!, setup.foreignTemplateVars, version, preheatS = preheat, pressureAdvance = setup.pressureAdvanceByTool(), progress = progress,
-                perObjectTool = toolSettings(setup, objectId, printObject.name)); w.write(program, out); out.flush(); lastStrings = w.strings }
+            val heat = ToolHeats.of(setup, s!!)
+            timed("gcode") { val w = KlipperWriter(s!!, setup.foreignTemplateVars, version, toolHeat = heat, pressureAdvance = setup.pressureAdvanceByTool(), progress = progress,
+                perObjectTool = toolSettings(setup, objectId, printObject.name)); w.write(program, out); out.flush(); lastStrings = w.strings; lastHeat = w.heat }
             return ran.toList()
         }
+        lastHeat = null
         val planned = decideRetraction(plannedLayers(), setup)
         lastPlanned = planned
         timed("gcode") { val w = KlipperWriter(s!!, setup.foreignTemplateVars, version, pressureAdvance = setup.pressureAdvanceByTool(), progress = progress); w.write(withPauses(program(planned, setup)), out); out.flush(); lastStrings = w.strings }
@@ -1824,14 +1827,6 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
          * so its filament's flow, melt rate, retraction, and the rest (every part printed with the first part's); and for each
          * tool that lays only its support (plan.support.filament), the object's settings with that tool's filament.
          */
-        /**
-         * How long (s, print time) the next tool is heated before a change: the tool's hardware.tool.<key>.heat.time, else its
-         * machine model's toolheads' (the longest of them: heated early rather than late); null = no preheat.
-         */
-        fun preheatS(setup: Setup, ctx: plymeld.model.Context, s: SliceSettings): Double? =
-            (Resolver.resolveOrNull(setup, "hardware.tool.heat.time", ctx)?.value as Number?)?.toDouble()
-                ?: s.machineDescription.toolheads.mapNotNull { it.heatS }.maxOrNull()
-
         fun toolSettings(setup: Setup, objectIndex: Int, name: String): Map<Pair<String, Int>, SliceSettings> {
             val o = setup.objects[objectIndex]; val own = setup.spool(o.spool).tool
             val ofParts = o.parts.withIndex().map { (pi, p) -> setup.spool(p.spool).tool to pi }.filter { it.first != own }.distinctBy { it.first }

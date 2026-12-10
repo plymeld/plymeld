@@ -66,6 +66,7 @@ object UiRegistry {
         Surface("plymeld printer clear", "the window: step 6, where a send is refused because the printer still shows its last print finished (\"The bed is clear: tell the <key>\", then Send again); $FORM", setOf("-cf", "--machine")),
         Surface("plymeld printer resume", FORM),
         Surface("plymeld printer cancel", FORM),
+        Surface("plymeld printer heat", FORM),
         Surface("plymeld investigate", "the finder: its subcommands each their own form"),
         Surface("plymeld investigate slice", FORM),
         Surface("plymeld investigate plan", FORM),

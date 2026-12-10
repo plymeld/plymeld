@@ -99,6 +99,8 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         // the seam measure of the layers written (SeamScar), echoed with the prediction
         var seamScar: plymeld.core.SeamScar.Result? = null
         var strings: plymeld.gcode.StringRisk.Result? = null
+        // how the parked tools were set and reheated (ToolHeat), echoed after the prediction
+        var heat: plymeld.gcode.ToolHeat.Report? = null
         if (pr.plate.size > 1) {
             val job = kept?.takeIf { reused }?.job?.also { it.update(setup) } ?: plymeld.core.Job(plan.layout, setup, PlymeldVersion.value)
             kept = Kept(sig, null, job)
@@ -107,7 +109,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             sink(output, tap).use { w -> job.write(w) }
             job.pausesLanded.forEach { echo("pause $it") }
             job.swapsLanded.forEach { echo("swap $it") }
-            seamScar = job.seamScar(); strings = job.strings
+            seamScar = job.seamScar(); strings = job.strings; heat = job.heat
             job.retractionDecisions.forEach { echo("decided ${it.step}: ${if (it.overridden) "(locked) " else ""}${it.why}") }
         } else {
             val (o, input) = pr.plate.single()
@@ -121,7 +123,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             sink(output, tap).use { w -> inc.slice(setup, w) }
             inc.pausesLanded.forEach { echo("pause $it") }
             inc.swapsLanded.forEach { echo("swap $it") }
-            seamScar = inc.seamScar(); strings = inc.lastStrings
+            seamScar = inc.seamScar(); strings = inc.lastStrings; heat = inc.lastHeat
             inc.retractionDecision?.let { echo("decided ${it.step}: ${if (it.overridden) "(locked) " else ""}${it.why}") }
         }
         echo("${pr.plate.size} object(s): ${(System.nanoTime() - t0) / 1_000_000} ms -> $output" + (if (reused) " (the slicer kept from the last run: unchanged stages skipped)" else ""))
@@ -145,6 +147,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         prediction.byFeature()?.let { echo("predicted by feature: $it") }
         echo(seamScar?.let { "seams: ${it.words()} (seam_scar)" } ?: "seams: not measured (a multi-filament object: its outer walls are laid per filament)")
         echo(strings?.let { "${it.words()} (string_risk, restart_starved; the restart lag hardware.filament.retract.restart_lag is a placeholder)" } ?: "strings: not measured (an exact program)")
+        heat?.words()?.let { echo(it) }
         return Written(pr, plan, setup, output, text, partTools, prediction, reused)
     }
 

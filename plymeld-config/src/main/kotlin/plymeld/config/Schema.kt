@@ -13,6 +13,7 @@ object Schema {
     sealed class Type(val label: String) {
         class Quantity(val dim: Dimension) : Type(when (dim) {
             Dimension.RATIO -> "a multiplier (0.15 or 15%)"; Dimension.COUNT -> "a count"; Dimension.WEIGHT -> "a weight"
+            Dimension.TEMPERATURE_RATE -> "a temperature rate (C/s)"
             else -> "a ${dim.name.lowercase()} (${dim.base})" })
         object Bool : Type("true or false")
         object Text : Type("text")
@@ -51,7 +52,7 @@ object Schema {
     /**
      * The scopes a declared path may be set at. `plan.*` values are read per object and
      * per part (the resolver's context) unless the code reads them once for the plate: the pauses, the object order,
-     * the placement and the pose switch, the purge tower, the plan's fingerprints; a locked support spot, an insert, and the
+     * the placement and the pose switch, the purge tower, a parked tool's heat, the plan's fingerprints; a locked support spot, an insert, and the
      * support's filaments belong to an object, not a part; `job.*` values are read per object at most (the weights, the techniques allowed).
      * Everything else (`hardware.*`, `model.*`, `method.*`) is the plate's. A region's values are only [REGION_VALUES].
      */
@@ -59,7 +60,7 @@ object Schema {
         val p = segments.joinToString(".")
         fun under(vararg heads: String) = heads.any { p == it || p.startsWith("$it.") }
         return when {
-            under("plan.pause", "plan.objects.printing", "plan.objects.order", "plan.objects.gap", "plan.bridge_order", "plan.placement", "plan.pose", "plan.source_fingerprint", "plan.mechanism.purge.tower") -> setOf(Scope.PLATE)
+            under("plan.pause", "plan.objects.printing", "plan.objects.order", "plan.objects.gap", "plan.bridge_order", "plan.placement", "plan.pose", "plan.source_fingerprint", "plan.mechanism.purge.tower", "plan.mechanism.tool_change") -> setOf(Scope.PLATE)
             under("plan.insert") -> setOf(Scope.PLATE, Scope.OBJECT)
             // the support's filaments are the object's: one column of support holds up several parts
             under("plan.support.filament", "plan.support.interface.filament") -> setOf(Scope.PLATE, Scope.OBJECT)
@@ -224,7 +225,9 @@ object Schema {
         q("$md.toolhead.<key>.gantry.height", Dimension.LENGTH, "how far the gantry's rod sits above a toolhead's nozzle tip (one object at a time keeps every object but the last below it)")
         q("$md.toolhead.<key>.gantry.distance", Dimension.LENGTH, "how far the gantry's rod sits from a toolhead's nozzle tip, across")
         q("$md.toolhead.<key>.lid.height", Dimension.LENGTH, "how far the machine's lid sits above a toolhead's nozzle tip")
-        q("$md.toolhead.<key>.heat.time", Dimension.TIME, "how long a toolhead's nozzle takes to heat to print temperature: on a multi-nozzle machine, the next nozzle heated this long (print time) before its change; a tool's heat.time wins over it")
+        q("$md.toolhead.<key>.heat.rate", Dimension.TEMPERATURE_RATE, "how fast a toolhead's heater raises its nozzle once heating (as hardware.tool.<key>.heat.rate, which wins over it)")
+        q("$md.toolhead.<key>.heat.lag", Dimension.TIME, "a toolhead's reheat time beyond its rise at heat.rate (as hardware.tool.<key>.heat.lag, which wins over it)")
+        q("$md.toolhead.<key>.cool.rate", Dimension.TEMPERATURE_RATE, "how fast a toolhead's nozzle cools with its heater set lower (as hardware.tool.<key>.cool.rate, which wins over it)")
         d("$md.toolhead.<key>.evidence", Type.Text, "where a toolhead's values come from, \"kind: detail\" per line (a value beside its geometry: \"kind: key: detail\", e.g. \"measured: extrude.speed.max: ...\")")
         q("$md.toolhead.<key>.calibrate.pressure_advance.max", Dimension.TIME, "the pressure-advance plate's ceiling for a tool on this toolhead (as hardware.tool.<key>.calibrate.pressure_advance.max, which wins over it), where the toolhead's filament path gives one")
         q("$md.toolhead.<key>.extrude.speed.max", Dimension.SPEED, "the extruder's highest filament speed for a pressure-advance push on this toolhead (as hardware.tool.<key>.extrude.speed.max, which wins over it)")
@@ -265,7 +268,11 @@ object Schema {
         q("$t.calibrate.pressure_advance.share", Dimension.RATIO, "the pressure-advance plate's margin below its two measured limits: every line it lays (the base, the labels, the walls' slow and fast stretches) at no more than this share of the filament's measured maximum flow (hardware.filament.<key>.melt.flow.max, without the general melt buffer), and every move at a wall's value at no more than this share of the extruder's highest filament speed (extrude.speed.max); unset = 75 % (plymeld's default), the lines the plate is read by laid well inside the limits they were measured at", feeds = true)
         q("$t.extrude.speed.max", Dimension.SPEED, "the extruder's highest filament speed (mm/s of filament) for a pressure-advance push before it slips or squirts: the push at a speed change is the set pressure advance times the change, smoothed by the firmware (hardware.model.<key>.pressure_advance.smooth_time), times the line's plastic per mm over the filament's cross-section, on top of the line's own; the pressure-advance plate keeps every move at a wall's value within its share of this (calibrate.pressure_advance.share), capping its top value where needed; unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.extrude.speed.max), else not known: the plate applies no push limit and its page says so", feeds = true)
         q("$t.calibrate.pressure_advance.min", Dimension.TIME, "the lowest value above 0 the pressure-advance find plate tries for this tool: its values run from calibrate.pressure_advance.max down to this, each a fixed ratio below the next (the ratio set by the two and the plate's count of values), and 0; unset = 0.01 s (plymeld's default), a hundredth of the default ceiling, so one plate spans both a short filament path's values and a long tube's", feeds = true)
-        q("$t.heat.time", Dimension.TIME, "on a multi-nozzle machine, heat the next nozzle this long (print time) before its change; unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.heat.time), else no preheat (the change waits for the nozzle)", feeds = true)
+        // how its nozzle's temperature moves, for a parked tool's temperature and its reheat (plan.mechanism.tool_change.heat.*);
+        // `plymeld printer heat` measures all three
+        q("$t.heat.rate", Dimension.TEMPERATURE_RATE, "how fast its heater raises the nozzle once heating: on a multi-nozzle machine, a parked tool's reheat takes heat.lag plus its rise at this rate, and starts that long, plus the hold (plan.mechanism.tool_change.heat.hold), before the tool is picked up again; unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.heat.rate), else not known: a parked tool idles at its floor (hardware.filament.<key>.temperature.idle) and the change waits for it; `plymeld printer heat` measures it", feeds = true)
+        q("$t.heat.lag", Dimension.TIME, "the time a reheat takes beyond its rise at heat.rate: the heater's start and its settling at the target; unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.heat.lag); `plymeld printer heat` measures it", feeds = true)
+        q("$t.cool.rate", Dimension.TEMPERATURE_RATE, "how fast its nozzle cools with the heater set lower: a park too short to cool to the floor is let cool only as far as this rate and the reheat leave time for; unset = its machine model's toolhead's (hardware.model.<key>.toolhead.<key>.cool.rate); `plymeld printer heat` measures it", feeds = true)
         q("$t.extrude.section.max", Dimension.AREA, "the largest cross-section a move may extrude (filament per mm of head motion times the filament's cross-section) as its firmware checks it: Klipper's max_extrude_cross_section, whose own default is 4 times the nozzle diameter squared. A restore spread over a path (filament retract.return.distance) stays within it; unset = not known, and every restore stands still", feeds = true)
         for (a in listOf("x", "y", "z")) q("$t.offset.$a", Dimension.LENGTH, "its nozzle's offset from the first tool's, $a (not yet used)")
         // ---- hardware: filaments
@@ -280,7 +287,7 @@ object Schema {
         q("$f.temperature.first_layer", Dimension.TEMPERATURE, "nozzle temperature on the first layer", feeds = true)
         q("$f.temperature.min", Dimension.TEMPERATURE, "lowest nozzle temperature it is meant to print at (the spool's label): below it plymeld warns; a calibration plate's default range starts here", feeds = true)
         q("$f.temperature.max", Dimension.TEMPERATURE, "highest nozzle temperature it is meant to print at (the spool's label): above it plymeld warns; a calibration plate's default range ends here", feeds = true)
-        q("$f.temperature.idle", Dimension.TEMPERATURE, "temperature of a parked nozzle on a multi-nozzle machine")
+        q("$f.temperature.idle", Dimension.TEMPERATURE, "the lowest a parked nozzle on a multi-nozzle machine is let cool to: a long park sets it here, a shorter one only as low as its reheat before the next pickup allows (plan.mechanism.tool_change.heat.hold, hardware.tool.<key>.heat.rate)")
         q("$f.bed.<key>.temperature.print", Dimension.TEMPERATURE, "this filament's own bed temperature on a build plate (by the plate's key) after the first layer, over the plate's for its kind")
         q("$f.bed.<key>.temperature.first_layer", Dimension.TEMPERATURE, "this filament's own first-layer bed temperature on a build plate; unset = its bed temperature there (temperature.print)")
         q("$f.bed.<key>.first_layer.speed", Dimension.SPEED, "the first-layer speed with this filament on this build plate (by the plate's key), over the filament's and the machine's and over the plate's first-layer window, which then gives only the first layer's height (a warning and the filament's or machine's values when this speed is past the window's fastest good one)")
@@ -632,6 +639,10 @@ object Schema {
         q("$su.tree.branch_diameter", Dimension.LENGTH, "INHERITED: largest branch diameter", feeds = true)
         q("$su.tree.widening", Dimension.ANGLE, "INHERITED: how fast a branch widens going down", feeds = true)
         q("$su.tree.tip_spacing", Dimension.LENGTH, "INHERITED: spacing of the tips under an overhang", feeds = true)
+        // a parked tool's temperature and its reheat before the next pickup (multi-nozzle machines), read once for the plate
+        val tc = "plan.mechanism.tool_change"
+        q("$tc.heat.hold", Dimension.TIME, "on a multi-nozzle machine, how long the next tool is at its printing temperature, by the print's time estimate, before it is picked up: a parked tool cools only as far as it can heat back by then (hardware.tool.<key>.heat.rate, heat.lag, cool.rate; never below its filament's temperature.idle), and its reheat starts the hold plus its heater's time before the pickup; unset = 30 s (plymeld's choice)", feeds = true)
+        q("$tc.heat.margin", Dimension.RATIO, "the share added to a parked tool's reheat lead (its heater's time and the hold) for the print's time estimate running short; unset = 10 % (a placeholder)", feeds = true)
         val pu = "plan.mechanism.purge"
         d("$pu.tower.enabled", Type.Bool, "INHERITED: purge into a tower", feeds = true)
         d("$pu.into", Type.Choice(listOf("tower", "infill", "infill_and_object")), "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left; infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls", feeds = true)

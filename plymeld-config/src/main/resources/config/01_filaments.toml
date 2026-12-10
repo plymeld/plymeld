@@ -13,8 +13,9 @@
 # retract.z_hop: the lift for a travel that retracts, half the nozzle's bore (a placeholder, not measured per kind).
 # density: typical of the kind (placeholders, like the rest); the decisions compare material by mass with it
 # (job.priorities.material), so set your own spool's from its label.
-# temperature.idle: a parked nozzle on a machine with several, 100 C below printing for every kind: far below where it
-# flows, against ooze while it waits; the rise back is the next tool's pre-heat (hardware.tool.heat.time) or its wait.
+# temperature.idle: the lowest a parked nozzle on a machine with several cools to, 100 C below printing for every kind:
+# far below where it flows, against ooze while it waits. A park too short to reheat from there in time cools less
+# (plan.mechanism.tool_change.heat.hold, the tool's heat.rate).
 # Start a spool of your own from one with `like`:
 #
 #   [hardware.filament.pla-white]

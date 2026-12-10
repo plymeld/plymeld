@@ -195,7 +195,6 @@ object OrcaImport {
         optional("plan.mechanism.purge.tower.y", "wipe_tower_y", ::num)
         optional("plan.mechanism.purge.tower.width", "prime_tower_width", ::num)
         optional("hardware.filament.purge.volume", "prime_volume", ::num)
-        optional("hardware.tool.heat.time", "preheat_time", ::num)
         optional("hardware.machine.tool_change.time", "machine_tool_change_time", ::num)
         // support filaments: 0 = whichever is loaded (the catalog default when a config lacks the key)
         // another slicer's "concentric" is loops following the outline: plymeld's concentric-outside-in (QIDIStudio checked on an

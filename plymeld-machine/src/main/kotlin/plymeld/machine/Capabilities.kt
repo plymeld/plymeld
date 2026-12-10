@@ -42,7 +42,9 @@ data class MachineDescription(
      */
     fun withHead(index: Int, values: Map<String, Double>, what: String, from: String): MachineDescription {
         val old = toolhead(index)
-        val head = Toolhead(index, (old?.geometry ?: emptyMap()) + values, (old?.evidence ?: emptyList()) + Evidence("config", "$what: $from"))
+        // its other values (heating, the pressure-advance plate's limits) kept
+        val head = old?.copy(geometry = old.geometry + values, evidence = old.evidence + Evidence("config", "$what: $from"))
+            ?: Toolhead(index, values, listOf(Evidence("config", "$what: $from")))
         return copy(toolheads = toolheads.filter { it.index != index } + head)
     }
 
@@ -94,8 +96,12 @@ data class Fan(val name: String, val role: String, val command: String? = null, 
  *   GANTRY       gantry.height (and gantry.distance when known), lid.height
  */
 data class Toolhead(val index: Int, val geometry: Map<String, Double>, val evidence: List<Evidence>,
-                    /** How long (s) its nozzle takes to heat to print temperature: a tool's preheat when it sets none (hardware.tool.<key>.heat.time); null = not known. */
-                    val heatS: Double? = null,
+                    /**
+                     * How its nozzle heats and cools, each null where not known: its heating rate (C/s), the reheat's lag (s),
+                     * its cooling rate (C/s); a tool's heat.rate, heat.lag, and cool.rate where it sets none ([NozzleHeat]), with
+                     * [heatEvidence], where they come from.
+                     */
+                    val heatRate: Double? = null, val heatLag: Double? = null, val coolRate: Double? = null, val heatEvidence: String? = null,
                     /** The pressure-advance plate's ceiling for its tools (s) and its evidence: a tool's calibrate.pressure_advance.max when it sets none; null = not given. */
                     val paCeilingS: Double? = null, val paCeilingEvidence: String? = null,
                     /** The extruder's highest filament speed for a pressure-advance push (mm/s) and its evidence: a tool's extrude.speed.max when it sets none; null = not known. */

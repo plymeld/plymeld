@@ -59,8 +59,11 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                      * a tool not listed uses [perObject].
                      */
                     private val perObjectTool: Map<Pair<String, Int>, SliceSettings> = emptyMap(),
-                    /** Heat the next tool this long (s, estimated print time) before a tool change; null = no preheat. */
-                    private val preheatS: Double? = null,
+                    /**
+                     * A parked tool's temperature and its reheat before its next pickup ([ToolHeat]); null = every tool put down
+                     * at its idle temperature (ToolChange.fromIdleC), and each pickup waits for its tool.
+                     */
+                    private val toolHeat: ToolHeat? = null,
                     /**
                      * Pressure advance by tool (0-based, seconds; Setup.pressureAdvanceByTool): set when a tool starts
                      * printing (after the start template, after each tool change), with the machine model's own command
@@ -121,6 +124,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
     private val minTravelMm = plate.retractMinTravelMm
     /** string_risk and restart_starved of the last program written (StringRisk); null before a write, or for an exact program. */
     var strings: StringRisk.Result? = null; private set
+    /** How the last program's parked tools were set and reheated ([ToolHeat]); null before a write, or without [toolHeat]. */
+    var heat: ToolHeat.Report? = null; private set
     private val fanFrom = plate.fanOffFirstLayers
     private val fanPct = plate.fanMinPct
 
@@ -287,34 +292,72 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 slowOf[layerStarts[i]] = slow
             }
         }
-        // Preheat (hardware.tool.heat.time): walk back from each tool change over the extrusions since the
-        // previous change, adding each one's estimated time (length / speed; travel left out, so the
-        // preheat lands EARLIER than needed, never later), and heat the next tool where the sum
-        // reaches the preheat time. Never before the previous change: that one may have just set
-        // this very tool to its idle temperature.
-        val preheatBefore = HashMap<Int, String>()
-        if (preheatS != null && preheatS > 0) {
+        // A parked tool's temperature and its reheat (ToolHeat). The print time between two steps is the estimate of the
+        // extrusions between them (length / speed; travel and the minimum layer time's slow-down left out, so the time
+        // estimated is never more than the time printed: a reheat lands EARLIER than needed, never later). For each pickup
+        // of a tool put down at an earlier change: the park's length sets how low it goes (parkC, by the change that put it
+        // down) and the reheat is written before the first extrusion from which the time left to the pickup reaches its lead,
+        // never before the park itself. A first pickup is heated as from its floor, never before the program's start.
+        val parkC = HashMap<Int, Int?>()
+        class Reheat(val tool: Int, val tempC: Int, val line: String)
+        val reheatBefore = HashMap<Int, MutableList<Reheat>>()
+        heat = null
+        if (toolHeat != null && !exact) {
             val stepsList = program.steps
             val firstLayer = BooleanArray(stepsList.size)
             run { var fl = false; for ((k, st) in stepsList.withIndex()) { if (st is LayerStart) fl = st.objectLayer == 0; firstLayer[k] = fl } }
             fun seconds(p: Extrude, fl: Boolean): Double {
                 var len = 0.0; val m = p.xy.size / 2; val segs = if (p.closed) m else m - 1
                 for (k in 0 until segs) { val j = (k + 1) % m; len += Math.hypot((p.xy[2 * j] - p.xy[2 * k]).toDouble(), (p.xy[2 * j + 1] - p.xy[2 * k + 1]).toDouble()) }
-                // a path of no length takes no time, whatever its speed (0 / 0 wrote "NaN s" in the preheat's comment)
+                // a path of no length takes no time, whatever its speed (0 / 0 wrote "NaN s" in a comment's time)
                 return if (len == 0.0) 0.0 else len / 1000.0 / pathSpeed(p, fl)
             }
-            var prevChange = -1
-            for ((ci, st) in stepsList.withIndex()) {
+            // the estimate up to each step: before[k] = the extrusions' seconds of steps 0 until k
+            val before = DoubleArray(stepsList.size + 1)
+            for ((k, st) in stepsList.withIndex()) before[k + 1] = before[k] + (if (st is Extrude) seconds(st, firstLayer[k]) else 0.0)
+            check(before.last().isFinite()) { "the print's time estimate came to ${before.last()} s: a path's time estimate is not a number (a speed of 0 or below?); nothing written" }
+            // the change each parked tool was put down at, and its floor there (its idle temperature; null: none)
+            val parkedAt = HashMap<Int, Pair<Int, Int?>>()
+            // a tool's first floor in the program, for its first pickup (heated as from there)
+            val firstFloor = HashMap<Int, Int>()
+            for (st in stepsList) if (st is plymeld.program.ToolChange) { val f = st.fromTool; val c = st.fromIdleC; if (f != null && c != null) firstFloor.putIfAbsent(f, c) }
+            val anyFloorDrop = stepsList.firstNotNullOfOrNull { st -> (st as? plymeld.program.ToolChange)?.let { t -> t.tempC?.let { p -> firstFloor[t.tool]?.let { p - it } } } }
+            val pickups = ArrayList<ToolHeat.Pickup>(); val unknown = java.util.TreeSet<Int>()
+            fun pct(v: Double) = "%.0f".format(java.util.Locale.ROOT, v)
+            for ((cj, st) in stepsList.withIndex()) {
                 if (st !is plymeld.program.ToolChange) continue
-                val temp = st.tempC
-                if (temp != null) {
-                    var acc = 0.0; var at = ci; var j = ci - 1
-                    while (j > prevChange && acc < preheatS) { val sj = stepsList[j]; if (sj is Extrude) { acc += seconds(sj, firstLayer[j]); at = j }; j-- }
-                    check(acc.isFinite()) { "the preheat before the tool change to T${st.tool} came to $acc s of printing: a path's time estimate is not a number (a speed of 0 or below?); nothing written" }
-                    if (at < ci) preheatBefore[at] = (preheatBefore[at] ?: "") + "M104 S$temp T${st.tool} ; preheat, ${"%.0f".format(java.util.Locale.ROOT, acc)} s of printing before the change\n"
+                val a = st.tool; val printC = st.tempC
+                val h = toolHeat.heaters[a]
+                val park = parkedAt.remove(a)
+                if (printC != null && h == null) unknown += a
+                if (printC != null && h != null) {
+                    // the reheat by [rise] degrees, its lead in print seconds, written no earlier than step [from]
+                    fun reheat(rise: Double, from: Int, what: String): Double? {
+                        val lead = toolHeat.leadS(h, rise)
+                        var j = cj - 1; var at = -1
+                        while (j > from) { if (stepsList[j] is Extrude) { at = j; if (before[cj] - before[j] >= lead) break }; j-- }
+                        if (at < 0) return null
+                        val acc = before[cj] - before[at]
+                        reheatBefore.getOrPut(at) { ArrayList() } += Reheat(a, printC, "M104 S$printC T$a ; $what, ${pct(acc)} s of printing before the change (heat ${pct(h.heatS(rise))} s, hold ${pct(toolHeat.holdS)} s)\n")
+                        return acc
+                    }
+                    if (park != null) {
+                        val (ci, floor) = park
+                        val parkS = before[cj] - before[ci + 1]
+                        val p = toolHeat.park(h, printC, floor ?: printC, parkS)
+                        parkC[ci] = p.targetC
+                        val acc = p.targetC?.let { reheat((printC - it).toDouble(), ci, "reheat") }
+                        pickups += ToolHeat.Pickup(a, parkS, p.targetC, printC, acc, if (p.targetC == null) 0.0 else p.heatS, known = true)
+                    } else {
+                        // a first pickup: heated as from its floor (its own first one, else the drop the print's parks use)
+                        val rise = firstFloor[a]?.let { printC - it }?.toDouble() ?: anyFloorDrop?.toDouble() ?: 0.0
+                        val acc = reheat(rise, -1, "heat")
+                        pickups += ToolHeat.Pickup(a, null, null, printC, acc, h.heatS(rise), known = false)
+                    }
                 }
-                prevChange = ci
+                st.fromTool?.let { f -> parkedAt[f] = cj to st.fromIdleC }
             }
+            heat = ToolHeat.Report(pickups, unknown, toolHeat.holdS)
         }
         out.write("; generated by plymeld $version\n")
         out.write("; total layer number: ${layerStarts.size}\n")
@@ -615,7 +658,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         }
         var lastLayerStart: LayerStart? = null
         var combNow: Lazy<TravelRouter.CombLayer>? = null; var combBelow: Lazy<TravelRouter.CombLayer>? = null; var firstInLayer = false
-        for ((stepIndex, step) in program.steps.withIndex()) { preheatBefore[stepIndex]?.let { out.write(it) }
+        for ((stepIndex, step) in program.steps.withIndex()) { reheatBefore[stepIndex]?.forEach { out.write(it.line); setTemp[it.tool] = it.tempC }
             if (step !is Extrude) { widthWritten = null; accelWritten = null }
             if (step is LayerStart) { lastLayerStart?.let { if (s.coolingDwell) coolingDwell(it) }; lastLayerStart = step; combBelow = combNow; combNow = combOf[stepIndex]; firstInLayer = true }
             when (step) {
@@ -633,7 +676,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // line ended, every change would stand on the last object's face, stringing and blobbing it). Where no line follows directly (a wait, a pause, a swap by hand) or the head's place is
                 // not known (the print's first selection), it is made where the head is, retracted.
                 // Then the tool-changer sequence the tool changer's own slicer writes for it: the old tool
-                // to its idle temperature, the swap, wait for the new tool. Afterwards the head's position is unknown, so the
+                // set lower for its park (ToolHeat), the swap, wait for the new tool (its reheat, written ahead, leaves the
+                // wait nothing to do where the estimate holds). Afterwards the head's position is unknown, so the
                 // incoming line rises first and comes down at its start (see Extrude).
                 val sIn = s
                 s = laidWith
@@ -655,7 +699,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     changedOver = p
                 } else if (!retracted) retract()
                 s = sIn
-                if (step.fromTool != null && step.fromIdleC != null) { out.write("M104 S${step.fromIdleC} T${step.fromTool}\n"); setTemp[step.fromTool!!] = step.fromIdleC!! }
+                // the tool put down: as low as its park allows (ToolHeat), else its idle temperature; none where it stays as it is
+                val parked = if (stepIndex in parkC) parkC[stepIndex] else step.fromIdleC
+                if (step.fromTool != null && parked != null) { out.write("M104 S$parked T${step.fromTool}\n"); setTemp[step.fromTool!!] = parked }
                 out.write("T${step.tool}\n")
                 toolInHand = step.tool
                 step.tempC?.let { out.write("M109 S$it T${step.tool}\n"); setTemp[step.tool] = it }

@@ -57,9 +57,9 @@ class BadNumbersTest : StringSpec({
             "EXCLUDE_OBJECT_DEFINE NAME=Infinity-cube_id_0 CENTER=105,105 POLYGON=[[100,100],[110,100],[110,110]]", "EXCLUDE_OBJECT_START NAME=part_1",
             "M1002 gcode_claim_action : 2", "T0", "G28", "PAUSE", "; FEATURE: Outer wall", "", "G1 X1 Y2 ; F0 in a comment", "M23 file F0.gcode"))
             passes(l)
-        BadNumbers.inComment("M104 S210 T1 ; preheat, NaN s of printing before the change")!! shouldContain "one of its estimates is broken"
+        BadNumbers.inComment("M104 S210 T1 ; reheat, NaN s of printing before the change")!! shouldContain "one of its estimates is broken"
         BadNumbers.inComment(";Z:Infinity")!! shouldContain "estimates is broken"
-        BadNumbers.inComment("M104 S210 T1 ; preheat, 12 s of printing before the change") shouldBe null
+        BadNumbers.inComment("M104 S210 T1 ; reheat, 12 s of printing before the change") shouldBe null
         BadNumbers.inComment("; object start Infinity cube") shouldBe null
     }
 
