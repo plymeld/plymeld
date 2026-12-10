@@ -25,7 +25,23 @@ object CurvedLayers {
         follow(xy, closed, widths, overhangShare, { x, y -> surfaceZ(warp, x, y, zTopW) }, { x, y -> warp.unwarp(x, y, zBottomW) }, tolMm, atSplit = true,
             // a surface bending at every cell of its grid (a curved island's, 0.25 mm) read at a quarter cell: at SAMPLE_MM the bends
             // between two samples went unseen and lines strayed up to 0.034 mm off the surface (the Benchy's bow)
-            sampleMm = minOf(SAMPLE_MM, warp.featureMm / 4))
+            sampleMm = minOf(SAMPLE_MM, warp.featureMm / 4),
+            // and where it crosses the lines the surface bends on: read a quarter cell apart alone, a bend between two readings
+            // went unseen by up to a few µm of its height, and the line strayed past the tolerance there
+            kinks = warp.kinkOrigin?.let { o -> { ax, ay, bx, by -> gridCrossings(ax, ay, bx, by, o[0], o[1], warp.featureMm) } })
+
+    /** Where the straight move (ax, ay) to (bx, by) (mm) crosses the lines x = [ox] + k [step], y = [oy] + k [step]: its shares of the way, 0 to 1 exclusive. */
+    fun gridCrossings(ax: Double, ay: Double, bx: Double, by: Double, ox: Double, oy: Double, step: Double): DoubleArray {
+        val out = ArrayList<Double>()
+        fun along(a: Double, b: Double, o: Double) {
+            if (a == b) return
+            val lo = minOf(a, b); val hi = maxOf(a, b)
+            var k = Math.ceil((lo - o) / step)
+            while (o + k * step < hi) { val t = (o + k * step - a) / (b - a); if (t > 0 && t < 1) out += t; k += 1.0 }
+        }
+        along(ax, bx, ox); along(ay, by, oy)
+        return out.sorted().toDoubleArray()
+    }
 
     /**
      * Path [xy] (µm, absolute bed coordinates) laid along the surface [topAt] (mm, absolute, at (x, y) in mm), each vertex's
@@ -42,7 +58,9 @@ object CurvedLayers {
     fun follow(xy: LongArray, closed: Boolean, widths: LongArray?, overhangShare: IntArray?,
                topAt: (Double, Double) -> Double, bottomAt: (Double, Double) -> Double, tolMm: Double, atSplit: Boolean = false,
                /** How far apart a segment is read against the surface (mm). */
-               sampleMm: Double = SAMPLE_MM): Unwarped {
+               sampleMm: Double = SAMPLE_MM,
+               /** Where else a segment (ax, ay, bx, by, mm) is read: its shares of the way where the surface bends; null: nowhere else. */
+               kinks: ((Double, Double, Double, Double) -> DoubleArray)? = null): Unwarped {
         require(tolMm > 0) { "the tolerance must be positive" }
         val m = xy.size / 2
         val ox = ArrayList<Long>(); val oy = ArrayList<Long>(); val ow = ArrayList<Long>(); val oe = ArrayList<Int>()
@@ -60,15 +78,19 @@ object CurvedLayers {
             fun dev(t: Double) = Math.abs(zAt(ax + (bx - ax) * t, ay + (by - ay) * t) - (za + (zb - za) * t))
             var worst = 0.0; var at = 0.5
             for (i in 1 until n) { val t = i.toDouble() / n; val d = dev(t); if (d > worst) { worst = d; at = t } }
+            // the surface's bends on the way: the furthest a piecewise smooth surface strays from a straight move is at one of
+            // them or between two readings; the bend itself is then split on exactly
+            var atKink = false
+            kinks?.invoke(ax, ay, bx, by)?.forEach { t -> val d = dev(t); if (d > worst) { worst = d; at = t; atKink = true } }
             // the furthest point lies between the samples either side of the worst one: found there by ternary search, so
             // a kink (a support's edge) is split on itself, not up to half a sample beside it, which cuts its corner
-            if (worst > tolMm) {
+            if (worst > tolMm && !atKink) {
                 var lo = maxOf(0.0, at - 1.0 / n); var hi = minOf(1.0, at + 1.0 / n)
                 repeat(40) { val m1 = lo + (hi - lo) / 3; val m2 = hi - (hi - lo) / 3; if (dev(m1) < dev(m2)) lo = m1 else hi = m2 }
                 val t = (lo + hi) / 2
                 if (dev(t) >= worst) at = t
             }
-            if (depth < MAX_DEPTH && worst > tolMm) {
+            if (depth < MAX_DEPTH && worst > tolMm && Math.hypot(bx - ax, by - ay) > MIN_PIECE_MM) {
                 val mx = ax + (bx - ax) * at; val my = ay + (by - ay) * at; val mw = aw + (bw - aw) * at
                 split(ax, ay, aw, mx, my, mw, edge, depth + 1)
                 split(mx, my, mw, bx, by, bw, edge, depth + 1)
@@ -113,8 +135,15 @@ object CurvedLayers {
         return best
     }
 
-    /** A segment is split at most this many times over: a guard, never reached on a smooth top. */
-    const val MAX_DEPTH = 12
+    /**
+     * A segment is split at most this many times over, and never into pieces shorter than [MIN_PIECE_MM]: guards for a surface
+     * no split brings within the tolerance (a step straight up). A surface bending on a grid (a curved island's, every quarter
+     * millimeter) is split one bend at a time along a long line, as many times over as the bends it crosses that matter.
+     */
+    const val MAX_DEPTH = 48
+
+    /** The shortest piece a segment is split into (mm): the file's own step. */
+    const val MIN_PIECE_MM = 0.001
 
     /** How far apart a segment's surface is sampled for its split (mm). plymeld's choice, the travels' step. */
     const val SAMPLE_MM = 0.5

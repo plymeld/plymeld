@@ -312,13 +312,55 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         val upto = islands.map { islandTopIndex(it, tops) }
         return layers.mapIndexed { li, l ->
             val here = islands.indices.filter { li > after[it] && li <= upto[it] }
-            if (here.isEmpty()) emptyList() else l.loops.filter { lp -> here.any { k -> islandLoop(islands[k], lp) } }
+            if (here.isEmpty()) emptyList()
+            // an island a crease bounds: what of the layer lies in its region ([boundedSplit]); else the loops it holds
+            else l.loops.filter { lp -> here.any { k -> !islands[k].bounded && islandLoop(islands[k], lp) } } +
+                here.filter { islands[it].bounded }.flatMap { k -> islands[k].islandPart(l.loops) }
         }
+    }
+
+    /**
+     * Per flat layer, for the curved islands a crease bounds (CurvedIsland.bounded) above their starts (and up to the tops of
+     * those ending there, [islandTopIndex]): its loops split into the flat layers' part (CurvedIsland.flatPart) and the
+     * islands' (islandPart), each planned with walls of its own ([wallsStage]: planned together, touching, they would be one
+     * area), so the flat layers lay walls along the line where the island's layers take over, as the island's layers do on
+     * their side. The islands' part stays in the flat layers' plan (what lies under, over and beside it reads its material
+     * there), its paths left out ([islandOmit]). Null for a layer no bounded island takes part of; null when no island is
+     * bounded.
+     */
+    private fun boundedSplit(layers: List<Layer>, tops: LongArray): List<Pair<List<plymeld.geom.Polygon>, List<plymeld.geom.Polygon>>?>? {
+        if (islands.none { it.bounded }) return null
+        val after = islands.map { islandStartIndex(it, tops) }
+        val upto = islands.map { islandTopIndex(it, tops) }
+        return layers.mapIndexed { li, l ->
+            val here = islands.indices.filter { islands[it].bounded && li > after[it] && li <= upto[it] }
+            if (here.isEmpty()) null else {
+                var flat = l.loops; val own = ArrayList<plymeld.geom.Polygon>()
+                for (k in here) { own += islands[k].islandPart(flat); flat = islands[k].flatPart(flat) }
+                flat to own
+            }
+        }
+    }
+
+    /** Why bounded island [isl] is refused on an object laid per part. */
+    private fun boundedPerPart(isl: plymeld.core.decide.CurvedIsland) = "'$objectName': curved island '${isl.key}' is bounded at a crease of the top (more of the top beside it " +
+        "prints in flat layers), and on an object laid per part such an island is not planned yet: slice it with its parts on one filament and settings, or set " +
+        "plan.technique.curved.island.crease above the crease's angle (the island then takes the top beyond it too)"
+
+    /** Walls [a] and [b] of one layer, planned apart, as one layer's: each depth's loops (and their widths), their inner areas and center lines side by side. */
+    private fun mergedWalls(a: LayerWalls, b: LayerWalls): LayerWalls {
+        val depth = maxOf(a.walls.size, b.walls.size)
+        val walls = (0 until depth).map { k -> a.walls.getOrElse(k) { emptyList() } + b.walls.getOrElse(k) { emptyList() } }
+        val widths = if (a.loopWidths.isEmpty() && b.loopWidths.isEmpty()) emptyList() else (0 until depth).map { k ->
+            fun of(w: LayerWalls) = w.walls.getOrElse(k) { emptyList() }.indices.map { li -> w.widthsOf(k, li) }
+            of(a) + of(b)
+        }
+        return LayerWalls(walls, a.inner + b.inner, a.center + b.center, widths)
     }
 
     /** The last flat layer at or under curved island [isl]'s start ([tops]: µm above the object's bottom); its top is the island's start as printed. */
     private fun islandStartIndex(isl: plymeld.core.decide.CurvedIsland, tops: LongArray): Int {
-        val i = tops.indexOfLast { it <= Math.round(isl.startMm * 1000) + 1 }
+        val i = tops.indexOfLast { plymeld.core.decide.CurvedIsland.atOrUnderStart(it / 1000.0, isl.startMm) }
         require(i >= 0) { "'$objectName': curved island ${isl.capId} starts at %.2f mm, under the first layer".format(java.util.Locale.ROOT, isl.startMm) }
         return i
     }
@@ -366,7 +408,23 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         }
     }
     private val wallsStage = Stage("walls", { sliceStage.key() + "|" + key(*WALL_KEYS) }) {
-        val sl = sliceStage.get(); progress.check(); timed("walls") { Planner.walls(s!!, sl.first.map { it.loops }, sl.second, onBed = onBed, progress = progress, settingsKey = key(*WALL_KEYS)) }
+        val sl = sliceStage.get(); progress.check()
+        timed("walls") {
+            val split = boundedSplit(sl.first, sl.second)
+            if (split == null) Planner.walls(s!!, sl.first.map { it.loops }, sl.second, onBed = onBed, progress = progress, settingsKey = key(*WALL_KEYS))
+            else {
+                // a bounded island's part of a layer and the flat layers' part, each with its own walls (boundedSplit)
+                val flat = Planner.walls(s!!, sl.first.indices.map { li -> split[li]?.first ?: sl.first[li].loops }, sl.second, onBed = onBed, progress = progress, settingsKey = key(*WALL_KEYS))
+                val own = Planner.walls(s!!, sl.first.indices.map { li -> split[li]?.second.orEmpty() }, sl.second, onBed = onBed, settingsKey = key(*WALL_KEYS))
+                Planner.WallsOut(flat.effOutlines.indices.map { li -> flat.effOutlines[li] + own.effOutlines[li] },
+                    flat.walls.indices.map { li -> if (split[li] == null) flat.walls[li] else mergedWalls(flat.walls[li], own.walls[li]) })
+            }
+        }
+    }
+    /** The flat layers' outlines as their walls were planned: a bounded island's part apart from the rest ([boundedSplit]). */
+    private fun plannedOutlines(layers: List<Layer>, tops: LongArray): List<List<plymeld.geom.Polygon>> {
+        val split = boundedSplit(layers, tops) ?: return layers.map { it.loops }
+        return layers.indices.map { li -> split[li]?.let { it.first + it.second } ?: layers[li].loops }
     }
     private val regionsStage = Stage("regions", { wallsStage.key() + "|" + key(*REGION_KEYS) }) {
         val w = wallsStage.get(); progress.check(); timed("regions") { Planner.regions(s!!, w, if (adaptive) Planner.shellCounts(s!!, sliceStage.get().second) else null, progress, settingsKey = key(*REGION_KEYS)) }
@@ -385,7 +443,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         } ?: emptyMap()
         supportArea = anchors.values.firstOrNull() ?: emptyList()
         progress.check()
-        timed("paths") { Planner.paths(s!!, layers.map { it.loops }, w, r, tops, onBed = onBed, bridgeAnchors = anchors, alongBridge = s!!.bridgeFillAlong, support = supportRegions(), covers = coverBoxes(), standsOn = stripCovers(tops), progress = progress, settingsKey = key(*PATH_KEYS),
+        timed("paths") { Planner.paths(s!!, plannedOutlines(layers, tops), w, r, tops, onBed = onBed, bridgeAnchors = anchors, alongBridge = s!!.bridgeFillAlong, support = supportRegions(), covers = coverBoxes(), standsOn = stripCovers(tops), progress = progress, settingsKey = key(*PATH_KEYS),
             omit = islandOmit(layers, tops),
             // a curved band's top surface height (plan.technique.curved.top_order): the warp's own surface, in mm
             surfaceTop = (warpFor(s!!) as? plymeld.mesh.Warp)?.let { wp -> { x: Double, y: Double -> wp.unwarp(x, y, wp.zTop) } },
@@ -588,7 +646,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             islands.mapIndexed { k, isl ->
                 val after = islandStartIndex(isl, tops)
                 val startAbs = b[2] + tops[after] / 1000.0
-                val w = plymeld.mesh.ShiftWarp(startAbs, b[2] + isl.topMm, isl.cellMm, isl.window()) { x, y -> isl.dipAt(x, y) }
+                val w = isl.warp(startAbs, b[2] + isl.topMm)
                 // its height from its start as printed in equal layers near its own layer height, each within the tool's limits
                 val h = isl.ownLayerMm(w.zTop - startAbs, min, max) ?: error("'$objectName': curved island '${isl.key}' from %.3f to %.3f mm: no whole number of layers keeps every one within the tool's thinnest (%.3f mm, where it dips most) and thickest (%.3f mm)"
                     .format(java.util.Locale.ROOT, startAbs - b[2], isl.topMm, min, max))
@@ -602,7 +660,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                     own.slices.indices.map { li -> Layer(own.slices[li], plymeld.geom.Booleans.normalize(perPart.flatMap { it[li].loops }), emptyList()) }
                 }
                 val st = s!!
-                val ownLayers = cleanUp(raw, st).map { l -> Layer(l.z, l.loops.filter { islandLoop(isl, it) }, emptyList()) }
+                // its part of each layer: the loops it holds; for one a crease bounds, what lies in its region, walled along it
+                val ownLayers = cleanUp(raw, st).map { l -> Layer(l.z, isl.islandPart(l.loops), emptyList()) }
                 // the flat layers under it, from the first (the planner reads its first layer as the one on the bed: brim, first-layer
                 // widths; a context starting part-way up got a brim round the island's column), for what its shells and bottom read;
                 // the layers the flat plan already made come from the layer cache
@@ -611,7 +670,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 // top as long as it goes on, so its last layers read the part as covered, not as a top surface
                 val upto = islandTopIndex(isl, tops)
                 val above = if (upto == Int.MAX_VALUE) emptyList() else
-                    (upto + 1 until layers.size).asSequence().map { li -> li to layers[li].loops.filter { islandLoop(isl, it) } }.takeWhile { it.second.isNotEmpty() }.toList()
+                    (upto + 1 until layers.size).asSequence().map { li -> li to isl.islandPart(layers[li].loops) }.takeWhile { it.second.isNotEmpty() }.toList()
                 val loops = layers.subList(ctxFrom, after + 1).map { it.loops } + ownLayers.map { it.loops } + above.map { it.second }
                 val nBelow = after + 1 - ctxFrom
                 val pTops = LongArray(nBelow + own.count + above.size) { i -> when {
@@ -637,6 +696,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
      */
     private fun perPartIsland(k: Int, isl: plymeld.core.decide.CurvedIsland, w: plymeld.mesh.ShiftWarp, own: LayerPlan, sliced: List<TriangleSoup>,
                               after: Int, tops: LongArray): IslandLayers {
+        require(!isl.bounded) { boundedPerPart(isl) }
         val b = soup.bounds()
         val (flat, _) = partSliceStage.get()
         val st = s!!
@@ -895,6 +955,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             val slots = spools.map { sp -> setup!!.spools.indexOfFirst { it.id == sp } + 1 }
             val rule = Resolver.resolve(setup!!, "job.part_overlap", ctx).value as String
             val firstLayers = partLayers.map { layers -> layers.indexOfFirst { it.isNotEmpty() } }
+            islands.firstOrNull { it.bounded }?.let { isl -> error(boundedPerPart(isl)) }
             // the islands' loops of every part, per flat layer: their paths left out (islandOmit)
             val omit = islandOmit(partLayers[0].indices.map { li -> Layer(0.0, partLayers.flatMap { it[li] }, emptyList()) }, tops)
             MultiFilament.plan(s!!, partLayers, spools, FilamentAreas.precedence(rule, slots, firstLayers), tops, setup!!.objects[objectId].spool, units, unitSettings(units), varyingLayers = adaptive, supportSpots = supportRegions(), covers = coverBoxes(), standsOn = stripCovers(tops), progress = progress, omit = omit)
@@ -1584,7 +1645,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         s = SliceSettings.of(setup, ctx)
         ran.clear(); stageMs.clear()
         val sl = sliceStage.get()
-        return Triple(sl.first.map { it.loops }, wallsStage.get(), sl.second)
+        return Triple(plannedOutlines(sl.first, sl.second), wallsStage.get(), sl.second)
     }
 
     fun planned(setup: Setup): List<LayerPlanOut> {

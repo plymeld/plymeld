@@ -24,6 +24,13 @@ section the release's version and date.
 - `hardware.tool.<key>.calibrate.pressure_advance.slow`: the pressure-advance plate's slow speed (each wall's lead-in and
   tail) as a share of its fast speed, 60 % unless set, a placeholder (the ratio of the plate's documented example speeds,
   100 and 170 mm/s). `--speeds SLOW,FAST` still gives both.
+- A curved island stops at a crease of the top: it follows its cap across the top only where the top turns smoothly, and
+  where the top's facing turns more sharply than `plan.technique.curved.island.crease` (25 deg by default, a placeholder),
+  such as a cup's edge against a flat rim, the top beyond prints in flat layers. The island's layers and the flat layers
+  each lay walls along the line between them, and the pre-print check reads both sides. An island on a stand with a cup
+  in its top used to take the stand's sloping side too, through its flat rim, and was refused at every height; it now
+  covers the cup alone. On an object of parts in several filaments or settings the crease is not read yet: its island
+  takes the top beyond a crease as before, and the plan says so.
 
 ### Changed
 
@@ -91,6 +98,13 @@ section the release's version and date.
 - `plymeld plan` no longer runs out of memory weighing curved islands on a wide model with a deep curved top, such as a
   stand with a large hollow dish in it: it needed several GB more than the usual heap, and now plans within it, with
   the same decisions.
+- A curved island's lines follow its surface within the slicing tolerance along its whole length: a line crossing many
+  of the surface's bends (a wall along the island's edge) could run out of splits and stray past the tolerance, and a
+  short move at a bend whose plastic rounded to nothing was merged without regard to its height. The pre-print check
+  refused such lines ("straying off the layer's surface").
+- The pre-print check finds a curved island's start on the same flat layer as the slice: an island whose start lay a
+  fraction of a µm under a layer's top was read from the layer under it, and every line of its layers was refused as off
+  its surface.
 
 ## [0.20261207.0] - 2026-12-07
 

@@ -46,6 +46,30 @@ class TopSurface private constructor(
         return slope
     }
 
+    /**
+     * The unit normal of the top at (x, y), from the highest triangle there (the underside's lowest, for [underside]), its z
+     * share positive (facing up): written to [out] (x, y, z). False, [out] left as it was, outside the footprint.
+     */
+    fun normal(x: Double, y: Double, out: DoubleArray): Boolean {
+        val i = ((x - bx0) / cell).toInt(); val j = ((y - by0) / cell).toInt()
+        if (i < 0 || j < 0 || i >= nx || j >= ny) return false
+        var best = Double.NaN; var tb = -1
+        for (t in buckets[j * nx + i]) {
+            val z = zAt(t, x, y)
+            if (!z.isNaN() && (best.isNaN() || (if (lowest) z < best else z > best))) { best = z; tb = t }
+        }
+        if (tb < 0) return false
+        val o = tb * 9
+        val ux = tris[o + 3] - tris[o]; val uy = tris[o + 4] - tris[o + 1]; val uz = tris[o + 5] - tris[o + 2]
+        val vx = tris[o + 6] - tris[o]; val vy = tris[o + 7] - tris[o + 1]; val vz = tris[o + 8] - tris[o + 2]
+        var nx = uy * vz - uz * vy; var ny = uz * vx - ux * vz; var nz = ux * vy - uy * vx
+        val len = Math.sqrt(nx * nx + ny * ny + nz * nz)
+        if (len == 0.0) return false
+        if (nz < 0) { nx = -nx; ny = -ny; nz = -nz }
+        out[0] = nx / len; out[1] = ny / len; out[2] = nz / len
+        return true
+    }
+
     /** Z of triangle [t]'s plane at (x, y) when the point lies on the triangle (edges included), else NaN. */
     private fun zAt(t: Int, x: Double, y: Double): Double {
         val o = t * 9
@@ -140,6 +164,13 @@ abstract class ZWarp {
     open val featureMm: Double get() = Double.POSITIVE_INFINITY
 
     /**
+     * Where the warp's surfaces bend (x, y, mm): on the lines x = x + k [featureMm] and y = y + k [featureMm] (a dip read
+     * bilinearly between the centers of its cells), straight between them along any line; null: no such lines known. A path laid
+     * along the surface is read against it at every crossing of them too, where its bends are.
+     */
+    open val kinkOrigin: DoubleArray? get() = null
+
+    /**
      * [soup] with every vertex warped (the planar pipeline slices it). Exact for a triangle whose corners
      * share one column top (the top's own triangles, vertical walls); a large triangle crossing the band at a
      * slant is bent only at its corners, which a caller handles by subdividing first.
@@ -161,26 +192,44 @@ abstract class ZWarp {
     open val region: DoubleArray? get() = null
 
     /**
-     * [soup] with every triangle that reaches over [region] above [zStart] split (its longest edge across XY halved, again)
-     * until no edge is longer across XY than [featureMm]: a vertex is moved and the triangle between stays flat, so a triangle
-     * longer than the warp's feature took a shift between its corners where the warp's own differs (a curved
+     * [soup] with every edge that may bound a triangle over [region] above [zStart] split (a triangle's longest such edge across
+     * XY halved, again) until none is longer across XY than [featureMm]: a vertex is moved and the triangle between stays flat, so a
+     * triangle longer than the warp's feature took a shift between its corners where the warp's own differs (a curved
      * island's warp, varying cell by cell, on the Benchy's bow; its walls cut a 0.3 mm step of the hull's outline).
+     *
+     * Whether an edge is split is the edge's own (its ends), never its triangle's, so the two triangles sharing it split it
+     * at the same points and the warped soup stays closed: chosen by the triangle (any of its corners over the region), a
+     * triangle reaching over it split an edge its neighbor beyond left whole, and the slices of the warped soup broke open
+     * there (the point split in, rounded to the µm, off the straight edge the neighbor cut). An edge is split where its box,
+     * grown by its own length, meets the region: every point of a triangle lies within its longest edge's length of that
+     * edge's ends, so a triangle over the region (a large face with the region inside it, none of its edges near) has its
+     * longest edge split until it is short. An edge left whole lies under [zStart] or bounds no triangle over the region
+     * longer than the feature.
      */
     fun subdivided(soup: TriangleSoup): TriangleSoup {
         val r = region
         val lim2 = featureMm * featureMm
         val out = ArrayList<FloatArray>(soup.count)
         val stack = ArrayDeque<FloatArray>()
+        // the squared length across XY of edge (a, b) of triangle q, or -1 where the edge is not split (under the start, or its
+        // box grown by its length off the region)
+        fun splitLen2(q: FloatArray, a: Int, b: Int): Double {
+            val ax = q[a * 3]; val ay = q[a * 3 + 1]; val bx = q[b * 3]; val by = q[b * 3 + 1]
+            if (q[a * 3 + 2] <= zStart && q[b * 3 + 2] <= zStart) return -1.0
+            val dx = (ax - bx).toDouble(); val dy = (ay - by).toDouble()
+            val l2 = dx * dx + dy * dy
+            if (r != null) {
+                val g = Math.sqrt(l2)
+                if (maxOf(ax, bx) + g < r[0] || minOf(ax, bx) - g > r[2] || maxOf(ay, by) + g < r[1] || minOf(ay, by) - g > r[3]) return -1.0
+            }
+            return l2
+        }
         for (t in 0 until soup.count) {
             val tri = FloatArray(9) { soup.coords[t * 9 + it] }
-            val reaches = (tri[2] > zStart || tri[5] > zStart || tri[8] > zStart) && (r == null ||
-                maxOf(tri[0], tri[3], tri[6]) >= r[0] && minOf(tri[0], tri[3], tri[6]) <= r[2] && maxOf(tri[1], tri[4], tri[7]) >= r[1] && minOf(tri[1], tri[4], tri[7]) <= r[3])
-            if (!reaches) { out += tri; continue }
             stack.addLast(tri)
             while (stack.isNotEmpty()) {
                 val q = stack.removeLast()
-                fun d2(a: Int, b: Int): Double { val dx = (q[a * 3] - q[b * 3]).toDouble(); val dy = (q[a * 3 + 1] - q[b * 3 + 1]).toDouble(); return dx * dx + dy * dy }
-                val e = doubleArrayOf(d2(0, 1), d2(1, 2), d2(2, 0))
+                val e = doubleArrayOf(splitLen2(q, 0, 1), splitLen2(q, 1, 2), splitLen2(q, 2, 0))
                 val k = if (e[0] >= e[1] && e[0] >= e[2]) 0 else if (e[1] >= e[2]) 1 else 2
                 if (e[k] <= lim2) { out += q; continue }
                 // split edge k (corners k, k+1) at its middle m: (k, m, k+2) and (m, k+1, k+2), the winding kept
@@ -346,6 +395,8 @@ class ShiftWarp(override val zStart: Double, val zTop: Double,
                 override val featureMm: Double = Double.POSITIVE_INFINITY,
                 /** Where the dip is not 0 (x0, y0, x1, y1): [ZWarp.region]. */
                 override val region: DoubleArray? = null,
+                /** Where the dip bends: [ZWarp.kinkOrigin]. */
+                override val kinkOrigin: DoubleArray? = null,
                 private val dip: (Double, Double) -> Double) : ZWarp() {
     init { require(zTop > zStart) { "the band's top $zTop must be above its start $zStart" } }
     private val span = zTop - zStart
