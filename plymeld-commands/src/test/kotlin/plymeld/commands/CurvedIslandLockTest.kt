@@ -142,7 +142,11 @@ class CurvedIslandLockTest : StringSpec({
         curvedLimits(plan, pr.result.setup, 0).tip!!.let { listOf(it.coneDeg, it.protrusionMm) } shouldBe listOf(40.0, 3.0)
         // control: tool 1's own 50 deg, 5 mm: tool 2's model values (45 deg, 4 mm) are now the stricter
         val (pr2, other) = run("head.nozzle.angle = \"50 deg\"\nhead.nozzle.height = \"5 mm\"")
-        coneFact(other) shouldContain "45 deg (tool 2's, the strictest of the object's tools: hardware.tool.<key>.head.nozzle.angle: bundled 03_models.toml:545 via the machine's model flashforge-c5, toolhead 1)"
+        // the bundled line of toolhead 1's angle, read from the file (a line added above it moves it)
+        val models = ConfigStack::class.java.getResource("/config/03_models.toml")!!.readText().lines()
+        val head1 = models.indexOf("[hardware.model.flashforge-c5.toolhead.1]")
+        val angleLine = head1 + 1 + models.drop(head1).indexOfFirst { it.startsWith("head.nozzle.angle =") }
+        coneFact(other) shouldContain "45 deg (tool 2's, the strictest of the object's tools: hardware.tool.<key>.head.nozzle.angle: bundled 03_models.toml:$angleLine via the machine's model flashforge-c5, toolhead 1)"
         coneFact(other) shouldContain "its tip 4 mm below the head (tool 2's, the strictest"
         curvedLimits(other, pr2.result.setup, 0).tip!!.let { listOf(it.coneDeg, it.protrusionMm) } shouldBe listOf(45.0, 4.0)
     }

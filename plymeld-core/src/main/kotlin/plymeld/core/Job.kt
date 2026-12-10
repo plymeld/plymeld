@@ -301,7 +301,7 @@ class Job(val layout: Layout, setup: Setup, private val version: String) {
         // a part printing with another tool than its object's own: that part's settings for the paths of that tool
         val perObjectTool = slicers.mapIndexed { k, sl -> IncrementalSlicer.toolSettings(setup, layout.objectIndex[k], sl.printObject.name) }
             .fold(emptyMap<Pair<String, Int>, SliceSettings>()) { a, b -> a + b }
-        // each parked tool set as low as its park allows and reheated ahead of its pickup, as for one object (ToolHeat)
+        // each parked tool set for its park and reheated ahead of its pickup, as for one object (ToolHeat)
         val plateSettings = SliceSettings.of(setup)
         val w = KlipperWriter(plateSettings, setup.foreignTemplateVars, version, perObject, perObjectTool = perObjectTool,
             toolHeat = ToolHeats.of(setup), pressureAdvance = setup.pressureAdvanceByTool(), progress = progress)

@@ -327,6 +327,19 @@
                   "number"
                 ]
               },
+              "room": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "temperature": {
+                    "description": "the temperature of the air around the machine, the room it stands in: what a parked nozzle cools toward (hardware.tool.<key>.heat.loss), and what `plymeld printer heat` reads a nozzle's cooling against; unset = 23 C (plymeld's default for a room) — a temperature (C); or a formula (= ...)",
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  }
+                }
+              },
               "heater": {
                 "type": "object",
                 "additionalProperties": {
@@ -1038,6 +1051,13 @@
                             "string",
                             "number"
                           ]
+                        },
+                        "loss": {
+                          "description": "how fast a toolhead's nozzle cools with its heater off: the share of its temperature above the room it loses each second; a tool on this toolhead that sets no heat.loss of its own takes it (hardware.tool.<key>.heat.loss) — a share per second (%/s); or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
                         }
                       }
                     },
@@ -1486,6 +1506,13 @@
                       "string",
                       "number"
                     ]
+                  },
+                  "loss": {
+                    "description": "how fast its nozzle cools with the heater off: the share of its temperature above the room (hardware.machine.<key>.room.temperature) it loses each second (Newton's cooling), e.g. \"0.5 %/s\". On a multi-nozzle machine it picks a parked tool's temperature: the one that leaves the nozzle coolest when its reheat starts, as a lower setting cools it longer but starts its reheat sooner. The reheat's start never depends on it (it is planned from the temperature set, which the heater holds the nozzle at or above), so a wrong value costs only heat, never a late pickup; `plymeld printer heat` measures it. With none here or on its toolhead, not known: a parked tool is set as low as it can heat back from in time; unset = its machine model's toolhead's, the one of its index (hardware.model.<key>.toolhead.<index - 1>.heat.loss) — a share per second (%/s); or a formula (= ...)",
+                    "type": [
+                      "string",
+                      "number"
+                    ]
                   }
                 }
               },
@@ -1589,7 +1616,7 @@
                     ]
                   },
                   "idle": {
-                    "description": "the lowest a parked nozzle on a multi-nozzle machine is let cool to: a long park sets it here, a shorter one only as low as its reheat before the next pickup allows (plan.mechanism.tool_change.heat.hold, hardware.tool.<key>.heat.rate) — a temperature (C); or a formula (= ...)",
+                    "description": "the lowest a parked nozzle on a multi-nozzle machine is let cool to: a long park sets it here, a shorter one higher, where the nozzle is coolest when its reheat starts and never lower than its reheat before the next pickup allows (plan.mechanism.tool_change.heat.hold, hardware.tool.<key>.heat.rate, heat.loss) — a temperature (C); or a formula (= ...)",
                     "type": [
                       "string",
                       "number"
@@ -5360,7 +5387,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "hold": {
-                      "description": "on a multi-nozzle machine, how long the next tool is at its printing temperature, by the print's time estimate, before it is picked up: a parked tool is set only as low as it can heat back from by then (hardware.tool.<key>.heat.rate, heat.lag; never below its filament's temperature.idle), and its reheat starts the hold plus its heater's time before the pickup; unset = 30 s (plymeld's choice) — a time (s); or a formula (= ...)",
+                      "description": "on a multi-nozzle machine, how long the next tool is at its printing temperature, by the print's time estimate, before it is picked up: a parked tool is set no lower than it can heat back from by then (hardware.tool.<key>.heat.rate, heat.lag; never below its filament's temperature.idle), where its nozzle is coolest when its reheat starts (heat.loss), and its reheat starts the hold plus its heater's time before the pickup; unset = 30 s (plymeld's choice) — a time (s); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"

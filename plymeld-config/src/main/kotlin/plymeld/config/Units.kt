@@ -22,6 +22,8 @@ enum class Dimension(val base: String, val units: Map<String, Double>, val bareI
     TEMPERATURE("C", mapOf("C" to 1.0, "°C" to 1.0, "K" to 1.0, "F" to 1.0, "°F" to 1.0)),
     /** How fast a temperature changes (a nozzle's heating or cooling): a difference per time, so it converts with a factor. */
     TEMPERATURE_RATE("C/s", mapOf("C/s" to 1.0, "°C/s" to 1.0, "K/s" to 1.0, "C/min" to 1.0 / 60, "°C/min" to 1.0 / 60, "K/min" to 1.0 / 60)),
+    /** A share per time (how fast a nozzle loses its heat above the room: 0.5 %/s is 0.005 of it a second): per second, or per minute. */
+    SHARE_RATE("/s", mapOf("/s" to 1.0, "1/s" to 1.0, "%/s" to 0.01, "/min" to 1.0 / 60, "1/min" to 1.0 / 60, "%/min" to 0.01 / 60)),
     /** Mass (a measure in grams, e.g. a zero scale for support.mass). */
     MASS("g", mapOf("g" to 1.0, "mg" to 0.001, "kg" to 1000.0)),
     /** Mass per volume (a filament's density). */

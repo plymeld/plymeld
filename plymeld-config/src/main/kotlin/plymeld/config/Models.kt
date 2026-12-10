@@ -76,7 +76,7 @@ object Models {
             val elsewhere = if (ev == null) emptyList() else es.filter { it !== ev && origin(it) != origin(ev) }.map { Evidence("config", "${it.key} (${it.source})") }
             // the geometry's evidence: the toolhead's lines but those for the values beside its geometry ("kind: key: detail"; the
             // pressure-advance plate's and the heater's, which a tool takes through the config's fallback and its source names)
-            val keyed = listOf("calibrate.pressure_advance.max", "extrude.speed.max", "heat.rate", "heat.lag")
+            val keyed = listOf("calibrate.pressure_advance.max", "extrude.speed.max", "heat.rate", "heat.lag", "heat.loss")
             val geometryText = (ev?.value as? String)?.lines()?.filter { l -> keyed.none { ": $it: " in l } }?.joinToString("\n")
             Toolhead(index.toIntOrNull() ?: error("hardware.model.$key.toolhead.$index: a toolhead is keyed by its index, from 0"),
                 geometry, evidence(geometryText, ev ?: es.first()) + elsewhere)

@@ -22,9 +22,10 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 /**
- * `plymeld printer heat`: a toolhead's heat-up measured on the printer and written as `heat.rate` and `heat.lag` (HeatFit),
- * the values the g-code writer plans a parked tool's temperature and its reheat by. By default one tool is measured and its
- * values written to every toolhead of the machine's model, in the user's config (the values a tool takes where it sets
+ * `plymeld printer heat`: a toolhead's heat-up and cooling measured on the printer and written as `heat.rate`,
+ * `heat.lag`, and `heat.loss` (HeatFit; the cooling read against the machine's room, hardware.machine.<key>.room.temperature,
+ * or `--ambient`), the values the g-code writer plans a parked tool's temperature and its reheat by. By default one tool is
+ * measured and its values written to every toolhead of the machine's model, in the user's config (the values a tool takes where it sets
  * none: the toolheads of one model are alike); `--per-tool` writes each measured tool's own instead, for heads that differ.
  * Three ways to a trace: driven (a printer plymeld can set a nozzle's temperature on: Moonraker), read while the printer runs
  * the heat program `--gcode` writes (`--watch`: a printer plymeld can read but not set, such as the Creator 5's HTTP API),
@@ -37,7 +38,8 @@ class PrinterHeatCommand(
     private val sleep: (Double) -> Unit = { Thread.sleep((it * 1000).toLong()) },
 ) : PrinterConfigCommand("heat") {
     private val toolOpt by option("--tool", metavar = "N", help = "the tool to measure, by its index from 1 (default 1); with --per-tool repeatable, and every tool of the machine by default").int().multiple()
-    private val perTool by option("--per-tool", help = "write each measured tool's own heat.rate and heat.lag (hardware.tool.<key>.*) instead of its machine model's toolheads': for heads that heat differently").flag()
+    private val perTool by option("--per-tool", help = "write each measured tool's own heat.rate, heat.lag, and heat.loss (hardware.tool.<key>.*) instead of its machine model's toolheads': for heads that heat or cool differently").flag()
+    private val ambientOpt by option("--ambient", metavar = "C", help = "the temperature of the air around the printer while it is measured, which a nozzle cools toward; default: the machine's room (hardware.machine.<key>.room.temperature), else plymeld's default for a room").double()
     private val fromOpt by option("--from", metavar = "C", help = "the floor, the low temperature a parked tool may be set to; default: the filament on the first tool measured, its temperature.idle").int()
     private val toOpt by option("--to", metavar = "C", help = "the printing temperature, where each heat ends; default: the filament on the first tool measured, its temperature.print").int()
     private val within by option("--within", metavar = "C", help = "how close to a target counts as there (default 1 C, plymeld's choice)").double().default(1.0)
@@ -53,15 +55,17 @@ class PrinterHeatCommand(
     private val journalOpt by option("--journal", metavar = "JOURNAL", help = "record the change in this journal file; default: the config journal in plymeld's state folder (${FilamentValuesCommand.JOURNAL})").path(canBeDir = false)
 
     override fun help(context: com.github.ajalt.clikt.core.Context) =
-        "Measure how a toolhead heats and write it to the config (heat.rate and heat.lag; recorded in the config journal): the values a parked tool's temperature and its reheat before the next pickup are planned by. " +
+        "Measure how a toolhead heats and cools and write it to the config (heat.rate, heat.lag, and heat.loss; recorded in the config journal): the values a parked tool's temperature and its reheat before the next pickup are planned by. " +
             "One tool is measured (--tool, default 1) and its values written to every toolhead of the machine's model, in the config file that defines the model or else the machine, " +
-            "so every tool that sets none of its own takes them; --per-tool writes each measured tool's own instead, for heads that heat differently. " +
+            "so every tool that sets none of its own takes them; --per-tool writes each measured tool's own instead, for heads that heat or cool differently. " +
             "Each tool is brought to the floor (--from), heated to the printing temperature (--to), let cool toward halfway, and heated again: the second heat checks that one line fits, and each heat is shown beside the model's time for it. " +
             "On a printer plymeld can set a nozzle's temperature on (moonraker; its state reads the first extruder only), it drives these steps, reading the state every --every seconds; refused while it prints; each tool's target is set back at the end. " +
             "Otherwise (flashforge-http): --gcode FILE writes a heat program; send and start it on the printer, and read it with --watch. --from-trace fits a saved trace. " +
             "Sends M104 T<index> S<temperature> for each step when it drives the heaters (moonraker: POST /printer/gcode/script) and one state request a reading (GET /printer/objects/query); " +
             "with --watch, the state requests alone (flashforge-http: POST /detail); with --gcode or --from-trace, nothing. " +
-            "A tool's rise is the slowest straight run of its heats to the printing temperature, its lag the most any heat ran behind that line (so the time to a target is never short). How a nozzle cools is not measured: a parked nozzle's heater holds its target, so a reheat planned from the target is never late."
+            "A tool's rise is the slowest straight run of its heats to the printing temperature, its lag the most any heat ran behind that line (so the time to a target is never short). " +
+            "Its loss is read from its cool toward halfway, by Newton's law against the air around the printer (--ambient, else the machine's room.temperature): the share of its temperature above the room it loses each second. " +
+            "The loss only picks how low a parked tool is set; its reheat is planned from the temperature set, which the heater holds the nozzle at or above, so a wrong loss is never a late pickup."
 
     override fun run() {
         val c = config()
@@ -97,15 +101,28 @@ class PrinterHeatCommand(
             }
         }
         trace?.let { out -> out.parent?.let { java.nio.file.Files.createDirectories(it) }; java.nio.file.Files.writeString(out, HeatTrace.toCsv(samples)); echo("trace (${samples.size} readings) written to $out") }
-        val fits = HeatFit.fit(samples, within)
+        val (ambient, ambientFrom) = ambient(c, key)
+        echo("the cooling is read against a ${"%.1f".format(java.util.Locale.ROOT, ambient)} C room ($ambientFrom)")
+        val fits = HeatFit.fit(samples, within, ambient)
         fits.forEach { echo(it.words()) }
+        fits.filter { it.cooling == null }.forEach { echo("note: tool ${it.tool}'s trace has no cool to read (its target lowered, the nozzle falling): its heat.loss is not written") }
         fits.firstOrNull { it.tool !in tools }?.let { throw UsageError("the trace's tool ${it.tool} is not a tool of machine '$key'") }
         if (model == null) write(key, fits.map { fit -> Target(fit, "hardware.tool.${ConfigFiles.pathText(listOf(tools.getValue(fit.tool)))}", fileOfTool(tools.getValue(fit.tool)), "tool ${fit.tool}") })
         else writeToolheads(c, key, model, fits.single(), tools)
     }
 
-    /** One fit and where it goes: the table path its heat.rate and heat.lag are written under, the file, and what it is for messages. */
+    /** One fit and where it goes: the table path its heat values are written under, the file, and what it is for messages. */
     private class Target(val fit: HeatFit.Fit, val table: String, val file: java.nio.file.Path, val what: String)
+
+    /** The air the nozzles cooled in, and where it comes from: --ambient, else the machine's room.temperature, else the setting's default. */
+    private fun ambient(c: Config, machine: String): Pair<Double, String> {
+        ambientOpt?.let { return it to "--ambient" }
+        c.entry(listOf("hardware", "machine", machine, "room", "temperature"))?.let { e ->
+            return c.quantity(e, Dimension.TEMPERATURE, Site(machine = machine)) to "hardware.machine.$machine.room.temperature: ${e.source}"
+        }
+        val s = plymeld.model.Catalog["hardware.machine.room.temperature"]
+        return (s.default as Number).toDouble() to "hardware.machine.$machine.room.temperature unset: plymeld's default for a room; --ambient gives the printer's own"
+    }
 
     /** The temperatures to measure between: --from and --to, else the filament on [tool] (its temperature.idle and .print). */
     private fun range(c: Config, machine: String, tool: String): Pair<Int, Int> {
@@ -147,8 +164,8 @@ class PrinterHeatCommand(
         write(machine, indices.map { i -> Target(fit, "hardware.model.$m.toolhead.$i", file, "toolhead $i of model '$model'") })
         val own = ownEntries()
         for (tk in tools.values.distinct()) {
-            val set = listOf("heat.rate", "heat.lag").filter { k -> own.any { it.path == listOf("hardware", "tool", tk) + k.split('.') } }
-            if (set.isNotEmpty()) echo("note: tool '$tk' sets its own ${set.joinToString(" and ")}, which wins over its toolhead's: remove it to take the measured values, or measure it with --per-tool")
+            val set = listOf("heat.rate", "heat.lag", "heat.loss").filter { k -> own.any { it.path == listOf("hardware", "tool", tk) + k.split('.') } }
+            if (set.isNotEmpty()) echo("note: tool '$tk' sets its own ${set.joinToString(", ")}, which wins over its toolhead's: remove it to take the measured values, or measure it with --per-tool")
         }
     }
 
@@ -161,8 +178,10 @@ class PrinterHeatCommand(
             for (t in entries) {
                 val fit = t.fit
                 val comment = listOf("measured by plymeld printer heat (${java.time.LocalDate.now()}) on tool ${fit.tool} of machine '$machine', for ${t.what}: " +
-                    "${fit.heats.size} heat(s) read, the model at most ${"%.1f".format(java.util.Locale.ROOT, fit.overS)} s over one; the rise rounded down, the lag up")
-                val values = listOf("heat.rate" to "${down(fit.riseCps)} C/s", "heat.lag" to "${up(fit.lagS)} s")
+                    "${fit.heats.size} heat(s) read, the model at most ${"%.1f".format(java.util.Locale.ROOT, fit.overS)} s over one; the rise rounded down, the lag up" +
+                    (fit.cooling?.let { k -> "; the loss read over ${k.readings} readings toward a ${"%.1f".format(java.util.Locale.ROOT, k.ambientC)} C room, the model at most ${"%.1f".format(java.util.Locale.ROOT, k.offC)} C off one" } ?: ""))
+                val values = listOf("heat.rate" to "${down(fit.riseCps)} C/s", "heat.lag" to "${up(fit.lagS)} s") +
+                    listOfNotNull(fit.cooling?.let { "heat.loss" to "${share(it.lossPerS)} %/s" })
                 for ((i, v) in values.withIndex()) {
                     val path = "${t.table}.${v.first}"
                     after = TomlEdit.setWithComment(after, path, v.second, if (i == 0) comment else emptyList())
@@ -184,4 +203,6 @@ class PrinterHeatCommand(
 
     private fun down(v: Double) = BigDecimal(v).setScale(2, RoundingMode.FLOOR).stripTrailingZeros().toPlainString()
     private fun up(v: Double) = BigDecimal(v).setScale(1, RoundingMode.CEILING).stripTrailingZeros().toPlainString()
+    /** A share a second as %/s, three decimals (the loss only picks a parked tool's temperature: rounded either way). */
+    private fun share(v: Double) = BigDecimal(v * 100).setScale(3, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 }

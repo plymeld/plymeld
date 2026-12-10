@@ -295,9 +295,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         // A parked tool's temperature and its reheat (ToolHeat). The print time between two steps is the estimate of the
         // extrusions between them (length / speed; travel and the minimum layer time's slow-down left out, so the time
         // estimated is never more than the time printed: a reheat lands EARLIER than needed, never later). For each pickup
-        // of a tool put down at an earlier change: the park's length sets how low it goes (parkC, by the change that put it
-        // down) and the reheat is written before the first extrusion from which the time left to the pickup reaches its lead,
-        // never before the park itself. A first pickup is heated as from its floor, never before the program's start.
+        // of a tool put down at an earlier change: the park's length, with the heater's cooling estimate, sets what it is set
+        // to (parkC, by the change that put it down) and the reheat is written before the first extrusion from which the time
+        // left to the pickup reaches its lead, never before the park itself. A first pickup is heated as from its floor, never before the program's start.
         val parkC = HashMap<Int, Int?>()
         class Reheat(val tool: Int, val tempC: Int, val line: String)
         val reheatBefore = HashMap<Int, MutableList<Reheat>>()
@@ -347,7 +347,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                         val p = toolHeat.park(h, printC, floor ?: printC, parkS)
                         parkC[ci] = p.targetC
                         val acc = p.targetC?.let { reheat((printC - it).toDouble(), ci, "reheat") }
-                        pickups += ToolHeat.Pickup(a, parkS, p.targetC, printC, acc, if (p.targetC == null) 0.0 else p.heatS, known = true)
+                        pickups += ToolHeat.Pickup(a, parkS, p.targetC, printC, acc, if (p.targetC == null) 0.0 else p.heatS, known = true, startC = p.startC)
                     } else {
                         // a first pickup: heated as from its floor (its own first one, else the drop the print's parks use)
                         val rise = firstFloor[a]?.let { printC - it }?.toDouble() ?: anyFloorDrop?.toDouble() ?: 0.0
@@ -699,7 +699,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     changedOver = p
                 } else if (!retracted) retract()
                 s = sIn
-                // the tool put down: as low as its park allows (ToolHeat), else its idle temperature; none where it stays as it is
+                // the tool put down: as its park sets it (ToolHeat), else its idle temperature; none where it stays as it is
                 val parked = if (stepIndex in parkC) parkC[stepIndex] else step.fromIdleC
                 if (step.fromTool != null && parked != null) { out.write("M104 S$parked T${step.fromTool}\n"); setTemp[step.fromTool!!] = parked }
                 out.write("T${step.tool}\n")

@@ -43,30 +43,79 @@ object HeatTrace {
  *    model's time to the target is never less than any heat took.
  *
  * Each heat is then given its time as read beside the model's for it, so the fit's error is stated: a second heat from
- * another temperature (the measurement makes one from halfway) shows whether one line holds over the range. How the nozzle
- * cools is not read: a parked nozzle's heater holds its target, so the reheat is planned from the target whatever the
- * cooling.
+ * another temperature (the measurement makes one from halfway) shows whether one line holds over the range.
+ *
+ * Its cooling, given the temperature of the air around it (the room): Newton's law, the nozzle losing the same share of
+ * its temperature above the room each second, read from every cool (the target lowered) over the readings after the
+ * nozzle starts to fall and before it comes within [withinC] of the new target (its heater off): the share is the slope of
+ * the logarithm of the temperature above the room against time, one slope for every cool, each its own start. The most the
+ * model is off a reading is stated. The cooling only picks a parked tool's temperature, never when its reheat starts.
  */
 object HeatFit {
     /** One heat as read: from [fromC] to [toC] in [readS] seconds, and the fitted model's time for it, [modelS]. */
     class Heat(val fromC: Double, val toC: Double, val readS: Double, val modelS: Double)
 
-    class Fit(val tool: Int, val riseCps: Double, val lagS: Double, val heats: List<Heat>) {
+    /**
+     * The cooling as read: the share of its temperature above [ambientC] lost each second, [lossPerS], from [readings]
+     * readings between [fromC] and [toC]; the model at most [offC] off a reading.
+     */
+    class Cooling(val lossPerS: Double, val ambientC: Double, val readings: Int, val fromC: Double, val toC: Double, val offC: Double)
+
+    class Fit(val tool: Int, val riseCps: Double, val lagS: Double, val heats: List<Heat>, val cooling: Cooling? = null) {
         /** The most the model's time runs over a heat read (it never runs under). */
         val overS: Double get() = heats.maxOf { it.modelS - it.readS }
         fun words(): String = "tool $tool: heats at ${n(riseCps)} C/s after ${n(lagS)} s; ${heats.size} heat(s) read: " +
             heats.joinToString { "${n1(it.fromC)} to ${n1(it.toC)} C in ${n1(it.readS)} s (modeled ${n1(it.modelS)} s)" } +
-            "; the model's time at most ${n1(overS)} s over a heat read, never under"
+            "; the model's time at most ${n1(overS)} s over a heat read, never under" +
+            (cooling?.let { c -> "; cools ${n3(c.lossPerS * 100)} %/s of its temperature above a ${n1(c.ambientC)} C room, read over ${c.readings} readings from ${n1(c.fromC)} to ${n1(c.toC)} C, the model at most ${n1(c.offC)} C off one" }
+                ?: "; no cooling read")
         private fun n(v: Double) = "%.2f".format(Locale.ROOT, v)
         private fun n1(v: Double) = "%.1f".format(Locale.ROOT, v)
+        private fun n3(v: Double) = "%.3f".format(Locale.ROOT, v)
     }
 
-    /** Each tool's fit, in tool order; a tool whose trace has no heat to read is refused with why. */
-    fun fit(samples: List<HeatSample>, withinC: Double): List<Fit> {
+    /**
+     * Each tool's fit, in tool order; a tool whose trace has no heat to read is refused with why. Its cooling is read where
+     * [ambientC] (the room) is given and the trace has a cool to read.
+     */
+    fun fit(samples: List<HeatSample>, withinC: Double, ambientC: Double? = null): List<Fit> {
         require(withinC > 0 && withinC.isFinite()) { "the band within the target is more than 0 C (got $withinC)" }
+        require(ambientC == null || ambientC.isFinite()) { "the room's temperature is a number (got $ambientC)" }
         val byTool = samples.groupBy { it.tool }.toSortedMap()
         require(byTool.isNotEmpty()) { "the trace has no readings" }
-        return byTool.map { (tool, raw) -> fitOne(tool, raw.sortedBy { it.tS }, withinC) }
+        return byTool.map { (tool, raw) ->
+            val s = raw.sortedBy { it.tS }
+            val f = fitOne(tool, s, withinC)
+            if (ambientC == null) f else Fit(f.tool, f.riseCps, f.lagS, f.heats, cooling(s, withinC, ambientC))
+        }
+    }
+
+    /** The cooling read from every cool of [s] toward [ambientC], or null with none to read (or none that falls). */
+    private fun cooling(s: List<HeatSample>, within: Double, ambientC: Double): Cooling? {
+        // each cool's readings: after the target is lowered, from the first below the reading before, while above the band
+        val cools = ArrayList<List<HeatSample>>()
+        var k = 1
+        while (k < s.size) {
+            if (s[k].targetC >= s[k - 1].targetC) { k++; continue }
+            val start = s[k - 1]; val target = s[k].targetC
+            var end = k
+            while (end + 1 < s.size && s[end + 1].targetC == target) end++
+            val run = s.subList(k, end + 1).dropWhile { it.actualC >= start.actualC }.takeWhile { it.actualC > target + within }
+                .filter { it.actualC - ambientC >= 1.0 }
+            if (run.size >= 3) cools += run
+            k = end + 1
+        }
+        if (cools.isEmpty()) return null
+        // one slope of ln(T - room) on t for all, each cool centered on its own means (its own start)
+        var num = 0.0; var den = 0.0
+        val means = cools.map { c -> c.map { it.tS }.average() to c.map { Math.log(it.actualC - ambientC) }.average() }
+        for ((c, m) in cools.zip(means)) for (r in c) { val x = r.tS - m.first; num += x * (Math.log(r.actualC - ambientC) - m.second); den += x * x }
+        if (den == 0.0) return null
+        val loss = -num / den
+        if (!(loss > 0)) return null
+        val off = cools.zip(means).maxOf { (c, m) -> c.maxOf { r -> Math.abs(r.actualC - (ambientC + Math.exp(m.second - loss * (r.tS - m.first)))) } }
+        val all = cools.flatten()
+        return Cooling(loss, ambientC, all.size, all.maxOf { it.actualC }, all.minOf { it.actualC }, off)
     }
 
     /** One heat: its start (the reading before the change), the readings up to its end (the first within the band), its slope. */

@@ -3113,7 +3113,8 @@ over the range. The cooling between them is not fitted. The bundled Creator 5's 
 This replaces the fixed preheat.
 
 **Rejected.** Keeping every park at the idle temperature with a lead from the heater alone: a short park would still
-wait, or start its reheat at the park itself. A cooling model, a fixed rate (`cool.rate`, C/s) or Newton's law (a share
+wait, or start its reheat at the park itself. A cooling model (Newton's law since taken by decision 83, to pick the
+target only), a fixed rate (`cool.rate`, C/s) or Newton's law (a share
 of the difference to an ambient temperature each second, with the ambient a setting): it only says how far below
 printing the nozzle actually got, which never makes a reheat planned from the target late, so no setting is needed for
 it; and the ambient is the room's or the chamber's, varying by job, not the toolhead's. What it would buy is depth on a
@@ -3134,3 +3135,63 @@ printing temperature. The heater's values are placeholders until measured, so th
 on guesses; `plymeld printer heat` replaces them. A Klipper machine through Moonraker reads its first extruder only, so
 a measurement there covers tool 1; a machine whose state reads every nozzle but takes no commands (the Creator 5's HTTP
 API) is measured by printing the heat program. A filament's idle temperature is now a floor, not a target.
+
+Amended by 83: the cooling model rejected above is taken after all, Newton's law with the room as its ambient, used only
+to pick a parked tool's temperature (the one leaving the nozzle coolest when its reheat starts), never the reheat's
+start, which is still planned from the temperature set; `plymeld printer heat` fits it from the cool it already reads. A
+medium park now drops part of the way.
+
+## 83. A parked tool is set to the temperature that leaves it coolest when its reheat starts, by a Newton cooling estimate that never times the reheat (2026-12-10)
+
+**Context.** Decision 82 sets a parked tool to the lowest temperature whose reheat fits the park. On a medium park (a
+minute or so, with the placeholder heater) that target's reheat lead fills the park: the reheat starts about when the
+tool is put down, so the nozzle hardly cools, and the drop buys nothing. A higher target with a shorter lead lets the
+nozzle cool for longer before its reheat; which target is best depends on how fast the nozzle cools, which 82 left out.
+
+**Decision.** A nozzle with its heater off cools by Newton's law, losing the same share of its temperature above its
+surroundings each second: `hardware.tool.<key>.heat.loss`, a share per time (`"0.5 %/s"`), beside `heat.rate` and
+`heat.lag`, else its machine model's toolhead's (decision 80). Its surroundings are the room the machine stands in:
+`hardware.machine.<key>.room.temperature`, 23 C unset (plymeld's default for a room: the 20 to 25 C a heated room is
+commonly kept at). A job's chamber temperature is not a setting today (a model's chamber heater is described, nothing
+sets it for a print), so there is no chamber to read; when one is, a machine with a chamber the job heats cools toward it
+instead. For a park of P seconds of print, each whole target T from the tool's floor up to one below printing whose lead
+fits (`lead(T) = (hold + lag + (print - T) / rate) x (1 + margin) <= P`) leaves the nozzle at
+`max(T, room + (print - room) e^(-loss (P - lead(T))))` when its reheat starts: cooled for what the lead leaves of the
+park, held at T by its heater. The writer sets the T for which that is lowest (the higher of two alike); a park where no
+T leaves it a degree or more below printing keeps it hot. The reheat still starts `lead(T)` before the pickup, planned
+from T: the heater holds the nozzle at T or above, so whatever the cooling really did, the nozzle is no colder than T
+when its reheat starts, and the estimate's error costs heat, never a late pickup (a test runs nozzles cooling from a
+hundredth to a thousand times the estimated rate, and one that does not cool, against the plan: each is at temperature
+the hold before its pickup; its control, the same nozzle not held at T, is late). The writer takes the nozzle to cool
+from the printing temperature of its next pickup. With no loss known a nozzle is taken to
+reach any target at once, which sets the lowest T that fits, as in 82. `slice` says where each lowered park's nozzle is
+expected when its reheat starts.
+
+`plymeld printer heat` fits the loss from the cool its program already makes (print toward halfway): the slope of the
+logarithm of the temperature above the room against time, over the readings after the nozzle starts to fall and before it
+comes within the band of the new target (the heater off), one slope for every cool, each its own start. The room is
+`--ambient`, else the machine's `room.temperature`, else its default; the most the model is off a reading is stated. It
+writes `heat.loss` beside `heat.rate` and `heat.lag`, to the model's toolheads by default or each tool's own with
+`--per-tool`. The bundled Creator 5's toolheads carry a placeholder, 0.5 %/s: a plausible stand-in for a hotend's nozzle
+and heater block cooling in still air, about 1 C/s at 220 C in a 23 C room (a time constant of 200 s), not measured.
+Units gain a share per time (`/s`, `%/s`, `/min`, `%/min`).
+
+With the placeholders (2 C/s after 5 s, 0.5 %/s, a 30 s hold, a 10 % margin, 220 C printing, a 120 C floor), a 45 s park
+is set to 216 C (the nozzle at 216.0 C when its reheat starts; 82 set 209 C, with the nozzle near 220 C then), 60 s to
+206 C (206.9 C; 82: 181 C), 80 s to 194 C (194.9 C; 82: 145 C), 120 s to 172 C (172.6 C; 82: 120 C, reheated at once);
+a park of 40 s or less keeps it hot, and a long one still sets the floor.
+
+**Where the room lives.** On the machine, not the plan or the toolhead: the room is where a machine stands, the same for
+every job printed on it, and two machines in different rooms each say their own. `plymeld printer heat`, which measures a
+machine in that room, reads the same value, so the measurement and the slice agree without a job to read it from. The
+toolhead is wrong (it is not the head's), and a plan value would make it a per-job choice it is not.
+
+**Rejected.** Timing the reheat from the estimated temperature at its start (a shorter lead where the nozzle is hotter
+than T): a nozzle that cooled faster than estimated would then be late, and safety would rest on a guess. A fixed
+cooling rate (C/s): a nozzle's cooling slows as it nears the room, so one rate is wrong at one end of the range or the
+other. The ambient on the toolhead: it is the room's, not the head's.
+
+**Consequences.** Multi-tool g-code on a machine whose toolheads carry a loss changes: a medium park is set higher than
+82 set it and its reheat starts later, so the nozzle is cooler for most of the park; a long park is unchanged; a short
+one keeps its tool hot as before. A tool with no loss known is planned as in 82. The bundled Creator 5's loss is a
+placeholder until `plymeld printer heat` measures it; a wrong one makes the parks less cool than they could be, never late.
