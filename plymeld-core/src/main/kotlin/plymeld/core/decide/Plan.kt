@@ -92,6 +92,30 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                          val regions: List<Region> = emptyList())
 
         /**
+         * Whether object [k] with [partCount] parts is laid per part: its parts in more than one group as the slicer groups
+         * them (IncrementalSlicer.partUnits: by spool, and by the settings of their own that differ from what they would have
+         * anyway). Read from the setup alone, whatever else is set (the quick estimate's groups are null where a speed is not).
+         */
+        private fun laidPerPart(setup: Setup, k: Int, partCount: Int): Boolean {
+            val o = setup.objects[k]
+            if (o.parts.size != partCount || partCount < 2) return false
+            return o.parts.mapIndexed { i, p ->
+                val ctx = plymeld.model.Context(k, i, record = false)
+                p.spool + "|" + p.overrides.ids.sorted().filter { id -> Resolver.inherited(setup, id, ctx)?.value != p.overrides[id]?.value }
+                    .joinToString(";") { "$it=${p.overrides[it]?.value}" }
+            }.distinct().size > 1
+        }
+
+        /**
+         * The crease that bounds object [k]'s curved islands (plan.technique.curved.island.crease, degrees), as the plan and the
+         * pre-print check both find them: null on an object laid per part ([laidPerPart]: its island lays each part's whole
+         * loops, and one bounded at a crease is not laid there yet), and where the setting is unset.
+         */
+        fun islandCrease(setup: Setup, k: Int, partCount: Int): Double? =
+            if (laidPerPart(setup, k, partCount)) null
+            else (Resolver.resolveOrNull(setup, CurvedRegions.CREASE_KEY, plymeld.model.Context(k))?.value as Number?)?.toDouble()
+
+        /**
          * What the quick time estimate reads for object [k] with [partCount] parts: its parts grouped as
          * the slicer groups them (by spool, and by settings of their own; IncrementalSlicer.partUnits),
          * each group's speeds. Null when a setting is not set (the estimate then counts flow only).
@@ -502,7 +526,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     else if (cone == null || minL == null || maxL == null || layer == null) null else {
                         val look = IslandDecision.Look.of(Resolver.resolveOrNull(setup, "job.faces.sloped_top.look", plymeld.model.Context(k))?.value as String?)
                         IslandDecision.decide(name, parts.map(d.pose.value::apply), d.technique.value,
-                            CurvedRegions.Params(cone.angleDeg, cone.heightMm, layer, minL, minStartMm = numOrNull("plan.mechanism.adhesion.first_layer.height", k) ?: 0.0), maxL, look, wk,
+                            CurvedRegions.Params(cone.angleDeg, cone.heightMm, layer, minL, minStartMm = numOrNull("plan.mechanism.adhesion.first_layer.height", k) ?: 0.0,
+                                creaseDeg = if (perPart) null else islandCrease(setup, k, parts.size)), maxL, look, wk,
                             measure = { plans -> PoseDecision.measureAll(CurvedDepth.merged(parts), d.pose.value, pfk.overhang, f = pfk, withSections = false, plansFor = { _, _ -> plans }) },
                             predict = predictFinalist?.let { pf -> { plan: TechniquePlan -> pf(d.pose.value, plan, d.surfaceTechniques) } },
                             refuse = if (!perPart) { _ -> null } else posedParts(parts, d.pose.value).let { posed -> { isl: CurvedIsland -> islandUnits(posed, isl, units!!.partUnit) } })
@@ -581,13 +606,19 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     // the nozzle's cone as every curved technique reads it: the strictest of the object's tools', each the tool's
                     // own or its machine model's toolhead's (nozzleCone; the pre-print check finds the island again with it)
                     val cone = nozzleCone(setup, k) ?: error("'$name': a curved island needs the nozzle's angle and height of every tool printing it: ${NozzleCone.WHERE}")
+                    // an object laid per part (several filaments or part settings) does not lay an island bounded at a crease yet
+                    // (IncrementalSlicer.perPartIsland lays whole loops): the crease is not read there, its islands taking the top
+                    // beyond a crease too, as the facts say
+                    val perPart = laidPerPart(setup, k, posed[k].second.size)
+                    val crease = numOrNull(CurvedRegions.CREASE_KEY, k)
                     val p = CurvedRegions.Params(cone.angleDeg, cone.heightMm,
-                        d.value.layerHeightMm ?: need("plan.technique.flat.layer.height"), need("hardware.tool.layer.height.min"))
+                        d.value.layerHeightMm ?: need("plan.technique.flat.layer.height"), need("hardware.tool.layer.height.min"), creaseDeg = islandCrease(setup, k, posed[k].second.size))
                     val isl = try { CurvedIsland.resolve(posed[k].second, locked, p, p.layerMm, need("hardware.tool.layer.height.max")) }
                         catch (e: IllegalArgumentException) { error("'$name': ${e.message}") }
                     Decision(d.step, d.value.withIslands(isl), d.why + "; curved islands locked: " + isl.joinToString("; "),
                         d.facts + "the nozzle's cone: %s deg (%s), its tip %s mm below the head (%s)".format(Locale.ROOT, fmt(cone.angleDeg), cone.angleFrom, fmt(cone.heightMm), cone.heightFrom) +
                             isl.map { "$it: its layers follow its cap, dipping by up to %.2f mm (the nozzle's height at most)".format(Locale.ROOT, it.dip.maxOrNull() ?: 0.0) } +
+                            listOfNotNull(if (perPart && crease != null) "${CurvedRegions.CREASE_KEY} is not read on an object laid per part (several filaments or part settings) yet: its curved islands take the top beyond a crease too" else null) +
                             // an island whose own layers step more than flat layers by the stair-step measure, said plainly; locked with no
                             // start, where no start removes stair-step, it took the start that steps least
                             isl.filter { it.gainMm3 <= 0 }.map { i -> val noStart = locked.firstOrNull { it.key == i.key }?.startMm == null

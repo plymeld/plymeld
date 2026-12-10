@@ -1004,7 +1004,15 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                         if (len > 0 || nz != vz) {
                             if (k < count && eAll > 0 && e(eAll) == "0" && run {
                                     val j = (k + 1) % m
-                                    offChord(nx, ny, x, y, p.xy[2 * j] / 1000.0, p.xy[2 * j + 1] / 1000.0) <= s.resolutionUm / 1000.0
+                                    val tol = s.resolutionUm / 1000.0
+                                    val bx = p.xy[2 * j] / 1000.0; val by = p.xy[2 * j + 1] / 1000.0
+                                    // and, on a path with its own heights (a curved layer's), within it of the straight move's
+                                    // height there too: the point is where the path bends over the layer's surface (a split at a
+                                    // kink of it, a few µm long), and merged away, the straight move cut under or over the
+                                    // surface by more than the slicing tolerance
+                                    val pzs = p.zs
+                                    offChord(nx, ny, x, y, bx, by) <= tol && (pzs == null || z.isNaN() ||
+                                        Math.abs(nz - (z + chordT(nx, ny, x, y, bx, by) * (pzs[j] / 1000.0 - z))) <= tol)
                                 }) carry = eAll
                             else {
                                 out.write("G1 X${n(nx)} Y${n(ny)}" + (if (nz != z) " Z${n(nz)}" else "") + " E${e(eAll)}\n")
@@ -1416,7 +1424,13 @@ private fun laidMm(p: Extrude): Double {
 
 /** How far (px, py) lies from the segment (ax, ay)-(bx, by) (mm): from its nearest point on it. */
 private fun offChord(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
-    val dx = bx - ax; val dy = by - ay; val l2 = dx * dx + dy * dy
-    val t = if (l2 == 0.0) 0.0 else (((px - ax) * dx + (py - ay) * dy) / l2).coerceIn(0.0, 1.0)
+    val dx = bx - ax; val dy = by - ay
+    val t = chordT(px, py, ax, ay, bx, by)
     return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+}
+
+/** Where (px, py) lies along the chord from (ax, ay) to (bx, by) across XY: 0 at its start, 1 at its end (the nearest point of it). */
+private fun chordT(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
+    val dx = bx - ax; val dy = by - ay; val l2 = dx * dx + dy * dy
+    return if (l2 == 0.0) 0.0 else (((px - ax) * dx + (py - ay) * dy) / l2).coerceIn(0.0, 1.0)
 }

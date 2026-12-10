@@ -553,9 +553,9 @@ object CurvedCheck {
         val flatTops = (0 until layers).filter { frameL[it] < 0 && !markZ[it].isNaN() }.map { markZ[it] }
         val startG = DoubleArray(islands.size) { f ->
             val want = bottom - zBase + islands[f].startMm
-            flatTops.filter { it <= want + 1e-6 }.maxOrNull() ?: run { problems += "curved island '${islands[f].key}': no flat layer at or under its start (${f(want, 3)})"; want }
+            flatTops.filter { plymeld.core.decide.CurvedIsland.atOrUnderStart(it, want) }.maxOrNull() ?: run { problems += "curved island '${islands[f].key}': no flat layer at or under its start (${f(want, 3)})"; want }
         }
-        val warps = islands.mapIndexed { f, isl -> plymeld.mesh.ShiftWarp(zBase + startG[f], bottom + isl.topMm, isl.cellMm, isl.window()) { x, y -> isl.dipAt(x, y) } }
+        val warps = islands.mapIndexed { f, isl -> isl.warp(zBase + startG[f], bottom + isl.topMm) }
         fun wk(k: Int, x: Double, y: Double, z: Double) = frame(k).let { f -> if (f < 0) z else warps[f].warp(x, y, z + zBase) - zBase }
         fun u(k: Int, x: Double, y: Double, zw: Double) = frame(k).let { f -> if (f < 0) zw else warps[f].unwarp(x, y, zw + zBase) - zBase }
 
@@ -713,8 +713,11 @@ object CurvedCheck {
         // an island holding a taller part ends at its top (CurvedIsland.shared): above it, that part is the flat layers' again
         val meshBottom = parts.minOf { it.bounds()[2] }
         val topMesh = DoubleArray(islands.size) { f -> if (islands[f].shared) meshBottom + islands[f].topMm else Double.POSITIVE_INFINITY }
+        // (an island a crease bounds: the flat layers' part of the cut is what lies outside its region, CurvedIsland.flatPart)
         val flatClip: (Double, List<plymeld.geom.Polygon>) -> List<plymeld.geom.Polygon> = { zMesh, loops ->
-            loops.filter { lp -> islands.indices.none { f -> zMesh > zBase + startG[f] + 1e-9 && zMesh < topMesh[f] && islands[f].holds(lp) } }
+            var out = loops
+            for (f in islands.indices) if (zMesh > zBase + startG[f] + 1e-9 && zMesh < topMesh[f]) out = islands[f].flatPart(out)
+            out
         }
         val frames = listOf(Frame("flat layers", frameText(-1), parts.indices.toList(), parts, flat = true, clip = flatClip)) +
             islands.indices.map { fr ->
@@ -724,7 +727,7 @@ object CurvedCheck {
                 // 0.13 to 0.2 mm along one loop)
                 val byZ = HashMap<Long, Int>(); for (k in 0 until layers) if (frame(k) == fr && curved(k)) byZ[lzUm[k]] = k
                 Frame("island '${isl.key}'", frameText(fr), parts.indices.toList(), parts.map { warps[fr].warpSoup(it) }, flat = false,
-                    clip = { _, loops -> loops.filter { isl.holds(it) } },
+                    clip = { _, loops -> isl.islandPart(loops) },
                     thickness = { z, x, y -> byZ[Math.round(z * 1000)]?.let { k -> u(k, x, y, lz(k)) - u(k, x, y, below(k)) } ?: Double.NaN })
             }
         return Read(out.toString(), parts, problems, curvedCount, frames)
@@ -764,7 +767,7 @@ object CurvedCheck {
             val cuts = cut(DoubleArray(zs.size) { zs[it] + zBase })
             val above = cut(DoubleArray(zs.size) { zs[it] + zBase + WALL_STEP_MM / 2 })
             for ((j, z) in zs.withIndex()) {
-                val held = cuts[j].filter { isl.holds(it) }
+                val held = isl.islandPart(cuts[j])
                 if (held.isEmpty()) continue
                 val next = ModelCheck.Grid.ofLoops(above[j])
                 var missMm = 0.0; var at: DoubleArray? = null; var layerAt = -1
@@ -774,6 +777,9 @@ object CurvedCheck {
                     for (s in 0 until n) {
                         val px = ax + (bx - ax) * (s + 0.5) / n; val py = ay + (by - ay) * (s + 0.5) / n
                         if (next.nearest(px, py, WALL_STEEP_MM * 2) > WALL_STEEP_MM) continue        // a shallow side: a top's contour
+                        // a bounded island's region's outline: not the model's side, but where the flat layers' part begins (their
+                        // walls along it are the flat layers' frame's to read)
+                        if (isl.onBound(px, py, ON_BOUND_MM)) continue
                         // the island layer whose real thickness at (px, py) spans z: the first whose surface there is at or above it
                         val k = layers.firstOrNull { u(it, px, py, lz(it)) >= z } ?: continue          // above the island's top there
                         // a layer is cut at its middle (as ModelCheck reads a flat one): judged on the flat cut through that middle
@@ -805,6 +811,8 @@ object CurvedCheck {
     const val WALL_SLACK_MM = 0.15
     /** As ModelCheck's "no wall along" rule takes it: more than this unwalled on a cut. */
     const val WALL_MISS_MM = 0.5
+    /** A point of a cut this close to a bounded island's region's outline lies on it (mm): the cut's µm rounding. plymeld's choice. */
+    const val ON_BOUND_MM = 0.005
 
     /** The step the island check reads its layer surface's slope over (mm): finer than the island's grid (0.25 mm). plymeld's choice. */
     const val SLOPE_STEP_MM = 0.05

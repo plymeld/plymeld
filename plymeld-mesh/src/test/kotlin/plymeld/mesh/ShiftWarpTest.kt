@@ -62,8 +62,64 @@ class ShiftWarpTest : StringSpec({
         val corners = ShiftWarp(6.0, 13.0) { x, y -> dip(x, y) }.warpSoup(soup)
         corners.count shouldBe 2
         (split.warp(5.0, 0.0, 12.0) - 12.0 > 2.0) shouldBe true
-        // a triangle off the region, or all under the start, is left whole
-        ShiftWarp(6.0, 13.0, 0.25, doubleArrayOf(20.0, 20.0, 30.0, 30.0)) { x, y -> dip(x, y) }.warpSoup(soup).count shouldBe 2
+        // a triangle off the region (farther from it than its edges are long), or all under the start, is left whole
+        ShiftWarp(6.0, 13.0, 0.25, doubleArrayOf(25.0, 25.0, 35.0, 35.0)) { x, y -> dip(x, y) }.warpSoup(soup).count shouldBe 2
         ShiftWarp(13.0, 14.0, 0.25, doubleArrayOf(-1.0, -1.0, 11.0, 1.0)) { x, y -> dip(x, y) }.warpSoup(soup).count shouldBe 2
     }
-})
+
+    // whether an edge is split is the edge's own, so the soup stays closed (a T-junction opens the slices), and a large face
+    // with the region inside it, none of its edges near, is split too (its longest edge's box grown by its length meets it)
+    "subdivided keeps a closed soup closed and splits a large face over the region; control: one triangle split alone is seen open" {
+        // a box 40 x 40 x 10 mm, its top two triangles; the region a 4 mm square in the top's middle, a dip of 1 mm there
+        val box = box(40f, 40f, 10f)
+        val w = ShiftWarp(5.0, 12.0, 0.25, doubleArrayOf(18.0, 18.0, 22.0, 22.0)) { x, y -> maxOf(0.0, 1.0 - Math.hypot(x - 20, y - 20) / 2) }
+        openEdges(box) shouldBe 0
+        val split = w.subdivided(box)
+        (split.count > 200) shouldBe true
+        openEdges(split) shouldBe 0
+        // every triangle of the top reaching into the region split to the feature, none spanning it
+        var longest = 0.0; var inRegion = 0
+        for (t in 0 until split.count) {
+            if ((0 until 3).any { split.z(t, it) < 10f }) continue
+            val xs = (0 until 3).map { split.x(t, it).toDouble() }; val ys = (0 until 3).map { split.y(t, it).toDouble() }
+            if (xs.max() < 18.0 || xs.min() > 22.0 || ys.max() < 18.0 || ys.min() > 22.0) continue
+            inRegion++
+            for (c in 0 until 3) longest = maxOf(longest, Math.hypot(xs[c] - xs[(c + 1) % 3], ys[c] - ys[(c + 1) % 3]))
+        }
+        (inRegion > 100) shouldBe true
+        (longest <= 0.25 + 1e-6) shouldBe true
+        // the top at the region's middle follows the dip there
+        val warped = w.warpSoup(box)
+        var best = Double.NEGATIVE_INFINITY
+        for (t in 0 until warped.count) for (c in 0 until 3) if (Math.hypot(warped.x(t, c) - 20.0, warped.y(t, c) - 20.0) < 0.2) best = maxOf(best, warped.z(t, c).toDouble())
+        best shouldBe (w.warp(20.0, 20.0, 10.0) plusOrMinus 0.01)
+        // the control: the box with one triangle split at an edge's middle, its neighbor across that edge left whole
+        val c = box.coords
+        val m = FloatArray(3) { (c[it] + c[3 + it]) / 2 }
+        val halves = floatArrayOf(c[0], c[1], c[2], m[0], m[1], m[2], c[6], c[7], c[8], m[0], m[1], m[2], c[3], c[4], c[5], c[6], c[7], c[8])
+        val opened = TriangleSoup(halves + c.copyOfRange(9, box.count * 9), box.count + 1)
+        (openEdges(opened) > 0) shouldBe true
+    }
+}) {
+    companion object {
+        /** A closed box [sx] x [sy] x [sz] mm from the origin, two triangles a face, wound outward. */
+        fun box(sx: Float, sy: Float, sz: Float): TriangleSoup {
+            val v = arrayOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(sx, 0f, 0f), floatArrayOf(sx, sy, 0f), floatArrayOf(0f, sy, 0f),
+                floatArrayOf(0f, 0f, sz), floatArrayOf(sx, 0f, sz), floatArrayOf(sx, sy, sz), floatArrayOf(0f, sy, sz))
+            val f = intArrayOf(0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7)
+            return TriangleSoup(FloatArray(f.size * 3) { v[f[it / 3]][it % 3] }, f.size / 3)
+        }
+
+        /** How many of [soup]'s edges (its corners to the µm) belong to one triangle only: 0 for a closed soup. */
+        fun openEdges(soup: TriangleSoup): Int {
+            val count = HashMap<List<Long>, Int>()
+            fun key(t: Int, c: Int) = listOf(Math.round(soup.x(t, c) * 1000.0), Math.round(soup.y(t, c) * 1000.0), Math.round(soup.z(t, c) * 1000.0))
+            for (t in 0 until soup.count) for (c in 0 until 3) {
+                val a = key(t, c); val b = key(t, (c + 1) % 3)
+                val e = if (a.toString() < b.toString()) a + b else b + a
+                count[e] = (count[e] ?: 0) + 1
+            }
+            return count.values.count { it == 1 }
+        }
+    }
+}

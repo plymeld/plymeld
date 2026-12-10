@@ -17,7 +17,7 @@ import java.util.Locale
  * A curved island over the parts of an object laid per part, each part by its own filament and tool (IncrementalSlicer:
  * perPartIsland, islandsAmong): the ledge of [LedgeInlay] (a block on tool 1, an inlay on tool 2 recessed in a pocket on the
  * block's 62.5 deg face) with the ledge's island locked. The island's area is every cell above its start joined to the cap
- * (CurvedRegions.islandAt), here all of the object above it: block and inlay both follow the island's layers, each laid by its
+ * (CurvedRegions.islandAt; on an object laid per part the crease is not read), here all of the object above it: block and inlay both follow the island's layers, each laid by its
  * own tool in its own turn of the layer. Read back from the g-code (no arcs: firmware.arcs = false):
  * - every island line inside the inlay is tool 2's and every one inside the block tool 1's, both present; the pre-print
  *   check clean; controls: the island layers' tools swapped, and the island marks taken off, are refused;

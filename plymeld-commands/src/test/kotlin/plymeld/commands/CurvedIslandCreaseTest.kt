@@ -1,0 +1,192 @@
+package plymeld.commands
+
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.doubles.shouldBeGreaterThan
+import io.kotest.matchers.doubles.shouldBeLessThan
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import plymeld.config.ConfigStack
+import plymeld.core.decide.CurvedIsland
+import plymeld.core.decide.CurvedRegions
+import java.nio.file.Files
+
+/**
+ * Curved islands bounded at a crease of the top (plan.technique.curved.island.crease): an island grows over the top only across
+ * smooth edges, the top beyond a crease prints in flat layers, and each side lays walls along the line between them.
+ *
+ * Two models ([CreaseModels]): the catalog's stand with a spherical cup, at half size (its cup meets a flat rim at a crease of
+ * 33 deg, the rim a 45 deg side at another), its island locked on the cup off its middle; and a convex cap on a round block
+ * (meeting the block's flat top at 30 deg). For each: the island stops at the crease (none of its cells past it; with the
+ * crease angle above the edge's turn, the control, it takes the top beyond); the slice passes the pre-print check; the walls
+ * run along both sides of the line between the island's layers and the flat ones, layer after layer. Controls on the cup's
+ * file, which the check must refuse: a flat layer's walls along that line taken out (made travels), and an island layer's.
+ */
+class CurvedIslandCreaseTest : StringSpec({
+    val session = SliceSession()
+    // the test hardware's tool (TechniqueSamples.HARDWARE): a 0.4 mm bore, its layers 0.08 to 0.3 mm; a 45 deg, 4 mm cone
+    fun params(creaseDeg: Double?) = CurvedRegions.Params(45.0, 4.0, 0.2, 0.08, creaseDeg = creaseDeg)
+    fun soup(tris: List<DoubleArray>) = plymeld.mesh.TriangleSoup(FloatArray(tris.size * 9) { tris[it / 9][it % 9].toFloat() }, tris.size)
+
+    class Sliced(val w: SliceSession.Written, val island: CurvedIsland)
+    fun slice(name: String, tris: List<DoubleArray>, x: Double, y: Double, start: Double? = null): Sliced {
+        val d = Files.createTempDirectory("plymeld-crease")
+        Files.writeString(d.resolve("hw.toml"), TechniqueSamples.HARDWARE)
+        Files.writeString(d.resolve("plan.toml"), TechniqueSamples.PLAN)
+        Files.writeString(d.resolve("$name.stl"), TechniqueSamples.stl(tris))
+        Files.writeString(d.resolve("isl.toml"), "[plan.object.\"$name.stl\"]\nisland.$name.x = \"$x mm\"\nisland.$name.y = \"$y mm\"\n" + (start?.let { "island.$name.start = \"$it mm\"\n" } ?: ""))
+        val pr = Product(ConfigStack.load(listOf("hw.toml", "plan.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("$name.stl")), null) { }
+        val w = session.write(pr, d.resolve("$name.gcode"), { })
+        val parts = w.plan.parts
+        val isl = w.plan.layout.techniques.single().islands.single().placed(parts.minOf { it.bounds()[0] }, parts.minOf { it.bounds()[1] })
+        return Sliced(w, isl)
+    }
+    fun problems(s: Sliced, text: String = s.w.text) =
+        session.check(SliceSession.Written(s.w.pr, s.w.plan, s.w.setup, s.w.output, text, s.w.partTools, s.w.prediction, s.w.reused), { }).problems
+
+    // the stand at half size, 20 mm tall: its cup's rim 30.0 mm round, the flat rim 1.5 mm wide, the side down to 41.5 mm round
+    val scale = 0.5
+    val rimR = CreaseModels.cupRimRadius(20.0, scale)
+    val standR = rimR + 1.5 + 10.0
+    val cupTris by lazy { CreaseModels.cupStand(20.0, scale) }
+    // the island locked on the cup's slope, 20 mm off its middle
+    val cup by lazy { slice("cup", cupTris, standR + 20.0, standR) }
+
+    /** The farthest of [isl]'s cells' centers from the model's axis at ([cx], [cy]) (mm, in its frame). */
+    fun farthest(isl: CurvedIsland, cx: Double, cy: Double) = isl.cells.maxOf { c ->
+        Math.hypot(isl.x0 + (c / isl.ny + 0.5) * isl.cellMm - cx, isl.y0 + (c % isl.ny + 0.5) * isl.cellMm - cy) }
+
+    "the cup stand's island stops at the crease round its cup; with the crease angle above the rim's turn (the control) it takes the stand's side too" {
+        val parts = listOf(soup(cupTris))
+        val lock = listOf(CurvedIsland.Lock("cup", standR + 20.0, standR))
+        // in the survey's frame: the object's corner at 0, its axis standR from it
+        val bounded = CurvedIsland.resolve(parts, lock, params(25.0), 0.2, 0.3).single()
+        bounded.bounded shouldBe true
+        farthest(bounded, standR, standR) shouldBeLessThan rimR + bounded.cellMm
+        val past = CurvedIsland.resolve(parts, lock, params(60.0), 0.2, 0.3).single()
+        past.bounded shouldBe false
+        farthest(past, standR, standR) shouldBeGreaterThan rimR + 1.5 + 1.0
+    }
+
+    "the cup stand slices with its island bounded at the crease and passes the pre-print check" {
+        cup.island.bounded shouldBe true
+        val marked = cup.w.text.lines().count { it.startsWith(plymeld.program.LayerStart.ISLAND_MARK) }
+        marked shouldBeGreaterThan 20
+        val p = problems(cup)
+        withClue(p.joinToString("\n")) { p.shouldBeEmpty() }
+    }
+
+    "the walls run along both sides of the line between the island's layers and the flat ones, layer after layer" {
+        val walls = WallsByLayer(cup.w.text)
+        val axis = cup.w.plan.parts[0].bounds().let { b -> doubleArrayOf((b[0] + b[3]) / 2, (b[1] + b[4]) / 2) }
+        // the region's outline every half millimeter
+        val ring = cup.island.region().single()
+        val pts = (0 until ring.size).flatMap { i -> val q = (i + 1) % ring.size
+            val ax = ring.x(i) / 1000.0; val ay = ring.y(i) / 1000.0; val bx = ring.x(q) / 1000.0; val by = ring.y(q) / 1000.0
+            val n = maxOf(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.5).toInt()); (0 until n).map { k -> doubleArrayOf(ax + (bx - ax) * k / n, ay + (by - ay) * k / n) } }
+        pts.size shouldBeGreaterThan 300
+        // flat layers from 2 to 9 mm: the line lies in the stand's solid there (its cup narrower, its side wider)
+        var flatLayers = 0; var islandLayers = 0
+        for (l in walls.layers) {
+            val flat = !l.island
+            if (flat && (l.z < 2.0 || l.z > 9.0)) continue
+            if (!flat && (l.zMid < 2.0 || l.zMid > 9.0)) continue
+            if (flat) flatLayers++ else islandLayers++
+            for (pt in pts) {
+                // a wall line on this layer's own side of the line: the flat layers' outside it, the island's inside it
+                val r0 = Math.hypot(pt[0] - axis[0], pt[1] - axis[1])
+                val near = l.walls.any { s -> val mx = (s[0] + s[2]) / 2; val my = (s[1] + s[3]) / 2
+                    val side = Math.hypot(mx - axis[0], my - axis[1]) - r0
+                    (if (flat) side > 0 else side < 0) && segDist(pt[0], pt[1], s) <= WALL_NEAR_MM }
+                withClue("${if (flat) "flat layer at z ${l.z}" else "island layer ${l.index}"}: no wall on its side within $WALL_NEAR_MM mm of (${pt[0]}, ${pt[1]})") { near shouldBe true }
+            }
+        }
+        flatLayers shouldBeGreaterThan 30
+        islandLayers shouldBeGreaterThan 20
+    }
+
+    "control: a flat layer's walls along the line taken out (made travels) are refused" {
+        val k = WallsByLayer(cup.w.text).layers.first { !it.island && it.z >= 5.0 }.index
+        val p = problems(cup, travelsNear(cup.w.text, k) { x, y -> cup.island.onBound(x, y, 0.6) })
+        withClue(p.joinToString("\n")) { p.any { "flat layers" in it && "z 5.000" in it } shouldBe true }
+    }
+
+    "control: an island layer's walls along the line taken out (made travels) are refused" {
+        val k = WallsByLayer(cup.w.text).layers.filter { it.island }.let { it[it.size / 2] }.index
+        val p = problems(cup, travelsNear(cup.w.text, k) { x, y -> cup.island.onBound(x, y, 0.6) })
+        withClue(p.joinToString("\n")) { p.any { "island 'cup'" in it } shouldBe true }
+    }
+
+    // a cap of a sphere 8 mm round at its base, meeting the flat top of a block 12 mm round and 6 mm tall at 30 deg
+    val domeTris by lazy { CreaseModels.domedBlock(12.0, 6.0, 8.0, 30.0) }
+
+    "a dome on a block: its island stops where the dome meets the block's top, and the slice passes the pre-print check" {
+        val parts = listOf(soup(domeTris))
+        // its start locked under the block's top, which then lies above it, beside the dome
+        val lock = listOf(CurvedIsland.Lock("dome", 12.0 + 4.0, 12.0, 4.0))
+        val bounded = CurvedIsland.resolve(parts, lock, params(25.0), 0.2, 0.3).single()
+        bounded.bounded shouldBe true
+        farthest(bounded, 12.0, 12.0) shouldBeLessThan 8.0 + bounded.cellMm
+        // the control: a crease angle over the dome's 30 deg edge takes the block's flat top in too
+        val past = CurvedIsland.resolve(parts, lock, params(40.0), 0.2, 0.3).single()
+        farthest(past, 12.0, 12.0) shouldBeGreaterThan 8.0 + 1.0
+        val dome = slice("dome", domeTris, 12.0 + 4.0, 12.0, 4.0)
+        dome.island.bounded shouldBe true
+        val p = problems(dome)
+        withClue(p.joinToString("\n")) { p.shouldBeEmpty() }
+    }
+}) {
+    companion object {
+        /** A wall line this close to a point of the line between the island and the flat layers lies along it (mm): half the outer wall's 0.44 mm, and a little. */
+        const val WALL_NEAR_MM = 0.35
+
+        fun segDist(px: Double, py: Double, s: DoubleArray): Double {
+            val dx = s[2] - s[0]; val dy = s[3] - s[1]; val l2 = dx * dx + dy * dy
+            val t = if (l2 == 0.0) 0.0 else (((px - s[0]) * dx + (py - s[1]) * dy) / l2).coerceIn(0.0, 1.0)
+            return Math.hypot(px - (s[0] + t * dx), py - (s[1] + t * dy))
+        }
+
+        /** The file [text] with layer [k]'s wall lines whose ends both lie where [near] says made travels (no E). */
+        fun travelsNear(text: String, k: Int, near: (Double, Double) -> Boolean): String {
+            val lines = text.lines()
+            val at = lines.indices.filter { lines[it].startsWith(";LAYER_CHANGE") }
+            var inWall = false; var x = Double.NaN; var y = Double.NaN
+            return lines.mapIndexed { i, l ->
+                val mx = Regex(" X(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble(); val my = Regex(" Y(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble()
+                val px = x; val py = y
+                if (l.startsWith("G1 ") || l.startsWith("G0 ")) { x = mx ?: x; y = my ?: y }
+                if (i < at[k] || i >= at.getOrElse(k + 1) { lines.size }) return@mapIndexed l
+                if (l.startsWith(";TYPE:")) inWall = "wall" in l.lowercase()
+                if (inWall && l.startsWith("G1 ") && " E" in l && mx != null && my != null && near(px, py) && near(mx, my)) l.replace(Regex(" E-?[0-9.]+"), "") else l
+            }.joinToString("\n")
+        }
+    }
+
+    /** A file's layers ([text]: plymeld's g-code), each its wall lines (x0, y0, x1, y1), its height and whether an island's. */
+    class WallsByLayer(text: String) {
+        class L(val index: Int, val z: Double, val island: Boolean, val walls: List<DoubleArray>, val zMid: Double)
+        val layers: List<L>
+        init {
+            val out = ArrayList<L>()
+            var walls = ArrayList<DoubleArray>(); var z = Double.NaN; var island = false; var inWall = false
+            var x = Double.NaN; var y = Double.NaN; var zNow = Double.NaN; var zs = ArrayList<Double>()
+            fun close() { if (!z.isNaN()) out += L(out.size, z, island, walls, zs.sorted().let { if (it.isEmpty()) z else it[it.size / 2] }) }
+            for (l in text.lines()) {
+                if (l.startsWith(";LAYER_CHANGE")) { if (!z.isNaN() || walls.isNotEmpty()) close(); walls = ArrayList(); island = false; zs = ArrayList(); z = Double.NaN; continue }
+                if (l.startsWith(";Z:")) z = l.substring(3).trim().toDouble()
+                if (l.startsWith(plymeld.program.LayerStart.ISLAND_MARK)) island = true
+                if (l.startsWith(";TYPE:")) inWall = "wall" in l.lowercase()
+                if (l.startsWith("G1 ") || l.startsWith("G0 ")) {
+                    val mx = Regex(" X(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: x
+                    val my = Regex(" Y(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: y
+                    zNow = Regex(" Z(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: zNow
+                    if (inWall && " E" in l && !Regex(" E-").containsMatchIn(l) && !x.isNaN()) { walls += doubleArrayOf(x, y, mx, my); zs += zNow }
+                    x = mx; y = my
+                }
+            }
+            if (!z.isNaN()) close()
+            layers = out
+        }
+    }
+}
