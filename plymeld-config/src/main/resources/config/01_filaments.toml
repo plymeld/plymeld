@@ -14,8 +14,8 @@
 # density: typical of the kind (placeholders, like the rest); the decisions compare material by mass with it
 # (job.priorities.material), so set your own spool's from its label.
 # temperature.idle: the lowest a parked nozzle on a machine with several cools to, 100 C below printing for every kind:
-# far below where it flows, against ooze while it waits. A park too short to reheat from there in time cools less
-# (plan.mechanism.tool_change.heat.hold, the tool's heat.rate).
+# far below where it flows, against ooze while it waits. A park too short to reheat from there in time, or to cool
+# there before its reheat starts, is set higher (plan.mechanism.tool_change.heat.hold, the tool's heat.rate and heat.loss).
 # Start a spool of your own from one with `like`:
 #
 #   [hardware.filament.pla-white]

@@ -28,8 +28,9 @@ import java.nio.file.Path
  * `plymeld printer heat` on a copy of the repo's sample config (its machine of the bundled generic-klipper model):
  *  - by default a saved trace of tool 1 fitted and written to the machine model's toolheads, in the file that defines the
  *    machine, so a tool that sets no heat values of its own reads them through the config; a tool that sets its own keeps
- *    them; --dry-run writes nothing; undo restores the file;
- *  - control: --per-tool writes the tool's own heat.rate and heat.lag, and no toolhead's;
+ *    them; --dry-run writes nothing; undo restores the file; the loss read against the room's default (23 C);
+ *  - control: --per-tool writes the tool's own heat.rate, heat.lag, and heat.loss, and no toolhead's; --ambient another
+ *    room, another loss;
  *  - a simulated printer driven through the command (floor, up, halfway, up); one that cannot set a temperature pointed to
  *    --gcode. No printer is contacted.
  */
@@ -42,21 +43,25 @@ class PrinterHeatCommandTest : StringSpec({
         if (!ownHeat) d.resolve("01_TOOLS.toml").let { f -> Files.writeString(f, Files.readString(f).lines().filterNot { it.startsWith("heat.") }.joinToString("\n")) }
         return d
     }
-    /** The test's own trace of tool 1: 3 C/s after 4 s up from 120 to 220, down toward 170, up again; read every second. */
+    /**
+     * The test's own trace of tool 1: 3 C/s after 4 s up from 120 to 220, down toward 170 losing 0.6 % of its temperature
+     * above a 23 C room a second, up again; read every second.
+     */
     fun trace(): List<HeatSample> {
         val out = ArrayList<HeatSample>(); var c = 120.0; var target = 120.0; var setAt = 0.0
         for (t in 0..400) {
             val want = when { t < 1 -> 120.0; t < 150 -> 220.0; t < 300 -> 170.0; else -> 220.0 }
             if (want != target) { target = want; setAt = t.toDouble() - 1 }
             out += HeatSample(t.toDouble(), 1, c, target)
-            if (target > c && t - setAt >= 4) c = minOf(target, c + 3.0) else if (target < c) c = maxOf(target, c - 1.25)
+            if (target > c && t - setAt >= 4) c = minOf(target, c + 3.0) else if (target < c) c = maxOf(target, 23.0 + (c - 23.0) * Math.exp(-0.006))
         }
         return out
     }
     fun config(dir: Path) = Config(ConfigStack.load(listOf(dir.resolve("0*.toml").toString(), dir.resolve("1*.toml").toString()), emptyList()), emptyList())
     fun value(dir: Path, path: List<String>, dim: Dimension) = config(dir).let { c -> c.entry(path)?.let { c.quantity(it, dim, Site(tool = "t1")) } }
-    fun tool(dir: Path, rest: String) = value(dir, listOf("hardware", "tool", "t1") + rest.split('.'), if (rest == "heat.rate") Dimension.TEMPERATURE_RATE else Dimension.TIME)
-    fun head(dir: Path, rest: String) = value(dir, listOf("hardware", "model", "generic-klipper", "toolhead", "0") + rest.split('.'), if (rest == "heat.rate") Dimension.TEMPERATURE_RATE else Dimension.TIME)
+    fun dim(rest: String) = when (rest) { "heat.rate" -> Dimension.TEMPERATURE_RATE; "heat.loss" -> Dimension.SHARE_RATE; else -> Dimension.TIME }
+    fun tool(dir: Path, rest: String) = value(dir, listOf("hardware", "tool", "t1") + rest.split('.'), dim(rest))
+    fun head(dir: Path, rest: String) = value(dir, listOf("hardware", "model", "generic-klipper", "toolhead", "0") + rest.split('.'), dim(rest))
     fun args(dir: Path, vararg more: String) = listOf("-cf", dir.resolve("0*.toml").toString(), "-cf", dir.resolve("1*.toml").toString(), "--journal", dir.resolve("journal.json").toString()) + more
 
     "a saved trace fitted and written to the machine model's toolheads, which a tool setting none reads; --dry-run writes nothing; undo restores" {
@@ -72,6 +77,9 @@ class PrinterHeatCommandTest : StringSpec({
         println("  the tool reads: rise ${tool(dir, "heat.rate")} C/s, lag ${tool(dir, "heat.lag")} s (the trace's heater: 3 C/s after 4 s)")
         (Math.abs(tool(dir, "heat.rate")!! - 3.0) <= 0.05) shouldBe true
         (tool(dir, "heat.lag")!! >= 4.0 && tool(dir, "heat.lag")!! <= 6.0) shouldBe true
+        // the loss, read against the room's default (the sample machine sets none): the trace's 0.6 %/s
+        println("  the tool reads: loss ${tool(dir, "heat.loss")} /s (the trace's: 0.006 /s toward 23 C)")
+        (Math.abs(tool(dir, "heat.loss")!! - 0.006) <= 0.0001) shouldBe true
         config(dir).entry(listOf("hardware", "tool", "t1", "heat", "rate"))!!.source shouldContain "via the machine's model generic-klipper, toolhead 0"
         Files.readString(dir.resolve("01_TOOLS.toml")) shouldNotContain "heat.rate"
         JournalCommand().parse(listOf(dir.resolve("journal.json").toString(), "--undo"))
@@ -87,6 +95,11 @@ class PrinterHeatCommandTest : StringSpec({
         val other = copy()
         PrinterHeatCommand().parse(args(other, "--from-trace", dir.resolve("trace.csv").toString(), "--per-tool", "--tool", "1"))
         (Math.abs(tool(other, "heat.rate")!! - 3.0) <= 0.05) shouldBe true
+        (Math.abs(tool(other, "heat.loss")!! - 0.006) <= 0.0001) shouldBe true
+        // control: the same trace read against a warmer room (--ambient) gives another loss
+        val warm = copy()
+        PrinterHeatCommand().parse(args(warm, "--from-trace", dir.resolve("trace.csv").toString(), "--per-tool", "--tool", "1", "--ambient", "60"))
+        (Math.abs(tool(warm, "heat.loss")!! - 0.006) > 0.0005) shouldBe true
         Files.readString(other.resolve("01_TOOLS.toml")) shouldContain "measured by plymeld printer heat"
         Files.readString(other.resolve("01_MACHINE.toml")) shouldBe machineText
         head(other, "heat.rate") shouldBe null
@@ -98,7 +111,7 @@ class PrinterHeatCommandTest : StringSpec({
         val dir = copy(ownHeat = false)
         var now = 0.0; var c = 30.0; var target = 0.0; var setAt = 0.0; var simAt = 0.0
         val sent = ArrayList<String>()
-        fun advance() { while (simAt + 0.05 <= now) { simAt += 0.05; if (target > c) { if (simAt - setAt >= 6) c = minOf(target, c + 2.5 * 0.05) } else if (target < c) c = maxOf(target, c - 0.9 * 0.05) } }
+        fun advance() { while (simAt + 0.05 <= now) { simAt += 0.05; if (target > c) { if (simAt - setAt >= 6) c = minOf(target, c + 2.5 * 0.05) } else if (target < c) c = maxOf(target, c - 0.005 * (c - 23.0) * 0.05) } }
         val sim = object : Printer {
             override val key = "example-corexy"; override val protocol = Protocol.MOONRAKER
             override val capabilities = setOf(Capability.STATE, Capability.SET_NOZZLE_TEMPERATURE)
@@ -111,7 +124,9 @@ class PrinterHeatCommandTest : StringSpec({
         println("  the tool reads: rise ${tool(dir, "heat.rate")} C/s, lag ${tool(dir, "heat.lag")} s (the simulated heater: 2.5 C/s after 6 s)")
         (Math.abs(tool(dir, "heat.rate")!! - 2.5) <= 0.05) shouldBe true
         (tool(dir, "heat.lag")!! >= 6.0) shouldBe true
-        target shouldBe 0.0                                                      // set back as found
+        println("  the tool reads: loss ${tool(dir, "heat.loss")} /s (the simulated heater: 0.005 /s toward 23 C)")
+        (Math.abs(tool(dir, "heat.loss")!! - 0.005) <= 0.0003) shouldBe true
+        target shouldBe 0.0                                                     // set back as found
         Files.readString(dir.resolve("t.csv")) shouldContain HeatTrace.HEADER
         // control: a printer that can read but not set
         val reader = object : Printer {

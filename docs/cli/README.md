@@ -156,13 +156,15 @@ Some printers (a Flashforge Creator 5) keep showing a finished print until told 
 until then. `printer send` says so, and `plymeld printer clear` tells the printer, once the print is off the bed: the
 printer takes your word for it.
 
-On a printer with several nozzles, a tool put down is set only as low as it can heat back from in time for its next
-pickup, by how its toolhead heats. `plymeld printer heat` measures one tool (tool 1, or `--tool N`) and writes its
-`heat.rate` and `heat.lag` to every toolhead of the machine's model, so every tool that sets none of its own takes them;
-`--per-tool` writes each measured tool's own instead, for heads that heat differently. Each tool is brought to the floor,
-heated to its printing temperature, let cool toward halfway, and heated again; both heats are shown beside the fitted
-model's time for them. Where plymeld can set a nozzle's temperature (Moonraker) it drives the steps itself; elsewhere
-`--gcode heat.gcode` writes a heat program to print, and `--watch` reads the printer while it runs.
+On a printer with several nozzles, a tool put down is set to the temperature that leaves it coolest when its reheat
+starts, by how its toolhead heats and cools, and is back at printing temperature in time for its next pickup.
+`plymeld printer heat` measures one tool (tool 1, or `--tool N`) and writes its `heat.rate`, `heat.lag`, and
+`heat.loss` to every toolhead of the machine's model, so every tool that sets none of its own takes them; `--per-tool`
+writes each measured tool's own instead, for heads that differ. Each tool is brought to the floor, heated to its
+printing temperature, let cool toward halfway, and heated again; both heats are shown beside the fitted model's time for
+them, and the cooling is read against the room the printer stands in (`hardware.machine.<key>.room.temperature`, 23 C
+unless set, or `--ambient C`). Where plymeld can set a nozzle's temperature (Moonraker) it drives the steps itself;
+elsewhere `--gcode heat.gcode` writes a heat program to print, and `--watch` reads the printer while it runs.
 
 ```
 plymeld printer heat

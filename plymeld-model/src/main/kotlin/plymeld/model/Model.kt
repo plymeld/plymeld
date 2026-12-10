@@ -14,6 +14,8 @@ enum class Entity(val label: String) {
 enum class Kind(val unit: String) {
     LENGTH("mm"), SPEED("mm/s"), ACCEL("mm/s²"), TEMP("°C"), COUNT(""), FRACTION("0..1"),
     ANGLE("°"), BOOL(""), CHOICE(""), TEXT(""), TIME("s"), FLOW("mm³/s"), VOLUME("mm³"), AREA("mm²"), DENSITY("g/cm³"), TEMP_RATE("°C/s"),
+    /** A share per second: how fast a nozzle loses its heat above the room (0.005 = 0.5 %/s). */
+    SHARE_RATE("/s"),
 }
 
 /**

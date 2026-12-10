@@ -31,6 +31,7 @@ import java.io.StringWriter
  * (kept hot), long (to the floor), and between:
  *  - every lowered park is between the floor and the printing temperature, and the tool is reheated before its pickup;
  *  - every reheat starts at least the heater's time plus the hold before its pickup (the reader's hold, its least printed);
+ *  - with the nozzle's cooling known, no park is set lower than without it and one is set higher, each still in time;
  *  - control: the reheat moved to just before its pickup is refused as late; the same print written without the plan
  *    (each park at the floor, no reheat) is refused as not reheated.
  */
@@ -95,6 +96,22 @@ class ToolHeatWriteTest : StringSpec({
             val parkedAt = ks.take(n).lastOrNull { j -> Regex("M104 S\\d+ T$tool").matches(g[j - 1].trim()) } ?: continue
             (parkedAt + 1 until k).any { g[it].startsWith("M104 S210 T$tool ; reheat") } shouldBe true
         }
+    }
+
+    "with the nozzle's cooling known (0.5 %/s toward 23 C): no park set lower than without it, one set higher, each still in time by the check's reading" {
+        fun parks(g: List<String>) = picks(g).map { k -> Regex("M104 S(\\d+) T(\\d)").matchEntire(g[k - 1].trim())?.groupValues?.get(1)?.toInt() }
+        val hc = NozzleHeat(2.0, 5.0, 0.005)
+        val (g, report) = write(ToolHeat(mapOf(0 to hc, 1 to hc), 30.0, 0.1, 23.0))
+        println("  ${report!!.words()}")
+        val with = parks(g); val without = parks(write(plan).first)
+        println("  the parks as written: ${with.map { it ?: "kept" }} (without the cooling: ${without.map { it ?: "kept" }})")
+        with.size shouldBe without.size
+        with.zip(without).all { (a, b) -> a == null || (b != null && a >= b) } shouldBe true
+        with.zip(without).any { (a, b) -> a != null && b != null && a > b } shouldBe true
+        report.words()!! shouldContain "when its reheat starts"
+        val read = ToolHeatCheck.check(g.asSequence(), rule, ::isLayer)
+        read.problems.map { it.text }.shouldBeEmpty()
+        read.holds.all { it >= 30.0 } shouldBe true
     }
 
     "every reheat starts its heat and the hold before its pickup, by the check's own reading; control: late, or none, refused" {
