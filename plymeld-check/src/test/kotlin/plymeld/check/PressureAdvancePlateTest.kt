@@ -68,7 +68,9 @@ class PressureAdvancePlateTest : StringSpec({
         withClue("corner at 111.6 ms $quiet, step at 166.8 ms $squirt") { (quiet > 50.0 && quiet < 51.0 && squirt > 54.0 && squirt < 55.0) shouldBe true }
         // the bundled Creator 5's limit (the highest peak seen quiet), at a share of 100 % and the printed plate's speeds: every
         // move at 111.6 ms and below inside, at 166.8 ms and above outside
-        val limit = plymeld.config.Models.bundled.forModel("flashforge-c5").toolheads.first().extrudeSpeedMax!!
+        val bundled = plymeld.config.Config(plymeld.config.ConfigStack(plymeld.config.ConfigFiles.bundled()), emptyList())
+        val limit = bundled.quantity(bundled.entry(listOf("hardware", "model", "flashforge-c5", "toolhead", "0", "extrude", "speed", "max"))!!,
+            plymeld.config.Dimension.SPEED, plymeld.config.Site())
         withClue("limit $limit") { (quiet <= limit && limit < squirt) shouldBe true }
         for (k in listOf(0.0, 0.01, 0.0223, 0.0499, 0.0746, 0.1116)) for (v0 in listOf(0.0, 100.0)) (PressureAdvancePush.peak(k, v0, 294.65, 15000.0, 0.04, r) <= limit) shouldBe true
         for (k in listOf(0.1668, 0.2494, 0.3727)) (PressureAdvancePush.peak(k, 100.0, 294.65, 15000.0, 0.04, r) > limit) shouldBe true

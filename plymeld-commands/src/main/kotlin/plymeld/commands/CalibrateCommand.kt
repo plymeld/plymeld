@@ -1436,8 +1436,9 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
      * up to its top, each a fixed ratio below the next (the lowest of its ceiling, the highest value the extruder's push allows,
      * and the highest whose walls fit the bed); the confirm plate (--confirm VALUE --confirm-step S: the value and its
      * neighbors at three flow steps; --confirm machine on a machine that sets its own: its value, no command). The walls at
-     * the filament's print temperature; slow at a visible wall's speed and fast at the machine's print speed, every line held
-     * to the plate's share of the filament's measured maximum flow (--speeds gives both); the machine's print acceleration;
+     * the filament's print temperature; fast at the machine's print speed and slow at the tool's share of it
+     * (calibrate.pressure_advance.slow), every line held to the plate's share of the filament's measured maximum flow (--speeds
+     * gives both); the machine's print acceleration;
      * every move at a wall's value within the share of the extruder's highest filament speed, where it is known.
      */
     private fun runPressureAdvance() {
@@ -1474,29 +1475,50 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // every line the plate lays at no more than the share of the filament's measured maximum flow (the general buffer aside)
         fun flowCap(lw: Long, lh: Double) = share * s.maxVolumetricMeasured / (lh * (lw / 1000.0 - lh * (1 - Math.PI / 4)) * s.flowRatio)
         val flowWords = "${n(share * 100)} % of the filament's measured maximum flow, ${n(share * s.maxVolumetricMeasured)} of ${n(s.maxVolumetricMeasured)} mm3/s (hardware.tool.<key>.calibrate.pressure_advance.share)"
-        // the speeds: a visible wall's for the slow ones, the machine's print speed for the fast, each held to that flow
+        // a value set on the command line said without its text again (the setting is named beside it)
+        fun short(from: String) = from.replace(Regex("""command line --config-value '[^']*'"""), "set on the command line")
+        // the speeds: the machine's print speed for the fast, held to that flow, and the tool's share of it for the slow
+        // (calibrate.pressure_advance.slow), so every wall steps by the same ratio; or both given (--speeds)
+        val slowR = Resolver.resolve(setup, "hardware.tool.calibrate.pressure_advance.slow", plymeld.model.Context(0))
+        val slowShare = (slowR.value as Number).toDouble()
+        val slowKey = "hardware.tool.<key>.calibrate.pressure_advance.slow"
+        val slowFrom = if (slowR.entityName == "catalog") "plymeld's placeholder" else short(slowR.from)
         val (slow, fastMax) = paSpeeds?.let { t ->
             val p = t.split(',').map { it.trim().removeSuffix("mm/s").trim().toDoubleOrNull()?.takeIf { v -> v > 0 } ?: throw UsageError("--speeds is SLOW,FAST in mm/s, above 0 (got '$t')") }
             if (p.size != 2) throw UsageError("--speeds is SLOW,FAST in mm/s (got '$t')")
             p[0] to p[1]
-        } ?: (Math.min(s.visibleSpeed, flowCap(w, hm)) to Math.min(s.hiddenSpeed, flowCap(w, hm)))
-        if (fastMax <= slow) throw IllegalArgumentException("no speed step to read: the fast speed, ${n(fastMax)} mm/s (the machine's print speed held to the plate's flow share), is not above the slow one, ${n(slow)} mm/s: give both with --speeds SLOW,FAST")
+        } ?: run {
+            if (!(slowShare > 0)) throw IllegalArgumentException("$slowKey is the walls' slow speed as a share of their fast one, above 0 (got ${n(slowShare * 100)} %, $slowFrom)")
+            val fast = Math.min(s.hiddenSpeed, flowCap(w, hm))
+            slowShare * fast to fast
+        }
+        if (fastMax <= slow) throw IllegalArgumentException("no speed step to read: the fast speed, ${n(fastMax)} mm/s, is not above the slow one, ${n(slow)} mm/s" +
+            (if (paSpeeds != null) " (--speeds)" else " (${n(slowShare * 100)} % of the fast, $slowKey, $slowFrom)") + ": a slow share below 100 % ($slowKey), or both speeds with --speeds SLOW,FAST")
+        val speedsWords = if (paSpeeds != null) "both given with --speeds"
+            else "the slow ${n(slowShare * 100)} % of the fast ($slowKey, $slowFrom); the fast the machine's print speed, held to the plate's share of the filament's maximum flow"
         if (paSpeeds != null && fastMax > flowCap(w, hm) + 1e-9) throw IllegalArgumentException("--speeds: ${n(fastMax)} mm/s is over the plate's ${n(flowCap(w, hm))} mm/s at this line, $flowWords")
         val accel = s.defaultAccel
         // the extruder's push: the firmware's smoothing (the model's, else Klipper's documented default) and the extruder's
-        // highest filament speed (the tool's, else its model's toolhead's, else not known), held to the plate's share
-        val toolhead = s.machineDescription.toolheads.let { ths -> if (ths.size == 1) ths[0] else ths.firstOrNull { it.index == spool.tool } }
+        // highest filament speed (the tool's, else its machine model's toolhead's through the config, else not known), held to
+        // the plate's share
         val smoothS = command?.smoothS ?: KLIPPER_SMOOTH_S
         val smoothWords = if (command?.smoothS != null) "${n(smoothS)} s (hardware.model.$model.pressure_advance.smooth_time)" else "${n(smoothS)} s, Klipper's documented default (hardware.model.$model.pressure_advance.smooth_time unset)"
         val extrudeR = Resolver.resolveOrNull(setup, "hardware.tool.extrude.speed.max", plymeld.model.Context(0))
-        val extrudeMax = (extrudeR?.value as Number?)?.toDouble() ?: toolhead?.extrudeSpeedMax
-        // a toolhead's value said short: its setting and its evidence's kind; `plymeld config` shows the evidence in full
-        // a value set on the command line said without its text again (the setting is named beside it)
-        fun short(from: String) = from.replace(Regex("""command line --config-value '[^']*'"""), "set on the command line")
-        fun toolheadSource(key: String, evidence: String?): String { val path = "hardware.model.$model.toolhead.${toolhead?.index}.$key"
-            return if (evidence != null && evidence.startsWith(path)) short(evidence)
-            else "$path, " + (evidence?.let { e -> if (": " in e) "${e.substringBefore(": ")}; `plymeld config` shows its evidence" else e } ?: "no evidence given") }
-        val extrudeFrom = extrudeR?.from?.let { "hardware.tool.<key>.extrude.speed.max, ${short(it)}" } ?: toolhead?.extrudeSpeedMax?.let { toolheadSource("extrude.speed.max", toolhead.extrudeSpeedEvidence) }
+        val extrudeMax = (extrudeR?.value as Number?)?.toDouble()
+        // the toolhead a tool's value comes from, where the tool sets none and its machine model's toolhead does (the config's
+        // fallback, which names the toolhead in the value's source); null: the tool's own value or plymeld's default
+        fun toolheadOf(r: plymeld.model.Resolved): String? = Regex(""" via the machine's model ${Regex.escape(model)}, toolhead (\d+)""").find(r.from)?.groupValues?.get(1)
+        // a toolhead's value said short: its setting and its evidence's kind (the toolhead's evidence line for it, "kind: key:
+        // detail", where the value was set beside that evidence; else where it was set); `plymeld config` shows it in full
+        fun toolheadSource(r: plymeld.model.Resolved, index: String, key: String): String {
+            val path = "hardware.model.$model.toolhead.$index.$key"
+            val valueSource = r.from.substringBefore(" via the machine's model ")
+            val ev = config.values[plymeld.config.ConfigFiles.pathText(listOf("hardware", "model", model, "toolhead", index, "evidence"))]
+            if (ev == null || ev.source.substringBeforeLast(':') != valueSource.substringBeforeLast(':')) return short("$path ($valueSource)")
+            val line = (ev.value as? String)?.lines()?.map { it.trim() }?.firstOrNull { ": $key: " in it }
+            return "$path, " + (line?.let { "${it.substringBefore(": ")}; `plymeld config` shows its evidence" } ?: "no evidence given")
+        }
+        val extrudeFrom = extrudeR?.let { r -> toolheadOf(r)?.let { toolheadSource(r, it, "extrude.speed.max") } ?: "hardware.tool.<key>.extrude.speed.max, ${short(r.from)}" }
         val pushLimit = extrudeMax?.let { share * it }
         val ratio = plymeld.core.calibrate.MeltSpec.bead(w, h) * s.flowRatio / (Math.PI * s.filamentDiameterMm * s.filamentDiameterMm / 4)
         // the push limit and, on a line of its own where printed, where the extruder's speed comes from (a setting with a
@@ -1507,12 +1529,11 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // the values, each to the labels' resolution (a wall's value and its label agree)
         val g = plymeld.core.calibrate.PressureAdvanceGeometry
         val atLabel = plymeld.core.calibrate.PressureAdvanceSpec::atLabel
-        // the tool's ceiling: its own, else its model's toolhead's, else plymeld's default
+        // the tool's ceiling: its own, else its machine model's toolhead's (through the config), else plymeld's default
         val ceilingOwn = Resolver.resolve(setup, "hardware.tool.calibrate.pressure_advance.max", plymeld.model.Context(0))
-        val fromToolhead = toolhead?.paCeilingS?.takeIf { ceilingOwn.entityName == "catalog" }
-        val ceiling = fromToolhead ?: (ceilingOwn.value as Number).toDouble()
-        val ceilingR = object { val from = if (fromToolhead != null) toolheadSource("calibrate.pressure_advance.max", toolhead.paCeilingEvidence)
-            else "hardware.tool.<key>.calibrate.pressure_advance.max, " + if (ceilingOwn.entityName == "catalog") "plymeld's default" else short(ceilingOwn.from) }
+        val ceiling = (ceilingOwn.value as Number).toDouble()
+        val ceilingR = object { val from = toolheadOf(ceilingOwn)?.let { toolheadSource(ceilingOwn, it, "calibrate.pressure_advance.max") }
+            ?: ("hardware.tool.<key>.calibrate.pressure_advance.max, " + if (ceilingOwn.entityName == "catalog") "plymeld's default" else short(ceilingOwn.from)) }
         val evenly = plymeld.core.calibrate.PressureAdvanceSpec::evenly
         // the first plate: 0, then from the tool's lowest value to its top, each a fixed ratio below the next (the ratio set
         // by the two and the plate's count): one plate brackets a short filament path and a long tube
@@ -1713,6 +1734,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         say("flow step: ${spec.walls.map { spec.flowStep(it) }.distinct().joinToString(", ") { n(it) }} mm3/s")
         say("flow: every line at most $flowWords")
         say("speeds: the first layer ${n(firstSpeed)} mm/s, the base above it ${n(frameSpeed)}, the labels ${n(labelSpeed)} (a visible wall's), the walls ${n(slow)} and ${n(fastMax)}")
+        say("the walls' speeds: $speedsWords")
         say(if (pushLimit == null) pushWords else "push: $pushWords")
         if (pushLimit != null) say("the extruder's highest filament speed: ${n(extrudeMax)} mm/s, $extrudeFrom")
         if (pushLimit != null) say("push smoothing: $smoothWords; the highest push on the plate ${n(spec.walls.maxOf { w -> spec.peakOf(w) })} mm/s")
@@ -1740,7 +1762,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             spool.material, model, spool.tool, PlymeldVersion.value, output.fileName.toString(), prediction.timeS?.let { it / 60 }, s.bedTempFirstC,
             plateName, lv.levels, lv.skipped, warnings, settles, configuredPa, own, s.retractMm,
             top = if (autoTop) "${n4(highest)} s: $topWhy" else null, limits = limitsWords,
-            levelsOnStart = lv.onStart))
+            levelsOnStart = lv.onStart, speeds = speedsWords))
         say("-> $output")
         say("-> $page (and its pictures): the question, the conditions and limits, how to read each wall, what to enter")
         prediction.lines().forEach { say(it) }
@@ -2344,7 +2366,7 @@ class FlowPlateCommand : PlateCommand("flow", "flow") {
 
 /** `plymeld calibrate pressure-advance`, with `readings` and `values` (PressureAdvanceReadings.kt). */
 class PressureAdvancePlateCommand : PlateCommand("pressure-advance", "pressure-advance") {
-    override fun help(context: com.github.ajalt.clikt.core.Context) = "The pressure-advance plate, after the melt plate (every line it lays at no more than a share of the measured melt rate, hardware.tool.<key>.calibrate.pressure_advance.share) and beside the flow plate: straight single-line walls, each on its own strip of the base (joined by break-off tabs, so each snaps out to be read against a light and in a raking light), each printed the same way on every layer, slow, then fast, then slow, at its own pressure advance, set just before it. " +
+    override fun help(context: com.github.ajalt.clikt.core.Context) = "The pressure-advance plate, after the melt plate (every line it lays at no more than a share of the measured melt rate, hardware.tool.<key>.calibrate.pressure_advance.share) and beside the flow plate: straight single-line walls, each on its own strip of the base (joined by break-off tabs, so each snaps out to be read against a light and in a raking light), each printed the same way on every layer, slow, then fast, then slow (the fast the machine's print speed, the slow a share of it, hardware.tool.<key>.calibrate.pressure_advance.slow), at its own pressure advance, set just before it. " +
         "Too little leaves the line thin just after the speed-up (a groove up the wall) and fat just after the slow-down (a ridge); too much the other way round. The find plate prints two rows, the front one's values rising, the back one's falling (each value twice), a corner beside each wall read on its own, the values 0 and, each a fixed ratio below the next, from the plate's top (the lowest of the tool's ceiling, hardware.tool.<key>.calibrate.pressure_advance.max or its model's toolhead's; the highest value the extruder's push allows, where hardware.tool.<key>.extrude.speed.max is known; and the highest value whose walls fit the bed) " +
         "down to the tool's lowest (.min), or --values, or evenly inside --bracket for a fine plate; the confirm plate (--confirm VALUE --confirm-step S) prints the value and its neighbors at three flow steps; on a machine that sets its own (firmware.own_pressure_advance), --confirm machine checks its value with no command written. " +
         "Each wall's value is printed in front of it in milliseconds, a hole marks each speed change. `pressure-advance readings` writes the sheet to fill in; `pressure-advance values` turns it into the filament's pressure advance (hardware.filament.<key>.pressure_advance), or the tool's with --into tool."
@@ -2354,7 +2376,7 @@ class PressureAdvancePlateCommand : PlateCommand("pressure-advance", "pressure-a
     override val paBracket: String? by option("--bracket", metavar = "LOW-HIGH", help = "a fine find plate: ${plymeld.core.calibrate.PressureAdvanceGeometry.values} values evenly from LOW to HIGH (s), the bracket a first plate gave (`pressure-advance values` prints it)")
     override val paConfirm: String? by option("--confirm", metavar = "S|machine", help = "the confirm plate: the value (s) and its neighbors, each at three flow steps; 'machine' on a machine that sets its own (hardware.machine.<key>.firmware.own_pressure_advance): its own value, no command written")
     override val paConfirmStep: String? by option("--confirm-step", metavar = "S|DOWN,UP", help = "with --confirm VALUE: the step (s) from the value to each neighbor, or two, down to the lower neighbor and up to the higher, so the neighbors are a bracket's ends exactly (`pressure-advance values` prints them)")
-    override val paSpeeds: String? by option("--speeds", metavar = "SLOW,FAST", help = "the walls' slow and fast speeds (mm/s); default: a visible wall's speed (plan.mechanism.motion.visible.speed) and the machine's print speed (hardware.machine.<key>.motion.print.speed), each held to the plate's share of the filament's measured maximum flow (hardware.tool.<key>.calibrate.pressure_advance.share)")
+    override val paSpeeds: String? by option("--speeds", metavar = "SLOW,FAST", help = "the walls' slow and fast speeds (mm/s); default: the fast the machine's print speed (hardware.machine.<key>.motion.print.speed), held to the plate's share of the filament's measured maximum flow (hardware.tool.<key>.calibrate.pressure_advance.share), and the slow the tool's share of it (hardware.tool.<key>.calibrate.pressure_advance.slow, 60 % unless set)")
 }
 
 /** `plymeld calibrate motion`, with `readings` and `values` (MotionReadings.kt). */

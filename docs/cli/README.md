@@ -261,7 +261,9 @@ plymeld calibrate pressure-advance values pa-readings.toml
 
 Its first plate tries 0 and values from the tool's lowest (`hardware.tool.<key>.calibrate.pressure_advance.min`) up to
 its top, each a fixed ratio below the next, so one plate brackets a short filament path and a long tube. Each wall's
-slow lead-in and fast middle are long enough for the pressure to settle within them at the plate's highest value, so a
+fast middle runs at the machine's print speed and its slow lead-in and tail at a share of it
+(`hardware.tool.<key>.calibrate.pressure_advance.slow`, 60 % unless set, a placeholder; `--speeds SLOW,FAST` gives
+both). The lead-in and the middle are long enough for the pressure to settle within them at the plate's highest value, so a
 higher value makes longer walls; the first plate's top is the lowest of the tool's ceiling (`.max`, its machine model's
 toolhead's where it gives one), the highest value the extruder's push allows, and the highest value whose walls fit the
 bed, and the plate says which. Every line the plate lays runs at no more than a share of the filament's measured

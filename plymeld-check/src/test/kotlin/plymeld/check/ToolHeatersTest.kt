@@ -4,7 +4,6 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import plymeld.core.ToolHeats
-import plymeld.model.SliceSettings
 
 /**
  * Each tool's heater for the writer (ToolHeats): a tool that sets no heat values of its own takes its machine model's
@@ -19,24 +18,24 @@ class ToolHeatersTest : StringSpec({
 
     "a Creator 5's tool with no heat values of its own: its toolhead's placeholders; a tool's own value wins, value by value" {
         val s = setup("flashforge-c5")
-        val h = ToolHeats.heaterOf(s, SliceSettings.of(s), 0)!!
+        val h = ToolHeats.heaterOf(s, 0)!!
         listOf(h.riseCps, h.lagS, h.coolCps) shouldBe listOf(2.0, 5.0, 1.0)
-        h.source shouldContain "placeholders"
+        h.source shouldContain "via the machine's model flashforge-c5, toolhead 0"
         val own = setup("flashforge-c5", "hardware.tool.t1.heat.rate" to "3 C/s")
-        val o = ToolHeats.heaterOf(own, SliceSettings.of(own), 0)!!
+        val o = ToolHeats.heaterOf(own, 0)!!
         listOf(o.riseCps, o.lagS, o.coolCps) shouldBe listOf(3.0, 5.0, 1.0)
-        val plan = ToolHeats.of(s, SliceSettings.of(s))
+        val plan = ToolHeats.of(s)
         plan.holdS shouldBe 30.0; plan.margin shouldBe 0.1
         val held = setup("flashforge-c5", "plan.mechanism.tool_change.heat.hold" to "45 s")
-        ToolHeats.of(held, SliceSettings.of(held)).holdS shouldBe 45.0
+        ToolHeats.of(held).holdS shouldBe 45.0
     }
     "control: a model whose toolhead has no heat values: no heater, until the tool sets all three" {
         val q = setup("qidi-q2")
-        ToolHeats.heaterOf(q, SliceSettings.of(q), 0) shouldBe null
+        ToolHeats.heaterOf(q, 0) shouldBe null
         val part = setup("qidi-q2", "hardware.tool.t1.heat.rate" to "2.5 C/s", "hardware.tool.t1.heat.lag" to "4 s")
-        ToolHeats.heaterOf(part, SliceSettings.of(part), 0) shouldBe null
+        ToolHeats.heaterOf(part, 0) shouldBe null
         val all = setup("qidi-q2", "hardware.tool.t1.heat.rate" to "2.5 C/s", "hardware.tool.t1.heat.lag" to "4 s", "hardware.tool.t1.cool.rate" to "0.8 C/s")
-        val h = ToolHeats.heaterOf(all, SliceSettings.of(all), 0)!!
+        val h = ToolHeats.heaterOf(all, 0)!!
         listOf(h.riseCps, h.lagS, h.coolCps) shouldBe listOf(2.5, 4.0, 0.8)
     }
 })

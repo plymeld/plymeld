@@ -15,9 +15,10 @@ written until the end):
 
 - **Your printer:** which model it is and a name for it; its address on your network, if you want plymeld to send
   prints to it; the nozzle on each tool; and anything else the model does not say (the generic Klipper printer names
-  no build area or speeds: you type yours). Then it lists the model's values (its build area, speeds, start and end
-  g-code, and limits, each with where it comes from; a formula with what it works out to) and asks once whether to use
-  them all. Yes takes them; no asks each in turn. Then the build plate on it.
+  no build area or speeds: you type yours). Then it lists the model's values (its build area, its top speed and highest
+  acceleration, the print and travel speeds and accelerations as formulas of those, so a change to them carries
+  through, start and end g-code, and limits, each with where it comes from; a formula with what it works out to) and
+  asks once whether to use them all. Yes takes them; no asks each in turn. Then the build plate on it.
 - **Your filaments:** one for each spool you print with: its material (PLA, PETG and so on: it starts from plymeld's
   values for that material, which you can change later), a name, and its color.
 - **What is loaded where:** which filament is in each tool.

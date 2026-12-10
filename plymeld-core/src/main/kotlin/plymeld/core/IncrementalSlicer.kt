@@ -1717,7 +1717,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         ran.clear(); stageMs.clear()
         if (multiFilament) {
             val program = withPauses(multiProgram(setup))
-            val heat = ToolHeats.of(setup, s!!)
+            val heat = ToolHeats.of(setup)
             timed("gcode") { val w = KlipperWriter(s!!, setup.foreignTemplateVars, version, toolHeat = heat, pressureAdvance = setup.pressureAdvanceByTool(), progress = progress,
                 perObjectTool = toolSettings(setup, objectId, printObject.name)); w.write(program, out); out.flush(); lastStrings = w.strings; lastHeat = w.heat }
             return ran.toList()

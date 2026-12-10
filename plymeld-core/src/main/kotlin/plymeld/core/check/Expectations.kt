@@ -53,7 +53,7 @@ object Expectations {
             partTools = partTools, allowedTools = allowedTools, scarfStart = scarfStartOverride ?: scarfStart, tacksAllowed = liftedBridge, zaa = zaa,
             returnSpreadMm = spreads.maxOrNull(), extrudeSectionMaxMm2 = sections.minOrNull(),
             filamentAreaMm2 = Math.PI * s.filamentDiameterMm * s.filamentDiameterMm / 4, supportTools = supportTools, interfaceTools = interfaceTools,
-            pressureAdvance = pa, toolHeat = plymeld.core.ToolHeats.of(setup, s).let { ToolHeatCheck.Rule(it.heaters, it.holdS) })
+            pressureAdvance = pa, toolHeat = plymeld.core.ToolHeats.of(setup).let { ToolHeatCheck.Rule(it.heaters, it.holdS) })
     }
 
     /**
