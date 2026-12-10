@@ -43,6 +43,9 @@ section the release's version and date.
 
 - In the setup, the end, pause, and picture g-code each say where their own value comes from; where a model's evidence
   did not name the value, the end g-code showed the start's evidence instead.
+- In the window, dragging the 3D view on the stage's Plan tab turns it at full speed, as on the Model and Layers tabs.
+  It turned only a little and then stopped following the mouse: each new picture of the view, drawn while you dragged,
+  made the plan drawn over it lose the drag.
 
 ## [0.20261207.0] - 2026-12-07
 
