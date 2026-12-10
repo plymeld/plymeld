@@ -78,6 +78,7 @@ for job in "${jobs[@]}"; do
       d="$work/${names[$i]}/$job"
       measure "$d/run$r" "${exes[$i]}" "${argv[@]}" -o "$(p "$d/$file")"
       read -r w c m x < "$d/run$r" || { w=0; c=0; m=0; x=255; }
+      x="${x%$'\r'}"
       echo "${names[$i]} $job run $r: exit $x, wall $w s, cpu $c s, peak resident $((m / 1024)) MB" >&2
       [ "$x" = 0 ] || { echo "bench-native: ${names[$i]} $job failed; the end of its output:" >&2; tail -n 20 "$d/run$r.log" >&2; failed=1; }
     done

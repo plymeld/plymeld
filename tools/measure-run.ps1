@@ -39,4 +39,5 @@ $clock.Stop()
 $peakKb = [PlymeldPeakMemory]::PeakWorkingSet($handle) / 1024
 $line = [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:F3} {1:F2} {2:F0} {3}',
     $clock.Elapsed.TotalSeconds, $process.TotalProcessorTime.TotalSeconds, $peakKb, $process.ExitCode)
-Set-Content -LiteralPath $Result -Value $line
+# one line ended by a line feed alone: bash reads the fields, and a carriage return would stick to the last
+[System.IO.File]::WriteAllText($Result, $line + "`n")

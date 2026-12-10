@@ -2874,6 +2874,23 @@ The models no training job reads gain as much as those it does. The build takes 
 build of 116 s, a training run of 58 s, and an optimized build of 232 s; the builder's peak memory is the same (8.4 GB
 here). The executable is 81 MB instead of 90 MB.
 
+On the CI's 4-processor runners (median of 3 runs, the same jobs, the same files from both on every job and on the
+regression cases, every command passing with the profile-guided executable):
+
+| job | Linux wall | Linux CPU | Windows wall | Windows CPU |
+|---|---|---|---|---|
+| slice of the 3DBenchy | 13.9 s to 9.1 s, 1.53x | 31.1 s to 21.2 s | 13.6 s to 8.7 s, 1.57x | 30.6 s to 21.0 s |
+| slice of the coupon with support | 9.4 s to 6.9 s, 1.36x | 11.4 s to 8.3 s | 9.5 s to 6.1 s, 1.55x | 11.6 s to 7.6 s |
+| slice of the test plate | 6.9 s to 4.7 s, 1.47x | 16.9 s to 11.4 s | 6.9 s to 4.6 s, 1.48x | 17.2 s to 11.8 s |
+| plan of the 3DBenchy | 47.4 s to 32.0 s, 1.48x | 112.8 s to 73.0 s | 45.7 s to 30.1 s, 1.52x | 109.8 s to 70.4 s |
+| plan of the test plate | 28.1 s to 17.1 s, 1.65x | 63.5 s to 38.5 s | 27.5 s to 17.1 s, 1.61x | 63.1 s to 39.7 s |
+
+Peak resident memory (the peak working set on Windows) fell on every job but one: 289-1026 MB to 219-802 MB on Linux,
+239-1104 MB to 186-793 MB on Windows, except the Windows slice of the 3DBenchy, 392 MB to 549 MB (in a native image the
+heap grows as far as its collector allows, so the peak follows the collector more than the job). The build there
+takes 597 s instead of 253 s on Linux (instrumented 290 s, training 58 s, optimized 249 s) and 613 s instead of 257 s
+on Windows (training 60 s).
+
 **Rejected.** Rewriting plymeld in another language, or moving the kernel's hot routines to a Rust core behind JNI: at
 equal data layout a Rust port of the kernel's triangulation ran 1.25x faster than a flat Kotlin form, and the kernel is
 about two fifths of a slice's CPU, so a whole job may gain 1.1-1.3x, at the cost of a second language, toolchain, and
