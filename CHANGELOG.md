@@ -17,6 +17,16 @@ section the release's version and date.
 - Wherever the window shows a formula (`= machine.motion.acceleration.max / 2`), it shows what it works out to beside it
   (`= 10000 mm/s2`), or what stops it; in the setup, from the answers so far, as they are typed. `plymeld init` shows a
   formula's value the same way, and `plymeld config` now shows what a true-or-false formula works out to too.
+- `plymeld printer heat` measures how one tool heats (tool 1, or `--tool N`) and writes its `heat.rate` and `heat.lag`
+  to every toolhead of the machine's model, in your config, so every tool that sets none of its own takes them;
+  `--per-tool` writes each measured tool's own instead (`hardware.tool.<key>.heat.rate`, `heat.lag`), for heads that heat
+  differently. Undone with `plymeld journal --undo`. The tool is brought to the floor, heated to its printing temperature,
+  let cool toward halfway, and heated again: both heats are shown beside the fitted model's time for them. On a
+  Moonraker printer it drives these steps itself and reads the temperature; on a printer it can read but not command (the
+  Creator 5's HTTP API), `--gcode` writes a heat program to print and `--watch` reads it while it runs; `--from-trace`
+  fits a saved trace (`--trace` saves one).
+- The pre-print check refuses a tool picked up below the temperature it prints at, or reheated later than its heater's
+  time plus the hold before its pickup, by its own reading of the g-code.
 - `hardware.machine.<key>.motion.speed.max`, the machine's top speed (Klipper's max_velocity), and
   `hardware.machine.<key>.heater.<heater>.temperature.max`, a heater's highest temperature, for formulas to read; and a
   tool's `lid.height` and `gantry.distance`, beside its `head.radius` and `gantry.height`, which now reach one object at a
@@ -34,6 +44,16 @@ section the release's version and date.
 
 ### Changed
 
+- On a machine of several nozzles, a parked tool is set only as low as it can heat back from in time for its next
+  pickup, and is at printing temperature `plan.mechanism.tool_change.heat.hold` before it (30 s unset); a park too short
+  for any drop keeps it hot, a long one sets its idle temperature, which is now the lowest it goes rather than where it
+  always goes. Its reheat is written ahead of the pickup by its heater (`hardware.tool.<key>.heat.rate`, `heat.lag`,
+  else its machine model's toolhead's; the Creator 5's are placeholders until measured), from the temperature it was set
+  to, which its heater holds it at or above, so however it cooled the reheat is not late; with
+  `plan.mechanism.tool_change.heat.margin` for the time estimate running short (10 % unset); the pickup still waits.
+  `slice` says how the parks were set and the least hold before a pickup.
+- `hardware.tool.<key>.heat.time` and a model toolhead's `heat.time` are removed: the reheat is timed by the heater's
+  values instead. A config that sets one reads with a note saying so; `plymeld migrate` drops it.
 - First-time setup asks less. `plymeld init` and the window's **Set up a printer** ask first only what has no answer of
   its own: the model, a name, the connection, each tool's nozzle, and anything the model does not say (the generic
   Klipper printer's build area, highest acceleration, and fastest print speed, now required, as the motion formulas read them). The model's
@@ -67,14 +87,13 @@ section the release's version and date.
 - A machine takes every value it leaves unset from its printer model where the model has one (its top speed and
   acceleration, Z and corner limits, print speed, build area, start, end, and pause g-code, preview pictures), and a tool
   from its machine model's toolhead, the one of its index (the nozzle's cone and height, the head's outline and radius, the
-  gantry and lid heights above the nozzle, the hottest nozzle temperature, the preheat time): one rule, which formulas,
+  gantry and lid heights above the nozzle, the hottest nozzle temperature, the heater's rates): one rule, which formulas,
   `plymeld config`, and the slice all read, each such value shown with the model's line it came from (e.g. `[bundled
   03_models.toml:462 via the machine's model flashforge-c5]`). A machine of a bundled model no longer needs its build area
   set; one of your own setting still wins. On a Creator 5 whose tools set no head outline (as `plymeld init` writes
   them), travels now also rise over printed parts the head's body would reach, by its toolhead's outline (90 x 75 mm), as
   they did only for a tool with its own outline; a park-style dwell (`plan.mechanism.cooling.dwell.style = "park"`)
-  parks clear of the layer by it; a tool's preheat is its own toolhead's (it was the longest of every toolhead's: the same
-  15 s on a Creator 5). A time prediction shows a limit taken this way as the config's.
+  parks clear of the layer by it. A time prediction shows a limit taken this way as the config's.
 - `plymeld init` writes a new machine's top speed beside its highest acceleration (its model's limits, where the model
   gives them) and its travel speed as a formula of it (`= machine.motion.speed.max`), and its print speed too where the
   model gives no print speed of its own (a QIDI Q2), as it already wrote the accelerations.

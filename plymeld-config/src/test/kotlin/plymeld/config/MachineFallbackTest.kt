@@ -67,7 +67,7 @@ class MachineFallbackTest : StringSpec({
     "a tool's value: its own, else its machine's model's toolhead's, the one of its index; control: another index, another toolhead" {
         // a model of the user's with two toolheads that differ
         val c = config("hardware.model.two.like" to "generic-klipper", "hardware.model.two.toolhead.0.lid.height" to "100 mm",
-            "hardware.model.two.toolhead.1.lid.height" to "200 mm", "hardware.model.two.toolhead.1.heat.time" to "20 s",
+            "hardware.model.two.toolhead.1.lid.height" to "200 mm", "hardware.model.two.toolhead.1.heat.lag" to "20 s",
             "hardware.machine.m.model" to "two", "hardware.tool.a.machine" to "m", "hardware.tool.a.index" to "1",
             "hardware.tool.b.machine" to "m", "hardware.tool.b.index" to "2", "hardware.tool.own.machine" to "m", "hardware.tool.own.index" to "2",
             "hardware.tool.own.lid.height" to "50 mm", "hardware.tool.none.machine" to "m")
@@ -78,9 +78,9 @@ class MachineFallbackTest : StringSpec({
         lid("none") shouldBe 100.0                          // no index: the first tool, toolhead 0
         c.at("hardware.tool.b.lid.height")!!.source shouldBe "test via the machine's model two, toolhead 1"
         c.origins(c.at("hardware.tool.b.lid.height")!!) shouldBe listOf("hardware.model.two.toolhead.1.lid.height", "hardware.tool.b.machine", "hardware.machine.m.model", "hardware.tool.b.index")
-        c.qty("hardware.tool.b.heat.time", Dimension.TIME, Site(tool = "b")) shouldBe 20.0
-        // control: toolhead 0 sets no heat time, so a tool on it has none
-        c.at("hardware.tool.a.heat.time") shouldBe null
+        c.qty("hardware.tool.b.heat.lag", Dimension.TIME, Site(tool = "b")) shouldBe 20.0
+        // control: toolhead 0 sets no heat lag, so a tool on it has none
+        c.at("hardware.tool.a.heat.lag") shouldBe null
     }
 
     "the visible lines' stand-ins follow each machine's maximums (a quarter of each), never above its printing speed and acceleration; control: two machines' differ, as one number for both would not" {
@@ -126,7 +126,7 @@ class MachineFallbackTest : StringSpec({
         }
     }
 
-    "a tool that sets none takes its model's toolhead's head shape and preheat: the same numbers the machine description holds (an independent reading of the model)" {
+    "a tool that sets none takes its model's toolhead's head shape and heater: the same numbers the machine description holds (an independent reading of the model)" {
         val r = ConfigSetup.setup(Config(ConfigStack(ConfigFiles.bundled() + listOf(
             "hardware.machine.c5.model" to "flashforge-c5", "hardware.machine.c5.build.x" to "256 mm", "hardware.machine.c5.build.y" to "256 mm",
             "hardware.machine.c5.build.z" to "256 mm", "hardware.machine.c5.motion.print.speed" to "300 mm/s", "hardware.machine.c5.motion.travel.speed" to "600 mm/s",
@@ -142,10 +142,10 @@ class MachineFallbackTest : StringSpec({
         s.nozzleAngleDeg shouldBe head["tip_cone_deg"]
         s.nozzleHeightUm shouldBe Math.round(head["head.nozzle.height"] * 1000)
         s.headReachUm!!.toList() shouldBe listOf(head["head_minus_x"], head["head_plus_x"], head["head_minus_y"], head["head_plus_y"]).map { Math.round(it * 1000) }
-        (Resolver.resolve(r, "hardware.tool.heat.time", Context(0)).value as Number).toDouble() shouldBe 15.0   // 03_models.toml: toolhead 1's heat.time
+        (Resolver.resolve(r, "hardware.tool.heat.lag", Context(0)).value as Number).toDouble() shouldBe 5.0   // 03_models.toml: toolhead 1's heat.lag
         // the machine's start template its model's, as a machine that sets none takes it
         s.startGcode shouldContain "M109 S{first_layer_nozzle_temperature} T{initial_tool}"
-        Resolver.resolve(r, "hardware.tool.heat.time", Context(0)).from shouldContain "via the machine's model flashforge-c5, toolhead 1"
-        r.used shouldContain "hardware.model.flashforge-c5.toolhead.1.heat.time"
+        Resolver.resolve(r, "hardware.tool.heat.lag", Context(0)).from shouldContain "via the machine's model flashforge-c5, toolhead 1"
+        r.used shouldContain "hardware.model.flashforge-c5.toolhead.1.heat.lag"
     }
 })

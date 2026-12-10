@@ -26,6 +26,8 @@ import java.time.Duration
  *   macro has run (on the Q2: a reheat and a purge, minutes), so it waits [RESUME_WAIT].
  * - RAW_COMMAND: `POST /printer/gcode/script?script=...` (the Q2's `SET_PAUSE_AT_LAYER` is NOT a registered command
  *   there: it returns without effect, as observed).
+ * - SET_NOZZLE_TEMPERATURE: `M104 T<index> S<temperature>` through the same endpoint (not tried). The state reads only the
+ *   first extruder (`extruder`), so a heat measurement on a Klipper machine with several reads tool 1 alone.
  * - CAMERA: `connection.camera.url` (a snapshot URL such as `/?action=snapshot` on port 8080, or a stream). The client
  *   observed fetched it on the printer itself over SSH; a direct GET from the LAN is inferred from its config example.
  * - LOADOUT: Moonraker has no standard loaded-filament object; the QIDI Box's slot codes are read from Klipper's
@@ -47,7 +49,7 @@ class MoonrakerHttp(
 ) : Printer {
     override val protocol = Protocol.MOONRAKER
     override val capabilities = setOf(Capability.STATE, Capability.FILES, Capability.UPLOAD, Capability.START, Capability.PAUSE,
-        Capability.RESUME, Capability.CANCEL, Capability.CAMERA, Capability.RAW_COMMAND) + (if (ssh != null) setOf(Capability.LOADOUT) else emptySet())
+        Capability.RESUME, Capability.CANCEL, Capability.CAMERA, Capability.RAW_COMMAND, Capability.SET_NOZZLE_TEMPERATURE) + (if (ssh != null) setOf(Capability.LOADOUT) else emptySet())
 
     /**
      * The QIDI Box's slots, read from Klipper's `save_variables` file over SSH ([QidiBoxVariables]).
@@ -102,6 +104,15 @@ class MoonrakerHttp(
 
     override fun rawCommand(command: String): String =
         call("POST", "/printer/gcode/script?script=" + URLEncoder.encode(command, Charsets.UTF_8))
+
+    /** Klipper's own M104 through the script endpoint, the extruder by its index (T0 the first), as Klipper's G-Codes reference gives it. */
+    override fun setNozzleTemperature(tool: Int, celsius: Int): String {
+        require(tool >= 1) { "a tool is counted from 1 (got $tool)" }
+        require(celsius >= 0) { "a temperature to set is 0 C or more (got $celsius)" }
+        val cmd = "M104 T${tool - 1} S$celsius"
+        rawCommand(cmd)
+        return "POST /printer/gcode/script $cmd"
+    }
 
     /** A snapshot URL's one image, or a stream's first frame unless [frame] says which (nothing stale was observed on this family's camera). */
     override fun cameraFrame(frame: Int?): CameraFrame {

@@ -3071,3 +3071,66 @@ passes the pre-print check, with walls of both sides along the line between them
 layer's walls along it taken out, or an island layer's, are refused (`CurvedIslandCreaseTest`). A cap of a sphere on a
 block's flat top, meeting it at 30 deg, stops at the cap's edge the same way. An island no crease stops prints as
 before, by whole loops; its warped model is split by edges, the same surface with its points in other places.
+
+## 82. A parked tool is set only as low as it can heat back from in time, by its measured heater, and is at temperature a hold before its pickup (2026-12-09)
+
+**Context.** On a machine of several nozzles, each tool put down went to its idle temperature (its filament's
+`temperature.idle`, 100 C below printing unset), and the next tool was heated a fixed time ahead of its change
+(`hardware.tool.<key>.heat.time`, the Creator 5's 15 s a placeholder), the pickup's M109 waiting for the rest. A
+multi-color print cycles every tool between the two temperatures at nearly every change; a change after a short park
+waited for a reheat it had no time for, and a fixed lead says nothing about how far a nozzle has to rise.
+
+**Decision.** Each tool has a heater, `hardware.tool.<key>.heat.rate` (C/s once heating) and `heat.lag` (s before it
+does), each value its own, else its machine model's toolhead's (decision 80); a rise of R degrees takes
+`lag + R / rate`. The plate says how long a picked tool is at temperature before its pickup
+(`plan.mechanism.tool_change.heat.hold`, unset 30 s, plymeld's choice) and how far the time estimate between two
+changes may run short (`plan.mechanism.tool_change.heat.margin`, unset 10 %, a placeholder). At each change the writer
+sets the tool put down to the lowest temperature T, never below its idle temperature, whose reheat fits the park:
+`(hold + lag + (print - T) / rate) x (1 + margin)` no more than the print time to its next pickup by its own estimate;
+a park too short for any drop keeps it at printing temperature (no M104), a long one sets the idle temperature. Its
+reheat (`M104 ... ; reheat`) is written where the time left to the pickup first reaches that lead, never before the
+park; the pickup's M109 stays as a safety wait. How the nozzle cools is not planned: its heater holds the target it was
+set to, so when the reheat starts the nozzle is at the higher of where its cooling got it and the target, and a reheat
+planned from the target is never late: a nozzle that cooled slowly is hotter and arrives early, one that cooled fast
+waits at the target. A tool's first pickup is heated as from its idle temperature; a tool with no heater known parks at
+its idle temperature and its pickup waits, as before. `slice` says how the parks were set and the least hold. The
+pre-print check reads every pickup of a tool with a heater from the g-code alone, its own time estimate (each move's
+length over its feed rate, dwells added), and refuses one set below its printing temperature at the pickup, or reheated
+later than its heater's time plus the hold.
+
+`plymeld printer heat` measures one tool (tool 1, or `--tool N`) and writes its two values to every toolhead of the
+machine's model, in the user's config file that defines the model or else the machine: the values a tool takes where it
+sets none, so the toolheads of one model, alike, are measured once. `--per-tool` writes each measured tool's own values
+instead, for heads that heat differently; a tool that sets its own is named, as its own wins over the toolhead's. The
+tool is brought to its floor, heated to its printing temperature, let cool toward halfway, and heated again: on a printer
+plymeld can set a nozzle's temperature on (Moonraker) it drives the steps and reads the state; elsewhere it writes a
+heat program to print (about seven minutes for one tool, most of it the cooling dwell) and reads the printer while it
+runs (`--watch`); or it fits a saved trace. The fit reads the heats to the printing temperature: the slowest straight run
+is the rate, and the most any reading lagged that line the lag, so the model's time to a target is never shorter than a
+heat it read; each heat is shown beside the model's time for it, the second, from halfway, showing whether one line holds
+over the range. The cooling between them is not fitted. The bundled Creator 5's toolheads carry placeholders (2 C/s,
+5 s) until measured. `hardware.tool.<key>.heat.time` and the toolhead's `heat.time` are removed, with a migration note.
+This replaces the fixed preheat.
+
+**Rejected.** Keeping every park at the idle temperature with a lead from the heater alone: a short park would still
+wait, or start its reheat at the park itself. A cooling model, a fixed rate (`cool.rate`, C/s) or Newton's law (a share
+of the difference to an ambient temperature each second, with the ambient a setting): it only says how far below
+printing the nozzle actually got, which never makes a reheat planned from the target late, so no setting is needed for
+it; and the ambient is the room's or the chamber's, varying by job, not the toolhead's. What it would buy is depth on a
+medium park: without it the deepest target's reheat lead fills the park, so its reheat starts about when the tool is put
+down and the tool hardly cools, the same as kept hot; with it, the target would be one the nozzle reaches, and the tool
+would sit lower for part of the park. Measuring each of a machine's toolheads by default: alike heads would be measured
+four times (about half an hour on a Creator 5) to write four equal values. A first-order (exponential) heater: two
+numbers measured on a printer's own PID loop read straight within a band of the target, and a lag that covers the
+approach keeps the time conservative; an exponential model would need its own fit and says no more about the time to a
+target. The slicer's estimate of the whole print time with acceleration for the park's length: the writer's estimate
+leaves travel and the slow-down for the minimum layer time out, so it is never longer than the time printed, and the
+reheat lands early rather than late. Removing the pickup's M109: where the estimate runs short or a nozzle is slower
+than measured, the wait is what keeps the print right.
+
+**Consequences.** Every multi-tool g-code changes: parks the length of a few lines keep their tool hot, long ones drop
+as before, and the reheats move; a medium park is set lower and reheated at about the same time, so it stays near
+printing temperature. The heater's values are placeholders until measured, so the bundled Creator 5's parks are planned
+on guesses; `plymeld printer heat` replaces them. A Klipper machine through Moonraker reads its first extruder only, so
+a measurement there covers tool 1; a machine whose state reads every nozzle but takes no commands (the Creator 5's HTTP
+API) is measured by printing the heat program. A filament's idle temperature is now a floor, not a target.

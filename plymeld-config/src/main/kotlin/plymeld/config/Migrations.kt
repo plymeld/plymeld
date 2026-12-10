@@ -30,6 +30,10 @@ object Migrations {
             "the walls' order became a choice of three: inner_outer_inner, inner_first, outer_first") { v ->
             if (v.toString().trim().toBoolean()) "inner_first" else "outer_first"
         },
+        Removed("hardware.tool.<key>.heat.time", "0.20261207.0",
+            "a fixed time ahead of each change became a reheat worked out per park from how the nozzle heats (heat.rate and heat.lag: `plymeld printer heat` measures them)"),
+        Removed("hardware.model.<key>.toolhead.<key>.heat.time", "0.20261207.0",
+            "a fixed time ahead of each change became a reheat worked out per park from how the nozzle heats (toolhead.<key>.heat.rate and heat.lag)"),
     )
 
     /** What [e] reads as after the changes: the entry (itself when none applies; null when removed) and the note to show (null: none). */

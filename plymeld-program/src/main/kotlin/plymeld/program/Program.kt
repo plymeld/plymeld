@@ -160,7 +160,8 @@ class ObjectEnd(val name: String) : Event
  * nozzle; the writer emits the machine's own sequence, made over the start of the next extrusion after the travel there,
  * and purging is planned separately).
  * [tempC]: the new tool's printing temperature, waited for; [fromTool] / [fromIdleC]: the tool put
- * down and the temperature it idles at (null = left as it is).
+ * down and the lowest it may cool to while parked, its idle temperature (null = left as it is); how low it is set for its
+ * park is the writer's (KlipperWriter, ToolHeat), from the park's length.
  */
 class ToolChange(val tool: Int, val spool: String, val tempC: Int? = null, val fromTool: Int? = null, val fromIdleC: Int? = null) : Event
 

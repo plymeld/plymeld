@@ -1025,8 +1025,15 @@
                       "type": "object",
                       "additionalProperties": false,
                       "properties": {
-                        "time": {
-                          "description": "how long a toolhead's nozzle takes to heat to print temperature: on a multi-nozzle machine, the next nozzle heated this long (print time) before its change; a tool on this toolhead that sets no heat.time of its own takes it (hardware.tool.<key>.heat.time) — a time (s); or a formula (= ...)",
+                        "rate": {
+                          "description": "how fast a toolhead's heater raises its nozzle once heating; a tool on this toolhead that sets no heat.rate of its own takes it (hardware.tool.<key>.heat.rate) — a temperature rate (C/s); or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        },
+                        "lag": {
+                          "description": "a toolhead's reheat time beyond its rise at heat.rate; a tool on this toolhead that sets no heat.lag of its own takes it (hardware.tool.<key>.heat.lag) — a time (s); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
@@ -1466,8 +1473,15 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "time": {
-                    "description": "on a multi-nozzle machine, heat the next nozzle this long (print time) before its change; with none here or on its toolhead, no preheat (the change waits for the nozzle); unset = its machine model's toolhead's, the one of its index (hardware.model.<key>.toolhead.<index - 1>.heat.time) — a time (s); or a formula (= ...)",
+                  "rate": {
+                    "description": "how fast its heater raises the nozzle once heating: on a multi-nozzle machine, a parked tool's reheat takes heat.lag plus its rise at this rate, and starts that long, plus the hold (plan.mechanism.tool_change.heat.hold), before the tool is picked up again; `plymeld printer heat` measures it. With none here or on its toolhead, not known: a parked tool idles at its floor (hardware.filament.<key>.temperature.idle) and the change waits for it; unset = its machine model's toolhead's, the one of its index (hardware.model.<key>.toolhead.<index - 1>.heat.rate) — a temperature rate (C/s); or a formula (= ...)",
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  },
+                  "lag": {
+                    "description": "the time a reheat takes beyond its rise at heat.rate: the heater's start and its settling at the target; `plymeld printer heat` measures it; unset = its machine model's toolhead's, the one of its index (hardware.model.<key>.toolhead.<index - 1>.heat.lag) — a time (s); or a formula (= ...)",
                     "type": [
                       "string",
                       "number"
@@ -1575,7 +1589,7 @@
                     ]
                   },
                   "idle": {
-                    "description": "temperature of a parked nozzle on a multi-nozzle machine — a temperature (C); or a formula (= ...)",
+                    "description": "the lowest a parked nozzle on a multi-nozzle machine is let cool to: a long park sets it here, a shorter one only as low as its reheat before the next pickup allows (plan.mechanism.tool_change.heat.hold, hardware.tool.<key>.heat.rate) — a temperature (C); or a formula (= ...)",
                     "type": [
                       "string",
                       "number"
@@ -5328,6 +5342,32 @@
                     },
                     "gap": {
                       "description": "how far the prime line lies from the print (from the brim's outer edge on a tab) — a length (mm); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "tool_change": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "heat": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "hold": {
+                      "description": "on a multi-nozzle machine, how long the next tool is at its printing temperature, by the print's time estimate, before it is picked up: a parked tool is set only as low as it can heat back from by then (hardware.tool.<key>.heat.rate, heat.lag; never below its filament's temperature.idle), and its reheat starts the hold plus its heater's time before the pickup; unset = 30 s (plymeld's choice) — a time (s); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "margin": {
+                      "description": "the share added to a parked tool's reheat lead (its heater's time and the hold) for the print's time estimate running short; unset = 10 % (a placeholder) — a multiplier (0.15 or 15%); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"

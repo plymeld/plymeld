@@ -288,6 +288,7 @@ run_all() {
   refused "plymeld printer camera" printer-camera "could not reach printer\.invalid" printer camera -o "$W/frame.jpg" "${cf[@]}" "${printer[@]}" \
     -cv hardware.machine.example-corexy.connection.camera.url=http://printer.invalid/snapshot
   refused "plymeld printer send" printer-send "could not reach printer\.invalid" printer send "$g" "${cf[@]}" "${printer[@]}"
+  ok "plymeld printer heat" printer-heat printer heat "${cf[@]}" --from 120 --to 220 --gcode "$W/heat.gcode" && file printer-heat "$work/heat.gcode" "M109 S220 T0"
   printf 'code-1\n' > "$work/credential.txt"
   input="$work/credential.txt" ok "plymeld printer credential" printer-credential printer credential check_code "${cf[@]}" \
     -cv hardware.machine.example-corexy.connection.api=flashforge-http -cv hardware.machine.example-corexy.connection.host=printer.invalid \

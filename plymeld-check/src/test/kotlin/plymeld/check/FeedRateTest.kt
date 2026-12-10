@@ -20,13 +20,15 @@ import plymeld.program.PrintProgram
 import plymeld.program.Step
 import plymeld.program.ToolChange
 import java.io.StringWriter
+import plymeld.gcode.ToolHeat
+import plymeld.machine.NozzleHeat
 
 /**
  * The feed rates the writer writes (KlipperWriter), read from its g-code: a printer stops the print at F0 (a line of no
- * length under the steady share's cap can come out `G1 F0`, beside a preheat comment of "NaN s of printing"). One object of two tools, four layers, each an outer wall square, an outer wall of no length (its two points
- * one), and an inner wall; a tool change before the third layer, with its preheat walked back over the line of no length.
+ * length under the steady share's cap can come out `G1 F0`, beside a heat comment of "NaN s of printing"). One object of two tools, four layers, each an outer wall square, an outer wall of no length (its two points
+ * one), and an inner wall; a tool change before the third layer, with the new tool's heat walked back over the line of no length.
  *  - with the steady share set: no feed of 0 or below and no NaN or Infinity anywhere, the line of no length still written
- *    (its feed line), and the preheat's time a number; the minimum layer time on;
+ *    (its feed line), and the heat's time a number; the minimum layer time on;
  *  - a speed setting of 0: the write fails, naming the line; control: the same program at a speed above 0 is written;
  *  - a speed above 0 that rounds to F0 (0.005 mm/s, 0.3 mm/min) is written F1; control: 0.05 mm/s is F3, as rounded.
  * The bounds are the test's own reading of each move's F word, independent of the writer.
@@ -59,10 +61,12 @@ class FeedRateTest : StringSpec({
         listOf<Step>(LayerStart(i, um(z), 200, i), ObjectStart("o"), inner(70.0, z, tool), square(60.0, 80.0, 5.0, z, tool), none(85.0, 85.0, z, tool), ObjectEnd("o")).let {
             if (i == 2) change + it else it }
     }
-    fun write(program: List<Step>, preheatS: Double?, vararg extra: Pair<String, Any>): List<String> {
+    // a heater for the new tool (2 C/s after 5 s), a 30 s hold, a 10 % margin: the test's own values
+    val heater = ToolHeat(mapOf(1 to NozzleHeat(2.0, 5.0)), 30.0, 0.1)
+    fun write(program: List<Step>, heat: ToolHeat?, vararg extra: Pair<String, Any>): List<String> {
         val all = ConfigFiles.bundled() + (machine + extra).map { (k, v) -> ConfigFiles.Entry(k.split('.'), v, "test") }
         val setup = ConfigSetup.setup(Config(ConfigStack(all), listOf(o))).setup
-        return StringWriter().also { KlipperWriter(SliceSettings.of(setup), setup.foreignTemplateVars, "test", mapOf("o" to SliceSettings.of(setup, Context(0))), preheatS = preheatS)
+        return StringWriter().also { KlipperWriter(SliceSettings.of(setup), setup.foreignTemplateVars, "test", mapOf("o" to SliceSettings.of(setup, Context(0))), toolHeat = heat)
             .write(PrintProgram(program, emptyList()), it) }.toString().lines()
     }
     val fWord = Regex("(?<=\\s)F(\\S*)")
@@ -77,20 +81,20 @@ class FeedRateTest : StringSpec({
         Regex("^G1 F\\S+$").matches(g[i].trim()) && g.drop(i + 1).firstOrNull { it.isNotBlank() && !it.trim().startsWith(";") }?.trim()?.startsWith("G1 E-") == true
     }
 
-    "a line of no length with the steady share set: no feed of 0 or below and no NaN or Infinity; the line is there, the preheat's time a number" {
-        val g = write(steps, 30.0, "plan.mechanism.motion.steady.share" to "90%")
+    "a line of no length with the steady share set: no feed of 0 or below and no NaN or Infinity; the line is there, the heat's time a number" {
+        val g = write(steps, heater, "plan.mechanism.motion.steady.share" to "90%")
         val empty = emptyLines(g)
         println("steady share 90 %: ${g.size} lines, ${empty.size} lines of no length written as a feed alone (${empty.take(3).joinToString { g[it] }}); " +
-            "preheat: ${g.firstOrNull { "preheat" in it }}")
+            "heat: ${g.firstOrNull { "; heat, " in it }}")
         deadFeeds(g) shouldBe emptyList()
         g.filter { nonFinite.containsMatchIn(it) } shouldBe emptyList()
         (empty.size >= 4) shouldBe true                                              // the case holds the lines it is about, one a layer
-        g.single { "preheat" in it } shouldContain Regex("preheat, \\d+ s of printing")
+        g.single { "; heat, " in it } shouldContain Regex("; heat, \\d+ s of printing")
         // the share is in force: the square's last layer is laid slower than with it unset (the minimum layer time off for
         // this, as it slows both)
         val off = "hardware.filament.pla-generic.cooling.slowdown.enabled" to false
-        val capped = write(steps, 30.0, "plan.mechanism.motion.steady.share" to "90%", off)
-        val free = write(steps, 30.0, off)
+        val capped = write(steps, heater, "plan.mechanism.motion.steady.share" to "90%", off)
+        val free = write(steps, heater, off)
         // the feed line last set before the square's first side on the last layer
         fun squareFeed(g: List<String>) = g.subList(0, g.indexOfLast { it.startsWith("G1 X65 Y80 E") }).last { Regex("^G1 F\\S+$").matches(it.trim()) }
         println("the square's feed on the last layer: ${squareFeed(capped)} with the share, ${squareFeed(free)} without")

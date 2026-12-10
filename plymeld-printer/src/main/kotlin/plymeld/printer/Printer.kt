@@ -43,6 +43,8 @@ interface Printer {
     fun cameraFrame(frame: Int? = null): CameraFrame = refuse(Capability.CAMERA)
     /** One g-code line or macro, sent as is; the printer's answer as text. */
     fun rawCommand(command: String): String = refuse(Capability.RAW_COMMAND)
+    /** Set tool [tool]'s (1-based) nozzle to [celsius], not waiting for it; what was sent, in words. */
+    fun setNozzleTemperature(tool: Int, celsius: Int): String = refuse(Capability.SET_NOZZLE_TEMPERATURE)
 }
 
 /** The one-line refusal of a capability an adapter lacks: the printer's key and the protocol, never a credential. */

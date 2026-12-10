@@ -128,10 +128,10 @@ class OutputCheckTest : StringSpec({
     // as "NaN s of printing" was beside the F0). The word Infinity in a name, not where a number stands, is not one.
     "NaN or Infinity in a command's parameter or a comment's number is refused; control: none, or Infinity in a name, passes" {
         fun withLine(l: String) = file().replaceFirst("M109 S210\n", "M109 S210\n$l\n")
-        GcodeCheck.check(withLine("M104 S210 T1 ; preheat, 12 s of printing before the change"), expect).shouldBeEmpty()
-        GcodeCheck.check(withLine("M104 S210 T1 ; preheat, NaN s of printing before the change"), expect)
+        GcodeCheck.check(withLine("M104 S210 T1 ; reheat, 12 s of printing before the change"), expect).shouldBeEmpty()
+        GcodeCheck.check(withLine("M104 S210 T1 ; reheat, NaN s of printing before the change"), expect)
             .any { it.contains("one of its estimates is broken") } shouldBe true
-        GcodeCheck.check(withLine("M104 S210 T1 ; preheat, Infinity s of printing before the change"), expect)
+        GcodeCheck.check(withLine("M104 S210 T1 ; reheat, Infinity s of printing before the change"), expect)
             .any { it.contains("one of its estimates is broken") } shouldBe true
         GcodeCheck.check(withLine("M104 SNaN T1"), expect).any { it.contains("'SNaN' is not a finite number") } shouldBe true
         GcodeCheck.check(withLine("SET_VELOCITY_LIMIT ACCEL=Infinity"), expect).any { it.contains("'ACCEL=Infinity' is not a finite number") } shouldBe true

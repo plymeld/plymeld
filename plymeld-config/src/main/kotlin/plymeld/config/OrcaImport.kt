@@ -195,7 +195,6 @@ object OrcaImport {
         optional("plan.mechanism.purge.tower.y", "wipe_tower_y", ::num)
         optional("plan.mechanism.purge.tower.width", "prime_tower_width", ::num)
         optional("hardware.filament.purge.volume", "prime_volume", ::num)
-        optional("hardware.tool.heat.time", "preheat_time", ::num)
         optional("hardware.machine.tool_change.time", "machine_tool_change_time", ::num)
         // support filaments: 0 = whichever is loaded (the catalog default when a config lacks the key)
         // another slicer's "concentric" is loops following the outline: plymeld's concentric-outside-in (QIDIStudio checked on an
@@ -281,7 +280,7 @@ object OrcaImport {
     /**
      * Each tool's values its machine's bundled model's toolhead gives (the one of its index), where the import gives none: a
      * profile carries no head shape, and a config's tool takes these from the same toolhead (Config's fallbacks), so an
-     * imported print reads them as a config's would. A value the pipeline reads per object (heat.time) is the object's
+     * imported print reads them as a config's would. A value the pipeline reads per object, where a toolhead gives one, is the object's
      * tool's ([objectTool], 0-based).
      */
     private fun fromToolheads(machine: Values, tools: List<Values>, intent: Values, objectTool: Int) {

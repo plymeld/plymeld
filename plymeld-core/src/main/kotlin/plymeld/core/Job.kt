@@ -290,7 +290,7 @@ class Job(val layout: Layout, setup: Setup, private val version: String) {
             val sl = slicers[0]
             sl.pauses = pauses
             sl.slice(setup, out)
-            pausesLanded = sl.pausesLanded; swapsLanded = sl.swapsLanded; strings = sl.lastStrings
+            pausesLanded = sl.pausesLanded; swapsLanded = sl.swapsLanded; strings = sl.lastStrings; heat = sl.lastHeat
             return
         }
         val perObject =slicers.mapIndexed { k, sl -> sl.printObject.name to SliceSettings.of(setup, plymeld.model.Context(layout.objectIndex[k])) }.toMap()
@@ -301,19 +301,20 @@ class Job(val layout: Layout, setup: Setup, private val version: String) {
         // a part printing with another tool than its object's own: that part's settings for the paths of that tool
         val perObjectTool = slicers.mapIndexed { k, sl -> IncrementalSlicer.toolSettings(setup, layout.objectIndex[k], sl.printObject.name) }
             .fold(emptyMap<Pair<String, Int>, SliceSettings>()) { a, b -> a + b }
-        // the next tool heated ahead of each change, as for one object (it was left out here: a plate of several objects
-        // waited at every change)
+        // each parked tool set as low as its park allows and reheated ahead of its pickup, as for one object (ToolHeat)
         val plateSettings = SliceSettings.of(setup)
-        val preheat = layout.objectIndex.firstOrNull()?.let { IncrementalSlicer.preheatS(setup, plymeld.model.Context(it)) }
         val w = KlipperWriter(plateSettings, setup.foreignTemplateVars, version, perObject, perObjectTool = perObjectTool,
-            preheatS = preheat, pressureAdvance = setup.pressureAdvanceByTool(), progress = progress)
+            toolHeat = ToolHeats.of(setup), pressureAdvance = setup.pressureAdvanceByTool(), progress = progress)
         w.write(program, out)
         out.flush()
         strings = w.strings
+        heat = w.heat
     }
 
     /** string_risk and restart_starved of the plate's last write (StringRisk); null before one. */
     var strings: plymeld.gcode.StringRisk.Result? = null; private set
+    /** How the plate's last write set and reheated its parked tools (ToolHeat); null before one. */
+    var heat: plymeld.gcode.ToolHeat.Report? = null; private set
     /** Each object's in-island retraction decision from the last write (RetractionDecision). */
     val retractionDecisions: List<plymeld.core.decide.Decision<Boolean>> get() = slicers.mapNotNull { it.retractionDecision }
 }

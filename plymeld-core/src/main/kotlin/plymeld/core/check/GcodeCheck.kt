@@ -40,6 +40,9 @@ import java.util.Locale
  *  - pressure advance ([Expect.pressureAdvance]): every command setting it, read through the machine model's own, sets the
  *    config's value for the tool in hand, and none is set where the config sets none or the machine sets its own; a
  *    calibration plate that sets its own values mid-print on purpose (the pressure-advance plate) is exempt;
+ *  - tool heat ([Expect.toolHeat]): every tool picked up set to at least the temperature it is waited for, and a reheat after
+ *    a park started at least its heater's time plus the hold before the pickup, by this reader's own time estimate
+ *    ([ToolHeatCheck]);
  *  - header: a filament-use header (`; filament used [mm] = ...`, `; <filament id="n" ... used_m="..." />`, the
  *    Creator 5's) giving each tool the filament its T-selected lines actually push (id n = T(n-1)).
  *
@@ -119,6 +122,8 @@ object GcodeCheck {
         val interfaceTools: Set<Int>? = null,
         /** Pressure advance as the config sets it ([PressureAdvanceRule]); null = not judged (the model has no command plymeld reads back). */
         val pressureAdvance: PressureAdvanceRule? = null,
+        /** Each picked tool hot and reheated in time ([ToolHeatCheck]); null = not judged. */
+        val toolHeat: ToolHeatCheck.Rule? = null,
     )
 
     /**
@@ -167,6 +172,7 @@ object GcodeCheck {
         head.clear(); tail.clear()
         for ((i, l) in text.lineSequence().withIndex()) { if (PLACEHOLDER.containsMatchIn(l.substringBefore(';'))) bad(i + 1, "placeholder left in a command: '${l.trim()}'") }
         unreadable(text.lineSequence()).forEach { (ln, s) -> bad(ln, s) }
+        e.toolHeat?.let { r -> ToolHeatCheck.check(text.lineSequence(), r, ::isLayer).problems.forEach { bad(it.line, it.text) } }
 
         var x = Double.NaN; var y = Double.NaN; var z = Double.NaN; var f = 0.0
         var layerZ = Double.NaN; var maxLayerZ = 0.0; var layerH = 0.2

@@ -59,6 +59,20 @@ class MigrationsTest : StringSpec({
         config(entry("plan.layer.walls.order", "inner_first")).warnings.filter { "renamed after plymeld" in it }.shouldBeEmpty()
     }
 
+    "a removed setting (a tool's or a toolhead's heat.time) is left out with a note saying why; control: its successor reads as written" {
+        for (p in listOf("hardware.tool.t1.heat.time", "hardware.model.my-printer.toolhead.0.heat.time")) {
+            val r = Migrations.migrate(entry(p, "15 s"))
+            r.entry shouldBe null
+            r.note!! shouldContain "removed after plymeld 0.20261207.0"
+            r.note shouldContain "heat.rate"
+        }
+        val kept = entry("hardware.tool.t1.heat.rate", "2 C/s")
+        (Migrations.migrate(kept).entry === kept) shouldBe true
+        val c = Config(ConfigStack(ConfigFiles.bundled() + entry("hardware.tool.t1.heat.time", "15 s")), emptyList())
+        c.values.keys.none { it.endsWith("heat.time") } shouldBe true
+        c.warnings.filter { "removed after plymeld" in it }.size shouldBe 1
+    }
+
     "the table: every new name a setting plymeld knows, no old name one (a change never shadows a live setting)" {
         for (c in Migrations.CHANGES) {
             (Schema.find(c.oldSegments.map { if (it == "<key>") "k" else it }) == null) shouldBe true

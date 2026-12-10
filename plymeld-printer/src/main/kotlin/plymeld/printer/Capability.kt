@@ -23,6 +23,8 @@ enum class Capability(val words: String) {
     CLEAR("be told its bed is clear"),
     CAMERA("read a camera frame"),
     RAW_COMMAND("send a raw command"),
+    /** Set one nozzle's target temperature, not waiting for it (`plymeld printer heat` drives the heater with it). */
+    SET_NOZZLE_TEMPERATURE("set a nozzle's temperature"),
 }
 
 /**

@@ -20,6 +20,8 @@ enum class Dimension(val base: String, val units: Map<String, Double>, val bareI
     ANGLE("deg", mapOf("deg" to 1.0, "°" to 1.0, "rad" to 180.0 / Math.PI)),
     /** Temperatures convert with an offset, not a factor ([Units.parse]). */
     TEMPERATURE("C", mapOf("C" to 1.0, "°C" to 1.0, "K" to 1.0, "F" to 1.0, "°F" to 1.0)),
+    /** How fast a temperature changes (a nozzle's heating or cooling): a difference per time, so it converts with a factor. */
+    TEMPERATURE_RATE("C/s", mapOf("C/s" to 1.0, "°C/s" to 1.0, "K/s" to 1.0, "C/min" to 1.0 / 60, "°C/min" to 1.0 / 60, "K/min" to 1.0 / 60)),
     /** Mass (a measure in grams, e.g. a zero scale for support.mass). */
     MASS("g", mapOf("g" to 1.0, "mg" to 0.001, "kg" to 1000.0)),
     /** Mass per volume (a filament's density). */

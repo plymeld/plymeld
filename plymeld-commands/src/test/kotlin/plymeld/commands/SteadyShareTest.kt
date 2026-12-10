@@ -208,7 +208,7 @@ class SteadyShareTest : StringSpec({
 
     // A line of no length: a thin area's center line along the outline whose points come out as one (here at a five-pointed
     // star's tips; on any shape with sharp tips like them). Its cap was sqrt(a * 0 * (1 - share)) = 0: written G1 F0, a feed at which
-    // the printer stopped the print, and the preheat's estimate of it 0 / 0, "NaN s". The star is the test's own shape, found
+    // the printer stopped the print, and a tool change's time estimate over it 0 / 0, "NaN s". The star is the test's own shape, found
     // to give such lines (inner radius 1 mm, outer 10, turned 0.13 rad, 1 mm tall, the sample config). Such a line laid
     // nothing yet cost a restart and a retraction: the walls now drop it (Walls.centerLines), so none is written; the
     // writer's own guard for one is FeedRateTest's (a line of no length made by hand).
@@ -262,7 +262,7 @@ class SteadyShareTest : StringSpec({
         // control: one line of the first file made a dead feed, and another's preheat-like comment NaN: both caught, at their lines
         val g = some!!.toMutableList()
         val at = g.indexOfFirst { Regex("^G1 F\\d+$").matches(it) }
-        g[at] = "G1 F0"; g.add(at + 1, "M104 S210 T1 ; preheat, NaN s of printing before the change")
+        g[at] = "G1 F0"; g.add(at + 1, "M104 S210 T1 ; reheat, NaN s of printing before the change")
         plymeld.gcode.BadNumbers.scan(g.asSequence(), comments = true).map { it.first } shouldBe listOf(at + 1, at + 2)
     }
 

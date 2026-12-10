@@ -137,7 +137,7 @@ class ToolChangeTravelTest : StringSpec({
     fun inPlace(g: String, retractMm: Double): String {
         val lines = g.lines().toMutableList()
         for (c in changes(g).reversed()) {
-            val idle = lines.subList(c.lastPrinted + 1, c.tLine).filter { it.startsWith("M104 ") && " T" in it && "preheat" !in it }
+            val idle = lines.subList(c.lastPrinted + 1, c.tLine).filter { it.startsWith("M104 ") && " T" in it && "; reheat" !in it && "; heat," !in it }
             for (k in c.tLine - 1 downTo c.lastPrinted + 1) lines.removeAt(k)
             lines.addAll(c.lastPrinted + 1, listOf("G1 E-$retractMm F2400") + idle)
         }

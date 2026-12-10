@@ -54,6 +54,7 @@ object Formula {
         Dimension.FLOW -> Dims(length = 3, time = -1)
         Dimension.ANGLE -> Dims(angle = 1)
         Dimension.TEMPERATURE -> Dims(temperature = 1)
+        Dimension.TEMPERATURE_RATE -> Dims(temperature = 1, time = -1)
         Dimension.DENSITY -> Dims(density = 1)
         Dimension.MASS -> Dims(mass = 1)
         Dimension.RATIO, Dimension.COUNT, Dimension.WEIGHT -> Dims()
