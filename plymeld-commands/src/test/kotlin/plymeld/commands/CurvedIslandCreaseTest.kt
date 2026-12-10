@@ -3,6 +3,7 @@ package plymeld.commands
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -23,7 +24,9 @@ import java.nio.file.Files
  * run along both sides of the line between the island's layers and the flat ones, layer after layer: on the cup stand, where
  * the line runs inside the model, one wall a side (plan.technique.curved.island.boundary.walls), the stand's sloping side
  * keeping its three (control: the setting at 3 lays three a side). Controls on the cup's file, which the check must refuse:
- * a flat layer's walls along that line taken out (made travels), and an island layer's.
+ * a flat layer's walls along that line taken out (made travels), and an island layer's; on the dome's, where the island's
+ * region's outline is the model's side, its outer wall there labeled an inner wall (inner walls count only where the line is
+ * inside the model).
  */
 class CurvedIslandCreaseTest : StringSpec({
     val session = SliceSession()
@@ -222,6 +225,7 @@ class CurvedIslandCreaseTest : StringSpec({
 
     // a cap of a sphere 8 mm round at its base, meeting the flat top of a block 12 mm round and 6 mm tall at 30 deg
     val domeTris by lazy { CreaseModels.domedBlock(12.0, 6.0, 8.0, 30.0) }
+    val dome by lazy { slice("dome", domeTris, 12.0 + 4.0, 12.0, 4.0) }
 
     "a dome on a block: its island stops where the dome meets the block's top, and the slice passes the pre-print check" {
         val parts = listOf(soup(domeTris))
@@ -233,10 +237,24 @@ class CurvedIslandCreaseTest : StringSpec({
         // the control: a crease angle over the dome's 30 deg edge takes the block's flat top in too
         val past = CurvedIsland.resolve(parts, lock, params(40.0), 0.2, 0.3).single()
         farthest(past, 12.0, 12.0) shouldBeGreaterThan 8.0 + 1.0
-        val dome = slice("dome", domeTris, 12.0 + 4.0, 12.0, 4.0)
         dome.island.bounded shouldBe true
         val p = problems(dome)
         withClue(p.joinToString("\n")) { p.shouldBeEmpty() }
+    }
+
+    "control: where the island's region's outline meets the model's side, an inner wall in place of the outer wall is refused" {
+        // the dome's island layers above the block's top: its region's outline is the model's side there (the dome's base)
+        val onLine = { x: Double, y: Double -> dome.island.onBound(x, y, 0.3) }
+        val layers = WallsByLayer(dome.w.text).layers.filter { it.island }
+        val atSide = layers.filter { l -> outerAlong(dome.w.text, l.index, onLine) > 10.0 }
+        // asserted to exist: an island layer with its outer wall along the outline (the side), and layers walled there by inner
+        // walls only (inside the model, the line), which pass
+        atSide.shouldNotBeEmpty()
+        layers.any { outerAlong(dome.w.text, it.index, onLine) == 0.0 } shouldBe true
+        problems(dome).shouldBeEmpty()
+        val k = atSide.first().index
+        val p = problems(dome, innerNear(dome.w.text, k, onLine))
+        withClue(p.joinToString("\n")) { p.any { "island 'dome'" in it && "no wall along" in it } shouldBe true }
     }
 }) {
     companion object {
@@ -247,6 +265,39 @@ class CurvedIslandCreaseTest : StringSpec({
             val dx = s[2] - s[0]; val dy = s[3] - s[1]; val l2 = dx * dx + dy * dy
             val t = if (l2 == 0.0) 0.0 else (((px - s[0]) * dx + (py - s[1]) * dy) / l2).coerceIn(0.0, 1.0)
             return Math.hypot(px - (s[0] + t * dx), py - (s[1] + t * dy))
+        }
+
+        /** The length (mm) of layer [k]'s outer wall lines of [text] whose middles lie where [near] says. */
+        fun outerAlong(text: String, k: Int, near: (Double, Double) -> Boolean): Double {
+            var layer = -1; var outer = false; var x = Double.NaN; var y = Double.NaN; var len = 0.0
+            for (l in text.lines()) {
+                if (l.startsWith(";LAYER_CHANGE")) layer++
+                if (l.startsWith(";TYPE:")) outer = l == ";TYPE:Outer wall"
+                if (!l.startsWith("G1 ") && !l.startsWith("G0 ")) continue
+                val mx = Regex(" X(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: x
+                val my = Regex(" Y(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: y
+                if (layer == k && outer && " E" in l && !Regex(" E-").containsMatchIn(l) && !x.isNaN() && near((x + mx) / 2, (y + my) / 2)) len += Math.hypot(mx - x, my - y)
+                x = mx; y = my
+            }
+            return len
+        }
+
+        /** The file [text] with layer [k]'s outer wall lines whose middles lie where [near] says labeled inner wall. */
+        fun innerNear(text: String, k: Int, near: (Double, Double) -> Boolean): String {
+            val out = ArrayList<String>()
+            var layer = -1; var outer = false; var x = Double.NaN; var y = Double.NaN
+            for (l in text.lines()) {
+                if (l.startsWith(";LAYER_CHANGE")) layer++
+                if (l.startsWith(";TYPE:")) outer = l == ";TYPE:Outer wall"
+                val move = l.startsWith("G1 ") || l.startsWith("G0 ")
+                val mx = Regex(" X(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: x
+                val my = Regex(" Y(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: y
+                if (move && layer == k && outer && " E" in l && !x.isNaN() && near((x + mx) / 2, (y + my) / 2)) {
+                    out += ";TYPE:Inner wall"; out += l; out += ";TYPE:Outer wall"
+                } else out += l
+                if (move) { x = mx; y = my }
+            }
+            return out.joinToString("\n")
         }
 
         /** The file [text] with layer [k]'s wall lines whose ends both lie where [near] says made travels (no E). */

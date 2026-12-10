@@ -784,7 +784,7 @@ object ModelCheck {
                   /**
                    * Where an outline point (x, y, mm) of the cut at a height (the parts' frame) lies, within a tolerance (mm), on a
                    * line between two parts of the model printed apart, inside the model ([clip]'s cut: a curved island's region's
-                   * edge, CurvedCheck): an inner wall along it walls it, as an outer one does elsewhere (such a line never shows;
+                   * edge where the model holds it, BoundaryWalls.onLine, CurvedCheck): an inner wall along it walls it, as an outer one does elsewhere (such a line never shows;
                    * plan.technique.curved.island.boundary.walls). Null: none.
                    */
                   private val innerEdge: ((Double, Double, Double, Double) -> Boolean)? = null) {

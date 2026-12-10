@@ -417,8 +417,9 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 // count along the model's surface, plan.technique.curved.island.boundary.walls along the line between them
                 // (BoundaryWalls), each part walled grown across that line by the loops it loses there, those left out after
                 val st = s!!
+                val bounded = islands.filter { it.bounded }
                 fun grown(li: Int, part: List<plymeld.geom.Polygon>, other: List<plymeld.geom.Polygon>) = BoundaryWalls.extended(part, other,
-                    BoundaryWalls.interior(sl.first[li].loops, st.resolutionUm),
+                    BoundaryWalls.Interior(sl.first[li].loops, st.resolutionUm).let { flatCut -> { x: Long, y: Long -> bounded.any { BoundaryWalls.onLine(it, x, y, st.resolutionUm, flatCut) } } },
                     BoundaryWalls.stripUm(st.wallLoops, st.islandBoundaryWalls, st.outerWallWidthUm, st.innerWallWidthUm, sl.second[li] - sl.second[li - 1]))
                 val flat = Planner.walls(st, sl.first.indices.map { li -> split[li]?.let { grown(li, it.first, it.second) } ?: sl.first[li].loops }, sl.second, onBed = onBed, progress = progress, settingsKey = key(*WALL_KEYS))
                 val own = Planner.walls(st, sl.first.indices.map { li -> split[li]?.let { grown(li, it.second, it.first) }.orEmpty() }, sl.second, onBed = onBed, settingsKey = key(*WALL_KEYS))
@@ -689,17 +690,12 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 // an island a crease bounds: its layers walled as the flat layers are along the line between them, the full count
                 // along the model's surface and plan.technique.curved.island.boundary.walls along the line (BoundaryWalls)
                 fun ownAt(i: Int) = i >= nBelow && i < nBelow + own.count && isl.bounded
-                // (a point on the line: on the region's outline, and inside the model, off its surface, where the flat layers
-                // hold it: a layer of the island lies lower than its warped height where it dips, so the point is read on the
-                // flat layer at its real height there; the island's own surface, read so, can fall inside a flat layer's cut
-                // where the model slopes: only the region's outline can be the line)
-                val interiors = HashMap<Int, (Long, Long) -> Boolean>()
-                val onLineMm = maxOf(plymeld.core.check.CurvedCheck.ON_BOUND_MM, st.resolutionUm / 1000.0)
+                // (a point on the line, BoundaryWalls.onLine: read on the flat layer at its real height)
+                val interiors = HashMap<Int, BoundaryWalls.Interior>()
                 fun interiorAt(x: Long, y: Long, zw: Double): Boolean {
-                    if (!isl.onBound(x / 1000.0, y / 1000.0, onLineMm)) return false
                     val zr = Math.round((w.unwarp(x / 1000.0, y / 1000.0, zw) - b[2]) * 1000)
-                    val li = tops.indexOfFirst { it >= zr }.let { if (it < 0) return false else it }
-                    return interiors.getOrPut(li) { BoundaryWalls.interior(layers[li].loops, st.resolutionUm) }(x, y)
+                    val li = tops.indexOfFirst { it >= zr }
+                    return BoundaryWalls.onLine(isl, x, y, st.resolutionUm, if (li < 0) null else interiors.getOrPut(li) { BoundaryWalls.Interior(layers[li].loops, st.resolutionUm) })
                 }
                 fun grown(i: Int): List<plymeld.geom.Polygon> = cut[i - nBelow].let { c -> BoundaryWalls.extended(loops[i], null, { x, y -> interiorAt(x, y, c.z) },
                     BoundaryWalls.stripUm(st.wallLoops, st.islandBoundaryWalls, st.outerWallWidthUm, st.innerWallWidthUm, pTops[i] - pTops[i - 1])) }

@@ -3216,12 +3216,14 @@ there (the outer loop's half width, half its spacing, and an inner spacing for e
 the loops and center lines most of whose points lie in the growth are left out, with the infill area beyond the part. The
 loops kept along the line are the deepest, the last of them with its outer edge on the line, as the two sides' outer walls
 met before; they are inner walls (inner width and speed, no seam of their own). A polygon that meets the model's surface
-anywhere keeps the full count all round: its loops along the surface and along the line are one. On the island's layers,
-a point is on the line only on the region's outline, and inside the model where the flat layer at its real height holds
-it (an island's layer lies lower than its warped height where it dips: a cap's edge meeting a block's top is inside the
-block below the top and at the surface above it). The pre-print check reads an outline point on the line (within the
-slicing tolerance of a bounded island's region's outline, on the flat layers above the island's start and on its own
-layers) as walled by an inner wall as well as an outer one; elsewhere only an outer wall walls the outline, as before.
+anywhere keeps the full count all round: its loops along the surface and along the line are one. A point is on the
+line where it lies on the island's region's outline (within the slicing tolerance) and the model cut flat at its real
+height holds it off its surface by the slicing tolerance: on a flat layer, that layer's cut; on an island's layer, the
+flat layer's at the point's real height (an island's layer lies lower than its warped height where it dips: a cap's edge
+meeting a block's top is inside the block below the top and at the surface above it). One definition
+(`BoundaryWalls.onLine`) serves the walls and the pre-print check: the check reads an outline point on the line, on the
+flat layers above the island's start and on its own layers, as walled by an inner wall as well as an outer one; elsewhere,
+the line's meeting with the model's surface included, only an outer wall walls the outline, as before.
 
 **Rejected.** A wall setting already there: `plan.layer.walls.count` is the visible walls' count, and the line's walls
 are hidden ones that only bound the fill. Laying the full count and dropping the outer loops after: the loops kept would
@@ -3237,6 +3239,6 @@ count: with three walls, four loops fewer across the line, their filament and ti
 The cup stand of 81 (`CurvedIslandCreaseTest`) lays one wall a side along the line on every layer from 2 to 7 mm, its
 sloping side keeping its three, and passes the pre-print check; with the setting at 3 the line carries three a side (the
 control); a file whose line's walls are taken out is refused, on the flat layers and on the island's, as before. The cap on
-a block of 81 passes the check.
-The check takes an inner wall for an outer one anywhere on the region's outline: it does not read whether the line lies
-inside the model there, so a missing outer wall where the line meets the surface is not refused by this rule.
+a block of 81 passes the check, and a file whose island layer has its outer wall labeled an inner wall where the region's
+outline is the cap's side is refused (the control: read on the outline alone, it passed). The check slices the model flat
+at the real heights it reads the line at, once a height.

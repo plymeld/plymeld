@@ -12,7 +12,7 @@ import plymeld.geom.Polygons
  * bounding (plan.technique.curved.island.boundary.walls).
  *
  * Laid by the walls' own construction: the part is grown across each of its edges that is boundary all round ([extended]:
- * one of its outline's polygons all of whose points lie inside the model, off its surface) by the depth of the loops it is to lose
+ * one of its outline's polygons all of whose points lie on the line, inside the model, [onLine]) by the depth of the loops it is to lose
  * there ([stripUm]), walled as one area, and the loops and lines lying in the growth left out ([kept]). The loops that stay
  * there are the deepest of the count, the first with its outer edge on the boundary (where the other part's meets it), each
  * its usual spacing from the next, as the walls lay them everywhere; they are inner walls. A polygon that meets the model's surface (a boundary running out to the outline) keeps the full count all
@@ -31,15 +31,28 @@ internal object BoundaryWalls {
         return outerWidthUm / 2 + so / 2 + (drop - 1) * si
     }
 
-    /** Whether a point (µm) lies inside [whole] (the model's cut on a layer) by more than [tolUm]: off its surface. */
-    fun interior(whole: List<Polygon>, tolUm: Long): (Long, Long) -> Boolean {
-        val deep = Polygons.group(Offset.offset(whole, -maxOf(tolUm, 1L)))
-        return { x, y -> deep.any { (o, hs) -> Polygons.contains(o, x, y) && hs.none { Polygons.contains(it, x, y) } } }
+    /** The model's cut on one flat layer ([whole]), read for whether a point (µm) lies inside it by more than [tolUm]: off its surface. */
+    class Interior(whole: List<Polygon>, tolUm: Long) {
+        private val deep = Polygons.group(Offset.offset(whole, -maxOf(tolUm, 1L)))
+        fun holds(x: Long, y: Long): Boolean = deep.any { (o, hs) -> Polygons.contains(o, x, y) && hs.none { Polygons.contains(it, x, y) } }
     }
 
     /**
+     * Where a point (µm, the object's frame) of a layer's outline lies on the line between bounded curved island [isl]'s layers
+     * and the flat layers, inside the model: on the island's region's outline (within [tolUm], at least
+     * CurvedCheck.ON_BOUND_MM), and held off the model's surface by [tolUm] by [flat], the model's cut on the flat layer at
+     * the point's real height (null: none there). An island's layer lies lower than its warped height where it dips, so a
+     * point of it is read on the flat layer at its real height there; the island's own surface, read so, can fall inside a
+     * flat layer's cut where the model slopes, so only the region's outline can be the line. One definition: the walls lay
+     * the line's walls by it ([extended]), and the pre-print check takes an inner wall along an outline for an outer one by it
+     * (ModelCheck.Surface's innerEdge).
+     */
+    fun onLine(isl: plymeld.core.decide.CurvedIsland, x: Long, y: Long, tolUm: Long, flat: Interior?): Boolean =
+        flat != null && isl.onBound(x / 1000.0, y / 1000.0, maxOf(plymeld.core.check.CurvedCheck.ON_BOUND_MM, tolUm / 1000.0)) && flat.holds(x, y)
+
+    /**
      * [part] grown [stripUm] into [other] across each of its polygons that is boundary all round: every one of its points
-     * [inside] the model, off its surface ([interior]). [part] itself where none is. [other] null: wherever [part] is not (a
+     * [inside] the model, off its surface, on the line ([onLine]). [part] itself where none is. [other] null: wherever [part] is not (a
      * curved island's layers, whose cut beyond the line is of the warped model, not of what the flat layers print there).
      */
     fun extended(part: List<Polygon>, other: List<Polygon>?, inside: (Long, Long) -> Boolean, stripUm: Long): List<Polygon> {
