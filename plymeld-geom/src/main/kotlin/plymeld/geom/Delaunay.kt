@@ -10,15 +10,34 @@ import java.math.BigInteger
  * result is within its rounding error of zero. Duplicate points are skipped.
  * Triangles are counter-clockwise; [nb] (3 per triangle) is the neighbor across the edge
  * OPPOSITE vertex i (-1 = none).
+ *
+ * Data layout: flat primitive arrays with index access, nothing boxed. A triangle is a slot t: its vertices are
+ * `tv[3t..3t+2]`, its neighbors `tn[3t..3t+2]`, its liveness `alive[t]`; dead slots go on the `free` stack and are
+ * reused, last freed first. Each insert's working sets (the cavity, the stack it is searched from, its boundary edges,
+ * the new triangles) are buffers kept from one insert to the next, grown by doubling. Membership is by stamp, not by
+ * set: each insert takes a new stamp; a triangle is in the cavity when its `mark` holds it, and a vertex starts or ends
+ * a boundary edge when its `startMark` or `endMark` holds it, the new triangle there in `byStart` or `byEnd`. The
+ * insertion order's spatial keys are computed once per point and sorted with their points.
  */
 class Delaunay(xs: LongArray, ys: LongArray) {
     val n = xs.size
     /** Point coordinates: the input points, then the 3 super-triangle vertices. */
     val px = LongArray(n + 3); val py = LongArray(n + 3)
     private var tv = IntArray(0); private var tn = IntArray(0); private var alive = BooleanArray(0)
-    /** Slots of dead triangles, reused (declared before init, which uses it). */
-    private val free = ArrayDeque<Int>()
+    /** Per triangle slot: the stamp of the last insert whose cavity held it. */
+    private var mark = IntArray(0)
+    /** Slots of dead triangles, reused last freed first: memory stays proportional to the live triangulation. */
+    private var free = IntArray(16); private var freeSize = 0
     var triangleCount = 0; private set
+
+    // one insert's working sets, kept for the next (each grows by doubling)
+    private var stamp = 0
+    private var cavity = IntArray(16); private var stack = IntArray(16)
+    /** The cavity's boundary edges (edgeA to edgeB, counter-clockwise), the triangle outside each, the new triangle on each. */
+    private var edgeA = IntArray(16); private var edgeB = IntArray(16); private var outer = IntArray(16); private var created = IntArray(16)
+    /** Per vertex: the new triangle whose boundary edge starts / ends there, valid where its mark holds this insert's stamp. */
+    private val byStart = IntArray(n + 3); private val byEnd = IntArray(n + 3)
+    private val startMark = IntArray(n + 3); private val endMark = IntArray(n + 3)
 
     init {
         require(xs.size == ys.size)
@@ -35,17 +54,44 @@ class Delaunay(xs: LongArray, ys: LongArray) {
         // (Morton) order within each round. Pure spatial order fed thousands of collinear samples of
         // one straight outline edge in sequence, the worst case of incremental Delaunay: quadratic
         // work, and out of memory on a large layer. Seeded: same output every run.
-        val rnd = java.util.Random(0x5EED)
-        val shuffled = (0 until n).toMutableList().also { java.util.Collections.shuffle(it, rnd) }
-        val order = ArrayList<Int>(n)
+        val order = IntArray(n) { it }
+        shuffle(order, java.util.Random(0x5EED))
+        val key = LongArray(n); val keyTmp = LongArray(n); val orderTmp = IntArray(n)
         var lo = 0; var size = 1
         while (lo < n) {
             val hi = minOf(n, lo + size)
-            order.addAll(shuffled.subList(lo, hi).sortedBy { morton(xs[it] - minX, ys[it] - minY) })
+            for (i in lo until hi) key[i] = morton(xs[order[i]] - minX, ys[order[i]] - minY)
+            stableSort(key, order, lo, hi, keyTmp, orderTmp)
             lo = hi; size *= 2
         }
         var last = 0
         for (p in order) last = insert(p, last)
+    }
+
+    /** The permutation `java.util.Collections.shuffle` makes of a list with the same generator (Fisher-Yates from the end). */
+    private fun shuffle(a: IntArray, rnd: java.util.Random) {
+        for (i in a.size downTo 2) { val j = rnd.nextInt(i); val t = a[i - 1]; a[i - 1] = a[j]; a[j] = t }
+    }
+
+    /** Sorts `idx[lo, hi)` by `key[lo, hi)`, equal keys kept in their order (bottom-up merge sort through the tmp arrays). */
+    private fun stableSort(key: LongArray, idx: IntArray, lo: Int, hi: Int, keyTmp: LongArray, idxTmp: IntArray) {
+        val len = hi - lo
+        var w = 1
+        while (w < len) {
+            var s = lo
+            while (s < hi) {
+                val m = minOf(s + w, hi); val e = minOf(s + 2 * w, hi)
+                var i = s; var j = m; var o = s
+                while (i < m && j < e) {
+                    if (key[j] < key[i]) { keyTmp[o] = key[j]; idxTmp[o++] = idx[j++] } else { keyTmp[o] = key[i]; idxTmp[o++] = idx[i++] }
+                }
+                while (i < m) { keyTmp[o] = key[i]; idxTmp[o++] = idx[i++] }
+                while (j < e) { keyTmp[o] = key[j]; idxTmp[o++] = idx[j++] }
+                s += 2 * w
+            }
+            System.arraycopy(keyTmp, lo, key, lo, len); System.arraycopy(idxTmp, lo, idx, lo, len)
+            w *= 2
+        }
     }
 
     private fun morton(x: Long, y: Long): Long {
@@ -57,13 +103,11 @@ class Delaunay(xs: LongArray, ys: LongArray) {
 
     private fun grow(cap: Int) {
         if (tv.size >= 3 * cap) return
-        tv = tv.copyOf(3 * cap); tn = tn.copyOf(3 * cap); alive = alive.copyOf(cap)
+        tv = tv.copyOf(3 * cap); tn = tn.copyOf(3 * cap); alive = alive.copyOf(cap); mark = mark.copyOf(cap)
     }
 
-    /** Slots of dead triangles, reused: memory stays proportional to the live triangulation. */
-
     private fun addTri(a: Int, b: Int, c: Int, na: Int, nb: Int, nc: Int): Int {
-        val t = if (free.isNotEmpty()) free.removeLast() else {
+        val t = if (freeSize > 0) free[--freeSize] else {
             if (triangleCount + 1 > alive.size) grow(alive.size * 2 + 16)
             triangleCount++
         }
@@ -92,7 +136,7 @@ class Delaunay(xs: LongArray, ys: LongArray) {
         val perm = Math.abs(adx) * (Math.abs(bdy) * cl + bl * Math.abs(cdy)) + Math.abs(ady) * (Math.abs(bdx) * cl + bl * Math.abs(cdx)) +
             al * (Math.abs(bdx) * Math.abs(cdy) + Math.abs(bdy) * Math.abs(cdx))
         if (Math.abs(det) > 1e-14 * perm) return if (det > 0) 1 else -1
-        // exact
+        // exact (near-cocircular points only)
         fun bi(v: Long) = BigInteger.valueOf(v)
         val ax = bi(px[a] - px[d]); val ay = bi(py[a] - py[d]); val bx = bi(px[b] - px[d]); val by = bi(py[b] - py[d])
         val cx = bi(px[c] - px[d]); val cy = bi(py[c] - py[d])
@@ -104,7 +148,8 @@ class Delaunay(xs: LongArray, ys: LongArray) {
     /** Inserts point p; [start]: a triangle to start the walk from. Returns a new triangle. */
     private fun insert(p: Int, start: Int): Int {
         // walk to the triangle containing p
-        var t = if (start < triangleCount && alive[start]) start else (0 until triangleCount).first { alive[it] }
+        var t = start
+        if (t >= triangleCount || !alive[t]) { t = 0; while (!alive[t]) t++ }
         var guard = 0
         walk@ while (true) {
             if (++guard > 4 * triangleCount + 100) error("Delaunay walk did not terminate")
@@ -115,45 +160,63 @@ class Delaunay(xs: LongArray, ys: LongArray) {
             break
         }
         for (i in 0 until 3) { val q = tv[3 * t + i]; if (px[q] == px[p] && py[q] == py[p]) return t }   // duplicate
-        // cavity: triangles whose circumcircle contains p, connected to t
-        val cavity = ArrayList<Int>(); val inCav = HashSet<Int>()
-        val stack = ArrayDeque<Int>(); stack.add(t); inCav.add(t)
-        while (stack.isNotEmpty()) {
-            val c = stack.removeLast(); cavity.add(c)
+        // cavity: triangles whose circumcircle contains p, connected to t (searched depth first)
+        val st = ++stamp
+        var cav = 0; var sp = 0
+        stack[sp++] = t; mark[t] = st
+        while (sp > 0) {
+            val c = stack[--sp]
+            if (cav == cavity.size) cavity = cavity.copyOf(2 * cav)
+            cavity[cav++] = c
             for (i in 0 until 3) {
                 val o = tn[3 * c + i]
-                if (o < 0 || o in inCav) continue
-                if (inCircle(tv[3 * o], tv[3 * o + 1], tv[3 * o + 2], p) > 0) { inCav.add(o); stack.add(o) }
+                if (o < 0 || mark[o] == st) continue
+                if (inCircle(tv[3 * o], tv[3 * o + 1], tv[3 * o + 2], p) > 0) {
+                    mark[o] = st
+                    if (sp == stack.size) stack = stack.copyOf(2 * sp)
+                    stack[sp++] = o
+                }
             }
         }
         // boundary edges (a, b) of the cavity, CCW, with the outside neighbor
-        val edgeA = ArrayList<Int>(); val edgeB = ArrayList<Int>(); val outer = ArrayList<Int>()
-        for (c in cavity) for (i in 0 until 3) {
-            val o = tn[3 * c + i]
-            if (o >= 0 && o in inCav) continue
-            edgeA.add(tv[3 * c + (i + 1) % 3]); edgeB.add(tv[3 * c + (i + 2) % 3]); outer.add(o)
+        var ne = 0
+        for (k in 0 until cav) {
+            val c = cavity[k]
+            for (i in 0 until 3) {
+                val o = tn[3 * c + i]
+                if (o >= 0 && mark[o] == st) continue
+                if (ne == edgeA.size) {
+                    edgeA = edgeA.copyOf(2 * ne); edgeB = edgeB.copyOf(2 * ne); outer = outer.copyOf(2 * ne); created = created.copyOf(2 * ne)
+                }
+                edgeA[ne] = tv[3 * c + (i + 1) % 3]; edgeB[ne] = tv[3 * c + (i + 2) % 3]; outer[ne] = o; ne++
+            }
         }
-        for (c in cavity) { alive[c] = false; free.addLast(c) }
+        for (k in 0 until cav) {
+            val c = cavity[k]
+            alive[c] = false
+            if (freeSize == free.size) free = free.copyOf(2 * freeSize)
+            free[freeSize++] = c
+        }
         // new triangles (a, b, p): neighbor across (a, b) = outer; across (b, p) / (p, a) = new triangles
-        val created = IntArray(edgeA.size)
-        val byStart = HashMap<Int, Int>(edgeA.size * 2)
-        val byEnd = HashMap<Int, Int>(edgeA.size * 2)
-        for (k in edgeA.indices) {
-            val nt = addTri(edgeA[k], edgeB[k], p, -1, -1, outer[k])
+        for (k in 0 until ne) {
+            val a = edgeA[k]; val b = edgeB[k]
+            val nt = addTri(a, b, p, -1, -1, outer[k])
             created[k] = nt
-            byStart[edgeA[k]] = nt; byEnd[edgeB[k]] = nt
+            byStart[a] = nt; startMark[a] = st; byEnd[b] = nt; endMark[b] = st
             val o = outer[k]
             if (o >= 0) for (i in 0 until 3) {
                 // the old neighbor's edge (b, a) now faces nt
-                if (tv[3 * o + (i + 1) % 3] == edgeB[k] && tv[3 * o + (i + 2) % 3] == edgeA[k]) tn[3 * o + i] = nt
+                if (tv[3 * o + (i + 1) % 3] == b && tv[3 * o + (i + 2) % 3] == a) tn[3 * o + i] = nt
             }
         }
-        for (k in edgeA.indices) {
-            val nt = created[k]
+        for (k in 0 until ne) {
+            val nt = created[k]; val a = edgeA[k]; val b = edgeB[k]
+            // every boundary vertex starts one edge and ends one: the boundary is one closed loop around p
+            check(startMark[b] == st && endMark[a] == st) { "Delaunay cavity boundary is not a closed loop" }
             // edge (b, p) is opposite vertex a (index 0): the new triangle starting at b
-            tn[3 * nt] = byStart.getValue(edgeB[k])
+            tn[3 * nt] = byStart[b]
             // edge (p, a) is opposite vertex b (index 1): the new triangle ending at a
-            tn[3 * nt + 1] = byEnd.getValue(edgeA[k])
+            tn[3 * nt + 1] = byEnd[a]
         }
         return created[0]
     }
