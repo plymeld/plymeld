@@ -470,7 +470,28 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         return layers.indices.map { li -> split[li]?.let { it.first + it.second } ?: layers[li].loops }
     }
     private val regionsStage = Stage("regions", { wallsStage.key() + "|" + key(*REGION_KEYS) }) {
-        val w = wallsStage.get(); progress.check(); timed("regions") { Planner.regions(s!!, w, if (adaptive) Planner.shellCounts(s!!, sliceStage.get().second) else null, progress, settingsKey = key(*REGION_KEYS)) }
+        val w = wallsStage.get(); progress.check(); timed("regions") { Planner.regions(s!!, w, if (adaptive) Planner.shellCounts(s!!, sliceStage.get().second) else null, progress, settingsKey = key(*REGION_KEYS))
+            .let { rs -> skin(s!!)?.let { skinShell(rs, it) } ?: rs } }
+    }
+
+    /**
+     * Spiral skin: the top shell under the skin counted from the MODEL's top, not from the held-back body's: in the cup, every
+     * layer's sparse area where the model's top lies less than the top shell's depth (plan.layer.top.layers of the flat layers'
+     * height) above the layer's top is solid. Flat layers of one height only (the plan refuses the rest).
+     */
+    private fun skinShell(rs: List<LayerRegions>, sk: Skin): List<LayerRegions> {
+        val st = s!!
+        val tops = sliceStage.get().second
+        val bottom = soup.bounds()[2]
+        val depthMm = st.topLayers * st.layerHeightUm / 1000.0
+        return Parallel.map(rs.size) { li -> val r = rs[li]
+            val band = if (r.sparse.isEmpty()) null else sk.cup.hole(bottom + tops[li] / 1000.0 + depthMm)
+            if (band == null) r else {
+                val moved = plymeld.geom.Booleans.intersection(r.sparse, listOf(band))
+                if (moved.isEmpty()) r else LayerRegions(r.inner, r.topSurface, r.bottomSurface,
+                    plymeld.geom.Booleans.union(r.internalSolid, moved), plymeld.geom.Booleans.difference(r.sparse, listOf(band)))
+            }
+        }
     }
     private val pathsStage = Stage("paths", { regionsStage.key() + "|" + key(*PATH_KEYS) }) {
         val (layers, tops) = sliceStage.get()

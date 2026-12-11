@@ -146,6 +146,50 @@ class SpiralSkinTest : StringSpec({
         skin.text shouldContain "; " + SpiralSkin.MARK
     }
 
+    "the top shell under the skin counted from the model's top: in the cup every point of a layer within the shell's depth under the model's top covered by solid lines, no sparse infill, no gap wider than a solid line; controls: the solid lines laid as sparse, and taken out, fail" {
+        val c = center(skin)
+        val st = plymeld.model.SliceSettings.of(skin.setup, plymeld.model.Context(0))
+        val depth = st.topLayers * st.layerHeightUm / 1000.0
+        val solidW = st.solidWidthUm / 1000.0
+        // the points of each layer in the cup (inside its rim by a solid line) whose model top is the skin's thickness to the
+        // shell's depth above the layer's top: each within a solid line of a line that is not sparse, none within half a line of a sparse one
+        fun faults(text: String): Pair<Int, Int> {
+            var sparse = 0; var gaps = 0
+            for (l in SkinRead.layers(text)) {
+                var y = c[1] - rimR
+                while (y <= c[1] + rimR) {
+                    var x = c[0] - rimR
+                    while (x <= c[0] + rimR) {
+                        if (Math.hypot(x - c[0], y - c[1]) < rimR - solidW) {
+                            val above = sphereZ(c, x, y) - l.z
+                            if (above >= 0.1 + onTol && above <= depth - onTol) {
+                                if (l.nearest(x, y, sparse = true) <= solidW / 2) sparse++
+                                else if (l.nearest(x, y, sparse = false) > solidW) gaps++
+                            }
+                        }
+                        x += 0.2
+                    }
+                    y += 0.2
+                }
+            }
+            return sparse to gaps
+        }
+        val ok = faults(skin.text)
+        withClue("points with sparse infill, points in a gap: $ok") { ok shouldBe (0 to 0) }
+        // how many solid layers lie under the skin at the cup's bottom and at its steepest (two solid lines in from the rim)
+        val ls = SkinRead.layers(skin.text)
+        fun solidUnder(x: Double, y: Double) = ls.count { l -> val a = sphereZ(c, x, y) - l.z
+            a >= 0.1 - 1e-6 && a <= depth + 0.3 && l.nearest(x, y, sparse = false) <= solidW / 2 && l.nearest(x, y, sparse = true) > solidW / 2 }
+        println("spiral skin, half-size cup: solid layers under the skin: ${solidUnder(c[0], c[1])} at the bottom, ${solidUnder(c[0] + rimR - 2 * solidW, c[1])} at the steepest (top shell ${st.topLayers} layers, $depth mm)")
+        // controls
+        faults(skin.text.replace(";TYPE:Internal solid infill", ";TYPE:Sparse infill")).first shouldBeGreaterThan 0
+        // the solid lines of the cup's layers taken out (printed as travel): gaps
+        val bare = skin.text.lines().let { ls -> var solid = false
+            ls.map { l -> if (l.startsWith(";TYPE:")) solid = l == ";TYPE:Internal solid infill"
+                if (solid && l.startsWith("G1 ") && l.contains(" E")) l.split(" ").filter { !it.startsWith("E") }.joinToString(" ") else l } }.joinToString("\n")
+        faults(bare).second shouldBeGreaterThan 0
+    }
+
     "determinism: two slices byte-identical; control: the skin differs from the flat layers' file" {
         val again = slice("cup", cupTris, skinToml)
         again.text shouldBe skin.text
@@ -209,6 +253,47 @@ object SkinRead {
         }
         close()
         return Read(out)
+    }
+
+    /** A flat layer's lines (not the skin's) at its height [z]: sparse infill's and the rest's, by cell for the nearest. */
+    class Layer(val z: Double, private val segs: List<DoubleArray>, private val isSparse: BooleanArray) {
+        private val grid = HashMap<Long, MutableList<Int>>().also { g ->
+            for ((k, s) in segs.withIndex()) for (i in Math.floor(minOf(s[0], s[2])).toInt()..Math.floor(maxOf(s[0], s[2])).toInt())
+                for (j in Math.floor(minOf(s[1], s[3])).toInt()..Math.floor(maxOf(s[1], s[3])).toInt()) g.getOrPut(i * 100_003L + j) { ArrayList() } += k }
+        /** The distance from (x, y) to the nearest line, of sparse infill or not, within about 2 mm (else +inf). */
+        fun nearest(x: Double, y: Double, sparse: Boolean): Double {
+            var best = Double.POSITIVE_INFINITY
+            val i0 = Math.floor(x).toInt(); val j0 = Math.floor(y).toInt()
+            for (i in i0 - 2..i0 + 2) for (j in j0 - 2..j0 + 2) grid[i * 100_003L + j]?.forEach { k -> if (isSparse[k] == sparse) {
+                val s = segs[k]; val dx = s[2] - s[0]; val dy = s[3] - s[1]; val l2 = dx * dx + dy * dy
+                val t = if (l2 == 0.0) 0.0 else (((x - s[0]) * dx + (y - s[1]) * dy) / l2).coerceIn(0.0, 1.0)
+                best = minOf(best, Math.hypot(s[0] + t * dx - x, s[1] + t * dy - y)) } }
+            return best
+        }
+    }
+
+    /** The flat layers of [text]: each layer's printing lines but the skin's, at the height most of them are at. */
+    fun layers(text: String): List<Layer> {
+        val lines = text.lines()
+        val marked = SkinCheck.skinLines(lines)
+        val out = ArrayList<Layer>()
+        var segs = ArrayList<DoubleArray>(); var sp = ArrayList<Boolean>(); val zs = HashMap<Long, Int>()
+        fun close() { if (segs.isNotEmpty()) out += Layer(zs.maxBy { it.value }.key / 1000.0, segs, sp.toBooleanArray()); segs = ArrayList(); sp = ArrayList(); zs.clear() }
+        var x = Double.NaN; var y = Double.NaN; var z = Double.NaN; var feature = ""
+        for ((i, raw) in lines.withIndex()) {
+            val l = raw.trim()
+            if (l.startsWith(";LAYER_CHANGE")) close()
+            if (l.startsWith(";TYPE:")) feature = l.removePrefix(";TYPE:")
+            val m = move(l) ?: continue
+            val nx = if (m[0].isNaN()) x else m[0]; val ny = if (m[1].isNaN()) y else m[1]; val nz = if (m[2].isNaN()) z else m[2]
+            if (!marked[i] && !m[3].isNaN() && m[3] > 0 && !x.isNaN() && (nx != x || ny != y)) {
+                segs += doubleArrayOf(x, y, nx, ny); sp += feature == "Sparse infill"
+                zs.merge(Math.round(nz * 1000), 1, Int::plus)
+            }
+            x = nx; y = ny; z = nz
+        }
+        close()
+        return out
     }
 
     /** The printing lines that are not the skin's, (x0, y0, z0, x1, y1, z1). */
