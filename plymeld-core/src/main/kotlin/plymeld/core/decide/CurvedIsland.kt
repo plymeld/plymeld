@@ -271,7 +271,9 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
         }
 
         /** The cap of survey [r] holding lock [l]'s point (or a cell next to it), or null. */
-        private fun capOf(r: CurvedRegions.Result, l: Lock): CurvedRegions.Cap? = nearCells(r, l).firstNotNullOfOrNull { a -> r.caps.firstOrNull { c -> a in c.cells } }
+        private fun capOf(r: CurvedRegions.Result, l: Lock): CurvedRegions.Cap? = nearCells(r, l).firstNotNullOfOrNull { a ->
+            // PROTOTYPE: a band's cells are its cap's too: the smallest cap holding the point, the band where there is one
+            r.caps.filter { c -> a in c.cells }.minByOrNull { it.cells.size } }
 
         /**
          * Survey island [s] (of [r], made with [p]) as lock [l]'s, in its own layer height: the lock's, else the island's (the

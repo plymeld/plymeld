@@ -71,8 +71,12 @@ object CurvedRegions {
         val surveyDeg: Double get() = Math.toDegrees(Math.atan(Math.tan(Math.toRadians(angleDeg)) / INTERP_ERR))
     }
 
-    /** A cap: its cells (grid indices i * ny + j), area, and lowest and highest top above the model's bottom (mm). */
-    class Cap(val id: Int, val cells: IntArray, val areaMm2: Double, val zLoMm: Double, val zHiMm: Double)
+    /**
+     * A cap: its cells (grid indices i * ny + j), area, and lowest and highest top above the model's bottom (mm). [parentId]:
+     * 0 for a cap of the survey's own; else this is a band of cap [parentId] (PROTOTYPE, [bandsOf]): the cells of its top
+     * one nozzle's height deep below its parent's top by [depth] heights, whose island grows over none of the top above it.
+     */
+    class Cap(val id: Int, val cells: IntArray, val areaMm2: Double, val zLoMm: Double, val zHiMm: Double, val parentId: Int = 0)
 
     /**
      * A cap's band: its start and top (the highest T) above the model's bottom, the top layer's rise, the thinnest layer, the
@@ -122,7 +126,10 @@ object CurvedRegions {
             slope[i * ny + j] = ts.slopeDeg(x, y)
         }
         val k = Math.tan(Math.toRadians(p.surveyDeg))
-        val caps = caps(t, slope, nx, ny, cell, p.surveyDeg, k)
+        val own = caps(t, slope, nx, ny, cell, p.surveyDeg, k)
+        // PROTOTYPE: where the crease is read (an island may be bounded), each cap deeper than the nozzle's height offers its
+        // bands too, each a cap of its own (bandsOf)
+        val caps = if (p.creaseDeg == null) own else own + bandsOf(own, t, p.nozzleHeightMm, cell, own.size + 1)
         val normals = if (p.creaseDeg == null) FloatArray(0) else normalsOf(ts, b[0], b[1], t, nx, ny, cell)
         val joins = p.creaseDeg?.let { joinsOf(normals, t, slope, nx, ny, cell, it) } ?: ByteArray(0)
         var bands = ArrayList<Band>(); val rejected = ArrayList<Rejected>()
@@ -219,7 +226,9 @@ object CurvedRegions {
                         val gOut = -(nv[3 * o] * ux + nv[3 * o + 1] * uy) / nv[3 * o + 2]
                         val den = gIn - gOut
                         if (Math.abs(den) > 1e-9) sAt = ((t[o] - t[a] - gOut * cell) / den).coerceIn(0.0, cell)
-                    }
+                    } else if (!crease && o >= 0 && !inF[o] && !t[o].isNaN() && t[o] > zs) sAt = 0.0
+                    // (PROTOTYPE: on a smooth top left out, the outline grown by half a cell lands on the cells' edge, so the
+                    // bands beside each other share it, neither reaching into the other's cells)
                     val px = mx + lx * (cell / 2 - sAt); val py = my + ly * (cell / 2 - sAt)
                     pts += Math.round(px * 1000); pts += Math.round(py * 1000)
                 }
@@ -461,7 +470,7 @@ object CurvedRegions {
                 val ii = i + dd[0]; val jj = j + dd[1]
                 if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue
                 val o = ii * ny + jj
-                if (!inF[o] && !t[o].isNaN() && t[o] > zs && (joins.isEmpty() || (joins[a].toInt() shr d) and 1 != 0)) { inF[o] = true; push(o) }
+                if (!inF[o] && !t[o].isNaN() && t[o] > zs && (c.parentId == 0 || t[o] <= c.zHiMm + 1e-6) && (joins.isEmpty() || (joins[a].toInt() shr d) and 1 != 0)) { inF[o] = true; push(o) }
             }
         }
         if (fCells.size == 0) return "the cap lies wholly below the start (%.2f mm)".format(Locale.ROOT, zs)
@@ -486,7 +495,7 @@ object CurvedRegions {
         // and the island's region ends where it stops following (bounded, below), walled along that line as along a crease.
         // Where no crease is read (Params.creaseDeg null: an object laid per part, whose islands are not bounded yet) it
         // keeps them all, holding whole loops; and it keeps those that reach the model's side (followedCells)
-        val cellsArr = if (joins.isEmpty()) grown else followedCells(r, grown, inF) { a -> zTop - tt[(a / ny - i0) * wy + (a % ny - j0)] <= p.nozzleHeightMm + 1e-9 }
+        val cellsArr = if (joins.isEmpty()) grown else followedCells(r, grown, inF) { a -> zTop - tt[(a / ny - i0) * wy + (a % ny - j0)] <= p.nozzleHeightMm + 1e-9 && (if (c.parentId == 0) t[a] > zTop - p.nozzleHeightMm + 1e-9 else capSet[a]) }
         if (cellsArr.size < grown.size) { for (a in grown) inF[a] = false; for (a in cellsArr) inF[a] = true }
         // bounded: a crease stopped it, or it stops following there, a cell of the top above its start beside it left out (its
         // region then cuts a layer's loops: CurvedIsland.bounded); one taller than the cap there ends it at the cap's top, the
@@ -602,6 +611,26 @@ object CurvedRegions {
     const val LIMIT_EXACT_SWEEPS = 200
 
     /** The point a plan names cap [c] of survey [r] by (CurvedIsland.Lock): the center of its highest cell, from the surveyed object's corner (mm). */
+    /**
+     * PROTOTYPE: the bands of [caps] deeper than [depthMm] (the nozzle's height): band k of a cap (k = 1, 2, ...) is its cells
+     * whose top lies between k and k + 1 depths under the cap's top (k depths under it at the band's top), ids from
+     * [firstId]. Each is offered as a cap of its own: its island takes its top in its own layers, one nozzle's height deep,
+     * as the cap's own island takes the depth under the cap's top.
+     */
+    private fun bandsOf(caps: List<Cap>, t: DoubleArray, depthMm: Double, cell: Double, firstId: Int): List<Cap> {
+        val out = ArrayList<Cap>(); var id = firstId
+        for (c in caps) {
+            var k = 1
+            while (c.zHiMm - k * depthMm > c.zLoMm) {
+                val hi = c.zHiMm - k * depthMm; val lo = hi - depthMm
+                val cs = c.cells.filter { t[it] <= hi + 1e-9 && t[it] > lo + 1e-9 }
+                if (cs.isNotEmpty()) out += Cap(id++, cs.toIntArray(), cs.size * cell * cell, cs.minOf { t[it] }, cs.maxOf { t[it] }, parentId = c.id)
+                k++
+            }
+        }
+        return out
+    }
+
     fun seedOf(r: Result, c: Cap): Pair<Double, Double> {
         val a = c.cells.maxByOrNull { r.top[it] } ?: error("cap ${c.id} has no cells")
         return (a / r.ny + 0.5) * r.cellMm to (a % r.ny + 0.5) * r.cellMm
