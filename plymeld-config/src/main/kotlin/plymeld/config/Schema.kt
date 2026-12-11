@@ -498,9 +498,11 @@ object Schema {
         q("plan.technique.curved.island.crease", Dimension.ANGLE, "curved islands: where an island's area stops. It grows from its cap over the top only where the " +
             "top turns smoothly; where the top's facing turns by more than this between two neighboring points of the survey's grid (a quarter millimeter apart), a crease " +
             "(a cup's edge against a flat rim, a rim's edge against a sloping side), it stops, and the top beyond prints in flat layers, the island's layers and the flat " +
-            "layers each walled along the line between them. A step up to a part standing on the top (a wall between them) is not a crease: the island takes that part's " +
-            "column in up to its own top. Not read yet on an object laid per part (several filaments or part settings), whose island takes the top beyond a crease too. Bundled 25 deg, a placeholder, not measured", feeds = true)
-        q("plan.technique.curved.island.boundary.walls", Dimension.COUNT, "curved islands bounded at a crease: the walls each side lays along the line between the island's " +
+            "layers each walled along the line between them. It stops too where the top lies deeper under the island's top than the nozzle's height (down a concave top), " +
+            "which its layers cannot follow there: that top too prints in flat layers. A step up to a part standing on the top (a wall between them) is not a crease: the island takes that part's " +
+            "column in up to its own top. Not read yet on an object laid per part (several filaments or part settings), whose island takes the top beyond a crease, and deeper down, too. Bundled 25 deg, a placeholder, not measured", feeds = true)
+        q("plan.technique.curved.island.boundary.walls", Dimension.COUNT, "bounded curved islands (at a crease of the top, or where the top lies deeper under the island's top than its layers can " +
+            "follow): the walls each side lays along the line between the island's " +
             "layers and the flat layers where that line runs inside the model (the island's layers on their side, the flat layers on theirs): the deepest of the layer's wall " +
             "loops there, the rest of the count left out. Where the line meets the model's surface the full count (plan.layer.walls.count) stays. At least 1; the count or " +
             "more = the full count. Bundled 1, plymeld's default: the line never shows, and one wall a side bounds each side's fill", feeds = true)

@@ -331,9 +331,12 @@ object PoseDecision {
      * A curved island's own sloped faces under one plan ([Measure.islandFaces]): their seen area (mm²) and share of the model's
      * seen sloped area; of it, the faces along the island's layers (within the flat angle of them, [alongMm2]), the other
      * faces facing up more than [UP_SIN] from vertical ([upMm2]: the cap's surface the layers miss) and the rest (walls and
-     * undersides); the mean stair-step this plan gives each ([stepAlong], [stepUp], [stepRest]) and all of them ([step]).
+     * undersides, [restMm2]); the mean stair-step this plan gives each ([stepAlong], [stepUp], [stepRest]: 0 over no area) and
+     * all of them ([step]). [alongAllMm2]: the faces along its layers' whole area, seen or not (what its layers lay along the
+     * surface, as a slice's lines that follow it cover).
      */
-    class IslandFaces(val areaMm2: Double, val share: Double, val alongMm2: Double, val upMm2: Double, val step: Double, val stepAlong: Double, val stepUp: Double, val stepRest: Double)
+    class IslandFaces(val areaMm2: Double, val share: Double, val alongMm2: Double, val upMm2: Double, val step: Double, val stepAlong: Double, val stepUp: Double, val stepRest: Double,
+                      val restMm2: Double, val alongAllMm2: Double)
 
     /** An island's face facing up more than ~5 degrees from vertical counts as its cap's surface in [IslandFaces] (plymeld's choice, a log's split). */
     const val UP_SIN = 0.087
@@ -473,9 +476,12 @@ object PoseDecision {
         // every plan's stair-step over each island's own faces (Measure.islandFaces), for every island of any plan here
         val probe = islandsOf.flatten().distinctBy { it.key }
         val probeWarps = probe.map { it.warp(zMin) }
-        val probeArea = DoubleArray(probe.size); val probeAlong = DoubleArray(probe.size); val probeUp = DoubleArray(probe.size)
+        // each share summed on its own (the rest too: derived as the whole less the others, a share with no face kept the
+        // sums' rounding as a stair-step over no area)
+        val probeArea = DoubleArray(probe.size); val probeAlong = DoubleArray(probe.size); val probeUp = DoubleArray(probe.size); val probeRest = DoubleArray(probe.size)
+        val probeAlongAll = DoubleArray(probe.size)
         val probeStep = Array(techniques.size) { DoubleArray(probe.size) }; val probeStepAlong = Array(techniques.size) { DoubleArray(probe.size) }
-        val probeStepUp = Array(techniques.size) { DoubleArray(probe.size) }
+        val probeStepUp = Array(techniques.size) { DoubleArray(probe.size) }; val probeStepRest = Array(techniques.size) { DoubleArray(probe.size) }
         val inProbe = BooleanArray(probe.size); val alongProbe = BooleanArray(probe.size); val upProbe = BooleanArray(probe.size)
         fun overAir(o: Int): Double = if (covered == null) 1.0 else 1.0 - covered[o / 9]
         val contactPts = ArrayList<DoubleArray>()
@@ -515,8 +521,9 @@ object PoseDecision {
                     alongProbe[q] = inProbe[q] && cosToIslandLayer(probe[q], probeWarps[q], nx / len, ny / len, nz / len, fx, fy, zc) >= FLAT_COS
                     upProbe[q] = inProbe[q] && !alongProbe[q] && nz / len > UP_SIN
                     if (inProbe[q]) probeArea[q] += area * seen
-                    if (alongProbe[q]) probeAlong[q] += area * seen
+                    if (alongProbe[q]) { probeAlong[q] += area * seen; probeAlongAll[q] += area }
                     if (upProbe[q]) probeUp[q] += area * seen
+                    if (inProbe[q] && !alongProbe[q] && !upProbe[q]) probeRest[q] += area * seen
                 }
                 for (k in tops.indices) tops[k]?.let { t ->
                     val j = islandsOf[k].indexOfFirst { it.covers(fx, fy) && zc - zMin > it.startMm && zc - zMin <= it.topMm + 1e-6 }
@@ -529,6 +536,7 @@ object PoseDecision {
                         probeStep[k][q] += area * seen * v
                         if (alongProbe[q]) probeStepAlong[k][q] += area * seen * v
                         if (upProbe[q]) probeStepUp[k][q] += area * seen * v
+                        if (!alongProbe[q] && !upProbe[q]) probeStepRest[k][q] += area * seen * v
                     }
                 }
             } else if (down < 0 && zc - zMin > firstLayer + 1e-6) flatTop += area * overAir(o)
@@ -604,10 +612,10 @@ object PoseDecision {
                 heldBaseMm2 = heldBase[k], lockedBaseMm2 = lockedBase, droopSeverityMm2 = droopSev[k], heldSeverityMm2 = heldSev[k],
                 slenderness = slender, firstLayerIslands = islands, heightErrorMm = if (tops[k] == null) null else if (flatSum <= 0) 0.0 else errSum[k] / flatSum,
                 surfaceMm2 = surfaceAll, visibleMm2 = surfaceSeen, needsSupportVisibleMm2 = supportVis[k], heldVisibleMm2 = heldVis[k], lockedExtraVisibleMm2 = extraVis[k], curvedBorderMm2 = border?.get(k),
-                islandFaces = probe.indices.filter { probeArea[it] > 0 }.associate { q -> val rest = probeArea[q] - probeAlong[q] - probeUp[q]
+                islandFaces = probe.indices.filter { probeArea[it] > 0 }.associate { q ->
                     fun mean(sum: Double, a: Double) = if (a > 0) sum / a else 0.0
                     probe[q].key to IslandFaces(probeArea[q], if (slopedArea > 0) probeArea[q] / slopedArea else 0.0, probeAlong[q], probeUp[q], probeStep[k][q] / probeArea[q],
-                        mean(probeStepAlong[k][q], probeAlong[q]), mean(probeStepUp[k][q], probeUp[q]), mean(probeStep[k][q] - probeStepAlong[k][q] - probeStepUp[k][q], rest)) },
+                        mean(probeStepAlong[k][q], probeAlong[q]), mean(probeStepUp[k][q], probeUp[q]), mean(probeStepRest[k][q], probeRest[q]), probeRest[q], probeAlongAll[q]) },
                 supportFloorVisibleMm2 = supportFloorVis, blocked = Measure.Blocked(blockedA[k], blockedVis[k], blockedVol[k], blockedSev[k]))
         }
         return if (f == null || !withSections) geometry else posedWithSections(p, geometry, f, partTriangles)

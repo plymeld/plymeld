@@ -3073,7 +3073,8 @@ block's flat top, meeting it at 30 deg, stops at the cap's edge the same way. An
 before, by whole loops; its warped model is split by edges, the same surface with its points in other places.
 
 Amended by 84: where the line runs inside the model, each side lays `plan.technique.curved.island.boundary.walls` walls
-along it (one unless set), not the layer's full count.
+along it (one unless set), not the layer's full count. Amended by 85: an island also stops where the top lies deeper
+under its top than the nozzle's height, bounded there as at a crease; the cup stand's island is a ring under its rim.
 
 ## 82. A parked tool is set only as low as it can heat back from in time, by its measured heater, and is at temperature a hold before its pickup (2026-12-09)
 
@@ -3249,3 +3250,53 @@ at the real heights it reads the line at, once a height. A layer's area walled a
 outer wall: the travels read it as an island by its closed inner loop (`TravelRouter.islands`), and its walls are laid as
 a contour of their own, not among the inner walls of the nearest outer wall, whose travel to that outer wall would cross
 the walls laid between and retract on the visible face.
+
+## 85. A curved island keeps only the top within the nozzle's height under its own top; hidden, it starts where it lays the fewest own layers (2026-12-10)
+
+Amends 81's island area and the scan's choice of start.
+
+**Context.** An island's layers bend down toward the surface by its dip, the depth of the top under the island's top, but
+by no more than the nozzle's height (`hardware.tool.<key>.head.nozzle.height`): deeper than that, the head would reach
+what the flat layers printed beside it. Down a concave top deeper than the nozzle's height (a cup), the island still took
+every cell of its cap: over the cup's middle its layers dipped the nozzle's height and no further, level layers shifted
+down, which leave the same stair-step as flat layers there and cost a second stack of layers over the whole cup. The scan
+of starts weighed each start's stair-step removed and, on a tie, chose the thinnest own layers, the lowest start; and it
+took a start whose layers the slicer then could not lay in a whole number within the tool's layer heights, refused at the
+slice.
+
+**Decision.** An island keeps the cells of its cap's top within the nozzle's height under the island's top (the cap's
+highest point); a cell grown over but not kept makes the island bounded, as a crease does (81): its region's outline
+runs along the cells kept, grown by half a cell (moved onto the crease only where a crease is the reason), the layers
+cut by it, the top beyond printed in flat layers, and each side walled along the line between (84). A stretch of cells
+left out that reaches the model's side (the survey's edge, off the model, or a cliff down to a lower top outside the
+island: down a convex flank) is kept: there the line would meet the model's side across a slope, where the two sides'
+walls along it are not built; only a stretch the kept cells enclose, whose line runs inside the model, is left out. Where a cap's island
+lays no side of the model (each edge of its cells inside the model or under a part standing on its top, none at the
+survey's edge or down a cliff to a lower top), its own layers show nowhere but in the top they lay, and of the starts that
+remove the most stair-step the scan takes the one with the fewest own layers, the highest; otherwise the thinnest own
+layers, as before. The scan takes only a start from which a whole number of own layers fits within the tool's thinnest
+and thickest layers everywhere (`CurvedIsland.layersFitFrom`: the span less the deepest dip, in the thinnest layers,
+holds at least one layer more than the span in the thickest; the same count the slicer chooses, `CurvedIsland.layerCounts`).
+Where the crease is not read (an object of parts in several filaments or settings), no cell is left out, as before. The
+pose measure's island faces sum each share on its own (the faces along the island's layers, those facing up beside them,
+the rest), and give the area along its layers seen or not, which is the surface the island's curved top layer lays: the
+rest was the whole less the others, and with no face left in it kept the sums' rounding as a stair-step over no area.
+
+**Rejected.** Keeping the whole cap with the layers dipped no deeper than the nozzle's height: the level part prints the
+flat layers' stair-step in more layers. Trimming at a depth of its own (a setting): the nozzle's height is where the
+layers stop following the surface, so a shallower trim gives up surface the layers can follow and a deeper one keeps
+layers that cannot. The thinnest own layers for a hidden island: the lowest start makes a tall ring walled on both sides
+from the start up, every layer of it in the thinnest layers, for the same top. Leaving the fit to the slicer: the plan
+weighed and the slice refused an island the scan should never have offered.
+
+**Consequences.** On a concave top deeper than the nozzle's height, the island follows the ring under the rim, its curved
+top layer laid there, and the cup's middle prints in flat layers; the layers between the island and the middle are walled
+on both sides. Its own layers are fewer and thicker, and its start higher, so the island costs less time over flat layers
+than the whole-cap island did. Under the line's top, the flat layers between the line and the top rising across it narrow
+to nothing over a few layers, a sliver the flat layers lay as they lay any. The stand's cup of 81 is bounded at any crease angle now (the control of
+`CurvedIslandCreaseTest` is a cap on a block, which no crease or depth bounds), and `CurvedIslandTrimTest` checks the trimmed
+island: its cells stop where the cup lies the nozzle's height under the rim (control: with no crease read, the whole cup),
+the topmost lines over the ring follow the surface as top surface (control: the flat plan, which lays the ring in level
+walls), its own layers lie within its ring (control: every layer read as the island's reaches inside it), and the plan's
+area along its layers matches the area the file's lines cover along the surface within 10 %. The plan's decision says an
+island is bounded in one phrase for both reasons.

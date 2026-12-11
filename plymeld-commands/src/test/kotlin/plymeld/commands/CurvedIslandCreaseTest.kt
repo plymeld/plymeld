@@ -24,7 +24,9 @@ import java.nio.file.Files
  * 33 deg, the rim a 45 deg side at another), its island locked on the cup off its middle; and a convex cap on a round block
  * (meeting the block's flat top at 30 deg). For each: the island stops at the crease (none of its cells past it; with the
  * crease angle above the edge's turn, the control, it takes the top beyond); the slice passes the pre-print check; the walls
- * run along both sides of the line between the island's layers and the flat ones, layer after layer: on the cup stand, where
+ * run along both sides of the line between the island's layers and the flat ones, layer after layer. The cup is deeper than
+ * the nozzle's height, so its island also stops inside it, where the cup lies deeper than that under its top
+ * (CurvedIslandTrimTest): its region is a ring, and the line at the crease is the ring's outer edge. On the cup stand, where
  * the line runs inside the model, one wall a side (plan.technique.curved.island.boundary.walls), the stand's sloping side
  * keeping its three (control: the setting at 3 lays three a side). Controls on the cup's file, which the check must refuse:
  * a flat layer's walls along that line taken out (made travels), and an island layer's; on the dome's, where the island's
@@ -61,10 +63,16 @@ class CurvedIslandCreaseTest : StringSpec({
     val cupTris by lazy { CreaseModels.cupStand(20.0, scale) }
     // the island locked on the cup's slope, 20 mm off its middle
     val cup by lazy { slice("cup", cupTris, standR + 20.0, standR) }
+    // a cap of a sphere 8 mm round at its base, meeting the flat top of a block 12 mm round and 6 mm tall at 30 deg
+    val domeTris by lazy { CreaseModels.domedBlock(12.0, 6.0, 8.0, 30.0) }
+    val dome by lazy { slice("dome", domeTris, 12.0 + 4.0, 12.0, 4.0) }
 
     /** The farthest of [isl]'s cells' centers from the model's axis at ([cx], [cy]) (mm, in its frame). */
     fun farthest(isl: CurvedIsland, cx: Double, cy: Double) = isl.cells.maxOf { c ->
         Math.hypot(isl.x0 + (c / isl.ny + 0.5) * isl.cellMm - cx, isl.y0 + (c % isl.ny + 0.5) * isl.cellMm - cy) }
+
+    /** The outer ring of [s]'s island's region: the line at the crease round the cup (the region's inner ring is where the island stops inside the cup). */
+    fun creaseRing(s: Sliced) = s.island.region().maxBy { r -> (0 until r.size).maxOf { r.x(it) } }
 
     "the cup stand's island stops at the crease round its cup; with the crease angle above the rim's turn (the control) it takes the stand's side too" {
         val parts = listOf(soup(cupTris))
@@ -73,8 +81,8 @@ class CurvedIslandCreaseTest : StringSpec({
         val bounded = CurvedIsland.resolve(parts, lock, params(25.0), 0.2, 0.3).single()
         bounded.bounded shouldBe true
         farthest(bounded, standR, standR) shouldBeLessThan rimR + bounded.cellMm
+        // (bounded still: deeper in the cup, and down the stand's side, the top lies more than the nozzle's height under it)
         val past = CurvedIsland.resolve(parts, lock, params(60.0), 0.2, 0.3).single()
-        past.bounded shouldBe false
         farthest(past, standR, standR) shouldBeGreaterThan rimR + 1.5 + 1.0
     }
 
@@ -90,13 +98,15 @@ class CurvedIslandCreaseTest : StringSpec({
         withClue(islands.joinToString("\n") { it.why + "\n" + it.facts.joinToString("\n") }) {
             islands.any { i -> i.facts.any { "candidates" in it && CurvedIsland.BOUNDED_WORDS in it } } shouldBe true
         }
-        // the control: the same lock with the crease angle above the rim's turn, its island unbounded
+        // the control: the dome on its block, locked as below, with the crease angle above the dome's 30 deg turn: its island
+        // takes the block's flat top too, out to the block's side, all of it within the nozzle's height under the dome's
+        // peak, so nothing bounds it (the cup's island is bounded at any crease angle, deeper in the cup)
         val e = Files.createTempDirectory("plymeld-crease-unbounded")
         Files.writeString(e.resolve("hw.toml"), TechniqueSamples.HARDWARE)
-        Files.writeString(e.resolve("plan.toml"), TechniqueSamples.PLAN + "\n[plan.technique.curved.island]\ncrease = \"60 deg\"\n")
-        Files.writeString(e.resolve("cup.stl"), TechniqueSamples.stl(cupTris))
-        Files.writeString(e.resolve("isl.toml"), "[plan.object.\"cup.stl\"]\nisland.cup.x = \"${standR + 20.0} mm\"\nisland.cup.y = \"$standR mm\"\n")
-        val unbounded = Product(ConfigStack.load(listOf("hw.toml", "plan.toml", "isl.toml"), emptyList(), e), listOf(e.resolve("cup.stl")), null) { }.decide()
+        Files.writeString(e.resolve("plan.toml"), TechniqueSamples.PLAN + "\n[plan.technique.curved.island]\ncrease = \"40 deg\"\n")
+        Files.writeString(e.resolve("dome.stl"), TechniqueSamples.stl(domeTris))
+        Files.writeString(e.resolve("isl.toml"), "[plan.object.\"dome.stl\"]\nisland.dome.x = \"${12.0 + 4.0} mm\"\nisland.dome.y = \"12.0 mm\"\nisland.dome.start = \"4.0 mm\"\n")
+        val unbounded = Product(ConfigStack.load(listOf("hw.toml", "plan.toml", "isl.toml"), emptyList(), e), listOf(e.resolve("dome.stl")), null) { }.decide()
         val locked = unbounded.decisions.filter { "curved islands locked" in it.why }
         locked.size shouldBe 1
         locked.none { CurvedIsland.BOUNDED_WORDS in it.why } shouldBe true
@@ -105,16 +115,17 @@ class CurvedIslandCreaseTest : StringSpec({
     "the cup stand slices with its island bounded at the crease and passes the pre-print check" {
         cup.island.bounded shouldBe true
         val marked = cup.w.text.lines().count { it.startsWith(plymeld.program.LayerStart.ISLAND_MARK) }
-        marked shouldBeGreaterThan 20
+        marked shouldBeGreaterThan 10
         val p = problems(cup)
         withClue(p.joinToString("\n")) { p.shouldBeEmpty() }
     }
 
-    "with the flat tops ironed, the cup stand passes the pre-print check: the ironing over the cup's floor stops short of the island's ground; the island's own layers keep theirs" {
+    "with the flat tops ironed, the cup stand passes the pre-print check: the cup's floor ironed in the flat layers, the island's own layers ironing theirs" {
         // the island started 0.15 mm over the cup's bottom (1 mm up), in the upper half of the flat layer from 1.0 to 1.2 mm:
-        // that layer, cut at 1.1 mm, holds a ring of the cup's floor inside the island's ground (the cup's surface above the
-        // start), and its exposed top, the floor out to where the next layer's cut meets the cup, runs on under the island's
-        // first layer; ironing laid at the flat layer's height over that ground would be off the flat layers' part of the model
+        // that layer irons the cup's floor, which lies inside the island's ring, in flat layers (deeper than the nozzle's
+        // height under the island's top), while the island's own layers start beside it; the check reads the ironing on both
+        // sides (ironing laid over the island's ground at a flat layer's height would be off the flat layers' part of the
+        // model)
         val start = 1.15
         val ironed = slice("cup", cupTris, standR + 20.0, standR, start = start, plan = "[plan]\nfaces.flat_top.technique = \"ironing\"\n")
         val p = problems(ironed)
@@ -135,18 +146,20 @@ class CurvedIslandCreaseTest : StringSpec({
     "the walls run along both sides of the line between the island's layers and the flat ones, layer after layer" {
         val walls = WallsByLayer(cup.w.text)
         val axis = cup.w.plan.parts[0].bounds().let { b -> doubleArrayOf((b[0] + b[3]) / 2, (b[1] + b[4]) / 2) }
-        // the region's outline every half millimeter
-        val ring = cup.island.region().single()
+        // the line at the crease every half millimeter
+        val ring = creaseRing(cup)
         val pts = (0 until ring.size).flatMap { i -> val q = (i + 1) % ring.size
             val ax = ring.x(i) / 1000.0; val ay = ring.y(i) / 1000.0; val bx = ring.x(q) / 1000.0; val by = ring.y(q) / 1000.0
             val n = maxOf(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.5).toInt()); (0 until n).map { k -> doubleArrayOf(ax + (bx - ax) * k / n, ay + (by - ay) * k / n) } }
         pts.size shouldBeGreaterThan 300
-        // flat layers from 2 to 9 mm: the line lies in the stand's solid there (its cup narrower, its side wider)
+        // layers from half a millimeter over the island's start to 9 mm: the line lies in the stand's solid there (its cup
+        // narrower, its side wider)
+        val lo = cup.island.startMm + 0.5
         var flatLayers = 0; var islandLayers = 0
         for (l in walls.layers) {
             val flat = !l.island
-            if (flat && (l.z < 2.0 || l.z > 9.0)) continue
-            if (!flat && (l.zMid < 2.0 || l.zMid > 9.0)) continue
+            if (flat && (l.z < lo || l.z > 9.0)) continue
+            if (!flat && (l.zMid < lo || l.zMid > 9.0)) continue
             if (flat) flatLayers++ else islandLayers++
             for (pt in pts) {
                 // a wall line on this layer's own side of the line: the flat layers' outside it, the island's inside it
@@ -157,19 +170,20 @@ class CurvedIslandCreaseTest : StringSpec({
                 withClue("${if (flat) "flat layer at z ${l.z}" else "island layer ${l.index}"}: no wall on its side within $WALL_NEAR_MM mm of (${pt[0]}, ${pt[1]})") { near shouldBe true }
             }
         }
-        flatLayers shouldBeGreaterThan 30
-        islandLayers shouldBeGreaterThan 20
+        flatLayers shouldBeGreaterThan 15
+        islandLayers shouldBeGreaterThan 10
     }
 
     /**
-     * On [s] (the cup stand), from 2 to 7 mm: [n] walls a side along the line between the island's layers and the flat ones,
-     * at every 10 deg round it, on every layer; the stand's sloping side keeps its three.
+     * On [s] (the cup stand), from half a millimeter over the island's start to 8 mm: [n] walls a side along the line at the
+     * crease between the island's layers and the flat ones, at every 10 deg round it, on every layer; the stand's sloping side
+     * keeps its three.
      */
     fun wallsAlongLine(s: Sliced, n: Int) {
         val walls = WallsByLayer(s.w.text)
         val axis = s.w.plan.parts[0].bounds().let { b -> doubleArrayOf((b[0] + b[3]) / 2, (b[1] + b[4]) / 2) }
         // the line's radius by direction: the region's outline's points, by angle
-        val ring = s.island.region().single()
+        val ring = creaseRing(s)
         fun angleOf(x: Double, y: Double) = Math.toDegrees(Math.atan2(y - axis[1], x - axis[0]))
         val line = (0 until ring.size).map { i -> val x = ring.x(i) / 1000.0; val y = ring.y(i) / 1000.0; angleOf(x, y) to Math.hypot(x - axis[0], y - axis[1]) }
         fun lineAt(a: Double) = line.minBy { Math.abs(Math.IEEEremainder(it.first - a, 360.0)) }.second
@@ -186,13 +200,14 @@ class CurvedIslandCreaseTest : StringSpec({
             }.sorted()
             return if (rs.isEmpty()) 0 else 1 + (1 until rs.size).count { rs[it] - rs[it - 1] > 0.2 }
         }
-        // layers from 2 to 7 mm: the line lies in the stand's solid there, the flat layers' ring between it and the side over
-        // 3.5 mm wide (the windows below apart)
+        // layers from half a millimeter over the island's start to 8 mm: the line lies in the stand's solid there, the flat
+        // layers' ring between it and the side over 3.5 mm wide (the windows below apart)
+        val lo = s.island.startMm + 0.5
         var flatLayers = 0; var islandLayers = 0
         for (l in walls.layers) {
             val flat = !l.island
             val z = if (flat) l.z else l.zMid
-            if (z < 2.0 || z > 7.0) continue
+            if (z < lo || z > 8.0) continue
             if (flat) flatLayers++ else islandLayers++
             for (a in (0 until 36).map { it * 10.0 - 175.0 }) {
                 val r0 = lineAt(a)
@@ -202,8 +217,8 @@ class CurvedIslandCreaseTest : StringSpec({
                 if (flat) withClue("flat layer at z ${l.z}, at $a deg: the walls along the stand's side") { across(l, a, standR - l.z - 1.4, standR - l.z + 0.1) shouldBe 3 }
             }
         }
-        flatLayers shouldBeGreaterThan 20
-        islandLayers shouldBeGreaterThan 15
+        flatLayers shouldBeGreaterThan 10
+        islandLayers shouldBeGreaterThan 6
     }
 
     "one wall a side along the line between the island's layers and the flat ones (plan.technique.curved.island.boundary.walls); the stand's sloping side keeps its three" {
@@ -225,10 +240,6 @@ class CurvedIslandCreaseTest : StringSpec({
         val p = problems(cup, travelsNear(cup.w.text, k) { x, y -> cup.island.onBound(x, y, 0.6) })
         withClue(p.joinToString("\n")) { p.any { "island 'cup'" in it } shouldBe true }
     }
-
-    // a cap of a sphere 8 mm round at its base, meeting the flat top of a block 12 mm round and 6 mm tall at 30 deg
-    val domeTris by lazy { CreaseModels.domedBlock(12.0, 6.0, 8.0, 30.0) }
-    val dome by lazy { slice("dome", domeTris, 12.0 + 4.0, 12.0, 4.0) }
 
     "a dome on a block: its island stops where the dome meets the block's top, and the slice passes the pre-print check" {
         val parts = listOf(soup(domeTris))
@@ -260,9 +271,8 @@ class CurvedIslandCreaseTest : StringSpec({
         withClue(p.joinToString("\n")) { p.any { "island 'dome'" in it && "no wall along" in it } shouldBe true }
     }
 
-    // the stand at full size, 25 mm tall, flat layers 0.095 mm over the test tool's thinnest 0.08: the island's own layers are
-    // as thin as the tool allows where they dip most from every start, so the lower its start the more it takes in, and its
-    // best start is the lowest the survey reads (CurvedRegions.Params.minStartMm)
+    // the stand at full size, 25 mm tall, flat layers 0.095 mm over the test tool's thinnest 0.08: the survey reads starts no
+    // lower than the first layer's top (CurvedRegions.Params.minStartMm), and a start locked there is taken
     "an island locked by a point alone starts no lower than the first layer's top; one locked to start under it is refused at the plan, saying why" {
         val tris = CreaseModels.cupStand(25.0, 1.0, around = 48, cupRings = 12)
         val half = (tris.maxOf { maxOf(it[0], it[3], it[6]) } - tris.minOf { minOf(it[0], it[3], it[6]) }) / 2

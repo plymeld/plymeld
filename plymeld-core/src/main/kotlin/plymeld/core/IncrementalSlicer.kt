@@ -313,14 +313,14 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         return layers.mapIndexed { li, l ->
             val here = islands.indices.filter { li > after[it] && li <= upto[it] }
             if (here.isEmpty()) emptyList()
-            // an island a crease bounds: what of the layer lies in its region ([boundedSplit]); else the loops it holds
+            // a bounded island: what of the layer lies in its region ([boundedSplit]); else the loops it holds
             else l.loops.filter { lp -> here.any { k -> !islands[k].bounded && islandLoop(islands[k], lp) } } +
                 here.filter { islands[it].bounded }.flatMap { k -> islands[k].islandPart(l.loops) }
         }
     }
 
     /**
-     * Per flat layer, for the curved islands a crease bounds (CurvedIsland.bounded) above their starts (and up to the tops of
+     * Per flat layer, for the bounded curved islands (CurvedIsland.bounded) above their starts (and up to the tops of
      * those ending there, [islandTopIndex]): its loops split into the flat layers' part (CurvedIsland.flatPart) and the
      * islands' (islandPart), each planned with walls of its own ([wallsStage]: planned together, touching, they would be one
      * area), so the flat layers lay walls along the line where the island's layers take over, as the island's layers do on
@@ -668,7 +668,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                     own.slices.indices.map { li -> Layer(own.slices[li], plymeld.geom.Booleans.normalize(perPart.flatMap { it[li].loops }), emptyList()) }
                 }
                 val st = s!!
-                // its part of each layer: the loops it holds; for one a crease bounds, what lies in its region, walled along it
+                // its part of each layer: the loops it holds; for a bounded one, what lies in its region, walled along it
                 val cut = cleanUp(raw, st)
                 val ownLayers = cut.map { l -> Layer(l.z, isl.islandPart(l.loops), emptyList()) }
                 // the flat layers under it, from the first (the planner reads its first layer as the one on the bed: brim, first-layer
@@ -687,7 +687,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                     i < nBelow + own.count -> Math.round((own.tops[i - nBelow] - b[2]) * 1000)
                     else -> tops[above[i - nBelow - own.count].first]
                 } }
-                // an island a crease bounds: its layers walled as the flat layers are along the line between them, the full count
+                // a bounded island: its layers walled as the flat layers are along the line between them, the full count
                 // along the model's surface and plan.technique.curved.island.boundary.walls along the line (BoundaryWalls)
                 fun ownAt(i: Int) = i >= nBelow && i < nBelow + own.count && isl.bounded
                 // (a point on the line, BoundaryWalls.onLine: read on the flat layer at its real height)
