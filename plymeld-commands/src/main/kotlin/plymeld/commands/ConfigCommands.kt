@@ -165,6 +165,7 @@ internal fun curvedRead(text: String, plan: plymeld.core.decide.Plan, setup: ply
         val cone = plymeld.core.decide.Plan.nozzleCone(setup, ctx.obj) ?: error("curved islands need the nozzle's angle and height of every tool printing them: ${plymeld.model.NozzleCone.WHERE}")
         val p = plymeld.core.decide.CurvedRegions.Params(cone.angleDeg, cone.heightMm,
             plan.layout.techniques[0].layerHeightMm ?: mm("plan.technique.flat.layer.height"), lim.minLayerMm,
+            minStartMm = (plymeld.model.Resolver.resolveOrNull(setup, "plan.mechanism.adhesion.first_layer.height", ctx)?.value as Number?)?.toDouble() ?: 0.0,
             creaseDeg = plymeld.core.decide.Plan.islandCrease(setup, ctx.obj, plan.parts.size))
         val parts = plan.parts
         val islands = plymeld.core.decide.CurvedIsland.resolve(parts, locked.map { plymeld.core.decide.CurvedIsland.Lock(it.key, it.seedXMm, it.seedYMm, it.startMm, it.layerMm) }, p, p.layerMm, lim.maxLayerMm)

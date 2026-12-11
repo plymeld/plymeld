@@ -51,8 +51,8 @@ object CurvedRegions {
                  val cellMm: Double = 0.25, val stepMm: Double = 0.05,
                  /**
                   * The lowest start scanned (mm above the model's bottom): the first layer's top, under which an island cannot
-                  * start (its layers begin on a flat one). 0 = no bound (the survey alone). the scan reached 0.05 mm
-                  * and a dome on an 8 mm cylinder got a start at 0.08, under its 0.28 mm first layer, which the slicer refused.
+                  * start (its layers begin on a flat one). 0 = no bound (the survey alone). The plan passes it wherever it
+                  * surveys islands (the decision's, a locked island's), and the pre-print check finding them again.
                   */
                  val minStartMm: Double = 0.0,
                  /**

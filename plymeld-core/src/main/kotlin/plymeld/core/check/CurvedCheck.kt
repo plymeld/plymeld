@@ -70,22 +70,28 @@ object CurvedCheck {
                 val innerEdge: ((Double, Double, Double, Double) -> Boolean)? = null)
 
     /**
-     * How far a printed line's end may sit off its layer's surface (mm): the writer gives Z in whole µm, so half a µm
-     * of rounding, with room for the warp's own arithmetic. plymeld's choice, on the file's precision.
+     * How far a printed line's end may sit off its layer's surface (mm): half a grid step for the end's own Z
+     * ([plymeld.geom.Units.STEP_MM]: the file's positions are on the grid), and one for its layer's height, read from the
+     * layer's other ends, each within half a step, through the warp.
      */
-    const val ON_SURFACE_MM = 0.0015
+    const val ON_SURFACE_MM = 1.5 * plymeld.geom.Units.STEP_MM
     /** The lines a waved layer lays above itself on purpose, after the layer (plymeld.core.AfterLayer's labels): not what sets the layer's height. */
     private val LAID_ABOVE = setOf("Wave overhang, second pass", "Wave overhang, X layer", "Wave overhang, span layer")
     /**
-     * Where a line's end is read against its surface: on it, and around it within the file's XY rounding (half a µm, read
-     * at 0.0006 mm), so an end on a step of the surface may take the height on either side of it.
+     * Where a line's end is read against its surface: on it, and around it within the file's XY rounding (half a grid step,
+     * read a little past it), so an end on a step of the surface may take the height on either side of it.
      */
-    private val STEP_PROBE: List<Pair<Double, Double>> = listOf(0.0 to 0.0) +
-        listOf(-1, 0, 1).flatMap { i -> listOf(-1, 0, 1).map { j -> i * 0.0006 to j * 0.0006 } }.filter { it != 0.0 to 0.0 }
+    private val STEP_PROBE: List<Pair<Double, Double>> = (0.6 * plymeld.geom.Units.STEP_MM).let { o -> listOf(0.0 to 0.0) +
+        listOf(-1, 0, 1).flatMap { i -> listOf(-1, 0, 1).map { j -> i * o to j * o } }.filter { it != 0.0 to 0.0 } }
     /** How far apart a line is sampled against its layer's surface (mm). plymeld's choice, the slicer's own split step. */
     const val ALONG_MM = 0.5
-    /** Thickness and slope are judged to this slack (mm, degrees): the file's µm rounding, not an allowance. */
-    private const val SLACK_MM = 0.0005
+    /**
+     * A layer's thickness is judged to this slack (mm): read from two heights (its top and the height under it), each within
+     * half a grid step of where it was planned, it is within one step ([plymeld.geom.Units.STEP_MM]); the file's rounding,
+     * not an allowance.
+     */
+    private const val THICKNESS_SLACK_MM = plymeld.geom.Units.STEP_MM
+    /** A slope is judged to this slack (degrees): the arithmetic's. */
     private const val SLACK_DEG = 1e-6
 
     private class Line(val idx: Int, val layer: Int, val x0: Double, val y0: Double, val z0: Double, val x1: Double, val y1: Double, val z1: Double, val feature: String = "",
@@ -279,20 +285,21 @@ object CurvedCheck {
                 }
             }
         }
-        // each layer's warped height: the middle of its lines' ends in warped space, to the µm (on a curved layer all
-        // of them sit there; one off it is the surface rule's), not counting the lines laid above it on purpose (a waved
-        // layer's second pass, Xs, and layer along the span: the span layer's lines follow the arch in many short
-        // pieces, and their ends 0.3 mm up outnumbered the layer's own)
-        val lzUm = LongArray(layers) { Long.MIN_VALUE }
+        // each layer's warped height: the middle of its lines' ends in warped space (on a curved layer all of them sit
+        // there; one off it is the surface rule's), not rounded to the file's step: each end is already within half a step
+        // of its layer, and rounding the middle again added another half to every thickness read from it; not counting the
+        // lines laid above it on purpose (a waved layer's second pass, Xs, and layer along the span: the span layer's lines
+        // follow the arch in many short pieces, and their ends 0.3 mm up outnumbered the layer's own)
+        val lzMm = DoubleArray(layers) { Double.NaN }
         printed.groupBy { it.layer }.forEach { (k, all) ->
             val ls = all.filter { it.feature !in LAID_ABOVE }.ifEmpty { all }
             val zw = ls.flatMap { listOf(wk(k, it.x0, it.y0, it.z0), wk(k, it.x1, it.y1, it.z1)) }.sorted()
-            lzUm[k] = Math.round(zw[zw.size / 2] * 1000)
+            lzMm[k] = zw[zw.size / 2]
         }
-        fun curved(k: Int) = lzUm[k] != Long.MIN_VALUE && frame(k) >= 0 && lzUm[k] > Math.round(zStartOf(frame(k)) * 1000)
-        fun lz(k: Int) = lzUm[k] / 1000.0
+        fun lz(k: Int) = lzMm[k]
+        fun curved(k: Int) = !lzMm[k].isNaN() && frame(k) >= 0 && Math.round(lz(k) * 1000) > Math.round(zStartOf(frame(k)) * 1000)
         /** The warped height of the layer under [k] (the bed under the first). */
-        fun printedBelow(k: Int): Double = (k - 1 downTo 0).firstOrNull { lzUm[it] != Long.MIN_VALUE }?.let { lz(it) } ?: 0.0
+        fun printedBelow(k: Int): Double = (k - 1 downTo 0).firstOrNull { !lzMm[it].isNaN() }?.let { lz(it) } ?: 0.0
         /**
          * The warped height a layer is laid on: the layer printed before it; for a lifted bridge's layers at least the bridge's
          * underside (its zStart), which is flat there and in the air above every support where the bridge rises above them (an
@@ -303,7 +310,7 @@ object CurvedCheck {
             val f = frame(k)
             if (follows != Follows.LIFT || f < 0) return printedBelow(k)
             if (!banded) return maxOf(printedBelow(k), zStartOf(f))
-            return maxOf((k - 1 downTo 0).firstOrNull { lzUm[it] != Long.MIN_VALUE && frame(it) == f }?.let { lz(it) } ?: zStartOf(f), zStartOf(f))
+            return maxOf((k - 1 downTo 0).firstOrNull { !lzMm[it].isNaN() && frame(it) == f }?.let { lz(it) } ?: zStartOf(f), zStartOf(f))
         }
 
         val problems = ArrayList<String>()
@@ -402,8 +409,8 @@ object CurvedCheck {
                     zLo = minOf(zLo, z); zHi = maxOf(zHi, z)
                     // (a second pass lies on a layer already laid, whose own thickness is judged with it: none of its own)
                     val t = u(k, x, y, lz(k) + up) - u(k, x, y, if (up > 0) lz(k) else zb)
-                    if (!second && t < lim.minLayerMm - SLACK_MM && (thin == null || t < thin.second)) thin = Triple(s, t, end == 0)
-                    if (!second && t > lim.maxLayerMm + SLACK_MM && (thick == null || t > thick.second)) thick = Triple(s, t, end == 0)
+                    if (!second && t < lim.minLayerMm - THICKNESS_SLACK_MM && (thin == null || t < thin.second)) thin = Triple(s, t, end == 0)
+                    if (!second && t > lim.maxLayerMm + THICKNESS_SLACK_MM && (thick == null || t > thick.second)) thick = Triple(s, t, end == 0)
                     // the layer's surface is the top's, scaled by how far up the band it is
                     val topSlope = slopes[frame(k)].slopeDeg(x, y)
                     if (!topSlope.isNaN()) {
@@ -446,7 +453,7 @@ object CurvedCheck {
                 val l = raw.trim()
                 if (isLayer(l)) { layer++; out.append(raw); continue }
                 if (layer >= 0 && layer < layers && curved(layer)) {
-                    if (l.startsWith(";Z:") || l.startsWith("; Z_HEIGHT:")) { out.append(l.substringBefore(':')).append(": ").append(f(lz(layer), 3)); continue }
+                    if (l.startsWith(";Z:") || l.startsWith("; Z_HEIGHT:")) { out.append(l.substringBefore(':')).append(": ").append(f(onStep(lz(layer)), 3)); continue }
                     if (l.startsWith(";HEIGHT:") || l.startsWith("; LAYER_HEIGHT:")) { out.append(l.substringBefore(':')).append(": ").append(f(lz(layer) - below(layer), 3)); continue }
                 }
                 val m = move(l)
@@ -461,12 +468,12 @@ object CurvedCheck {
                 var zw = if (nx.isNaN() || nz.isNaN()) nz else wk(layer, nx, ny, nz)
                 // on the surface within the file's XY rounding (STEP_PROBE): a point on a step has the height on either side
                 if (layer >= 0 && layer < layers && curved(layer) && !nx.isNaN() &&
-                    STEP_PROBE.any { (ox, oy) -> Math.abs(nz - u(layer, nx + ox, ny + oy, lz(layer))) <= ON_SURFACE_MM }) zw = lz(layer)
+                    STEP_PROBE.any { (ox, oy) -> Math.abs(nz - u(layer, nx + ox, ny + oy, lz(layer))) <= ON_SURFACE_MM }) zw = onStep(lz(layer))
                 // a travel above the layer's surface where it is (really, not warped) is above the layer: the warp is not monotonic
                 // far above its band, and a head lifted clear of a finished group of bridges (plan.bridge_order = hot_to_cold)
                 // read 2.4 mm under the layer it then printed
                 else if (layer >= 0 && layer < layers && curved(layer) && !nx.isNaN() && !nz.isNaN() && (m.e == null || m.e <= 0.0) &&
-                    nz >= u(layer, nx, ny, lz(layer)) - 1e-9) zw = maxOf(zw, lz(layer))
+                    nz >= u(layer, nx, ny, lz(layer)) - 1e-9) zw = maxOf(zw, onStep(lz(layer)))
                 if (m.z != null || (!zw.isNaN() && (zwNow.isNaN() || Math.abs(zw - zwNow) > 1e-9))) out.append(withZ(raw, zw)) else out.append(raw)
                 x = nx; y = ny; z = nz; zwNow = zw
             }
@@ -476,7 +483,7 @@ object CurvedCheck {
         // a curved layer's real thickness along it (by its warped height in the text; [fr]: that frame's layers, null: every
         // curved layer): the model's check reads its lines' widths from their plastic per mm, which goes with it
         fun thickness(fr: Int?): ModelCheck.Thickness {
-            val byZ = HashMap<Long, Int>(); for (k in 0 until layers) if (curved(k) && (fr == null || frame(k) == fr)) byZ[lzUm[k]] = k
+            val byZ = HashMap<Long, Int>(); for (k in 0 until layers) if (curved(k) && (fr == null || frame(k) == fr)) byZ[Math.round(onStep(lz(k)) * 1000)] = k
             return ModelCheck.Thickness { z, x, y -> byZ[Math.round(z * 1000)]?.let { k -> u(k, x, y, lz(k)) - u(k, x, y, below(k)) } ?: Double.NaN }
         }
         // several lifted bridges: each frame's layers on their own, with the start template, and its parts
@@ -552,14 +559,16 @@ object CurvedCheck {
         // flat height, not on the island's surface; read as a flat layer's (the head's rule), the island's rules for the rest
         val towerOn = printed.filter { frame(it.layer) >= 0 && it.feature == TOWER_FEATURE }.groupBy { it.layer }
         val byLayer = printed.filter { !(frame(it.layer) >= 0 && it.feature == TOWER_FEATURE) }.groupBy { it.layer }
-        // each island layer's warped height: the middle of its line ends' warped heights, to the µm
-        val lzUm = LongArray(layers) { Long.MIN_VALUE }
+        // each island layer's warped height: the middle of its line ends' warped heights, not rounded to the file's step (each
+        // end is already within half a step of its layer; rounding the middle again added another half to every thickness
+        // read from it)
+        val lzMm = DoubleArray(layers) { Double.NaN }
         for ((k, ls) in byLayer) if (frame(k) >= 0) {
             val zw = ls.flatMap { listOf(wk(k, it.x0, it.y0, it.z0), wk(k, it.x1, it.y1, it.z1)) }.sorted()
-            lzUm[k] = Math.round(zw[zw.size / 2] * 1000)
+            lzMm[k] = zw[zw.size / 2]
         }
-        fun curved(k: Int) = frame(k) >= 0 && lzUm[k] != Long.MIN_VALUE
-        fun lz(k: Int) = lzUm[k] / 1000.0
+        fun curved(k: Int) = frame(k) >= 0 && !lzMm[k].isNaN()
+        fun lz(k: Int) = lzMm[k]
         /** The warped height an island layer is laid on: its island's layer before it, else the island's start. */
         fun below(k: Int): Double = (k - 1 downTo 0).firstOrNull { frame(it) == frame(k) && curved(it) }?.let { lz(it) } ?: startG[frame(k)]
 
@@ -612,8 +621,8 @@ object CurvedCheck {
                     if (d > ON_SURFACE_MM) { offN++; if (off == null || d > off.second) off = s to d }
                     zLo = minOf(zLo, z); zHi = maxOf(zHi, z)
                     val t = u(k, x, y, lz(k)) - u(k, x, y, zb)
-                    if (t < lim.minLayerMm - SLACK_MM && (thin == null || t < thin.second)) thin = Triple(s, t, end == 0)
-                    if (t > lim.maxLayerMm + SLACK_MM && (thick == null || t > thick.second)) thick = Triple(s, t, end == 0)
+                    if (t < lim.minLayerMm - THICKNESS_SLACK_MM && (thin == null || t < thin.second)) thin = Triple(s, t, end == 0)
+                    if (t > lim.maxLayerMm + THICKNESS_SLACK_MM && (thick == null || t > thick.second)) thick = Triple(s, t, end == 0)
                     // the layer's surface's slope, read on the warp itself (central differences over SLOPE_STEP_MM)
                     val h = SLOPE_STEP_MM
                     val gx = (u(k, x + h, y, lz(k)) - u(k, x - h, y, lz(k))) / (2 * h); val gy = (u(k, x, y + h, lz(k)) - u(k, x, y - h, lz(k))) / (2 * h)
@@ -658,11 +667,11 @@ object CurvedCheck {
                 // the purge tower's moves on an island layer at its own layer's height (judged above): read on the island layer's
                 val tm = if (layer >= 0 && curved(layer) && feat == TOWER_FEATURE && i >= firstLayer && i <= lastPrinted) move(l) else null
                 if (tm != null && (tm.z ?: z).let { !it.isNaN() && Math.abs(it - towerZ) <= ON_SURFACE_MM }) {
-                    out.append(if (tm.z != null || Math.abs(zwNow - lz(layer)) > 1e-9) withZ(raw, lz(layer)) else raw)
-                    x = tm.x ?: x; y = tm.y ?: y; z = tm.z ?: z; zwNow = lz(layer); continue
+                    out.append(if (tm.z != null || Math.abs(zwNow - onStep(lz(layer))) > 1e-9) withZ(raw, onStep(lz(layer))) else raw)
+                    x = tm.x ?: x; y = tm.y ?: y; z = tm.z ?: z; zwNow = onStep(lz(layer)); continue
                 }
                 if (layer >= 0 && curved(layer)) {
-                    if (l.startsWith(";Z:") || l.startsWith("; Z_HEIGHT:")) { out.append(l.substringBefore(':')).append(": ").append(f(lz(layer), 3)); continue }
+                    if (l.startsWith(";Z:") || l.startsWith("; Z_HEIGHT:")) { out.append(l.substringBefore(':')).append(": ").append(f(onStep(lz(layer)), 3)); continue }
                     if (l.startsWith(";HEIGHT:") || l.startsWith("; LAYER_HEIGHT:")) { out.append(l.substringBefore(':')).append(": ").append(f(lz(layer) - below(layer), 3)); continue }
                 }
                 val m = move(l)
@@ -674,10 +683,10 @@ object CurvedCheck {
                 val nx = m.x ?: x; val ny = m.y ?: y; val nz = m.z ?: z
                 var zw = if (nx.isNaN() || nz.isNaN()) nz else wk(layer, nx, ny, nz)
                 if (layer >= 0 && curved(layer) && !nx.isNaN() &&
-                    STEP_PROBE.any { (ox, oy) -> Math.abs(nz - u(layer, nx + ox, ny + oy, lz(layer))) <= ON_SURFACE_MM }) zw = lz(layer)
+                    STEP_PROBE.any { (ox, oy) -> Math.abs(nz - u(layer, nx + ox, ny + oy, lz(layer))) <= ON_SURFACE_MM }) zw = onStep(lz(layer))
                 // a travel above the layer's surface where it is (really) is above the layer: the warp is not monotonic far above its band
                 else if (layer >= 0 && curved(layer) && !nx.isNaN() && !nz.isNaN() && (m.e == null || m.e <= 0.0) &&
-                    nz >= u(layer, nx, ny, lz(layer)) - 1e-9) zw = maxOf(zw, lz(layer))
+                    nz >= u(layer, nx, ny, lz(layer)) - 1e-9) zw = maxOf(zw, onStep(lz(layer)))
                 if (m.z != null || (!zw.isNaN() && (zwNow.isNaN() || Math.abs(zw - zwNow) > 1e-9))) out.append(withZ(raw, zw)) else out.append(raw)
                 x = nx; y = ny; z = nz; zwNow = zw
             }
@@ -732,7 +741,7 @@ object CurvedCheck {
                 // each of its layers' real thickness along it (by its warped height): its lines' widths are read from their
                 // plastic per mm, which goes with it (an island's layer is thinner in one place than another: the Benchy's bow,
                 // 0.13 to 0.2 mm along one loop)
-                val byZ = HashMap<Long, Int>(); for (k in 0 until layers) if (frame(k) == fr && curved(k)) byZ[lzUm[k]] = k
+                val byZ = HashMap<Long, Int>(); for (k in 0 until layers) if (frame(k) == fr && curved(k)) byZ[Math.round(onStep(lz(k)) * 1000)] = k
                 Frame("island '${isl.key}'", frameText(fr), parts.indices.toList(), parts.map { warps[fr].warpSoup(it) }, flat = false,
                     clip = { _, loops -> isl.islandPart(loops) }, innerEdge = { zMesh, x, y, tolMm -> isl.bounded &&
                         plymeld.core.BoundaryWalls.onLine(isl, um(x), um(y), um(tolMm), flatCutAt(warps[fr].unwarp(x, y, zMesh), um(tolMm))) },
@@ -866,4 +875,10 @@ object CurvedCheck {
     }
     private fun isLayer(l: String) = l.startsWith(";LAYER_CHANGE") || l.startsWith("; CHANGE_LAYER")
     private fun f(v: Double, d: Int) = String.format(Locale.ROOT, "%.${d}f", v)
+    /**
+     * A curved layer's height as the check's warped text gives it (its mark, and its lines on it): on the grid
+     * ([plymeld.geom.Units.STEP_MM]), as a flat layer's, so another object's flat lines laid in the same layer of a plate
+     * read at the same height. The rules measure the height unrounded.
+     */
+    private fun onStep(z: Double) = Math.round(z / plymeld.geom.Units.STEP_MM) * plymeld.geom.Units.STEP_MM
 }

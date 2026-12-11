@@ -22,15 +22,19 @@ object CreaseModels {
 
     /**
      * The stand of plymeld-check's Models.cupStand: [heightMm] tall, the cup a sphere 218.3 mm across sunk in to leave a floor
-     * 2 mm thick, a flat rim 3 mm wide, an outer side at 45 deg; every length times [scale].
+     * 2 mm thick, a flat rim 3 mm wide, an outer side at 45 deg; every length times [scale]. Tessellated in [around] steps
+     * round the axis and [cupRings] rings down the cup; [edgeMm] (when given) instead: the cup's edges about that long, down
+     * it and round it at its rim (a mesh exported finely).
      */
-    fun cupStand(heightMm: Double, scale: Double): List<DoubleArray> {
+    fun cupStand(heightMm: Double, scale: Double, around: Int = 256, cupRings: Int = CUP_RINGS, edgeMm: Double? = null): List<DoubleArray> {
         val r = 218.3 / 2 * scale; val floor = 2.0 * scale; val rim = 3.0 * scale; val h = heightMm * scale
         val rimR = cupRimRadius(heightMm, scale)
         val topR = rimR + rim; val bottomR = topR + h
         val rimAngle = Math.asin(rimR / r)
-        val cup = (CUP_RINGS - 1 downTo 0).map { k -> val a = rimAngle * k / CUP_RINGS; r * Math.sin(a) to floor + r - r * Math.cos(a) }
-        return revolve(listOf(0.0 to 0.0, bottomR to 0.0, topR to h, rimR to h) + cup)
+        val rings = if (edgeMm == null) cupRings else maxOf(1, Math.ceil(r * rimAngle / edgeMm).toInt())
+        val cup = (rings - 1 downTo 0).map { k -> val a = rimAngle * k / rings; r * Math.sin(a) to floor + r - r * Math.cos(a) }
+        val n = if (edgeMm == null) around else Math.ceil(2 * Math.PI * rimR / edgeMm).toInt()
+        return revolve(listOf(0.0 to 0.0, bottomR to 0.0, topR to h, rimR to h) + cup, n)
     }
     private const val CUP_RINGS = 120
 
