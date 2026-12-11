@@ -45,7 +45,9 @@ object CurvedCheck {
      */
     const val HEAD_BLOCK = 16
     /** The tool's thinnest and thickest layer, the slicing resolution (mm), the tip (null: not set, refused). */
-    class Limits(val minLayerMm: Double, val maxLayerMm: Double, val resolutionMm: Double, val tip: Tip?)
+    class Limits(val minLayerMm: Double, val maxLayerMm: Double, val resolutionMm: Double, val tip: Tip?,
+                 /** The width under which the flat layers' part beside a bounded island goes to it (CurvedIsland.sliverUm, µm); 0: none goes. */
+                 val sliverUm: Long = 0)
     /**
      * The g-code and the parts in warped space (for the planar checks), and this check's own problems. With several lifted
      * bridges, also [frames]: no one warped space holds them all (a bridge's lifted layers stand where the support above its
@@ -572,6 +574,48 @@ object CurvedCheck {
         /** The warped height an island layer is laid on: its island's layer before it, else the island's start. */
         fun below(k: Int): Double = (k - 1 downTo 0).firstOrNull { frame(it) == frame(k) && curved(it) }?.let { lz(it) } ?: startG[frame(k)]
 
+        // an island holding a taller part ends at its top (CurvedIsland.shared): above it, that part is the flat layers' again
+        val meshBottom = parts.minOf { it.bounds()[2] }
+        val topMesh = DoubleArray(islands.size) { f -> if (islands[f].shared) meshBottom + islands[f].topMm else Double.POSITIVE_INFINITY }
+        val sortedTops = flatTops.sorted()
+        /** The model's cut at [zMesh] (the parts' frame), the parts' union. */
+        fun cutLoops(zMesh: Double): List<plymeld.geom.Polygon> = parts.flatMap { p -> plymeld.mesh.Slicer.slice(p, doubleArrayOf(zMesh))[0].loops }
+            .let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }
+        // the slivers of the flat layers' part beside a bounded island that its own layers take, by the slicer's rule
+        // (CurvedIsland.handed, sliverUm, handedOn): per flat layer, read on the model's cut at its middle, on the flat layers
+        // under the island's lowest real top; each island layer takes those of the flat layers its real thickness spans
+        val topsUm = LongArray(sortedTops.size) { Math.round((sortedTops[it] + zBase - bottom) * 1000) }
+        val lowTopUm = LongArray(islands.size) { Math.round((islands[it].topMm - islands[it].heldDipMm) * 1000) }
+        val handing = lim.sliverUm > 0 && islands.any { it.bounded }
+        val overCut = islands.mapIndexed { f, isl -> if (!handing || !isl.bounded) emptyList() else cutLoops(bottom + (lowTopUm[f] / 1000.0 + lim.resolutionMm)) }
+        val handCache = java.util.concurrent.ConcurrentHashMap<Int, Array<List<plymeld.geom.Polygon>?>>()
+        fun handAt(j: Int): Array<List<plymeld.geom.Polygon>?> = handCache.computeIfAbsent(j) {
+            val out = arrayOfNulls<List<plymeld.geom.Polygon>>(islands.size)
+            if (handing) {
+                val mid = ((if (j == 0) bottom - zBase else sortedTops[j - 1]) + sortedTops[j]) / 2 + zBase
+                var loops = cutLoops(mid)
+                for (f in islands.indices) if (islands[f].bounded && mid > zBase + startG[f] + 1e-9 && mid < topMesh[f]) {
+                    val isl = islands[f]
+                    val mine = isl.islandPart(loops); var rest = isl.flatPart(loops)
+                    if (topsUm[j] <= lowTopUm[f]) isl.handed(rest, mine, lim.sliverUm, overCut[f]).takeIf { it.isNotEmpty() }?.let { h -> out[f] = h; rest = plymeld.geom.Booleans.difference(rest, h) }
+                    loops = rest
+                }
+            }
+            out
+        }
+        val handedK = java.util.concurrent.ConcurrentHashMap<Int, List<Pair<plymeld.geom.Polygon, List<plymeld.geom.Polygon>>>>()
+        /** What island layer [k] takes of the flat layers' slivers (CurvedIsland.handedOn), grouped (an outer polygon with its holes). */
+        fun handedFor(k: Int): List<Pair<plymeld.geom.Polygon, List<plymeld.geom.Polygon>>> = handedK.computeIfAbsent(k) {
+            val f = frame(k)
+            if (!handing || f < 0 || !islands[f].bounded || !curved(k)) emptyList() else {
+                val isl = islands[f]; val st = startG[f] + zBase - bottom
+                plymeld.geom.Polygons.group(plymeld.core.decide.CurvedIsland.handedOn({ handAt(it)[f] }, topsUm,
+                    isl.heldRealMm(below(k) + zBase - bottom, st), isl.heldRealMm(lz(k) + zBase - bottom, st)))
+            }
+        }
+        fun inHanded(k: Int, x: Double, y: Double): Boolean = handedFor(k).let { g -> g.isNotEmpty() && Math.round(x * 1000).let { xu -> Math.round(y * 1000).let { yu ->
+            g.any { (o, hs) -> plymeld.geom.Polygons.contains(o, xu, yu) && hs.none { plymeld.geom.Polygons.contains(it, xu, yu) } } } } }
+
         val tip = lim.tip
         if (tip == null) problems += "curved islands need the nozzle's angle and height of every tool printing the object (${plymeld.model.NozzleCone.WHERE}), which the config does not give: the head's clearance over an island's layer cannot be judged"
         val head = tip?.reach?.takeIf { printed.isNotEmpty() }?.let { HeadGrid(printed, it) }
@@ -616,7 +660,7 @@ object CurvedCheck {
             for (s in ls) {
                 for (end in 0..1) {
                     val x = if (end == 0) s.x0 else s.x1; val y = if (end == 0) s.y0 else s.y1; val z = if (end == 0) s.z0 else s.z1
-                    if (!isl.covers(x, y)) { outN++; if (outAt == null) outAt = s }
+                    if (!isl.covers(x, y) && !inHanded(k, x, y)) { outN++; if (outAt == null) outAt = s }
                     val d = STEP_PROBE.minOf { (ox, oy) -> Math.abs(z - u(k, x + ox, y + oy, lz(k))) }
                     if (d > ON_SURFACE_MM) { offN++; if (off == null || d > off.second) off = s to d }
                     zLo = minOf(zLo, z); zHi = maxOf(zHi, z)
@@ -706,20 +750,21 @@ object CurvedCheck {
                 if (frame(j) == fr || toolLine.matches(ol[i].substringBefore(';').trim())) sb.append(ol[i]).append('\n')
             return sb.toString()
         }
-        // an island holding a taller part ends at its top (CurvedIsland.shared): above it, that part is the flat layers' again
-        val meshBottom = parts.minOf { it.bounds()[2] }
-        val topMesh = DoubleArray(islands.size) { f -> if (islands[f].shared) meshBottom + islands[f].topMm else Double.POSITIVE_INFINITY }
-        // (an island a crease bounds: the flat layers' part of the cut is what lies outside its region, CurvedIsland.flatPart)
+        // (an island a crease bounds: the flat layers' part of the cut is what lies outside its region, CurvedIsland.flatPart,
+        // less the slivers beside it its own layers take, handAt)
         val flatClip: (Double, List<plymeld.geom.Polygon>) -> List<plymeld.geom.Polygon> = { zMesh, loops ->
             var out = loops
-            for (f in islands.indices) if (zMesh > zBase + startG[f] + 1e-9 && zMesh < topMesh[f]) out = islands[f].flatPart(out)
+            val j = sortedTops.indexOfFirst { it + zBase >= zMesh - 1e-9 }
+            for (f in islands.indices) if (zMesh > zBase + startG[f] + 1e-9 && zMesh < topMesh[f]) {
+                out = islands[f].flatPart(out)
+                if (j >= 0) handAt(j)[f]?.let { h -> out = plymeld.geom.Booleans.difference(out, h) }
+            }
             out
         }
         // (and its outline along that region's edge, where it is inside the model, is the line between the island's layers and
         // the flat ones, each side walled there by plan.technique.curved.island.boundary.walls: inner walls along it count, by the
         // walls' own rule, BoundaryWalls.onLine, read on the model cut flat at the point's real height: a flat layer's own, an
         // island layer's the flat layer's there; where the line meets the model's surface an outer wall is asked for, as anywhere)
-        val sortedTops = flatTops.sorted()
         val cuts = java.util.concurrent.ConcurrentHashMap<Pair<Long, Long>, plymeld.core.BoundaryWalls.Interior>()
         fun realCut(zMesh: Double, tolUm: Long) = cuts.computeIfAbsent(Math.round(zMesh * 1000) to tolUm) { (zu, _) ->
             plymeld.core.BoundaryWalls.Interior(parts.flatMap { p -> plymeld.mesh.Slicer.slice(p, doubleArrayOf(zu / 1000.0))[0].loops }
@@ -742,8 +787,13 @@ object CurvedCheck {
                 // plastic per mm, which goes with it (an island's layer is thinner in one place than another: the Benchy's bow,
                 // 0.13 to 0.2 mm along one loop)
                 val byZ = HashMap<Long, Int>(); for (k in 0 until layers) if (frame(k) == fr && curved(k)) byZ[Math.round(onStep(lz(k)) * 1000)] = k
+                // (and the slivers of the flat layers it takes, handedFor: the layer cut at its middle, the one nearest it)
+                val mids = (0 until layers).filter { frame(it) == fr && curved(it) }.map { k -> (lz(k) + below(k)) / 2 + zBase to k }
                 Frame("island '${isl.key}'", frameText(fr), parts.indices.toList(), parts.map { warps[fr].warpSoup(it) }, flat = false,
-                    clip = { _, loops -> isl.islandPart(loops) }, innerEdge = { zMesh, x, y, tolMm -> isl.bounded &&
+                    clip = { zMesh, loops -> isl.islandPart(loops).let { mine ->
+                        val k = mids.minByOrNull { Math.abs(it.first - zMesh) }?.takeIf { Math.abs(it.first - zMesh) <= lim.resolutionMm }?.second
+                        val h = if (k == null || loops.isEmpty()) emptyList() else handedFor(k).flatMap { (o, hs) -> listOf(o) + hs }
+                        if (h.isEmpty()) mine else plymeld.geom.Booleans.union(mine, plymeld.geom.Booleans.intersection(loops, h)) } }, innerEdge = { zMesh, x, y, tolMm -> isl.bounded &&
                         plymeld.core.BoundaryWalls.onLine(isl, um(x), um(y), um(tolMm), flatCutAt(warps[fr].unwarp(x, y, zMesh), um(tolMm))) },
                     thickness = { z, x, y -> byZ[Math.round(z * 1000)]?.let { k -> u(k, x, y, lz(k)) - u(k, x, y, below(k)) } ?: Double.NaN })
             }

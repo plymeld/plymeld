@@ -3277,6 +3277,17 @@ remove the most stair-step the scan takes the one with the fewest own layers, th
 layers, as before. The scan takes only a start from which a whole number of own layers fits within the tool's thinnest
 and thickest layers everywhere (`CurvedIsland.layersFitFrom`: the span less the deepest dip, in the thinnest layers,
 holds at least one layer more than the span in the thickest; the same count the slicer chooses, `CurvedIsland.layerCounts`).
+Under the line's top, the flat layers' part between the line and the top rising beside it narrows to nothing over a few
+layers; where it is narrower than the walls along the line take across, it goes to the island. On each flat layer under
+the island's lowest real top (its top less the dip its layers are held at beside its cells, `CurvedIsland.heldDipMm`),
+the pieces of the flat part thinner than that width (`CurvedIsland.sliverUm`: the outer wall's width and the inner
+walls' spacings of both sides' walls along the line, never less than the multi-color hand-over width,
+`plan.layer.sliver.width` or its default) that touch the island's part go to it by the multi-color rule
+(`FilamentAreas.handOverSlivers`), and a piece more than half of which is that thin goes whole; a piece lying mostly under the model just above that lowest real top stays, for the island's layers do
+not reach the top there. Each of the island's layers lays the pieces of the flat layers whose middles its real thickness
+spans where its dip is held, or of the one holding its own middle (`CurvedIsland.handedOn`), and its layers are judged
+against the object as a whole (`Planner.Whole`), in which each holds the pieces the next takes: they stand on what the
+flat layers laid, not over air or as a bottom. The pre-print check reads the same pieces as the island's.
 Where the crease is not read (an object of parts in several filaments or settings), no cell is left out, as before. The
 pose measure's island faces sum each share on its own (the faces along the island's layers, those facing up beside them,
 the rest), and give the area along its layers seen or not, which is the surface the island's curved top layer lays: the
@@ -3287,16 +3298,26 @@ flat layers' stair-step in more layers. Trimming at a depth of its own (a settin
 layers stop following the surface, so a shallower trim gives up surface the layers can follow and a deeper one keeps
 layers that cannot. The thinnest own layers for a hidden island: the lowest start makes a tall ring walled on both sides
 from the start up, every layer of it in the thinnest layers, for the same top. Leaving the fit to the slicer: the plan
-weighed and the slice refused an island the scan should never have offered.
+weighed and the slice refused an island the scan should never have offered. Leaving the narrowing band to the flat
+layers: too thin for their walls, it is laid in crumbs of loops, each after a retraction. Growing the island's cells
+across it: the line is upright through a sloped top, so the band only moves with it. Handing over only the band's thin
+stretches: as the top rises across it, its width wavers about the threshold round the line, and the rest is left in short
+pieces, each a loop of its own. Reading the next layer's pieces into an island layer's own outline: the planner lays its
+outline, and laid them a layer early, over air.
 
 **Consequences.** On a concave top deeper than the nozzle's height, the island follows the ring under the rim, its curved
 top layer laid there, and the cup's middle prints in flat layers; the layers between the island and the middle are walled
 on both sides. Its own layers are fewer and thicker, and its start higher, so the island costs less time over flat layers
-than the whole-cap island did. Under the line's top, the flat layers between the line and the top rising across it narrow
-to nothing over a few layers, a sliver the flat layers lay as they lay any. The stand's cup of 81 is bounded at any crease angle now (the control of
+than the whole-cap island did. The stand's cup of 81 is bounded at any crease angle now (the control of
 `CurvedIslandCreaseTest` is a cap on a block, which no crease or depth bounds), and `CurvedIslandTrimTest` checks the trimmed
 island: its cells stop where the cup lies the nozzle's height under the rim (control: with no crease read, the whole cup),
 the topmost lines over the ring follow the surface as top surface (control: the flat plan, which lays the ring in level
 walls), its own layers lie within its ring (control: every layer read as the island's reaches inside it), and the plan's
 area along its layers matches the area the file's lines cover along the surface within 10 %. The plan's decision says an
-island is bounded in one phrase for both reasons.
+island is bounded in one phrase for both reasons. On the catalog's stand 30 mm tall, the band left in the flat layers was
+laid in crumbs of loops, some four hundred visible restarts over the flat plan's; handed to the island, its layers add
+about fifty, its curved top layer's top surface and its own seams, and it prints in less time than with the band left
+flat. `CurvedIslandFullSizeTest` holds the trimmed island's restarts within the flat plan's and a stated margin (control:
+the band left in the flat layers), and the pre-print check reads its layers clean. Known: on that stand, the strip of the
+top between the island's region and the crease under the rim (72 to 73 mm off the axis) is laid level, not along the
+surface.

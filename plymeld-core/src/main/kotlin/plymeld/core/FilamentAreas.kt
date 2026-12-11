@@ -84,11 +84,14 @@ object FilamentAreas {
      * would step out over the layer below where nothing is modeled (one part's wall laid over the thin start of a wedge of
      * another filament leaning out over its face). Null: every sliver goes over. [filamentOf]: the filament of a key of [bySpool] (a settings
      * group's spool): a sliver beside another group of its own filament goes over wherever it lies, the same color either way.
+     * [gives]: the keys whose slivers go over (every one by default); [takes]: whether a sliver (its piece, holes with it) may
+     * go over at all (a curved island's own layers take the flat layers' slivers beside it only where they reach them,
+     * CurvedIsland.handed).
      */
     fun handOverSlivers(bySpool: Map<String, List<Polygon>>, minWidthUm: Long, objectArea: List<Polygon>? = null,
-                        filamentOf: (String) -> String = { it }, bridgeGap: Boolean = true): Map<String, List<Polygon>> {
+                        filamentOf: (String) -> String = { it }, bridgeGap: Boolean = true,
+                        gives: (String) -> Boolean = { true }, takes: (List<Polygon>) -> Boolean = { true }): Map<String, List<Polygon>> {
         if (bySpool.size < 2) return bySpool
-        val r = minWidthUm / 2
         val out = LinkedHashMap(bySpool)
         val minArea = minWidthUm.toDouble() * minWidthUm
         /** The area of another key [piece] shares the most border with (within [TOUCH_UM]); null = none. */
@@ -99,16 +102,15 @@ object FilamentAreas {
                 .filter { it.second > 0 }.maxByOrNull { it.second }?.first
         }
         for (sp in bySpool.keys) {
+            if (!gives(sp)) continue
             val region = out.getValue(sp)
             if (region.isEmpty()) continue
-            // where a line fits, grown back (and a few µm more, so the offsets' rounding leaves no hairlines)
-            val fits = Offset.offset(Offset.offset(region, -r), r + HAIRLINE_UM)
-            val thin = if (fits.isEmpty()) region else Booleans.difference(region, fits)
+            val thin = thinPart(region, minWidthUm)
             for (outer in thin.filter { it.signedArea2() > 0 }) {
                 // the piece with its own holes (a thin ring keeps its hole: handed over as an outline alone it
                 // would fill the two-color Benchy's chimney, 7 mm2 a layer)
                 val piece = Booleans.intersection(thin, listOf(outer))
-                if (area(piece) < minArea) continue
+                if (area(piece) < minArea || !takes(piece)) continue
                 val to = neighbor(piece, sp) ?: continue
                 // along the object's surface, beside another filament: that stretch stays, the rest goes over
                 val kept = if (objectArea == null || filamentOf(to) == filamentOf(sp)) emptyList() else alongSurface(piece, objectArea, minWidthUm)
@@ -122,6 +124,19 @@ object FilamentAreas {
         }
         return out
     }
+
+    /**
+     * What of [region] is too thin for a band [minWidthUm] wide: it vanishes when shrunk by half that and grown back (grown
+     * a few µm more, so the offsets' rounding leaves no hairlines).
+     */
+    fun thinPart(region: List<Polygon>, minWidthUm: Long): List<Polygon> {
+        val r = minWidthUm / 2
+        val fits = Offset.offset(Offset.offset(region, -r), r + HAIRLINE_UM)
+        return if (fits.isEmpty()) region else Booleans.difference(region, fits)
+    }
+
+    /** Whether [piece] touches [other]: within the distance a sliver counts as touching its neighbor at. */
+    fun touches(piece: List<Polygon>, other: List<Polygon>): Boolean = area(Booleans.intersection(Offset.offset(piece, TOUCH_UM), other)) > 0
 
     /**
      * [merged] (a neighbor's area with a sliver [give] handed to it) with the gaps between the sliver and the area it joined

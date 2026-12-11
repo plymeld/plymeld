@@ -33,12 +33,19 @@ import java.nio.file.Files
  *   check's curved rules (CurvedCheck reads a thickness to the file's rounding); the fine stand's reading needs more than
  *   the tests' heap, its island's start alone is read.
  *
+ * And the stand 30 mm tall (its island trimmed to the ring under the rim, CurvedIsland.handed), in 0.095 mm flat layers:
+ * the flat layers' part between the line and the cup rising beside it narrows to a sliver over a few layers, which goes to
+ * the island; its visible restarts are within the flat plan's and [ISLAND_RESTARTS] (control: the slivers kept in the flat
+ * layers, IncrementalSlicer.islandSlivers, laid in crumbs of loops, add more).
+ *
  * The whole pre-print check of a slice this size needs more than the tests' heap (the model's check cuts the model at
  * every layer); BoundaryWallsTest reads the walls along the line where the check refused them. Slow (full-size slices):
  * in tools/slow-suites.txt.
  */
 class CurvedIslandFullSizeTest : StringSpec({
     val session = SliceSession()
+    // (the 30 mm stand's three slices, each let go once read)
+    val session30 = SliceSession(keepSlicers = false)
     val resolutions = linkedMapOf<String, () -> List<DoubleArray>>(
         "coarse" to { CreaseModels.cupStand(25.0, 1.0, around = 48, cupRings = 12) },
         "fine" to { CreaseModels.cupStand(25.0, 1.0, edgeMm = 0.84) })
@@ -53,6 +60,18 @@ class CurvedIslandFullSizeTest : StringSpec({
         Files.writeString(d.resolve("isl.toml"), "[plan.object.\"cup.stl\"]\nisland.cup.x = \"${half + 30.0} mm\"\nisland.cup.y = \"$half mm\"\n")
         val pr = Product(ConfigStack.load(listOf("hw.toml", "plan.toml", "more.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("cup.stl")), null) { }
         return session.write(pr, d.resolve("cup.gcode"), { })
+    }
+    /** The 30 mm stand in 0.095 mm flat layers, its island locked 30 mm off its middle ([lock]) or the plan's own. */
+    fun slice30(tris: List<DoubleArray>, plan: String, lock: Boolean): SliceSession.Written {
+        val d = Files.createTempDirectory("plymeld-sliver")
+        val half = (tris.maxOf { maxOf(it[0], it[3], it[6]) } - tris.minOf { minOf(it[0], it[3], it[6]) }) / 2
+        Files.writeString(d.resolve("hw.toml"), TechniqueSamples.HARDWARE)
+        Files.writeString(d.resolve("plan.toml"), TechniqueSamples.PLAN)
+        Files.writeString(d.resolve("more.toml"), "[plan]\ntechnique.flat.layer.height = \"0.095 mm\"\nmechanism.adhesion.first_layer.height = \"0.2 mm\"\n$plan")
+        Files.writeString(d.resolve("cup.stl"), TechniqueSamples.stl(tris))
+        Files.writeString(d.resolve("isl.toml"), if (!lock) "" else "[plan.object.\"cup.stl\"]\nisland.cup.x = \"${half + 30.0} mm\"\nisland.cup.y = \"$half mm\"\n")
+        val pr = Product(ConfigStack.load(listOf("hw.toml", "plan.toml", "more.toml", "isl.toml"), emptyList(), d), listOf(d.resolve("cup.stl")), null) { }
+        return session30.write(pr, d.resolve("cup.gcode"), { })
     }
 
     /** What a 0.11 mm slice is read for, kept alone (a full-size slice's file and plan held on would crowd the tests' heap). */
@@ -94,4 +113,26 @@ class CurvedIslandFullSizeTest : StringSpec({
             }
         }
     }
-})
+
+    "30 mm stand: the slivers beside the line go to the island, its visible restarts within the flat plan's and the island's own; control: the slivers kept in the flat layers" {
+        val tris = CreaseModels.cupStand(30.0, 1.0)
+        fun restarts(plan: String, lock: Boolean) = slice30(tris, plan, lock).prediction.strings!!.visibleRestarts
+        val flat = restarts("[job]\nfaces.sloped_top.look = \"concentric_steps\"\n", false)
+        val handed = restarts("", true)
+        plymeld.core.IncrementalSlicer.islandSlivers = false
+        val kept = try { restarts("", true) } finally { plymeld.core.IncrementalSlicer.islandSlivers = true }
+        withClue("visible restarts: flat $flat, slivers handed over $handed, kept in the flat layers $kept") {
+            handed shouldBeLessThanOrEqual flat + ISLAND_RESTARTS
+            kept shouldBeGreaterThan flat + ISLAND_RESTARTS
+        }
+    }
+}) {
+    companion object {
+        /**
+         * The visible restarts the 30 mm stand's trimmed island may add to the flat plan's, slivers aside: its curved top
+         * layer's top surface, laid in pieces round its ring, and its own layers' seams (52 with the slivers handed over),
+         * with room. The slivers kept in the flat layers add several hundred.
+         */
+        const val ISLAND_RESTARTS = 80
+    }
+}

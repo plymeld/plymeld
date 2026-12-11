@@ -18,7 +18,7 @@ plymeld.check.MultiFilamentTest            # 50 s
 plymeld.check.SupportFilamentTest          # 44 s
 plymeld.commands.SeamReadingsTest         # 41 s
 plymeld.commands.CurvedIslandBenchyTest   # 134 s in the slow suite, 43 s alone: the 3DBenchy sliced with an island on its bow, checked
-plymeld.commands.CurvedIslandFullSizeTest  # full-size slices of the stand with a cup, coarse and fine, an island on it bounded at a crease: strings, restarts, thin layers
+plymeld.commands.CurvedIslandFullSizeTest  # full-size slices of the stand with a cup, coarse and fine, an island on it bounded at a crease: strings, restarts, thin layers; the 30 mm stand's slivers
 plymeld.commands.CurvedIslandTrimTest     # 50 s: the half-size stand with a cup sliced with its island trimmed to a ring, and in flat layers
 plymeld.commands.IroningReadingsTest      # 33 s
 plymeld.check.CurvedRegionsModelsTest      # 10 s (the 3DBenchy survey; a development report, not a gate on the fast suites)

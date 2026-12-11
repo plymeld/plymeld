@@ -56,7 +56,8 @@ section the release's version and date.
   shifted down where they could not reach the surface, in a second stack of layers that cost time and laid the same
   stair-step as flat layers; that part of the top now prints in flat layers, and the island, bounded there as at a
   crease, lays its curved top layer over the ring it follows (down a convex flank to the model's side, it keeps the top as
-  before). Where its layers lay no side of the model (every edge of it
+  before). Where the flat layers' part between the line and the top rising beside it narrows to a sliver too thin for
+  their walls, the island's layers take it, so it is not laid in crumbs of loops, each after a retraction. Where its layers lay no side of the model (every edge of it
   inside the model), its start is the highest that removes as much stair-step, in the fewest own layers. The survey takes
   only a start whose own layers the slicer can lay in a whole number within the tool's layer heights, and the plan's
   facts give the area along the island's layers seen or not, the surface its curved top layer lays.

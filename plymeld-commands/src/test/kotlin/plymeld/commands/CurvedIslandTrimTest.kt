@@ -19,8 +19,9 @@ import java.nio.file.Files
  * - the island's cells lie in the ring where the cup's surface is within the nozzle's height under the island's top
  *   (control: where no crease is read, an object laid per part, the island keeps the whole cup);
  * - its slice: in that ring, the topmost lines follow the cup's surface and are top surface, and the island's own layers lay
- *   nothing inside the ring (asserted to exist: the island's lines); control: the flat layers' slice lays the ring's top as
- *   level walls, and the island's measure read on every line of a layer reaches inside the ring;
+ *   nothing inside the ring but the flat layers' slivers beside it they take (CurvedIsland.handed; asserted to exist: the
+ *   island's lines); control: the flat layers' slice lays the ring's top as level walls, and the island's measure read on
+ *   every line of a layer reaches inside the ring by more;
  * - the plan's reading of what its layers lay along the surface (the decision's fact, the faces along its layers, seen or
  *   not) matches the area the slice's topmost lines cover with a Z that varies, within [AREA_SHARE].
  *
@@ -71,7 +72,7 @@ class CurvedIslandTrimTest : StringSpec({
         radii(resolve(null)).min() shouldBeLessThan 5.0
     }
 
-    "in the ring its layers follow, the topmost lines follow the surface and are top surface; the island lays nothing inside the ring; control: flat layers lay level walls there" {
+    "in the ring its layers follow, the topmost lines follow the surface and are top surface; the island lays nothing inside the ring but the slivers it takes; control: flat layers lay level walls there" {
         val isl = locked.plan.layout.techniques.single().islands.single()
         val inner = radiusAt(isl.topMm - nozzleMm); val outer = radiusAt(isl.topMm)
         // the zone the top layer lays: the ring, less a band at each edge where the walls along the line between the island's
@@ -100,17 +101,19 @@ class CurvedIslandTrimTest : StringSpec({
         println("flat layers: %.1f %% skinned, %.1f %% level walls".format(100 * flatSkin, 100 * flatLevel))
         flatSkin shouldBeLessThan 0.1
         flatLevel shouldBeGreaterThan 0.5
-        // the island's own layers: none of their lines inside the ring (its region reaches half a survey cell past its cells, and
-        // its walls lie within it); asserted to exist
+        // the island's own layers: none of their lines inside the ring but in the slivers of the flat layers beside it it takes
+        // (its region reaches half a survey cell past its cells, its walls lie within it, and a sliver is narrower than
+        // CurvedIsland.sliverUm); asserted to exist
         val axis = axisOf(locked)
         val tl = TopLines(locked.text, CELL_MM)
         tl.islandPoints.shouldNotBeEmpty()
+        val sliverMm = CurvedIsland.sliverUm(plymeld.model.SliceSettings.of(locked.setup, plymeld.model.Context(locked.plan.layout.objectIndex[0]))) / 1000.0
         val innermost = tl.islandPoints.minOf { Math.hypot(it[0] - axis[0], it[1] - axis[1]) }
-        println("the island's lines from %.2f mm off the axis, the ring from %.2f".format(innermost, inner))
-        innermost shouldBeGreaterThan inner - REGION_MM
+        println("the island's lines from %.2f mm off the axis, the ring from %.2f, slivers up to %.2f mm wide".format(innermost, inner, sliverMm))
+        innermost shouldBeGreaterThan inner - REGION_MM - sliverMm
         // control: the same reading of every line from the island's start up reaches inside the ring
         val all = TopLines(locked.text.lines().map { if (it.startsWith(";LAYER_CHANGE")) it + "\n" + plymeld.program.LayerStart.ISLAND_MARK else it }.joinToString("\n"), CELL_MM)
-        all.islandPoints.minOf { Math.hypot(it[0] - axis[0], it[1] - axis[1]) } shouldBeLessThan inner - REGION_MM
+        all.islandPoints.minOf { Math.hypot(it[0] - axis[0], it[1] - axis[1]) } shouldBeLessThan inner - REGION_MM - sliverMm
     }
 
     "the plan's area along the island's layers matches the area the slice's topmost lines cover with a Z that varies" {

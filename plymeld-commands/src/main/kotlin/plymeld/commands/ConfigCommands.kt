@@ -196,7 +196,7 @@ internal fun curvedSpec(plan: plymeld.core.decide.Plan, setup: plymeld.model.Set
         else plymeld.core.check.CurvedCheck.Spec(maxOf(band.lo, s.firstLayerHeightUm / 1000.0), lim)
 }
 
-/** The tool's limits for placed object [j]'s curved layers (a band's or an island's): its thinnest and thickest layer, the slicing resolution, and the strictest head. */
+/** The tool's limits for placed object [j]'s curved layers (a band's or an island's): its thinnest and thickest layer, the slicing resolution, the strictest head, and the width under which a bounded island takes the flat layers' slivers beside it. */
 internal fun curvedLimits(plan: plymeld.core.decide.Plan, setup: plymeld.model.Setup, j: Int): plymeld.core.check.CurvedCheck.Limits {
     val ctx = plymeld.model.Context(plan.layout.objectIndex[j])
     fun mm(id: String) = (plymeld.model.Resolver.resolveOrNull(setup, id, ctx)?.value as Number?)?.toDouble()
@@ -210,7 +210,7 @@ internal fun curvedLimits(plan: plymeld.core.decide.Plan, setup: plymeld.model.S
         plymeld.core.decide.Arrange.Reach(rs.maxOf { it.minusX }, rs.maxOf { it.plusX }, rs.maxOf { it.minusY }, rs.maxOf { it.plusY }) }
     return plymeld.core.check.CurvedCheck.Limits(mm("hardware.tool.layer.height.min") ?: error("curved layers need hardware.tool.<key>.layer.height.min"),
         mm("hardware.tool.layer.height.max") ?: error("curved layers need hardware.tool.<key>.layer.height.max"), s.resolutionUm / 1000.0,
-        cone?.let { plymeld.core.check.CurvedCheck.Tip(it.angleDeg, it.heightMm, reach) })
+        cone?.let { plymeld.core.check.CurvedCheck.Tip(it.angleDeg, it.heightMm, reach) }, plymeld.core.decide.CurvedIsland.sliverUm(s))
 }
 
 /** `plymeld plan -cf ... -m ... [-o plan.toml]`: each decision and why; with -o, the decisions as a config file to slice with. */
