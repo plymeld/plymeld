@@ -52,10 +52,10 @@ class CoordinationTest : StringSpec({
         PrintTechnique.FREE_STRANDS.kind shouldBe TechniqueKind.CURVE
         PrintTechnique.entries.filter { it.kind == TechniqueKind.CURVE }.none { it.implemented } shouldBe true
         TechniqueKind.entries.map { it.id } shouldBe listOf("volume", "surface", "curve")
-        SurfaceTechnique.entries.map { it.short } shouldBe listOf("ironing", "z_antialiasing", "fuzzy_skin", "wave_overhang")
+        SurfaceTechnique.entries.map { it.short } shouldBe listOf("ironing", "z_antialiasing", "spiral_skin", "fuzzy_skin", "wave_overhang")
         SurfaceTechnique.entries.all { it.kind == TechniqueKind.SURFACE } shouldBe true
         SurfaceTechnique.entries.associate { it.short to it.serves } shouldBe mapOf("ironing" to setOf(Coordination.Facing.FLAT_TOP),
-            "z_antialiasing" to setOf(Coordination.Facing.SLOPED_TOP), "fuzzy_skin" to setOf(Coordination.Facing.WALL), "wave_overhang" to setOf(Coordination.Facing.UNDERSIDE))
+            "z_antialiasing" to setOf(Coordination.Facing.SLOPED_TOP), "spiral_skin" to setOf(Coordination.Facing.SLOPED_TOP), "fuzzy_skin" to setOf(Coordination.Facing.WALL), "wave_overhang" to setOf(Coordination.Facing.UNDERSIDE))
         SeamStyle.entries.map { it.short } shouldBe listOf("corners", "back", "least_visible", "scarf_seam")
         SeamStyle.entries.all { it.kind == TechniqueKind.CURVE } shouldBe true
     }

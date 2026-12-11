@@ -202,7 +202,7 @@ class ExplainTest : StringSpec({
         s.str("lock_source")!! shouldContain "plan.faces.flat_top.technique = \"ironing\""
         s.list("serves").map { it.jsonPrimitive.content } shouldBe listOf("flat_top")
         // every surface technique is listed; what is not switched on is rejected (locked off)
-        iron.list("surface_techniques").map { it.str("technique") } shouldBe listOf("ironing", "z_antialiasing", "fuzzy_skin", "wave_overhang")
+        iron.list("surface_techniques").map { it.str("technique") } shouldBe listOf("ironing", "z_antialiasing", "spiral_skin", "fuzzy_skin", "wave_overhang")
         surfaceTechnique(iron, "z_antialiasing").str("fate") shouldBe "rejected"
         surfaceTechnique(iron, "fuzzy_skin").str("fate") shouldBe "rejected"
         region(iron, "flat_top").str("surface_technique") shouldBe "ironing"
@@ -222,7 +222,7 @@ class ExplainTest : StringSpec({
         region(both, "flat_top").let { r -> r.str("surface_technique") shouldBe "ironing"; r.list("can_serve").map { it.str("technique") } shouldBe listOf("ironing") }
         val sloped = region(both, "sloped_top")
         sloped.str("surface_technique") shouldBe "z_antialiasing"
-        sloped.list("can_serve").map { it.str("technique") } shouldBe listOf("z_antialiasing")
+        sloped.list("can_serve").map { it.str("technique") } shouldBe listOf("z_antialiasing", "spiral_skin")
         sloped.str("also_laid")!! shouldContain "ironing's lines on the treads"
         sloped.str("also_laid")!! shouldContain "lowered onto the slope by Z anti-aliasing"
         region(both, "wall", "outside").let { r -> r.str("surface_technique") shouldBe "none"; r.list("can_serve").map { it.str("technique") } shouldBe listOf("fuzzy_skin") }
