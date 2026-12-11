@@ -170,6 +170,13 @@ crease = "25 deg"
 # surface the full count stays.
 boundary.walls = "1"
 
+# Spiral skin (plan.faces.sloped_top.technique = "spiral_skin", a prototype): the flat layers stop this far under the
+# model's top in the cup, and each stage spans the nozzle's height less the margin. PLACEHOLDERS (plymeld's choice), not
+# measured. slope.max unset: the nozzle's angle.
+[plan.technique.spiral_skin]
+thickness = "0.2 mm"
+stage.margin = "0.5 mm"
+
 # Tacking a lifted bridge's layers to its first, an experiment: off. PLACEHOLDERS (plymeld's choice),
 # not measured: a 1.5 mm tack, rising over 1 mm, tacked lines 1.5 mm apart across the bridge.
 [plan.technique.bridge]

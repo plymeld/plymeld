@@ -102,7 +102,7 @@ class CoordinationTest : StringSpec({
             .single { it.region === r(Coordination.Facing.WALL) }.surfaceTechnique shouldBe SurfaceTechnique.FUZZY_SKIN
         // the technique layer offers each surface technique only what it serves: ironing is not among those that can serve a sloped top
         SurfaceTechniques.choose(listOf(flat), switches(SurfaceTechnique.IRONING to "top")).regions.single { it.region.facing == Coordination.Facing.SLOPED_TOP }
-            .canServe.map { it.surfaceTechnique } shouldBe listOf(SurfaceTechnique.Z_ANTIALIASING)
+            .canServe.map { it.surfaceTechnique } shouldBe listOf(SurfaceTechnique.Z_ANTIALIASING, SurfaceTechnique.SPIRAL_SKIN)
     }
 
     "ironing with Z anti-aliasing: ironing the flat tops, Z anti-aliasing the sloped tops, no conflict; ironing's passes on the sloped tops' treads said as laid beyond the surface techniques; control: Z anti-aliasing alone, nothing beyond" {

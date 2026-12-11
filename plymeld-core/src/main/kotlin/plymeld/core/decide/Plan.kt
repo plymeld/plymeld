@@ -523,6 +523,9 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     if (perPart && !oneTool) Decision("curved islands ($name)", d.technique.value,
                         "not offered: the object's parts are laid on several tools, and the decision does not weigh a curved island over several tools yet (a plan may lock one: plan.object.<key>.island.<key>)",
                         emptyList<String>(), overridden = false)
+                    // spiral skin (a prototype) lays its cup over flat layers alone
+                    else if (Resolver.resolveOrNull(setup, "plan.faces.sloped_top.spiral_skin", plymeld.model.Context(k))?.value == true) Decision("curved islands ($name)", d.technique.value,
+                        "not offered: the sloped tops are locked to spiral skin (plan.faces.sloped_top.technique), laid over flat layers alone", emptyList<String>(), overridden = true)
                     else if (cone == null || minL == null || maxL == null || layer == null) null else {
                         val look = IslandDecision.Look.of(Resolver.resolveOrNull(setup, "job.faces.sloped_top.look", plymeld.model.Context(k))?.value as String?)
                         IslandDecision.decide(name, parts.map(d.pose.value::apply), d.technique.value,
@@ -629,6 +632,23 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                                     .format(Locale.ROOT, i.key, i.layerMm, p.layerMm, -i.gainMm3, i.startMm) },
                         d.alternatives, d.standIns, d.overridden)
                 }
+            }
+            // spiral skin (a prototype, locked only: plymeld.core.SpiralSkin): refused here, saying why, where the slice cannot lay it
+            for (k in objects.indices) {
+                if (Resolver.resolveOrNull(setup, "plan.faces.sloped_top.spiral_skin", plymeld.model.Context(k))?.value != true) continue
+                val name = objects[k].first
+                val d = techniques[k].value
+                if (d.techniques != listOf(PrintTechnique.FLAT_LAYERS) || d.follows || d.islands.isNotEmpty())
+                    error("'$name': spiral skin is laid over flat layers of one height only; with ${d.techniques.joinToString { it.short }}${if (d.follows) " following the surfaces" else ""}${if (d.islands.isNotEmpty()) " and curved islands" else ""} it is not planned")
+                if (laidPerPart(setup, k, posed[k].second.size)) error("'$name': spiral skin is laid on an object of one filament and one set of part settings only; this one is laid per part")
+                val p = try { plymeld.core.SpiralSkin.params(plymeld.model.SliceSettings.of(setup, plymeld.model.Context(k))) } catch (e: IllegalArgumentException) { error("'$name': ${e.message}") }
+                val layer = d.layerHeightMm ?: numOrNull("plan.technique.flat.layer.height", k) ?: error("'$name': spiral skin needs plan.technique.flat.layer.height")
+                val lo = numOrNull("hardware.tool.layer.height.min", k) ?: error("'$name': spiral skin needs hardware.tool.<key>.layer.height.min (the thinnest its bead may be)")
+                val hi = numOrNull("hardware.tool.layer.height.max", k) ?: error("'$name': spiral skin needs hardware.tool.<key>.layer.height.max (the thickest its bead may be)")
+                if (p.thicknessMm < lo - 1e-9 || p.thicknessMm + layer > hi + 1e-9)
+                    error("'$name': spiral skin's bead fills from the flat layers' stepped top to the model's top, from the skin's thickness to it plus a layer (%s to %s mm), which must lie within the tool's thinnest and thickest layer (%s to %s mm): set a thinner plan.technique.spiral_skin.thickness or thinner layers"
+                        .format(Locale.ROOT, fmt(p.thicknessMm), fmt(p.thicknessMm + layer), fmt(lo), fmt(hi)))
+                try { plymeld.core.SpiralSkin.find(plymeld.core.IncrementalSlicer.merged(posed[k].second), p) } catch (e: IllegalArgumentException) { error("'$name': ${e.message}") }
             }
             // each object keeps its own techniques and layers in either order (a height shared over the plate is
             // gone): printed together, the Job merges them by height in each object's own order
