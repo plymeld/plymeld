@@ -310,36 +310,70 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         if (islands.isEmpty()) return null
         val after = islands.map { islandStartIndex(it, tops) }
         val upto = islands.map { islandTopIndex(it, tops) }
+        val split = boundedSplit(layers, tops)
         return layers.mapIndexed { li, l ->
             val here = islands.indices.filter { li > after[it] && li <= upto[it] }
             if (here.isEmpty()) emptyList()
-            // an island a crease bounds: what of the layer lies in its region ([boundedSplit]); else the loops it holds
-            else l.loops.filter { lp -> here.any { k -> !islands[k].bounded && islandLoop(islands[k], lp) } } +
-                here.filter { islands[it].bounded }.flatMap { k -> islands[k].islandPart(l.loops) }
+            // a bounded island: its part of the layer ([boundedSplit]: what lies in its region, and the slivers beside it it
+            // takes); else the loops it holds
+            else l.loops.filter { lp -> here.any { k -> !islands[k].bounded && islandLoop(islands[k], lp) } } + split?.get(li)?.second.orEmpty()
         }
     }
 
     /**
-     * Per flat layer, for the curved islands a crease bounds (CurvedIsland.bounded) above their starts (and up to the tops of
+     * Per flat layer, for the bounded curved islands (CurvedIsland.bounded) above their starts (and up to the tops of
      * those ending there, [islandTopIndex]): its loops split into the flat layers' part (CurvedIsland.flatPart) and the
      * islands' (islandPart), each planned with walls of its own ([wallsStage]: planned together, touching, they would be one
      * area), so the flat layers lay walls along the line where the island's layers take over, as the island's layers do on
      * their side. The islands' part stays in the flat layers' plan (what lies under, over and beside it reads its material
-     * there), its paths left out ([islandOmit]). Null for a layer no bounded island takes part of; null when no island is
-     * bounded.
+     * there), its paths left out ([islandOmit]). An island's part takes the flat part's slivers beside it
+     * (CurvedIsland.handed), on the flat layers under its lowest real top, which its own layers print ([islandsStage]). Null
+     * for a layer no bounded island takes part of; null when no island is bounded.
      */
-    private fun boundedSplit(layers: List<Layer>, tops: LongArray): List<Pair<List<plymeld.geom.Polygon>, List<plymeld.geom.Polygon>>?>? {
-        if (islands.none { it.bounded }) return null
-        val after = islands.map { islandStartIndex(it, tops) }
-        val upto = islands.map { islandTopIndex(it, tops) }
-        return layers.mapIndexed { li, l ->
-            val here = islands.indices.filter { islands[it].bounded && li > after[it] && li <= upto[it] }
-            if (here.isEmpty()) null else {
-                var flat = l.loops; val own = ArrayList<plymeld.geom.Polygon>()
-                for (k in here) { own += islands[k].islandPart(flat); flat = islands[k].flatPart(flat) }
-                flat to own
+    private fun boundedSplit(layers: List<Layer>, tops: LongArray): List<Pair<List<plymeld.geom.Polygon>, List<plymeld.geom.Polygon>>?>? =
+        splitOf(layers, tops)?.parts
+
+    /** [boundedSplit]'s parts per flat layer, and per bounded island (by index) the slivers it takes on each flat layer (null: none). */
+    private class Split(val parts: List<Pair<List<plymeld.geom.Polygon>, List<plymeld.geom.Polygon>>?>, val handed: Map<Int, Array<List<plymeld.geom.Polygon>?>>)
+    /** The last [splitOf], with the layers and the sliver width it was made of (the walls, paths and islands stages read the same slice). */
+    @Volatile private var splitMemo: Triple<List<Layer>, Long, Split?>? = null
+
+    private fun splitOf(layers: List<Layer>, tops: LongArray): Split? {
+        val width = if (islands.none { it.bounded } || !islandSlivers) 0L else plymeld.core.decide.CurvedIsland.sliverUm(s!!)
+        splitMemo?.let { (of, w, sp) -> if (of === layers && w == width) return sp }
+        val made = if (islands.none { it.bounded }) null else {
+            val st = s!!
+            val bottom = soup.bounds()[2]
+            val after = islands.map { islandStartIndex(it, tops) }
+            val upto = islands.map { islandTopIndex(it, tops) }
+            // per bounded island, its lowest real top (where its dip is held) and the model's cut just above it: a sliver lying
+            // under the model there is beyond the island's layers' reach; the flat layers it may take slivers on lie under it
+            val lowTop = islands.map { Math.round((it.topMm - it.heldDipMm) * 1000) }
+            val over = islands.mapIndexed { k, isl -> if (!isl.bounded) emptyList() else {
+                val z = doubleArrayOf(bottom + (lowTop[k] + st.resolutionUm) / 1000.0)
+                plymeld.geom.Booleans.normalize(parts.flatMap { Slicer.slice(it, z)[0].loops }) } }
+            val handed = islands.indices.filter { islands[it].bounded }.associateWith { arrayOfNulls<List<plymeld.geom.Polygon>>(layers.size) }
+            val perLayer = Parallel.map(layers.size) { li -> val l = layers[li]
+                val here = islands.indices.filter { islands[it].bounded && li > after[it] && li <= upto[it] }
+                if (here.isEmpty()) null else {
+                    var flat = l.loops; val own = ArrayList<plymeld.geom.Polygon>()
+                    for (k in here) {
+                        val isl = islands[k]
+                        val mine = isl.islandPart(flat); var rest = isl.flatPart(flat)
+                        val h = if (tops[li] <= lowTop[k]) isl.handed(rest, mine, width, over[k]) else emptyList()
+                        if (h.isEmpty()) own += mine else {
+                            handed.getValue(k)[li] = h
+                            own += plymeld.geom.Booleans.union(mine, h); rest = plymeld.geom.Booleans.difference(rest, h)
+                        }
+                        flat = rest
+                    }
+                    flat to own
+                }
             }
+            Split(perLayer, handed)
         }
+        splitMemo = Triple(layers, width, made)
+        return made
     }
 
     /** Why bounded island [isl] is refused on an object laid per part. */
@@ -407,7 +441,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             plymeld.geom.Booleans.normalize(parts.flatMap { Slicer.slice(it, z)[0].loops })
         }
     }
-    private val wallsStage = Stage("walls", { sliceStage.key() + "|" + key(*WALL_KEYS) + (if (islands.any { it.bounded }) "|" + key(BOUNDARY_WALLS) else "") }) {
+    private val wallsStage = Stage("walls", { sliceStage.key() + "|" + key(*WALL_KEYS) + (if (islands.any { it.bounded }) "|" + key(BOUNDARY_WALLS) + (if (islandSlivers) "" else "|no-slivers") else "") }) {
         val sl = sliceStage.get(); progress.check()
         timed("walls") {
             val split = boundedSplit(sl.first, sl.second)
@@ -668,9 +702,17 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                     own.slices.indices.map { li -> Layer(own.slices[li], plymeld.geom.Booleans.normalize(perPart.flatMap { it[li].loops }), emptyList()) }
                 }
                 val st = s!!
-                // its part of each layer: the loops it holds; for one a crease bounds, what lies in its region, walled along it
+                // its part of each layer: the loops it holds; for a bounded one, what lies in its region, walled along it
                 val cut = cleanUp(raw, st)
-                val ownLayers = cut.map { l -> Layer(l.z, isl.islandPart(l.loops), emptyList()) }
+                // and the slivers of the flat layers' part beside it it takes (CurvedIsland.handed): on each of its layers, those
+                // of the flat layers whose middles its real thickness spans where its dip is held, or of the one holding its own middle
+                val hand = splitOf(layers, tops)?.handed?.get(k)
+                val taken = cut.mapIndexed { i, l ->
+                    if (hand == null || l.loops.isEmpty()) emptyList() else
+                        plymeld.core.decide.CurvedIsland.handedOn({ hand[it] }, tops, isl.heldRealMm((if (i == 0) startAbs else own.tops[i - 1]) - b[2], startAbs - b[2]),
+                            isl.heldRealMm(own.tops[i] - b[2], startAbs - b[2])).let { h -> if (h.isEmpty()) h else plymeld.geom.Booleans.intersection(l.loops, h) }
+                }
+                val ownLayers = cut.mapIndexed { i, l -> isl.islandPart(l.loops).let { mine -> Layer(l.z, if (taken[i].isEmpty()) mine else plymeld.geom.Booleans.union(mine, taken[i]), emptyList()) } }
                 // the flat layers under it, from the first (the planner reads its first layer as the one on the bed: brim, first-layer
                 // widths; a context starting part-way up got a brim round the island's column), for what its shells and bottom read;
                 // the layers the flat plan already made come from the layer cache
@@ -687,7 +729,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                     i < nBelow + own.count -> Math.round((own.tops[i - nBelow] - b[2]) * 1000)
                     else -> tops[above[i - nBelow - own.count].first]
                 } }
-                // an island a crease bounds: its layers walled as the flat layers are along the line between them, the full count
+                // a bounded island: its layers walled as the flat layers are along the line between them, the full count
                 // along the model's surface and plan.technique.curved.island.boundary.walls along the line (BoundaryWalls)
                 fun ownAt(i: Int) = i >= nBelow && i < nBelow + own.count && isl.bounded
                 // (a point on the line, BoundaryWalls.onLine: read on the flat layer at its real height)
@@ -702,8 +744,16 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 val wl = Planner.walls(st, loops.indices.map { i -> if (ownAt(i)) grown(i) else loops[i] }, pTops).let { g ->
                     if (!isl.bounded) g else Planner.WallsOut(loops.indices.map { i -> if (ownAt(i)) loops[i] else g.effOutlines[i] },
                         g.walls.indices.map { i -> if (ownAt(i)) BoundaryWalls.kept(g.walls[i], loops[i]) else g.walls[i] }) }
-                val r = Planner.regions(st, wl, if (adaptive) Planner.shellCounts(st, pTops) else null)
-                val planned = Planner.paths(st, loops, wl, r, pTops)
+                val shells = if (adaptive) Planner.shellCounts(st, pTops) else null
+                // a sliver it takes stands on what the flat layers laid under it, not on its own layer below: its layers are judged
+                // against the object as a whole (Planner.Whole), in which each holds the sliver the next takes, so no sliver reads as
+                // laid over air or as a bottom; what each lays is its own outline
+                val whole = if (taken.none { it.isNotEmpty() }) null else Planner.WallsOut(loops.indices.map { i ->
+                    val q = i + 1 - nBelow
+                    if (!ownAt(i) || q >= own.count || taken[q].isEmpty()) wl.effOutlines[i] else plymeld.geom.Booleans.union(wl.effOutlines[i], taken[q]) }, wl.walls)
+                val r = if (whole == null) Planner.regions(st, wl, shells) else Planner.regions(st, wl, Planner.Whole(loops, whole), shells)
+                val planned = if (whole == null) Planner.paths(st, loops, wl, r, pTops)
+                    else Planner.paths(st, loops, wl, r, pTops, whole = Planner.Whole(loops, whole, r.map { it.sparse }))
                 IslandLayers(k, w, planned.drop(nBelow).take(own.count).filter { it.paths.isNotEmpty() })
             }
         }
@@ -1899,6 +1949,12 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     }
 
     companion object {
+        /**
+         * Whether a bounded curved island takes the flat layers' slivers beside it (CurvedIsland.handed): always, but for a
+         * test's control, which slices without it to show what the slivers cost.
+         */
+        @Volatile var islandSlivers: Boolean = true
+
         /**
          * The file's name for a wave bead laid one layer above its own (a lifted bridge's second waved layer laid with its first,
          * plan.technique.bridge.wave.layers = "2"): its checks judge it against the layer above, and it prints as a wave bead.

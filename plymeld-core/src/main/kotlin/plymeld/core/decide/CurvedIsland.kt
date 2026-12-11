@@ -36,13 +36,14 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
                     */
                    val gainMm3: Double = Double.NaN,
                    /**
-                    * A crease bounds it (CurvedRegions.Island.bounded): more of the top above its start lies beside it, printed in
-                    * flat layers, so a layer's loop may run partly in it and partly outside. Its layers then take what of each layer
-                    * lies in its [region] ([islandPart]), the flat layers the rest ([flatPart]), each with walls along the line
-                    * between them. False: it holds whole loops ([holds]), nothing of the top above its start beside it.
+                    * It is bounded (CurvedRegions.Island.bounded: by a crease of the top, or where the top lies deeper than the
+                    * nozzle's height under its top, which its layers cannot follow): more of the top above its start lies beside
+                    * it, printed in flat layers, so a layer's loop may run partly in it and partly outside. Its layers then take
+                    * what of each layer lies in its [region] ([islandPart]), the flat layers the rest ([flatPart]), each with walls
+                    * along the line between them. False: it holds whole loops ([holds]), nothing of the top above its start beside it.
                     */
                    val bounded: Boolean = false,
-                   /** Its region's outline, for one a crease bounds (µm from its frame's corner; [region]). */
+                   /** Its region's outline, for a bounded one (µm from its frame's corner; [region]). */
                    val outline: List<LongArray> = emptyList()) {
     /**
      * For each cell of the grid grown by one all round ((i + 1) * (ny + 2) + j + 1), whether it or a cell next to it is the
@@ -115,12 +116,8 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
      * [maxLayerMm].
      */
     fun ownLayerMm(spanMm: Double, minLayerMm: Double, maxLayerMm: Double): Double? {
-        val factor = 1.0 - (dip.maxOrNull() ?: 0.0) / spanMm
-        if (factor <= 0) return null
-        val lo = maxOf(1, Math.ceil(spanMm / (maxLayerMm - plymeld.geom.Units.STEP_MM) - 1e-9).toInt())
-        val hi = Math.floor(spanMm * factor / (minLayerMm + plymeld.geom.Units.STEP_MM) + 1e-9).toInt()
-        if (lo > hi) return null
-        return spanMm / Math.round(spanMm / layerMm).toInt().coerceIn(lo, hi)
+        val counts = layerCounts(spanMm, dip.maxOrNull() ?: 0.0, minLayerMm, maxLayerMm) ?: return null
+        return spanMm / Math.round(spanMm / layerMm).toInt().coerceIn(counts)
     }
 
     /** The island with its grid moved by ([dx], [dy]): from the object's corner to where the object's corner is placed. */
@@ -128,7 +125,7 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
         .also { it.nearCache = near() }
 
     /**
-     * Its region, for an island a crease bounds ([bounded]; µm, in its frame): [outline] (CurvedRegions.creaseOutline: its cells'
+     * Its region, for a bounded island ([bounded]; µm, in its frame): [outline] (CurvedRegions.creaseOutline: its cells'
      * outline moved onto the crease, grown by half a cell), placed with it.
      */
     fun region(): List<plymeld.geom.Polygon> = regionCache ?: run {
@@ -141,8 +138,8 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
         doubleArrayOf(p.x(i) / 1000.0, p.y(i) / 1000.0, p.x(q) / 1000.0, p.y(q) / 1000.0) } }) }
 
     /**
-     * What of a layer's loops [loops] (µm, one layer's, holes in them) is the island's: the loops it holds ([holds]); for one a
-     * crease bounds, what of them lies in its [region].
+     * What of a layer's loops [loops] (µm, one layer's, holes in them) is the island's: the loops it holds ([holds]); for a bounded
+     * one, what of them lies in its [region].
      */
     fun islandPart(loops: List<plymeld.geom.Polygon>): List<plymeld.geom.Polygon> =
         if (!bounded) loops.filter { holds(it) } else if (loops.isEmpty()) loops else plymeld.geom.Booleans.intersection(loops, region())
@@ -151,7 +148,43 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
     fun flatPart(loops: List<plymeld.geom.Polygon>): List<plymeld.geom.Polygon> =
         if (!bounded) loops.filterNot { holds(it) } else if (loops.isEmpty()) loops else plymeld.geom.Booleans.difference(loops, region())
 
-    /** For an island a crease bounds: whether (x, y) (mm) lies within [tolMm] of its region's outline (the line between its layers and the flat ones). */
+    /**
+     * The dip its layers are held at beside its cells, where they no longer follow the top (mm): the deepest of its dip's
+     * window (the nozzle's height where its top was trimmed, CurvedRegions). There its layers are level, and their real top
+     * is [topMm] less it.
+     */
+    val heldDipMm: Double by lazy { fdip.maxOrNull() ?: 0.0 }
+
+    /** The real height (mm above the object's bottom) of warped height [zwMm] where the dip is held ([heldDipMm]), its layers starting at [startMm] as printed. */
+    fun heldRealMm(zwMm: Double, startMm: Double): Double =
+        if (topMm <= startMm) zwMm else zwMm - heldDipMm * ((zwMm - startMm) / (topMm - startMm)).coerceIn(0.0, 1.0)
+
+    /**
+     * For a bounded island: what of a flat layer's part beside it ([flat], µm: the layer's cut less the island's [region],
+     * [flatPart]) its own layers take, the island's part of that layer being [island] ([islandPart]). The flat part between
+     * the line and the top rising beside it narrows to nothing over a few layers, a sliver too thin for its walls (broken
+     * into crumbs of loops, each laid after a retraction); so its slivers narrower than [widthUm] ([sliverUm]) that touch the
+     * island's part go to the island, by the multi-color rule (FilamentAreas.handOverSlivers, the flat part the only giver),
+     * and the line steps out across them. A piece of the flat part touching the island's part more than half of which is
+     * that thin goes whole: as the top rises across the band its width wavers about [widthUm] round the line, and handing
+     * only its thin stretches would leave the rest in short pieces, each walled as a loop of its own. Not a piece lying
+     * mostly under the model at the island's lowest real top ([over]: the model's cut just above [topMm] less [heldDipMm]):
+     * the island's layers do not reach the top there.
+     */
+    fun handed(flat: List<plymeld.geom.Polygon>, island: List<plymeld.geom.Polygon>, widthUm: Long, over: List<plymeld.geom.Polygon>): List<plymeld.geom.Polygon> {
+        if (!bounded || flat.isEmpty() || island.isEmpty() || widthUm <= 0) return emptyList()
+        fun area(p: List<plymeld.geom.Polygon>) = plymeld.core.FilamentAreas.area(p)
+        fun reached(piece: List<plymeld.geom.Polygon>) = over.isEmpty() || 2 * area(plymeld.geom.Booleans.intersection(piece, over)) <= area(piece)
+        val whole = plymeld.geom.Polygons.group(flat).map { (o, hs) -> listOf(o) + hs }.filter { piece ->
+            2 * area(plymeld.core.FilamentAreas.thinPart(piece, widthUm)) > area(piece) && plymeld.core.FilamentAreas.touches(piece, island) && reached(piece) }.flatten()
+        val rest = if (whole.isEmpty()) flat else plymeld.geom.Booleans.difference(flat, whole)
+        val out = plymeld.core.FilamentAreas.handOverSlivers(mapOf(FLAT to rest, ISLAND to island), widthUm, gives = { it == FLAT }, takes = { reached(it) })
+        val kept = out.getValue(FLAT)
+        val slivers = if (kept.size == rest.size && area(kept) == area(rest)) emptyList() else plymeld.geom.Booleans.difference(rest, kept)
+        return if (whole.isEmpty()) slivers else if (slivers.isEmpty()) whole else plymeld.geom.Booleans.union(whole, slivers)
+    }
+
+    /** For a bounded island: whether (x, y) (mm) lies within [tolMm] of its region's outline (the line between its layers and the flat ones). */
     fun onBound(x: Double, y: Double, tolMm: Double): Boolean = bounded && boundGrid.nearest(x, y, tolMm) <= tolMm
 
     override fun toString() = "island '%s' at (%.2f, %.2f): own layers from %.2f to %.2f mm, %.3f mm thick%s".format(java.util.Locale.ROOT, key, seedXMm, seedYMm, startMm, topMm, layerMm, if (bounded) BOUNDED_WORDS else "")
@@ -176,6 +209,28 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
         /** A plan file writes lengths to 1e-6 mm: an island read back may miss its bounds by that (an island at the tool's thickest layer did). */
         const val PLAN_PRECISION_MM = 1e-6
 
+        /**
+         * The whole numbers of own layers an island [spanMm] tall that dips at most [dipMm] may print ([ownLayerMm]): each layer
+         * at most [maxLayerMm] where it does not dip and at least [minLayerMm] where it dips most (1 - dip / span of its
+         * height), both a grid step inside ([plymeld.geom.Units.STEP_MM]: the layers' tops are put on the grid when sliced);
+         * null when none.
+         */
+        fun layerCounts(spanMm: Double, dipMm: Double, minLayerMm: Double, maxLayerMm: Double): IntRange? {
+            val factor = 1.0 - dipMm / spanMm
+            if (factor <= 0) return null
+            val lo = maxOf(1, Math.ceil(spanMm / (maxLayerMm - plymeld.geom.Units.STEP_MM) - 1e-9).toInt())
+            val hi = Math.floor(spanMm * factor / (minLayerMm + plymeld.geom.Units.STEP_MM) + 1e-9).toInt()
+            return if (lo > hi) null else lo..hi
+        }
+
+        /**
+         * Whether every span from [spanMm] up has a whole number of own layers ([layerCounts]): the room between the fewest and
+         * the most layers is at least one layer, which grows with the span. A plan's start is printed from the flat top at or
+         * under it, a little lower, so the survey takes a start only where this holds.
+         */
+        fun layersFitFrom(spanMm: Double, dipMm: Double, minLayerMm: Double, maxLayerMm: Double): Boolean =
+            (spanMm - dipMm) / (minLayerMm + plymeld.geom.Units.STEP_MM) - spanMm / (maxLayerMm - plymeld.geom.Units.STEP_MM) >= 1.0
+
         /** The island the shifted survey found for a cap ([r]: the survey; [island]: its result; [p]: its head). */
         fun of(r: CurvedRegions.Result, island: CurvedRegions.Island, p: CurvedRegions.Params, layerMm: Double = island.layerMm,
                key: String = "", seedXMm: Double = Double.NaN, seedYMm: Double = Double.NaN): CurvedIsland {
@@ -198,9 +253,39 @@ class CurvedIsland(val capId: Int, val startMm: Double, val topMm: Double, val l
          */
         fun atOrUnderStart(topMm: Double, startMm: Double): Boolean = Math.round(topMm * 1000) <= Math.round(startMm * 1000) + 1
 
-        /** How an island a crease bounds ([bounded]) is said wherever it is described: the plan's locked islands and its decision alike. */
-        const val BOUNDED_WORDS = ", bounded at a crease of the top (the top beyond it in flat layers)"
+        /** How a bounded island ([bounded]) is said wherever it is described: the plan's locked islands and its decision alike. */
+        const val BOUNDED_WORDS = ", bounded at a crease of the top or where its layers stop following it (the top beyond in flat layers)"
 
+        /** The keys of the flat layers' part and the island's in [handed]'s hand-over. */
+        private const val FLAT = "flat"
+        private const val ISLAND = "island"
+
+        /**
+         * What one of an island's layers takes of the slivers the flat layers hand it ([hand]: per flat layer, null for none;
+         * the flat layers' tops [tops], µm above the object's bottom): those of the flat layers whose middles lie in its real
+         * thickness, from [botMm] to [topMm] where its dip is held ([heldRealMm]), or, with none there, of the flat layer
+         * holding its middle. Each sliver is printed once: by the flat layers under the first island layer taking it, by the
+         * island's above. The slicer and the pre-print check alike.
+         */
+        fun handedOn(hand: (Int) -> List<plymeld.geom.Polygon>?, tops: LongArray, botMm: Double, topMm: Double): List<plymeld.geom.Polygon> {
+            val lo = botMm * 1000; val hi = topMm * 1000
+            val spanned = tops.indices.filter { li -> val mid = ((if (li == 0) 0L else tops[li - 1]) + tops[li]) / 2.0; mid > lo && mid <= hi }
+            val from = spanned.ifEmpty { tops.indices.firstOrNull { tops[it] >= (lo + hi) / 2 }?.let { listOf(it) }.orEmpty() }
+            val all = from.mapNotNull { hand(it) }
+            return when (all.size) { 0 -> emptyList(); 1 -> all[0]; else -> plymeld.geom.Booleans.unionPositive(all.flatten()) }
+        }
+
+        /**
+         * The width (µm) under which a flat layer's part beside a bounded island goes to the island ([handed]): the walls it
+         * lays across itself, its full count along the model's surface (plan.layer.walls) and its walls along the line
+         * (plan.technique.curved.island.boundary.walls), the outer wall's width and each inner one's spacing; narrower, its
+         * walls from the two sides run into each other. At least the width under which any area of one filament goes to a
+         * neighbor (SliceSettings.sliverHandOverUm). The slicer and the pre-print check read it alike.
+         */
+        fun sliverUm(s: plymeld.model.SliceSettings): Long {
+            val loops = maxOf(s.wallLoops, 1)
+            return maxOf(s.sliverHandOverUm, s.outerWallWidthUm + (loops - 1 + minOf(maxOf(s.islandBoundaryWalls, 1), loops)) * plymeld.core.Walls.spacing(s.innerWallWidthUm, s.layerHeightUm))
+        }
 
         /**
          * The islands [locks] name on the object of [parts] (as posed): each the cap holding its point (or a cell next to it),

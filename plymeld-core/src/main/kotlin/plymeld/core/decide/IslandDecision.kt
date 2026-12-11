@@ -79,18 +79,18 @@ object IslandDecision {
             val fl = alone[0].islandFaces[isl.key] ?: return@mapIndexedNotNull null; val il = alone[i + 1].islandFaces[isl.key] ?: return@mapIndexedNotNull null
             fun pct(a: Double, b: Double) = if (a > 0) "%+.0f %%".format(Locale.ROOT, 100 * (b / a - 1)) else "-"
             ("'%s': its own sloped faces %.1f mm² seen (%.1f %% of the model's seen sloped area): stair-step %.4f mm in flat layers, %.4f mm in its own (%s); " +
-                "of them %.1f mm² along its layers: %.4f -> %.4f mm (%s); %.1f mm² facing up but not along them (the cap's surface they miss): %.4f -> %.4f mm (%s); " +
+                "of them %.1f mm² along its layers (%.1f mm² of surface seen or not): %.4f -> %.4f mm (%s); %.1f mm² facing up but not along them (the cap's surface they miss): %.4f -> %.4f mm (%s); " +
                 "the other %.1f mm² (walls, undersides): %.4f -> %.4f mm (%s)")
                 .format(Locale.ROOT, isl.key, fl.areaMm2, 100 * fl.share, fl.step, il.step, pct(fl.step, il.step),
-                    fl.alongMm2, fl.stepAlong, il.stepAlong, pct(fl.stepAlong, il.stepAlong), fl.upMm2, fl.stepUp, il.stepUp, pct(fl.stepUp, il.stepUp),
-                    fl.areaMm2 - fl.alongMm2 - fl.upMm2, fl.stepRest, il.stepRest, pct(fl.stepRest, il.stepRest))
+                    fl.alongMm2, fl.alongAllMm2, fl.stepAlong, il.stepAlong, pct(fl.stepAlong, il.stepAlong), fl.upMm2, fl.stepUp, il.stepUp, pct(fl.stepUp, il.stepUp),
+                    fl.restMm2, fl.stepRest, il.stepRest, pct(fl.stepRest, il.stepRest))
         }
         val ranked = cands.filter { gain.getValue(it) > 1e-9 }.sortedByDescending { gain.getValue(it) }
         cands.filter { gain.getValue(it) <= 1e-9 }.forEach { notCandidates += "'${it.key}': removes no stair-step (the mean %+.6f mm; z %.2f..%.2f, own layers %.3f mm)".format(Locale.ROOT, -gain.getValue(it), it.startMm, it.topMm, it.layerMm) }
         if (ranked.isEmpty()) return Decision(step, flat, "no curved island removes any stair-step", faces + notCandidates.take(10), standIns = standIns)
         fun words(isl: CurvedIsland) = "'%s' (z %.2f..%.2f, %.3f mm layers, stair-step -%.4f mm%s)".format(Locale.ROOT, isl.key, isl.startMm, isl.topMm, isl.layerMm, gain.getValue(isl), if (isl.bounded) CurvedIsland.BOUNDED_WORDS else "")
         if (look == Look.LINES_FOLLOW_CURVE) return Decision(step, flat.withIslands(ranked), "job.faces.sloped_top.look = lines_follow_curve: every candidate, unweighed: " + ranked.joinToString("; ") { words(it) },
-            listOf("look: ${look.words}"), standIns = standIns, overridden = true)
+            listOf("look: ${look.words}") + faces, standIns = standIns, overridden = true)
         if (predict == null) return Decision(step, flat, "not weighed: the plan's full prediction is not available here (time unknown), so no curved island",
             ranked.map { "candidate ${words(it)}" } + faces, standIns = standIns)
         // the sets: none, the first, the first two, ...

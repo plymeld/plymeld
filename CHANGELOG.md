@@ -48,9 +48,19 @@ section the release's version and date.
   outer wall is (the travels routed round it, the strings measured), and its walls are laid apart from the nearest outer
   wall's, which they would otherwise cut off from its inner walls with a retraction. An island on a stand with a cup
   in its top used to take the stand's sloping side too, through its flat rim, and was refused at every height; it now
-  covers the cup alone. The plan says when an island is bounded at a crease, for a locked island and among the
-  decision's candidates alike. On an object of parts in several filaments or settings the crease is not read yet: its
-  island takes the top beyond a crease as before, and the plan says so.
+  stays within the cup. The plan says when an island is bounded, for a locked island and among the decision's candidates
+  alike. On an object of parts in several filaments or settings the crease is not read yet: its island takes the top
+  beyond a crease as before, and the plan says so.
+- A curved island keeps only the top its layers can follow: where the top lies within the nozzle's height under the
+  island's top. Down a concave top deeper than that (a cup), its layers used to cover the whole cup, level and only
+  shifted down where they could not reach the surface, in a second stack of layers that cost time and laid the same
+  stair-step as flat layers; that part of the top now prints in flat layers, and the island, bounded there as at a
+  crease, lays its curved top layer over the ring it follows (down a convex flank to the model's side, it keeps the top as
+  before). Where the flat layers' part between the line and the top rising beside it narrows to a sliver too thin for
+  their walls, the island's layers take it, so it is not laid in crumbs of loops, each after a retraction. Where its layers lay no side of the model (every edge of it
+  inside the model), its start is the highest that removes as much stair-step, in the fewest own layers. The survey takes
+  only a start whose own layers the slicer can lay in a whole number within the tool's layer heights, and the plan's
+  facts give the area along the island's layers seen or not, the surface its curved top layer lays.
 
 ### Changed
 

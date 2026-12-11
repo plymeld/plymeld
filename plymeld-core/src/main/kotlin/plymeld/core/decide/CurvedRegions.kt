@@ -58,7 +58,8 @@ object CurvedRegions {
                  /**
                   * The crease an island stops growing at (plan.technique.curved.island.crease, degrees): two neighboring cells
                   * of the top whose surfaces' normals turn by more than this meet at a crease, which an island's area does not
-                  * cross ([joinsOf]). Null: no crease bounds an island (the survey alone, as a report).
+                  * cross ([joinsOf]). Null: no island is bounded, by a crease or where it stops following the top (the survey
+                  * alone, as a report; an object laid per part).
                   */
                  val creaseDeg: Double? = null) {
         init {
@@ -165,13 +166,13 @@ object CurvedRegions {
     }
 
     /**
-     * The outline of an island a crease bounds (rings of x, y in µm from the grid's corner, its area on their left): its cells'
+     * The outline of a bounded island (rings of x, y in µm from the grid's corner, its area on their left): its cells'
      * outline, each cell's edge toward a cell left out moved to the crease between them, and the whole grown by half a cell.
      * Where the cell left out is the top above the start beyond a crease, the crease is where the two cells' tangent planes
      * (their heights and normals) meet along the line between their centers (a sharp edge between two faces: exactly on it);
-     * elsewhere (the top under the start, off the model) the edge stays. On the crease, the outline runs as smoothly as the
-     * crease does: the cells' own steps (a quarter of a millimeter, every few cells along a shallow diagonal) would go into the
-     * flat layers' walls along it. Grown by half a cell, the crease lies inside it, and the side rising from it with it.
+     * elsewhere (the top under the start, off the model, or a smooth top the island stops following) the edge stays. On the
+     * crease, the outline runs as smoothly as the crease does: the cells' own steps (a quarter of a millimeter, every few cells
+     * along a shallow diagonal) would go into the flat layers' walls along it. Grown by half a cell, the crease lies inside it, and the side rising from it with it.
      */
     private fun creaseOutline(r: Result, inF: BooleanArray, cells: IntArray, zs: Double): List<LongArray> {
         val nx = r.nx; val ny = r.ny; val cell = r.cellMm; val t = r.top; val nv = r.normals
@@ -206,7 +207,12 @@ object CurvedRegions {
                     val mx = ax + ex * (st + 0.5) * cell; val my = ay + ey * (st + 0.5) * cell
                     val a = cellAt(mx + lx * cell / 2, my + ly * cell / 2); val o = cellAt(mx - lx * cell / 2, my - ly * cell / 2)
                     var sAt = cell / 2
-                    if (a >= 0 && o >= 0 && nv.isNotEmpty() && !inF[o] && !t[o].isNaN() && t[o] > zs && nv[3 * a + 2] > 1e-6f && nv[3 * o + 2] > 1e-6f) {
+                    // where the island stops following on a smooth top (not across a crease), it ends at the cells' edge
+                    val crease = a >= 0 && o >= 0 && r.joins.isNotEmpty() && run {
+                        val d = NEIGHBORS.indexOfFirst { it[0] == o / ny - a / ny && it[1] == o % ny - a % ny }
+                        d >= 0 && (r.joins[a].toInt() shr d) and 1 == 0
+                    }
+                    if (crease && nv.isNotEmpty() && !inF[o] && !t[o].isNaN() && t[o] > zs && nv[3 * a + 2] > 1e-6f && nv[3 * o + 2] > 1e-6f) {
                         // along u (from the cell in toward the one left out): each plane's rise per mm
                         val ux = -lx; val uy = -ly
                         val gIn = -(nv[3 * a] * ux + nv[3 * a + 1] * uy) / nv[3 * a + 2]
@@ -239,6 +245,49 @@ object CurvedRegions {
     const val CLIFF_RATIO = 1.25
     const val CLIFF_MM = 0.01
 
+    /** Whether cells [a] and [o] (its neighbor [dd] away; tops [t], slopes [slope] in degrees) are a cliff apart ([CLIFF_RATIO]). */
+    private fun cliffApart(t: DoubleArray, slope: DoubleArray, a: Int, o: Int, dd: IntArray, cell: Double): Boolean {
+        val dist = cell * Math.hypot(dd[0].toDouble(), dd[1].toDouble())
+        val rise = dist * Math.tan(Math.toRadians(minOf(89.0, maxOf(slope[a].takeIf { !it.isNaN() } ?: 0.0, slope[o].takeIf { !it.isNaN() } ?: 0.0))))
+        return Math.abs(t[a] - t[o]) > CLIFF_RATIO * rise + CLIFF_MM
+    }
+
+    /**
+     * Of an island's cells [grown] (flagged in [inF]), those it keeps: the cells [follows] says its top layer follows, and of
+     * the rest, each connected stretch that reaches the model's side (a cell beside the survey's edge, off the model, or a
+     * cliff down to a lower top outside the island). Left out, such a stretch would end the island in a line meeting the
+     * model's side across a slope (down a convex flank), where the walls of the two sides along it are not built; kept, the
+     * island holds whole loops there as before. A stretch the island's kept cells enclose (down a concave top) is left out:
+     * the line round it runs inside the model.
+     */
+    private fun followedCells(r: Result, grown: IntArray, inF: BooleanArray, follows: (Int) -> Boolean): IntArray {
+        val t = r.top; val nx = r.nx; val ny = r.ny; val cell = r.cellMm
+        val out = BooleanArray(nx * ny); var any = false
+        for (a in grown) if (!follows(a)) { out[a] = true; any = true }
+        if (!any) return grown
+        val seen = BooleanArray(nx * ny); var stack = IntArray(64); var comp = IntArray(64)
+        for (s in grown) {
+            if (!out[s] || seen[s]) continue
+            var sp = 0; var n = 0; var side = false
+            seen[s] = true; stack[sp++] = s
+            while (sp > 0) {
+                val a = stack[--sp]
+                if (n == comp.size) comp = comp.copyOf(n * 2)
+                comp[n++] = a
+                val i = a / ny; val j = a % ny
+                for (dd in NEIGHBORS) {
+                    val ii = i + dd[0]; val jj = j + dd[1]
+                    if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) { side = true; continue }
+                    val o = ii * ny + jj
+                    if (out[o]) { if (!seen[o]) { seen[o] = true; if (sp == stack.size) stack = stack.copyOf(sp * 2); stack[sp++] = o }; continue }
+                    if (!inF[o] && (t[o].isNaN() || (t[o] < t[a] && (r.slope.isEmpty() || cliffApart(t, r.slope, a, o, dd, cell))))) side = true
+                }
+            }
+            if (side) for (q in 0 until n) out[comp[q]] = false
+        }
+        return grown.filter { !out[it] }.toIntArray()
+    }
+
     /**
      * Per cell of the survey's grid, which neighbors ([NEIGHBORS], bit d) an island's area may grow to: those whose top's
      * normal turns from the cell's by no more than [creaseDeg] (a smooth edge), and those a cliff apart (a part standing on
@@ -258,10 +307,7 @@ object CurvedRegions {
                 val o = ii * ny + jj
                 if (t[o].isNaN()) continue
                 val dot = n[3 * a].toDouble() * n[3 * o] + n[3 * a + 1].toDouble() * n[3 * o + 1] + n[3 * a + 2].toDouble() * n[3 * o + 2]
-                val dist = cell * Math.hypot(dd[0].toDouble(), dd[1].toDouble())
-                val rise = dist * Math.tan(Math.toRadians(minOf(89.0, maxOf(slope[a].takeIf { !it.isNaN() } ?: 0.0, slope[o].takeIf { !it.isNaN() } ?: 0.0))))
-                val cliff = Math.abs(t[a] - t[o]) > CLIFF_RATIO * rise + CLIFF_MM
-                if (dot >= cosLim || cliff) bits = bits or (1 shl d)
+                if (dot >= cosLim || cliffApart(t, slope, a, o, dd, cell)) bits = bits or (1 shl d)
             }
             out[a] = bits.toByte()
         }
@@ -270,7 +316,8 @@ object CurvedRegions {
 
     /**
      * A cap's island printed in its own layers with the SHIFTED warp:
-     * above [startMm] the island (the cells whose top is above it, 8-connected to the cap) is its own stack; its layers dip
+     * above [startMm] the island (the cells whose top is above it, 8-connected to the cap, and within the nozzle's height
+     * under the island's top: the cells its top layer can follow) is its own stack; its layers dip
      * by D = min(top of the band - T, the nozzle's height) (T the top dilated by the nozzle's cone), phased in over the
      * band's height, so on the cap they follow the top exactly and elsewhere stay above it. A layer is then at least
      * 1 - [dipMm] / (top - start) of its own height: [layerMm], the thinnest own layer height that keeps every layer at least
@@ -298,11 +345,12 @@ object CurvedRegions {
                   */
                  val shared: Boolean = false,
                  /**
-                  * A crease bounds it (Params.creaseDeg): beside it lies more of the top above its start, left to the flat
-                  * layers, so its area cuts a layer's loops where it ends (CurvedIsland.bounded).
+                  * It is bounded: beside it lies more of the top above its start, left to the flat layers (across a crease,
+                  * Params.creaseDeg, or deeper than the nozzle's height under its top, where its layers would no longer follow
+                  * the top), so its area cuts a layer's loops where it ends (CurvedIsland.bounded).
                   */
                  val bounded: Boolean = false,
-                 /** For an island a crease bounds: its area's outline (µm from the grid's corner; [creaseOutline]). */
+                 /** For a bounded island: its area's outline (µm from the grid's corner; [creaseOutline]). */
                  val outline: List<LongArray> = emptyList()) {
         override fun toString() = "cap %d (%.1f mm2, z %.2f..%.2f): own layers from %.2f to %.2f mm, dip %.2f mm, layers %.3f mm, follows %.1f mm2 of an island of %.1f mm2, stair-step %+.3f mm3%s"
             .format(Locale.ROOT, cap.id, cap.areaMm2, cap.zLoMm, cap.zHiMm, startMm, topMm, dipMm, layerMm, followedMm2, areaMm2, -gainMm3, if (bounded) CurvedIsland.BOUNDED_WORDS else "")
@@ -311,7 +359,8 @@ object CurvedRegions {
     /**
      * The shifted-warp survey of [r]'s caps ([soupLayerMm]: the model's own layer height; [maxLayerMm]: the tool's thickest):
      * per cap its best island (the start whose own layers remove the most stair-step from its top, [Island.gainMm3]; ties, the thinnest
-     * own layers, then the higher start), or why none (none removes any stair-step among them).
+     * own layers, then the higher start, or the fewest own layers where they lay no side of the model), or why none (none
+     * removes any stair-step among them).
      * An island holding a part taller than the cap takes it in ([Island.shared], stage 6).
      */
     fun shifted(r: Result, p: Params, soupLayerMm: Double, maxLayerMm: Double): List<Pair<Cap, Any>> = r.caps.map { c -> c to bestIsland(r, p, c, soupLayerMm, maxLayerMm) }
@@ -343,11 +392,15 @@ object CurvedRegions {
         for (s in measures) {
             if (s == null) continue
             if (s.layerMm < bestLayer) bestLayer = s.layerMm
+            // a start whose own layers the slicer can lay in a whole number (CurvedIsland.layersFitFrom: from it as printed)
+            if (s.layerMm > maxLayerMm + 1e-9 || !CurvedIsland.layersFitFrom(c.zHiMm - s.startMm, s.dipMm, p.minLayerMm, maxLayerMm)) continue
             // the most stair-step removed from its top (Island.gainMm3: what the decision weighs, estimated on the grid); of
-            // starts removing as much, the thinnest own layers. Chosen by the cap followed most, a cap could take a start
-            // whose own layers (far thicker than the flat ones) step more than they save, and the island remove none
-            if (s.layerMm <= maxLayerMm + 1e-9 && (best == null || s.gainMm3 > best.gainMm3 + 1e-9 ||
-                    (s.gainMm3 > best.gainMm3 - 1e-9 && s.layerMm < best.layerMm - 1e-9))) best = s
+            // starts removing as much, the thinnest own layers, or, where its own layers lay no side of the model (hidden: their
+            // height shows only in the stair-step, already equal), the fewest (each costs a layer's walls along the line
+            // between its layers and the flat ones, and a layer change). Chosen by the cap followed most, a cap could take a
+            // start whose own layers (far thicker than the flat ones) step more than they save, and the island remove none
+            if (best == null || s.gainMm3 > best.gainMm3 + 1e-9 ||
+                    (s.gainMm3 > best.gainMm3 - 1e-9 && (if (s.hidden && best.hidden) s.layers < best.layers - 1e-9 else s.layerMm < best.layerMm - 1e-9))) best = s
         }
         best?.let { b ->
             if (b.gainMm3 <= 0 && !acceptLoss) return "no start removes stair-step from its top: its own layers step more than it follows (at best %+.3f mm³ at %.2f mm, %.3f mm layers against flat %.3f mm)"
@@ -355,7 +408,8 @@ object CurvedRegions {
             return islandAt(r, p, c, b.startMm, soupLayerMm)
         }
         return if (bestLayer.isInfinite()) "no start leaves the island under the nozzle's height of dip"
-            else "every start needs own layers thicker than the tool's thickest (%.3f mm): at best %.3f mm".format(Locale.ROOT, maxLayerMm, bestLayer)
+            else "no start has a whole number of own layers within the tool's thinnest (%.3f mm, where they dip most) and thickest (%.3f mm): at best %.3f mm thick"
+                .format(Locale.ROOT, p.minLayerMm, maxLayerMm, bestLayer)
     }
 
     /**
@@ -368,7 +422,13 @@ object CurvedRegions {
         islandAt(r, p, c, zs, soupLayerMm, limit, BooleanArray(r.nx * r.ny).also { m -> c.cells.forEach { m[it] = true } }, whole = true)
 
     /** What [bestIsland] compares a start by, without the island's arrays: its own layer height and the stair-step it removes. */
-    private class StartMeasure(val startMm: Double, val layerMm: Double, val gainMm3: Double)
+    private class StartMeasure(val startMm: Double, val layerMm: Double, val gainMm3: Double,
+                               /** Its own layers lay no side of the model, only its top: their height shows nowhere but in [gainMm3]. */
+                               val hidden: Boolean,
+                               /** How many own layers it prints (its span over [layerMm]). */
+                               val layers: Double,
+                               /** The most its layers dip (mm). */
+                               val dipMm: Double)
 
     /**
      * The most bytes one start's measure ([islandAt], not whole) works with at once, its island reaching over the whole grid
@@ -405,23 +465,7 @@ object CurvedRegions {
             }
         }
         if (fCells.size == 0) return "the cap lies wholly below the start (%.2f mm)".format(Locale.ROOT, zs)
-        val cellsArr = fCells.toIntArray()
-        // bounded: a crease stopped it, a cell of the top above its start beside it left out (its region then cuts a layer's
-        // loops: CurvedIsland.bounded); one taller than the cap there ends it at the cap's top, the flat layers going on
-        // above it (as for a part taller than the cap inside it: shared)
-        var bounded = false
-        if (whole && joins.isNotEmpty()) for (a in cellsArr) {
-            val i = a / ny; val j = a % ny
-            for (dd in NEIGHBORS) {
-                val ii = i + dd[0]; val jj = j + dd[1]
-                if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue
-                val o = ii * ny + jj
-                if (inF[o] || t[o].isNaN() || t[o] <= zs) continue
-                bounded = true
-                if (t[o] > c.zHiMm + 1e-6) shared = true
-            }
-        }
-        val outline = if (bounded) creaseOutline(r, inF, cellsArr, zs) else emptyList()
+        val grown = fCells.toIntArray()
         // the window the surface is dilated over: the island's box and FIELD_MARGIN cells round it, past the grid where the island
         // reaches the object's edge (cells there hold nothing; the dip fades over them). Held to the grid, an island out to the
         // object's edge (a pillow's whole top, taken in since stage 6) had its dip drop to nothing within half a cell of the
@@ -431,11 +475,51 @@ object CurvedRegions {
         val src = DoubleArray(wx * wy) { NEG }
         val zTop = c.zHiMm
         // a taller part held at the cap's top: no dip over it, and the dip fades in from its edge no steeper than the nozzle allows
-        for (a in cellsArr) src[(a / ny - i0) * wy + (a % ny - j0)] = minOf(t[a], zTop)
+        for (a in grown) src[(a / ny - i0) * wy + (a % ny - j0)] = minOf(t[a], zTop)
         val tt = dilate(src, wx, wy, kGrid * cell)
         // read between the cells (the dip is bilinear) a sharp peak of the dilated surface is up to sqrt 2 steeper than at them
         // (the Benchy's bow, 49.5 deg on a 45 deg nozzle): raised until every cell's corners are within the angle
         if (limit) limitCorners(tt, wx, wy, Math.tan(Math.toRadians(p.angleDeg)) * cell)
+        // the island keeps only the cells its top layer can follow: where the surface is within the nozzle's height under its
+        // top. Deeper (down a concave cap), the dip is held at the nozzle's height, so its layers there are level, flat
+        // layers shifted down: printed in its own layers they would only cost time. Those cells are left to the flat layers,
+        // and the island's region ends where it stops following (bounded, below), walled along that line as along a crease.
+        // Where no crease is read (Params.creaseDeg null: an object laid per part, whose islands are not bounded yet) it
+        // keeps them all, holding whole loops; and it keeps those that reach the model's side (followedCells)
+        val cellsArr = if (joins.isEmpty()) grown else followedCells(r, grown, inF) { a -> zTop - tt[(a / ny - i0) * wy + (a % ny - j0)] <= p.nozzleHeightMm + 1e-9 }
+        if (cellsArr.size < grown.size) { for (a in grown) inF[a] = false; for (a in cellsArr) inF[a] = true }
+        // bounded: a crease stopped it, or it stops following there, a cell of the top above its start beside it left out (its
+        // region then cuts a layer's loops: CurvedIsland.bounded); one taller than the cap there ends it at the cap's top, the
+        // flat layers going on above it (as for a part taller than the cap inside it: shared)
+        var bounded = false
+        if (whole) for (a in cellsArr) {
+            val i = a / ny; val j = a % ny
+            for (dd in NEIGHBORS) {
+                val ii = i + dd[0]; val jj = j + dd[1]
+                if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue
+                val o = ii * ny + jj
+                // beside a cell grown over but not kept, or (the survey reading creases) across a crease
+                if (inF[o] || t[o].isNaN() || t[o] <= zs) continue
+                bounded = true
+                if (t[o] > c.zHiMm + 1e-6) shared = true
+            }
+        }
+        val outline = if (bounded) creaseOutline(r, inF, cellsArr, zs) else emptyList()
+        // whether its own layers lay any side of the model (StartMeasure.hidden): a cell of it at the model's edge, or a cliff
+        // down from a cell of it to a top under the island's top (a wall its layers lay: a part taller than the cap standing in
+        // it, or a step down at its edge). On a continuous top (beside a cell left out, across a crease, or down to the top
+        // under its start) the line between its layers and the flat ones runs inside the model, and of the model's surface
+        // its layers lay only its top. Where no crease is read, its layers hold whole loops, their walls too: not hidden
+        var hidden = r.slope.isNotEmpty() && joins.isNotEmpty()
+        if (hidden) check@ for (a in cellsArr) {
+            val i = a / ny; val j = a % ny
+            for (dd in NEIGHBORS) {
+                val ii = i + dd[0]; val jj = j + dd[1]
+                if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) { hidden = false; break@check }
+                val o = ii * ny + jj
+                if (t[o].isNaN() || (t[o] < t[a] && t[o] < zTop && cliffApart(t, r.slope, a, o, dd, cell))) { hidden = false; break@check }
+            }
+        }
         var dip = 0.0; var followed = 0
         for (a in cellsArr) {
             val w = (a / ny - i0) * wy + (a % ny - j0)
@@ -457,7 +541,7 @@ object CurvedRegions {
             val own = if (follows) 0.0 else layer * (1.0 - minOf(zTop - tt[w], p.nozzleHeightMm).coerceAtLeast(0.0) / (zTop - zs))
             gain += cell * cell * Math.cos(Math.toRadians(sl)) * (soupLayerMm - own)
         } else if (!layer.isFinite()) gain = Double.NEGATIVE_INFINITY
-        if (!whole) return StartMeasure(zs, layer, gain)
+        if (!whole) return StartMeasure(zs, layer, gain, hidden, (zTop - zs) / layer, dip)
         val surf = DoubleArray(cellsArr.size) { q -> val a = cellsArr[q]; tt[(a / ny - i0) * wy + (a % ny - j0)] }
         return Island(c, zs, zTop, dip, layer, followed * cell * cell, cellsArr.size * cell * cell, cellsArr, surf, intArrayOf(i0, j0, wx, wy), tt, gain, shared, bounded, outline)
     }
