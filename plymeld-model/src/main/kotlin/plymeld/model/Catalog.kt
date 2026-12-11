@@ -282,6 +282,11 @@ object Catalog {
             true, "the top surface in the same pattern as with nothing printed on top of it")
         s("plan.faces.sloped_top.z_antialiasing", INTENT, BOOL, "the sloped tops' surface technique is Z anti-aliasing (plan.faces.sloped_top.technique = \"z_antialiasing\"), flat layers only: where the object's top (all its parts together) lies within a layer, that layer's lines are lowered onto it with as much less plastic (never thinner than the thinnest layer of any tool its parts print with), and the layer reaches out to where the top is that thin above its bottom, so a slope keeps no stair step of a whole layer",
             false, "built opt-in, off until a print decides it")
+        s("plan.faces.sloped_top.spiral_skin", INTENT, BOOL, "the sloped tops' surface technique is spiral skin (plan.faces.sloped_top.technique = \"spiral_skin\"), a prototype: a cup in the object's top gets a thin skin laid as one spiral bead over flat layers held back under it, in stages as the print rises",
+            false, "a prototype, locked only")
+        s("plan.technique.spiral_skin.thickness", INTENT, LENGTH, "spiral skin: how far under the model's top the flat layers stop in the cup (the skin's thinnest)")
+        s("plan.technique.spiral_skin.stage.margin", INTENT, LENGTH, "spiral skin: each stage spans the nozzle's height less this in Z")
+        s("plan.technique.spiral_skin.slope.max", INTENT, ANGLE, "spiral skin: the steepest top the skin is laid on (unset: the nozzle's angle)")
         s("plan.layer.top.thickness", INTENT, LENGTH, "solid shell thickness under a top surface (the number of layers follows from the layer heights)")
         s("plan.layer.bottom.thickness", INTENT, LENGTH, "solid shell thickness over a bottom surface (the number of layers follows from the layer heights)")
         s("plan.layer.infill.density", INTENT, FRACTION, "sparse infill density")

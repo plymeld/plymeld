@@ -834,6 +834,33 @@ object CurvedCheck {
     /** The step the island check reads its layer surface's slope over (mm): finer than the island's grid (0.25 mm). plymeld's choice. */
     const val SLOPE_STEP_MM = 0.05
 
+    /**
+     * The head's rule ([HeadGrid]) over g-code [lines] in the order printed: each printed line [judged] says yes to (by its line
+     * index in [lines]) judged against everything printed before it, its own run's lines in blocks of [HEAD_BLOCK]; the rest
+     * only counted as printed. The worst: the nozzle's point (x, y, z), how much higher the plastic under the head [reach] is,
+     * and the line's index; null when nothing is judged. What a spiral skin's stages are held to (SkinCheck).
+     */
+    fun headWorst(lines: List<String>, reach: plymeld.core.decide.Arrange.Reach, judged: (Int) -> Boolean): DoubleArray? {
+        val printed = printedLines(lines)
+        if (printed.isEmpty()) return null
+        val hg = HeadGrid(printed, reach)
+        var worst: Worst? = null
+        var i = 0
+        while (i < printed.size) {
+            val on = judged(printed[i].idx)
+            var j = i
+            while (j < printed.size && judged(printed[j].idx) == on) j++
+            val run = printed.subList(i, j)
+            if (!on) hg.add(run)
+            else for (b in run.chunked(HEAD_BLOCK)) hg.judge(b)?.let { w -> val o = worst; if (o == null || w.overMm > o.overMm) worst = w }
+            i = j
+        }
+        return worst?.let { doubleArrayOf(it.x, it.y, it.z, it.overMm, it.line.idx.toDouble()) }
+    }
+
+    /** The slack a surface's slope may pass the nozzle's angle by (degrees): rounding only. */
+    const val CONE_SLACK_DEG = SLACK_DEG
+
     /** The lines printed in [lines], by layer (counted from its layer markers). */
     private fun printedLines(lines: List<String>): List<Line> {
         val printed = ArrayList<Line>()

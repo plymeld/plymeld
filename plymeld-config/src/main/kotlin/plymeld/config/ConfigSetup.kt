@@ -426,6 +426,7 @@ object ConfigSetup {
                 val flatTop = pb("faces.flat_top.technique")
                 set("plan.technique.ironing.type", if (flatTop?.value == "ironing") "top" else "none", flatTop?.source ?: "no ironing locked", flatTop)
                 pb("faces.sloped_top.technique")?.let { e -> set("plan.faces.sloped_top.z_antialiasing", e.value == "z_antialiasing", e.source, e) }
+                pb("faces.sloped_top.technique")?.let { e -> set("plan.faces.sloped_top.spiral_skin", e.value == "spiral_skin", e.source, e) }
                 pb("faces.under.technique")?.let { e -> set("plan.faces.under.wave_overhang", e.value == "wave_overhang", e.source, e) }
                 // goal weights: the priorities given, in the goals' order (Schema.GOALS)
                 c.reading { priorities(c, site) }.let { (p, read) -> p?.let { (w, from) -> set("job.priorities", w, from, extra = read) } }

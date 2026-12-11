@@ -144,7 +144,37 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     private fun zaaMinMm(): Double = ZAntiAlias.minMm(setup!!, objectId)
         ?: error("Z anti-aliasing needs hardware.tool.<key>.layer.height.min (the thinnest a lowered line may be)")
     /** For the slice stages' keys: the thinnest lowered line, which reads the tools of every part (with Z anti-aliasing on). */
-    private fun zaaKey(): String = if (s?.zAntialias == true) "|zaaMin=" + ZAntiAlias.minMm(setup!!, objectId) else ""
+    private fun zaaKey(): String = (if (s?.zAntialias == true) "|zaaMin=" + ZAntiAlias.minMm(setup!!, objectId) else "") + skinKey()
+
+    /** Spiral skin's cup in this object's top, its values, and its stretches as laid over the flat layers (SpiralSkin). */
+    private class Skin(val cup: SpiralSkin.Cup, val params: SpiralSkin.Params, val laid: List<SpiralSkin.Laid>)
+    private var skinCache: Pair<String, Skin>? = null
+
+    /** For the slice stages' keys: the spiral skin's values (with it on). */
+    private fun skinKey(): String = if (s?.spiralSkin == true) "|skin=" + SpiralSkin.params(s!!).key + "/" + skinLayersMm() else ""
+    /** The tool's thinnest and thickest layer (mm), a spiral skin's bead's bounds. */
+    private fun skinLayersMm(): Pair<Double, Double> = minLayerMm() to ((Resolver.resolveOrNull(setup!!, "hardware.tool.layer.height.max", ctx)?.value as Number?)?.toDouble()
+        ?: error("spiral skin needs hardware.tool.<key>.layer.height.max (the thickest its bead may be)"))
+
+    /**
+     * The object's spiral skin (plan.faces.sloped_top.technique = "spiral_skin", a prototype: SpiralSkin): null with it off.
+     * Flat layers of one height only, the object laid whole (one filament, one set of part settings); the plan refuses the rest.
+     */
+    private fun skin(st: SliceSettings): Skin? {
+        if (!st.spiralSkin) return null
+        require(technique.single == plymeld.core.decide.PrintTechnique.FLAT_LAYERS && technique.islands.isEmpty() && !adaptive) {
+            "'$objectName': spiral skin is laid over flat layers of one height only (no curved band, curved island, or layers following the surfaces)" }
+        require(partUnits().distinct().size <= 1) { "'$objectName': spiral skin is laid on an object of one filament and one set of part settings only" }
+        val p = SpiralSkin.params(st)
+        val (lo, hi) = skinLayersMm()
+        val plan = layerPlan(st)
+        val b = soup.bounds()
+        val tops = LongArray(plan.count) { Math.round((plan.tops[it] - b[2]) * 1000) }
+        val key = p.key + "/" + tops.joinToString(",") + "/$lo/$hi"
+        skinCache?.let { (k, v) -> if (k == key) return v }
+        val cup = try { SpiralSkin.find(soup, p) } catch (e: IllegalArgumentException) { throw IllegalArgumentException("'$objectName': ${e.message}", e) }
+        return Skin(cup, p, SpiralSkin.lay(cup, p, tops, b[2], lo, hi)).also { skinCache = key to it }
+    }
 
     /**
      * Z anti-aliasing (ZAntiAlias): each flat layer above the first ([flat], by its absolute top) also cut where the top is the
@@ -291,9 +321,14 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             val tops = LongArray(plan.count) { Math.round((plan.tops[it] - b[2]) * 1000) }
             // Z anti-aliasing: flat layers only (a curved band's and a lifted bridge's follow their own surface)
             val zaa = if (!st.zAntialias || underside) layers else zaaExtend(layers, sliced, plan) { t -> warp == null || t <= warp.zStart + 1e-9 }
+            // spiral skin (SpiralSkin): each layer held back from the cup where the model's top is under its top plus the skin's thickness
+            val held = skin(st)?.let { sk -> Parallel.map(zaa.size) { li -> val l = zaa[li]
+                val hole = sk.cup.hole(plan.tops[li] + sk.params.thicknessMm)
+                if (hole == null || l.loops.isEmpty()) l else Layer(l.z, plymeld.geom.Booleans.difference(l.loops, listOf(hole)), l.openChains)
+            } } ?: zaa
             // a curved island's loops stay: the flat layers are planned with them, so what lies under, over, and beside the island
             // reads its material there; its paths are left out ([islandOmit])
-            cleanUp(zaa, st) to tops
+            cleanUp(held, st) to tops
         }
     }
 
@@ -460,7 +495,29 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 val zs = Math.round((lw.zStart - soup.bounds()[2]) * 1000)
                 val i0 = tops.indexOfFirst { it > zs + 1 }
                 if (i0 < 0) null else { val topW = soup.bounds()[2] + tops[i0] / 1000.0; { x: Double, y: Double -> lw.unwarp(x, y, topW) } }
-            }) }
+            }).let { ls -> skin(s!!)?.let { skinBody(ls, it.cup) } ?: ls } }
+    }
+
+    /**
+     * Spiral skin: the flat layers' stepped tops under the skin are its body, not a top surface: their top lines in the cup
+     * ([SpiralSkin.Cup.inside], most of a line's length) laid as solid, their ironing left out.
+     */
+    private fun skinBody(ls: List<LayerPlanOut>, cup: SpiralSkin.Cup): List<LayerPlanOut> = ls.map { l ->
+        fun inCup(p: ToolPath): Boolean {
+            val m = p.xy.size / 2; var inLen = 0.0; var all = 0.0
+            val segs = if (p.closed) m else m - 1
+            if (segs <= 0) return cup.inside(p.xy[0] / 1000.0, p.xy[1] / 1000.0)
+            for (k in 0 until segs) { val j = (k + 1) % m
+                val ax = p.xy[2 * k] / 1000.0; val ay = p.xy[2 * k + 1] / 1000.0; val bx = p.xy[2 * j] / 1000.0; val by = p.xy[2 * j + 1] / 1000.0
+                val len = Math.hypot(bx - ax, by - ay); all += len
+                if (cup.inside((ax + bx) / 2, (ay + by) / 2)) inLen += len }
+            return inLen * 2 > all
+        }
+        if (l.paths.none { (it.feature == Feature.TOP || it.feature == Feature.IRONING) && inCup(it) }) l
+        else LayerPlanOut(l.index, l.topZUm, l.heightUm, l.paths.mapNotNull { p -> when {
+            p.feature == Feature.TOP && inCup(p) -> p.withFeature(Feature.SOLID)
+            p.feature == Feature.IRONING && inCup(p) -> null
+            else -> p } })
     }
 
     /**
@@ -1245,6 +1302,24 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         }
     }
 
+    /**
+     * Spiral skin (SpiralSkin): after flat layer [l]'s own lines, the skin's stretches laid once it is printed, each on the
+     * model's top with its own Z and bead per point, marked with its stage; the head back up to the layer's top or over the
+     * stretch after it. [last]: the head's last XY (mm), updated.
+     */
+    private fun skinAfter(l: LayerPlanOut, tool: Int, out: ArrayList<Step>, last: DoubleArray) {
+        val sk = skin(s!!) ?: return
+        val width = s!!.topWidthUm
+        for (st in sk.laid) {
+            if (st.afterTopUm != l.topZUm) continue
+            out.add(Extrude(Feature.TOP.label, st.xy, false, st.zs.max(), width, st.heights.max(), tool, zs = st.zs, heights = st.heights,
+                mark = SpiralSkin.MARK + st.stage))
+            out.add(plymeld.program.LiftTo(maxOf(l.topZUm, st.zs.max())))
+            val m = st.xy.size / 2
+            last[0] = st.xy[2 * m - 2] / 1000.0; last[1] = st.xy[2 * m - 1] / 1000.0
+        }
+    }
+
     /** [layerSteps] before the regions' values: the layer's steps as planned. */
     private fun layerStepsAsPlanned(l: LayerPlanOut, tool: Int, last: DoubleArray): Pair<Long, List<Step>> {
         val out = ArrayList<Step>()
@@ -1261,6 +1336,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             val head = ZAntiAlias.Head(last)
             for (p in l.paths) head.lay(out, p, l.topZUm, l.heightUm, tool, top, l.topZUm + p.raiseUm)
             waveRamp(l, out)
+            skinAfter(l, tool, out, last)
             return l.topZUm to out
         }
         val bottomW = topW - l.heightUm / 1000.0

@@ -14,7 +14,7 @@ import plymeld.model.Setup
 enum class TechniqueKind(val id: String, val decides: String) {
     /** Flat layers, curved layers, layers following the underside, the lifted bridge; support later. */
     VOLUME("volume", "a volume: it owns the plastic that fills it and lays it"),
-    /** The surface techniques ([SurfaceTechnique]): ironing, Z anti-aliasing, fuzzy skin. */
+    /** The surface techniques ([SurfaceTechnique]): ironing, Z anti-aliasing, spiral skin, fuzzy skin, wave overhangs. */
     SURFACE("surface", "an exposed surface's character, shaping the plastic the volume technique under it owns"),
     /**
      * A curve: a loop's seam ([SeamStyle]: the placements and scarf seams), and later free-air strands. Strands (not built)
@@ -40,6 +40,10 @@ enum class SurfaceTechnique(val short: String, val label: String, val character:
     Z_ANTIALIASING("z_antialiasing", "Z anti-aliasing: the lines under a sloped top lowered onto it, with less plastic", "stair-steps removed",
         setOf(Coordination.Facing.SLOPED_TOP), "anywhere: any part of the sloped tops",
         "flat layers' lines, above the first layer (a curved band's and a lifted bridge's own layers follow their own surface and are left alone), and the thinnest layer of the object's tools (hardware.tool.<key>.layer.height.min)"),
+    /** SpiralSkin (a prototype): a cup in the top, over flat layers of one height held back under it; locked only. */
+    SPIRAL_SKIN("spiral_skin", "spiral skin: a cup in the top laid as one spiral bead over flat layers held back under it, in stages as the print rises", "one continuous bead following the cup",
+        setOf(Coordination.Facing.SLOPED_TOP), "by cup: the region round a lowest point the top rises from in every direction, up to a crease or the slope limit",
+        "flat layers of one height under the cup, one filament and one set of part settings, the nozzle's angle and height, and a skin thickness within the tool's thinnest and thickest layer"),
     /** Planner: by plan.technique.fuzzy_skin.where; FlatLayers.followBlocked: not with layers following the surfaces. */
     FUZZY_SKIN("fuzzy_skin", "fuzzy skin: walls jittered in and out into a texture", "rough", setOf(Coordination.Facing.WALL),
         "by wall loop", "walls laid at one layer height: its texture depends on it, so flat layers following the surfaces are refused with it; the first layer only with plan.technique.fuzzy_skin.first_layer"),
@@ -69,7 +73,7 @@ enum class SurfaceTechnique(val short: String, val label: String, val character:
      */
     fun on(p: Coordination.Portion): String? = when {
         p.technique.kind != TechniqueKind.VOLUME -> null
-        this == WAVE_OVERHANG -> if (p.technique == PrintTechnique.FLAT_LAYERS) "all of it" else null
+        this == WAVE_OVERHANG || this == SPIRAL_SKIN -> if (p.technique == PrintTechnique.FLAT_LAYERS) "all of it" else null
         this != Z_ANTIALIASING -> "all of it"
         p.technique == PrintTechnique.FLAT_LAYERS -> "all of it"
         // IncrementalSlicer: lowered only at or below a lifted bridge's start (its own layers follow their own surface)
@@ -129,6 +133,7 @@ object SurfaceTechniques {
     private val SWITCH = mapOf(
         SurfaceTechnique.IRONING to ("plan.faces.flat_top.technique" to "plan.technique.ironing.type"),
         SurfaceTechnique.Z_ANTIALIASING to ("plan.faces.sloped_top.technique" to "plan.faces.sloped_top.z_antialiasing"),
+        SurfaceTechnique.SPIRAL_SKIN to ("plan.faces.sloped_top.technique" to "plan.faces.sloped_top.spiral_skin"),
         SurfaceTechnique.FUZZY_SKIN to ("plan.faces.side.technique" to "plan.technique.fuzzy_skin.where"),
         SurfaceTechnique.WAVE_OVERHANG to ("plan.faces.under.technique" to "plan.faces.under.wave_overhang"))
     private const val SEAM = "plan.technique.scarf_seam.enabled"
@@ -169,7 +174,7 @@ object SurfaceTechniques {
     fun switches(setup: Setup, k: Int, weighed: Map<SurfaceTechnique, Weighed> = emptyMap()): Switches {
         val surfaceTechniques = SWITCH.mapValues { (t, ks) ->
             weighed[t]?.let { w -> Lock(if (w.on) t.short else "as_laid", w.on, "${ks.first} unset; ${w.why}", weighed = true) }
-                ?: lock(setup, k, ks.first, ks.second, t.short) { v, _ -> if (t == SurfaceTechnique.Z_ANTIALIASING || t == SurfaceTechnique.WAVE_OVERHANG) v == true else v != null && v != "none" }
+                ?: lock(setup, k, ks.first, ks.second, t.short) { v, _ -> if (t == SurfaceTechnique.Z_ANTIALIASING || t == SurfaceTechnique.WAVE_OVERHANG || t == SurfaceTechnique.SPIRAL_SKIN) v == true else v != null && v != "none" }
         }
         val scarf = lock(setup, k, SEAM, SCARF_ID, SeamStyle.SCARF.short) { v, ctx -> v != null && v != "none" && Resolver.resolveOrNull(setup, "plan.technique.scarf_seam.start", ctx) != null }
         val placement = lock(setup, k, PLACEMENT, PLACEMENT_ID, null) { v, _ -> v != null }

@@ -231,14 +231,21 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             else plymeld.core.check.PlateCheck.together(text, objs, zBase, Path.of("$output.check"), zaa)
         }
         val curved = if (several) null else curvedRead(text, plan, setup, zBase)
+        // a spiral skin (a lone object, flat layers: the plan refuses the rest): its rules from the model and the config (SkinCheck)
+        val skin = if (several) null else plymeld.model.SliceSettings.of(setup, plymeld.model.Context(plan.layout.objectIndex[0])).takeIf { it.spiralSkin }?.let { st ->
+            plymeld.core.check.SkinCheck(plan.layout.placed[0].parts, zBase, plymeld.core.SpiralSkin.params(st), curvedLimits(plan, setup, 0).tip,
+                plan.layout.techniques[0].layerHeightMm ?: st.layerHeightUm / 1000.0) }
+        val skinProblems = skin?.check(text).orEmpty()
         val checkText = plate?.text ?: curved?.text ?: text
+        // the flat layers' own rules read them without the skin's lines, the cup held back
+        val modelText = if (skin == null) checkText else plymeld.core.check.SkinCheck.withoutSkin(checkText)
         val lone = if (!several && curved == null) cutParts(0, plan.parts, partTools) else null
         val checkParts = plate?.parts ?: curved?.parts ?: lone?.first ?: plan.parts
         val checkTools = lone?.second ?: partTools
         // several lifted bridges in a lone object: each frame (what stands on the bed, each bridge) read against its own parts
         val frames = curved?.frames
         val frameSurfaces = frames?.map { plymeld.core.check.ModelCheck.Surface(it.parts, zBase, it.text, zaaMinMm = if (it.flat) zaa?.minMm else null, clip = it.clip, thickness = it.thickness, innerEdge = it.innerEdge) }
-        val surface = if (frames == null) plymeld.core.check.ModelCheck.Surface(checkParts, zBase, checkText, zaaMinMm = zaa?.minMm, cut = if (several) null else cutOf(0),
+        val surface = if (frames == null) plymeld.core.check.ModelCheck.Surface(checkParts, zBase, modelText, zaaMinMm = zaa?.minMm, cut = if (several) null else cutOf(0), clip = skin?.let { it::clip },
             thickness = if (plate == null) curved?.thickness else null) else null
         val onSurface: (Double, Double, Double, Double) -> Boolean = when {
             plate != null -> plymeld.core.check.ModelCheck.Surfaces(plate.surfaces)::at
@@ -251,7 +258,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val allowedTools = partTools.toSet() + plymeld.config.LoadoutTools.supportTools(pr.config, setup)
         // where the config names the support's filaments, the tools each support and interface line may be laid by
         val supportTools = plymeld.config.LoadoutTools.supportFilamentTools(pr.config)
-        val gProblems = plymeld.core.check.GcodeCheck.check(checkText, plymeld.core.check.Expectations.forSetup(setup, onSurface, partTools.toSet(), allowedTools, lifted, zaa,
+        val gProblems = plymeld.core.check.GcodeCheck.check(checkText, plymeld.core.check.Expectations.forSetup(setup, onSurface, partTools.toSet(), allowedTools, lifted, zaa, skin = skin,
             supportTools = supportTools?.first, interfaceTools = supportTools?.second))
         val tG = (System.nanoTime() - t1) / 1_000_000 - tCut
         progress.check()
@@ -272,10 +279,10 @@ class SliceSession(private val keepSlicers: Boolean = true) {
                     handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                     slicingTolMm = slicingTol(0), endOverlap = endOverlap(0)).let { r ->
                         plymeld.core.check.ModelCheck.Result(r.problems.map { "${fr.name}: $it" }, r.laidTwice.at(fr.name), r.said.map { "${fr.name}: $it" }) } }
-            else listOf(plymeld.core.check.ModelCheck.checkAll(checkText, checkParts, zBase, imagesDir = Path.of("$output.check"), surface = surface, partTools = checkTools, zaa = zaa, progress = progress,
+            else listOf(plymeld.core.check.ModelCheck.checkAll(modelText, checkParts, zBase, imagesDir = Path.of("$output.check"), surface = surface, partTools = checkTools, zaa = zaa, progress = progress,
                 handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                 slicingTolMm = slicingTol(0), endOverlap = endOverlap(0)))
-        val problems = spotProblems + (plate?.problems ?: emptyList()) + (curved?.problems ?: emptyList()) + gProblems + modelResults.flatMap { it.problems }
+        val problems = spotProblems + (plate?.problems ?: emptyList()) + (curved?.problems ?: emptyList()) + gProblems + skinProblems + modelResults.flatMap { it.problems }
         // plastic laid twice (DoubledCheck): measured on every layer, reported here; among the problems only when DoubledCheck.REFUSES
         val laidTwice = modelResults.fold(plate?.laidTwice ?: plymeld.core.check.DoubledCheck.Summary.NONE) { a, r -> a + r.laidTwice }
         plate?.let { echo("check: ${plan.layout.placed.size} objects, ${if (sequential) "one at a time: each object's run of layers" else "together: each object's lines, by the file's object markers,"} read against that object alone") }

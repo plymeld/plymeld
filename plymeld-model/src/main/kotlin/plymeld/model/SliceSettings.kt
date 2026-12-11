@@ -353,6 +353,16 @@ class SliceSettings private constructor(r: (String) -> Any, opt: (String) -> Any
     val topUnderParts by setting { bool("plan.layer.top.under_parts") }
     /** Z anti-aliasing of sloped tops in flat layers (ZAntiAlias). */
     val zAntialias by setting { bool("plan.faces.sloped_top.z_antialiasing") }
+    /** Spiral skin over a cup in the top (plan.faces.sloped_top.technique = "spiral_skin", a prototype: SpiralSkin). */
+    val spiralSkin by setting { opt("plan.faces.sloped_top.spiral_skin") as Boolean? ?: false }
+    /** Spiral skin: how far under the model's top the flat layers stop in the cup (µm); null unset. */
+    val spiralSkinThicknessUm: Long? by setting { (opt("plan.technique.spiral_skin.thickness") as Number?)?.toDouble()?.let { Math.round(it * 1000) } }
+    /** Spiral skin: each stage spans the nozzle's height less this (µm); null unset. */
+    val spiralSkinMarginUm: Long? by setting { (opt("plan.technique.spiral_skin.stage.margin") as Number?)?.toDouble()?.let { Math.round(it * 1000) } }
+    /** Spiral skin: the steepest top the skin is laid on (deg); null = the nozzle's angle. */
+    val spiralSkinSlopeDeg: Double? by setting { (opt("plan.technique.spiral_skin.slope.max") as Number?)?.toDouble() }
+    /** The crease that bounds a curved island and a spiral skin's cup (deg); null unset. */
+    val islandCreaseDeg: Double? by setting { (opt("plan.technique.curved.island.crease") as Number?)?.toDouble() }
     /** Wave overhangs on the undersides over air (plan.faces.under.technique = "wave_overhang"), and the technique's own values. */
     val waveOverhang by setting { opt("plan.faces.under.wave_overhang") as Boolean? ?: false }
     /** The heights (from the object's bottom, µm) the underside surface technique is limited to (plan.faces.under.from / .to); null = no limit. */

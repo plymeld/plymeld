@@ -815,6 +815,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // before them, a wipe along an inner wall was labelled as the outer wall that followed)
                 if (p.feature != feature) { out.write(dialect.feature(p.feature)); feature = p.feature; widthWritten = null }
                 n(p.widthUm / 1000.0).let { wt -> if (wt != widthWritten) { out.write(dialect.width(wt)); widthWritten = wt } }
+                // the path's own mark (a spiral skin's stage): read back by the pre-print check
+                p.mark?.let { out.write("; $it\n") }
                 // the travel's route: TravelRouter planned it from the path's end, and a wipe left the head up to its distance back
                 // along the path, so it is planned again from there (on the regression Benchy, 77 of the 123 travels
                 // still crossing their own island's outer wall were a wipe's: its end cut back across the wall it had followed)

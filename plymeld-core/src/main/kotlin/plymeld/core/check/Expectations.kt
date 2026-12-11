@@ -21,7 +21,9 @@ object Expectations {
                  /** The tools support and support interface lines may be laid by (plymeld.config.LoadoutTools.supportFilamentTools); null = not judged. */
                  supportTools: Set<Int>? = null, interfaceTools: Set<Int>? = null,
                  /** The print sets pressure advance itself before each element it measures (the pressure-advance plate): any value accepted. */
-                 pressureAdvanceSetByPlate: Boolean = false): GcodeCheck.Expect {
+                 pressureAdvanceSetByPlate: Boolean = false,
+                 /** A spiral skin's rules (SkinCheck, from the model and the config); null = no skin. */
+                 skin: SkinCheck? = null): GcodeCheck.Expect {
         val s = SliceSettings.of(setup)
         val pa = s.machineDescription.pressureAdvance?.let { GcodeCheck.PressureAdvanceRule.of(it.template, it.unit, setup.pressureAdvanceByTool(), pressureAdvanceSetByPlate) }
         fun bed(k: String) = (Resolver.resolve(setup, "hardware.machine.build.$k").value as Number).toDouble()
@@ -50,7 +52,7 @@ object Expectations {
         return GcodeCheck.Expect(bed("left"), bed("front"), bed("right"), bed("back"), s.maxPrintHeightMm,
             maxPrintSpeed = s.hiddenSpeed, maxTravelSpeed = s.travelSpeed, maxAccel = maxOf(s.defaultAccel, s.travelAccel),
             retractLengths = lengths, startTemplate = s.startGcode, endTemplate = s.endGcode, onSurface = onSurface,
-            partTools = partTools, allowedTools = allowedTools, scarfStart = scarfStartOverride ?: scarfStart, tacksAllowed = liftedBridge, zaa = zaa,
+            partTools = partTools, allowedTools = allowedTools, scarfStart = scarfStartOverride ?: scarfStart, tacksAllowed = liftedBridge, zaa = zaa, skin = skin,
             returnSpreadMm = spreads.maxOrNull(), extrudeSectionMaxMm2 = sections.minOrNull(),
             filamentAreaMm2 = Math.PI * s.filamentDiameterMm * s.filamentDiameterMm / 4, supportTools = supportTools, interfaceTools = interfaceTools,
             pressureAdvance = pa, toolHeat = plymeld.core.ToolHeats.of(setup).let { ToolHeatCheck.Rule(it.heaters, it.holdS) })
