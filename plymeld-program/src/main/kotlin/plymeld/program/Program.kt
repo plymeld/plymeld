@@ -89,6 +89,13 @@ class Extrude(
      */
     fun hops(straightMm: Double): Boolean = hopOnly && (via != null || straightMm <= HOP_WIDTHS * widthUm / 1000.0)
 
+    /** The travel into this path from ([fromX], [fromY]) mm as it is routed (mm): through [via]'s points, then to the start. */
+    fun travelMm(fromX: Double, fromY: Double): Double {
+        var ax = fromX; var ay = fromY; var sum = 0.0
+        via?.let { v -> var k = 0; while (k + 1 < v.size) { val bx = v[k] / 1000.0; val by = v[k + 1] / 1000.0; sum += Math.hypot(bx - ax, by - ay); ax = bx; ay = by; k += 2 } }
+        return sum + Math.hypot(xy[0] / 1000.0 - ax, xy[1] / 1000.0 - ay)
+    }
+
     /** Whether any vertex leaves the path's single Z or thickness: a curved layer's path. */
     val curved: Boolean get() = zs != null || heights != null
 

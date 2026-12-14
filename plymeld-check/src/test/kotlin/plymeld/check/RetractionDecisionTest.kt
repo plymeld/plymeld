@@ -37,6 +37,15 @@ class RetractionDecisionTest : StringSpec({
         quality.describe() shouldContain "string_risk"
     }
 
+    "short hops are timed at their own retraction: many of them can cost less than fewer full ones (control: timed as full ones)" {
+        // every travel retracting: 700 retractions, 650 of them short hops of 0.1 mm with no lift (test values)
+        val offShort = StringRisk.Result(0.0, 0.0, 0.0, 0, 140, 700.0, 700, 20_000.0, shortRetractions = 650)
+        val shortS = RetractionDecision.retractS(0.1, 40.0, 40.0, 0.0, 200.0)
+        // 50 full and 650 short: about 4.3 s, against the 400 full ones kept (about 16.8 s)
+        RetractionDecision.decide("x", on, offShort, retractS, 1000.0, "test", Weights.parse("quality=0,speed=1", "test"), null, null, shortS).value shouldBe false
+        RetractionDecision.decide("x", on, offShort, retractS, 1000.0, "test", Weights.parse("quality=0,speed=1", "test"), null, null).value shouldBe true
+    }
+
     "a lock is recorded, nothing weighed" {
         val d = RetractionDecision.decide("x", on, off, retractS, 1000.0, "test", Weights.parse("quality=1", "test"), false, "plan.mechanism.motion.no_retract_in_island (test)")
         d.overridden shouldBe true
