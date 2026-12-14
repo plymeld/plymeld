@@ -3484,7 +3484,8 @@ new measure, and its baseline does not move.
 
 ## 89. What the walls hand to infill is two inner lines wide between the beads beside it; the check reads an arc to within 5 µm (2026-11-28)
 
-Amends 26's split of what the loops leave by width; decision 30's hole rule is unchanged.
+Amends 26's split of what the loops leave by width, and takes in the middle-line rule beside it; decision 30's hole
+rule is unchanged.
 
 **Context.** Decision 26 split what the loops leave by an opening at one inner line's width: a piece at least two inner
 lines wide between the loops' bands went to infill, the rest to center lines. Inside an island wide enough for its walls
@@ -3497,6 +3498,11 @@ for the infill's own: the pre-print check refused it as a hole inside the walls,
 infill an area narrower than decision 30 says they hand it. As the island's sides lean, the stretch comes and goes from
 layer to layer.
 
+The walls already held one such piece back: a piece was infill only where it was somewhere wider than two inner lines
+by the slicing tolerance a side, so that a band whose leftover hovers at two inner lines (a ring between two faceted
+outlines) gets its middle line all the way round, its spots a few microns over the width, too small for an infill line,
+no longer cutting the line. That rule measured between the bands, with a mitred shrink; the channel's bulge passes it.
+
 The check also read a small loop written as arcs (G2 / G3) narrower than laid: each arc as chords up to 0.5 mm long,
 which on a loop 0.69 mm round lie up to 0.046 mm inside it. A small disc's middle the walls hand to infill, more than
 two lines wide between the beads, read as a hole narrower than two lines.
@@ -3507,10 +3513,16 @@ two lines wide between the beads, read as a hole narrower than two lines.
   known no closer) fits somewhere in it: the ground the infill's gaps may leave is then two inner lines wide between the
   beads beside it. The disc is read round (a mitred shrink keeps ground past a turn of the outline that no disc reaches:
   a channel's short bulge read wide). A piece nowhere that wide is a thin area, laid by the line along it.
+- One rule, not two: the middle-line rule's test (a mitred shrink by an inner line and the tolerance) is this one's with
+  the beads' reach left out, and a round shrink by more keeps no ground a mitred shrink by less does not, so every
+  piece it hands to a line this rule hands to one too. It is taken into this rule (its band, a ring whose leftover hovers
+  at two lines, is laid by its middle line under this rule as under that one) rather than kept beside it as a second
+  test of the same pieces.
 - A piece wide enough somewhere stays whole, its corners and its narrow stretches with it: where it is left bare, the
   bare ground round it is as wide as its widest place, which the hole rule takes for the infill's. Where every piece is
   kept, the region is the same object as before.
-- Walls.arachne `infillPastFlanks = false` hands over by the bands as before (a test's control).
+- Walls.arachne `infillPastFlanks = false` hands over every piece two inner lines wide between the bands, however little
+  wider: both parts of the rule taken away (a test's control).
 - The pre-print check reads an arc move as chords no longer than 0.5 mm and lying no further than 0.005 mm inside it
   (ModelCheck.ARC_SAG_MM, a fifth of the hole rule's cell).
 
@@ -3529,16 +3541,18 @@ channel, a little wider layer by layer): with the rule as before the pre-print c
 every layer of the strips the widest bare ground is at least two inner lines (0.908 mm the narrowest), against 0.864 mm
 handed over by the bands (the control). ArcCheckTest: a small disc's middle 0.93 mm across closed in by three loops of
 two G3 half circles each passes; written as the 0.5 mm chords the check read (control), refused as a hole 0.83 mm wide;
-a quarter circle of 1 mm radius is read as 8 chords, not 4. The regression cases: the 3DBenchy's first layer only (both
-its cases), where a pocket between walls on its stern, laid with 1.6 mm of bottom surface across its middle and bare
-corners round it, is laid by a thin area's line of 2.0 mm joined to the line beside it. The catalog: where pieces too
-narrow for infill by the new measure lie round the inlay's opening, its sparse infill falls from 97 paths to 44 (2015 to
-1479 mm), its internal solid infill from 12 to 5 and its internal bridges from 3 to 1, and its inner walls gain 306 mm
-in 47 more paths: 62 fewer retractions, 15 s less (base row; the support row alike); the teeth under a second part lose
-a bottom surface line of 22 mm for 11 mm of inner wall; the ridges lay a few millimeters of internal solid infill as
-inner wall (the flat and wobbly ridges beside a second part 7 to 9 mm); the plate behind a leaning face lays 19 mm of
-sparse infill as 10 mm of inner wall, its uncovered area 20.78 to 20.58 mm² and its doubled area by the walls' reading
-0.294 to 0.324 mm², with 10 more visible restarts. The pre-print check's problems and laid-twice measure move on no
+a quarter circle of 1 mm radius is read as 8 chords, not 4. RingMiddleLineTest, the middle-line rule's, passes as it
+was: the ring's middle line closed on every layer, and a band wider by more than the beads' reach and the tolerance
+keeps its infill; BeadIslandInfillTest's control takes both parts away (`infillPastFlanks = false`). The regression
+cases: no file changes by this rule over the middle-line rule (the 3DBenchy's first-layer pocket on its stern, which
+this rule lays by a thin area's line where it had 1.6 mm of bottom surface, that rule lays the same). The catalog, over
+the middle-line rule: where pieces too narrow for infill by the new measure lie round the inlay's opening, its sparse
+infill falls from 96 paths to 44 (2013 to 1479 mm), its internal solid infill from 12 to 5 and its internal bridges
+from 3 to 1, and its inner walls gain 305 mm in 47 more paths: 65 fewer retractions, 16 s less (base row; the support
+row alike); the dipped ridges and the flat and wobbly ridges beside a second part lay a few millimeters of internal
+solid infill as inner wall (up to 10 mm). The teeth under a second part, the wobbly ridge, and the plate behind a
+leaning face lay as under the middle-line rule, which moved them as this rule does (the plate's visible restarts 36 to
+46 among them); this rule adds no restart there. The pre-print check's problems and laid-twice measure move on no
 model. Two other holes the check refused, from other rules, are decision 90's.
 
 ## 90. A dot beside another part is left out only where it is laid shorter than an outer wall; the thin areas take the pockets past the loops' sharp turns as their beads leave them (2026-11-30)

@@ -17,15 +17,15 @@ import plymeld.model.SliceSettings
  * walls' loop fits each only as a scrap shorter than the transition length, a center line in its place, so the walls hand
  * most of the tooth to infill, a piece whose first point (a mitred tip) lies a few hundredths past the tooth's apex. Taken out
  * by that first point alone, the piece stays, and a bridge (the tooth hangs over air) or solid infill is laid across the
- * tooth's own beads: plastic laid twice, a bridge or solid infill over an outer wall. (The piece is also barely two inner lines
- * wide, by less than the slicing tolerance a side, so the walls lay it by a center line and hand it to infill only where it is
- * wider: the control takes both rules away.)
+ * tooth's own beads: plastic laid twice, a bridge or solid infill over an outer wall. (The piece is also nowhere two inner
+ * lines wide between the beads beside it and the slicing tolerance a side more, so the walls lay it by a center line and hand
+ * it to infill only where it is wider, DECISIONS 89: the control takes both rules away.)
  *  - each tooth, with the walls of the catalog's walls rig: its loop is laid by its beads, and nothing inside it is handed to
  *    infill; control: taken out by first point (Walls.arachne innerTakenByArea = false), 0.33 and 0.29 mm² of the first
  *    two teeth are (at least 0.2 mm² required). Both with the walls handing over what is two inner lines wide between
- *    their bands (infillPastFlanks = false), as when the rule was made: since DECISIONS 89 the walls hand nothing in a
- *    tooth to infill in the first place (a piece nowhere two lines wide between the beads), checked too, and the rule
- *    stands for wider pieces;
+ *    their bands, however little wider (infillPastFlanks = false), as when the rule was made, so the taking out by area is
+ *    checked on its own; with the walls as they are, nothing in a tooth is handed to infill in the first place, checked too,
+ *    and the rule stands for wider pieces;
  *  - the catalog's teeth under a second part, sliced: no spot laid twice (taken out by first point, run by hand: 33 spots,
  *    6.5 mm², bridge over outer wall, on 19 of the teeth's 20 layers).
  */

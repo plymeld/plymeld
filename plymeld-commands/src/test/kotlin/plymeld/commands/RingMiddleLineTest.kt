@@ -16,7 +16,8 @@ import java.nio.file.Files
  * one middle line, closed round it, on every layer, and the slice passes the pre-print check (each spot a few microns
  * over the width, a piece of infill area a fraction of a millimeter long that no infill line lands in, was a hole inside
  * the walls and cut the middle line open). Controls: the check refuses the same file with a millimeter of the middle line
- * taken out (made a travel); and a band wider than that by more than the slicing tolerance a side keeps its infill.
+ * taken out (made a travel); and a band wider than that by more than the beads' reach past the walls' bands and the slicing
+ * tolerance a side keeps its infill (Walls.arachne, DECISIONS 89).
  */
 class RingMiddleLineTest : StringSpec({
     val session = SliceSession()
@@ -97,7 +98,7 @@ class RingMiddleLineTest : StringSpec({
         problems(hovering, text).any { "a hole inside the walls" in it } shouldBe true
     }
 
-    "control: a band wider than two inner lines by more than the slicing tolerance a side keeps its infill" {
+    "control: a band wider than two inner lines by more than the beads' reach and the slicing tolerance a side keeps its infill" {
         val wide = slice(3.6)
         val p = problems(wide)
         withClue(p.joinToString("\n")) { p.shouldBeEmpty() }

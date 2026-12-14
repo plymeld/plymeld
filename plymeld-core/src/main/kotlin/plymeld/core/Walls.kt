@@ -62,8 +62,10 @@ object Walls {
      *     smaller cut back from the larger ([apart]).
      *  2. What the loops leave uncovered is split by width: pieces at least two inner lines wide are the infill region, each
      *     only where it is somewhere two inner lines wide between the beads beside it and the slicing tolerance a side more
-     *     (the beads reach past the bands by half a line less half a spacing); narrower pieces get ONE center line along
-     *     their skeleton, as wide as the piece is thick there, clamped to [minBeadUm, maxBeadUm]. Where a piece is thinner than
+     *     (the beads reach past the bands by half a line less half a spacing): one rule for a channel about two lines wide
+     *     that bulges a little and for a band whose leftover hovers at two inner lines, its middle line laid all the way
+     *     round; narrower pieces get ONE center line along their skeleton, as wide as the piece is thick there, clamped to
+     *     [minBeadUm, maxBeadUm]. Where a piece is thinner than
      *     [minFeatureUm] no line is laid, however short the stretch (min_feature_size); between walls, pieces thinner than the
      *     narrowest line less what an interior line may overlap the walls a side ([endOverlap] of its width, the infill's
      *     wall overlap, or at least the bead's rounded flank, h (1 - pi / 4)) are left empty too: the narrowest line there
@@ -116,7 +118,7 @@ object Walls {
                 slitsAnchored: Boolean = true,
                 /** False: an outer wall shares a slit beside it as an inner one does ([shareSlits]; a test's control). */
                 outerWallsFixed: Boolean = true,
-                /** False: what the loops leave goes to infill wherever it is two inner lines wide between their bands, the beads' flanks not counted (a test's control). */
+                /** False: what the loops leave goes to infill wherever it is two inner lines wide between their bands, however little wider, the beads' flanks and the slicing tolerance not counted (a test's control). */
                 infillPastFlanks: Boolean = true,
                 /** False: the thin areas are what the loops' mitred bands leave, a sharp turn's corner read as laid (a test's control). */
                 bandsAsLaid: Boolean = true): LayerWalls {
@@ -248,16 +250,18 @@ object Walls {
                 val pockets = if (wideLaid.isEmpty()) wideLaid else opened(opened(left).let { if (it.isEmpty()) wideLaid else Booleans.difference(wideLaid, it) })
                 if (pockets.isEmpty()) left else Booleans.union(left, Booleans.intersection(Offset.offset(pockets, sample, Offset.Join.ROUND), laidLeft))
             }
-            // thick leftovers are infill; the rest, if not too thin, gets center lines
+            // thick leftovers are infill (at least two inner lines wide); the rest, if not too thin, gets center lines
             val opened = if (left.isEmpty()) left else Offset.offset(Offset.offset(left, -innerWidthUm, Offset.Join.MITER), innerWidthUm, Offset.Join.MITER)
             // a piece of it is infill only where it is somewhere two inner lines wide between the beads beside it: the bands
             // end half a spacing past their loops, the beads half a line, so the ground between the beads is narrower than
-            // the piece by a line less a spacing; and by the slicing tolerance a side more (the outline is known no closer). A
-            // piece nowhere that wide (a stretch of a channel about two lines wide between an island's loops, where it bulges a
-            // little) is a thin area, laid by the line along the channel: handed to infill, no sparse line crossed it but by
-            // chance, the channel's line kept a line's width away from it (the corner slivers below), and the pre-print check
-            // read it as a hole between walls. A piece wide enough somewhere stays whole, as do its corners (cut by a wider
-            // opening, they changed what every layer above and below them laid)
+            // the piece by a line less a spacing; and by the slicing tolerance a side more (the outline is known no closer, the
+            // walls' hysteresis). A piece nowhere that wide is a thin area, laid by the line along it: a stretch of a channel
+            // about two lines wide between an island's loops, where it bulges a little (handed to infill, no sparse line crossed
+            // it but by chance, the channel's line kept a line's width away from it, the corner slivers below, and the pre-print
+            // check read it as a hole between walls); and the spots a few microns over the width of a band whose leftover
+            // hovers at two inner lines (a band between two faceted outlines), each too small for an infill line to land in,
+            // which would cut the band's middle line. A piece wide enough somewhere stays whole, as do its corners (cut by a
+            // wider opening, they changed what every layer above and below them laid)
             val thick = if (opened.isEmpty() || !infillPastFlanks) opened else {
                 val r = innerWidthUm + (innerWidthUm - si + 1) / 2 + toleranceUm
                 // where a disc that wide fits (round: a mitred shrink keeps ground past a turn of the outline that no such disc
