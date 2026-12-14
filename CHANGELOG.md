@@ -150,6 +150,32 @@ section the release's version and date.
 
 ### Fixed
 
+- What the walls leave about two inner lines wide is laid by the line along it, not handed to infill as a piece too
+  small for an infill line. A band between walls whose leftover hovers at that width (a ring between two faceted
+  outlines, such as a flat rim beside a curved island's layers) gets its middle line all the way round: a speck a few
+  microns wider than two lines was taken as infill, left bare, and cut the middle line short on each side of it. A
+  channel about two lines wide between an island's wall loops is laid by its line where it bulges a little: a stretch
+  just two inner lines wide between the walls' bands was handed to infill, no sparse line crossed so short a piece, the
+  line along the rest of the channel stopped a line's width short of it, and the walls' beads, which reach a little past
+  their bands, left the bare ground there narrower than two lines, a layer here and a layer there where such a channel's
+  width wavers. The pre-print check refused both as holes inside the walls. What the walls leave goes to infill now only
+  as pieces somewhere two inner lines wide between the beads beside them, and by the slicing tolerance a side more; a
+  narrower piece is laid as a thin area. Larger infill regions keep their shape.
+- The pre-print check reads a small loop written as arcs (G2 / G3, `hardware.machine.<key>.firmware.arcs` on) where it is laid. It read each
+  arc as chords up to 0.5 mm long, which on a loop under a millimeter round lie a few hundredths of a millimeter inside
+  it, so the middle of a small disc, wide enough for infill, read narrower and was refused as a hole inside the walls.
+  It now reads arcs as chords lying no more than 0.005 mm inside them.
+- A part's acute corner on the object's surface beside another part keeps its outer line. Where the line in the corner
+  was a little shorter than it is wide (once its reach into the walls is set aside), it was left out as a dot beside
+  another part, though laid it is longer than an outer wall is wide and the other part's walls lie well behind the
+  surface there: the outline was left bare along half a millimeter, which the pre-print check refused. Such a dot is now
+  left out only where it is laid shorter than the outer wall's width.
+- A pocket where a notch pinches a wall loop gets a line. Where the notch (another part cut into the island) pinches a
+  loop, the loop is cut back at the pinch and turns sharply beside the loop round the notch. A loop's band was read with
+  mitred corners, which claim ground past a sharp turn that no bead lays, so the pocket between three beads was given no
+  line, and the pre-print check refused it as a hole inside the walls (a quarter of a millimeter wide). The thin areas
+  are now read from the loops' bands as their beads lay them, where that leaves a pocket as wide as the narrowest place a
+  line is laid in.
 - A narrow island's line between its walls is laid toward the outer wall's start where that saves a retraction. Where
   pockets cut a thin face into narrow islands (each laid as a loop with a line along its middle), the line, laid before
   the loop, was laid away from the loop's start whenever the head came from that side, and the travel back along the
@@ -159,11 +185,6 @@ section the release's version and date.
 - `plymeld plan` and `plymeld slice` no longer stop with an error ("Collection contains no element matching the
   predicate") where a band filled with loops round a hole has a loop that touches the hole's edge without entering it:
   that loop is laid whole.
-- A band between walls whose leftover is about two inner lines wide (a ring between two faceted outlines, such as a
-  flat rim beside a curved island's layers) gets its middle line all the way round. Where the leftover was a few microns
-  wider than two lines, a speck of it was taken as infill, too small for any infill line: it was left bare, the middle
-  line stopped short on each side of it, and the pre-print check refused the hole. Such a speck is now laid by the
-  middle line; a leftover wider than two lines by more than the slicing tolerance a side is infill as before.
 - In the setup, the end, pause, and picture g-code each say where their own value comes from; where a model's evidence
   did not name the value, the end g-code showed the start's evidence instead.
 - In the window, dragging the 3D view on the stage's Plan tab turns it at full speed, as on the Model and Layers tabs.
