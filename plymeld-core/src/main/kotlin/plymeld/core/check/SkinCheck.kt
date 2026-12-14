@@ -78,8 +78,19 @@ class SkinCheck(parts: List<TriangleSoup>, private val zBase: Double, val p: Spi
             fun num(ch: Char) = w.drop(1).firstOrNull { it.isNotEmpty() && it[0] == ch }?.substring(1)?.toDoubleOrNull()
             val nx = num('X') ?: x; val ny = num('Y') ?: y; val nz = num('Z') ?: z; val e = num('E') ?: 0.0
             if (e > 0 && !x.isNaN() && (nx != x || ny != y)) {
-                if (marked[i]) { skin += Seg(x, y, z, nx, ny, nz, stage, i, along); along += Math.sqrt((nx - x) * (nx - x) + (ny - y) * (ny - y) + (nz - z) * (nz - z)) }
-                else flat += doubleArrayOf(x, y, z, nx, ny, nz, i.toDouble())
+                fun add(ax: Double, ay: Double, az: Double, bx: Double, by: Double, bz: Double) {
+                    if (marked[i]) { skin += Seg(ax, ay, az, bx, by, bz, stage, i, along); along += Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az)) }
+                    else flat += doubleArrayOf(ax, ay, az, bx, by, bz, i.toDouble())
+                }
+                // an arc (G2, G3) as its chords, its Z shared out along them: read as one straight line, its chord cuts inside the
+                // curve the plastic follows
+                if (w[0] == "G2" || w[0] == "G3") {
+                    val pts = ArrayList<Double>()
+                    ModelCheck.arcChords(x, y, nx, ny, x + (num('I') ?: 0.0), y + (num('J') ?: 0.0), w[0] == "G2") { _, _, bx, by -> pts += bx; pts += by }
+                    val n = pts.size / 2
+                    var ax = x; var ay = y; var az = z
+                    for (k in 0 until n) { val bz = z + (nz - z) * (k + 1) / n; add(ax, ay, az, pts[2 * k], pts[2 * k + 1], bz); ax = pts[2 * k]; ay = pts[2 * k + 1]; az = bz }
+                } else add(x, y, z, nx, ny, nz)
             }
             x = nx; y = ny; z = nz
         }

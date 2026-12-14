@@ -195,6 +195,22 @@ class SpiralSkinTest : StringSpec({
         again.text shouldBe skin.text
         skin.text shouldNotBe flat.text
     }
+
+    "arcs: a fine-mesh cup in 0.095 mm layers, its walls written as arcs, passes the check; control: the arcs read as their chords (one straight line each) put a flat line inside the held-back hole at the cup's bottom" {
+        // the half-size stand with edges about 0.84 mm long, flat layers 0.095 mm, the machine's arc moves on: the walls round
+        // the hole the flat layers are held back by at the cup's bottom are written as G2 / G3
+        val arcs = slice("fine", CreaseModels.cupStand(height, scale, edgeMm = 0.84),
+            skinToml + "[plan.technique.flat]\nlayer.height = \"0.095 mm\"\n[hardware.machine.m]\nfirmware.arcs = \"true\"\n")
+        val arcLines = arcs.text.lines().count { it.startsWith("G2 ") || it.startsWith("G3 ") }
+        withClue("the file writes arcs") { arcLines shouldBeGreaterThan 0 }
+        val ps = problems(arcs)
+        withClue(ps.joinToString("\n")) { ps.shouldBeEmpty() }
+        // control: each arc replaced by a straight line to its end (a reader that takes an arc for its chord): the chord of a
+        // wall round the hole cuts inside it, where the model's top is under the layer plus the skin's thickness
+        val chords = arcs.text.lines().joinToString("\n") { l ->
+            if (l.startsWith("G2 ") || l.startsWith("G3 ")) "G1 " + l.substringAfter(' ').split(" ").filter { !it.startsWith("I") && !it.startsWith("J") }.joinToString(" ") else l }
+        problems(arcs, chords).any { it.contains("it and the skin are laid in the same place") } shouldBe true
+    }
 })
 
 /** A spiral skin read back from g-code: its stretches (by their marks), and the replays the tests make of it. */

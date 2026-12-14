@@ -922,19 +922,30 @@ object CurvedCheck {
             if (l.startsWith(";WIDTH:") || l.startsWith("; LINE_WIDTH:")) { w = l.substringAfter(':').trim().toDoubleOrNull() ?: w; continue }
             val m = move(l) ?: continue
             val nx = m.x ?: x; val ny = m.y ?: y; val nz = m.z ?: z
-            if (layer >= 0 && (m.e ?: 0.0) > 0 && !x.isNaN() && (nx != x || ny != y)) printed += Line(i, layer, x, y, z, nx, ny, nz, feat, w)
+            if (layer >= 0 && (m.e ?: 0.0) > 0 && !x.isNaN() && (nx != x || ny != y)) {
+                // an arc as its chords, its Z shared out along them (one straight line would cut inside its curve)
+                if (m.cw != null) {
+                    val pts = ArrayList<Double>()
+                    ModelCheck.arcChords(x, y, nx, ny, x + (m.i ?: 0.0), y + (m.j ?: 0.0), m.cw) { _, _, bx, by -> pts += bx; pts += by }
+                    val n = pts.size / 2
+                    var ax = x; var ay = y; var az = z
+                    for (k in 0 until n) { val bz = z + (nz - z) * (k + 1) / n; printed += Line(i, layer, ax, ay, az, pts[2 * k], pts[2 * k + 1], bz, feat, w); ax = pts[2 * k]; ay = pts[2 * k + 1]; az = bz }
+                } else printed += Line(i, layer, x, y, z, nx, ny, nz, feat, w)
+            }
             x = nx; y = ny; z = nz
         }
         return printed
     }
 
-    private class Move(val x: Double?, val y: Double?, val z: Double?, val e: Double?)
+    /** A move read back; [cw]: null for a straight one, else whether the arc (G2, G3) about (x + [i], y + [j]) runs clockwise. */
+    private class Move(val x: Double?, val y: Double?, val z: Double?, val e: Double?, val cw: Boolean?, val i: Double?, val j: Double?)
     private fun move(l: String): Move? {
         val c = l.substringBefore(';').trim()
         if (!(c.startsWith("G0 ") || c.startsWith("G1 ") || c.startsWith("G2 ") || c.startsWith("G3 "))) return null
         val w = c.split(Regex("\\s+"))
         fun num(ch: Char) = w.drop(1).firstOrNull { it.isNotEmpty() && it[0] == ch }?.substring(1)?.toDoubleOrNull()
-        return Move(num('X'), num('Y'), num('Z'), num('E'))
+        val cw = when (w[0]) { "G2" -> true; "G3" -> false; else -> null }
+        return Move(num('X'), num('Y'), num('Z'), num('E'), cw, num('I'), num('J'))
     }
     /** [raw] with its Z word set to [z] (added after the command's other words when it has none), its comment kept. */
     private fun withZ(raw: String, z: Double): String {
