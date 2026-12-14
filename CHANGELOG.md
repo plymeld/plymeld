@@ -142,6 +142,12 @@ section the release's version and date.
 
 ### Fixed
 
+- A narrow island's line between its walls is laid toward the outer wall's start where that saves a retraction. Where
+  pockets cut a thin face into narrow islands (each laid as a loop with a line along its middle), the line, laid before
+  the loop, was laid away from the loop's start whenever the head came from that side, and the travel back along the
+  island to the start retracted: a restart, and its blob, on the outer wall's start, on such an island every layer or
+  two. Of the two ways to lay the walls before an outer wall, the one whose step onto its start needs no retraction is
+  now taken where only one of them does; otherwise the shorter, as before.
 - `plymeld plan` and `plymeld slice` no longer stop with an error ("Collection contains no element matching the
   predicate") where a band filled with loops round a hole has a loop that touches the hole's edge without entering it:
   that loop is laid whole.
