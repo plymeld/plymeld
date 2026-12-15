@@ -10,10 +10,12 @@ import plymeld.geom.Polygons
  *
  *  1. Overhangs ([Supports.overhangs]).
  *  2. Roofs: under an overhang, support_top_z_distance (whole layers) of gap, then
- *     support_interface_top_layers of interface covering the overhang.
+ *     support_interface_top_layers of interface covering the overhang, each face only where something holds it
+ *     up (step 6).
  *  3. Tips, on the layer below the roof: points of a global lattice of tree_support_branch_distance
- *     that fall inside the overhang; a piece of overhang no lattice point hits gets one tip at an
- *     interior point. A tip is skipped where a branch already passes within half the lattice pitch.
+ *     that fall inside the overhang and outside the object on that layer; a piece of overhang no such lattice point
+ *     hits gets one tip at an interior point clear of the object. A tip is skipped where a branch already passes
+ *     within half the lattice pitch.
  *  4. Branches grow down layer by layer. Radius: tree_support_tip_diameter / 2 at the tip, widening
  *     at tree_support_branch_diameter_angle, capped at tree_support_branch_diameter / 2. Per layer a
  *     branch shifts at most the filament's overhang step (or h * tan(tree_support_branch_angle), another
@@ -23,12 +25,19 @@ import plymeld.geom.Polygons
  *     center, the larger radius).
  *  5. A branch whose center cannot get out of the object rests on it (the layer above is its last)
  *     or, with support_on_build_plate_only, is removed with everything merged into it.
- *  6. Each layer: the union of the branch circles minus the object grown by the XY gap and minus the
- *     roof, printed as a loop plus lines inside (a 0.8 mm tip has no room for lines alone); bottom
- *     interface = each branch's lowest support_interface_bottom_layers.
+ *  6. Each layer: the roof's pieces of the faces held up ([Faces]: a face is the overhang's pieces stacked as the
+ *     speck filter stacks them, so a sloped face's per-layer slivers are one face). A face is held where one of its
+ *     pieces reaches, bottom up, within the overhang step of what the layer below lays ([holds]: its branches where
+ *     their loops are laid, the interface that stands, the object; on the bed, all of it). A face no piece of which
+ *     is held (no tip, branch, or model under any of its slivers: a narrow hole's rising ceiling) gets no roof: it
+ *     would be laid in the air and hold nothing up. A face held somewhere is laid whole, its slivers between its tips
+ *     included. Then the union of the branch circles minus the object grown by the XY gap and minus that roof, printed as a
+ *     loop plus lines inside (a 0.8 mm tip has no room for lines alone); bottom interface = each branch's
+ *     lowest support_interface_bottom_layers.
  *
  * NOT YET: looking ahead to steer around the object before reaching it (a branch only dodges what
- * is on its own layer), support_critical_regions_only, painted enforcers/blockers.
+ * is on its own layer), support_critical_regions_only, painted enforcers/blockers, tips along a face whose
+ * slivers are each too narrow for a tip and miss the lattice (such a face now gets no roof).
  */
 object TreeSupports {
     /**
@@ -83,7 +92,12 @@ object TreeSupports {
         val n = outlines.size
         val empty = LayerSupport(emptyList(), emptyList(), emptyList())
         if (n < 2) return List(n) { empty }
-        val overhang = Supports.overhangs(outlines, p, layerTopsUm)
+        // the faces are stacked as the speck filter stacks them: over the column's width of height, else a tip's
+        val tops = layerTopsUm ?: LongArray(n).also { var z = 0L; for (j in 0 until n) { z += heightsUm[j]; it[j] = z } }
+        val stackUm = if (p.minWidthUm > 0) p.minWidthUm else t.tipDiameterUm
+        val oh = Supports.overhangsAndStacks(outlines, p, layerTopsUm, tops, stackUm)
+        val overhang = oh.byLayer
+        val faces = Faces(overhang, oh.stacks, tops, stackUm)
         val grown = Array<List<Polygon>?>(n) { null }
         fun grownAt(j: Int) = grown[j] ?: Offset.offset(outlines[j], p.xyGapUm).also { grown[j] = it }
 
@@ -170,14 +184,17 @@ object TreeSupports {
                         while (iy * pitch <= b[3]) {
                             val x = ix * pitch; val y = iy * pitch
                             val xi = Math.round(x); val yi = Math.round(y)
-                            if (Polygons.contains(outer, xi, yi) && holes.none { Polygons.contains(it, xi, yi) }) { pts.add(doubleArrayOf(x, y)); hit = true }
+                            // a lattice point inside the object on this layer holds no tip, so it is no hit
+                            if (Polygons.contains(outer, xi, yi) && holes.none { Polygons.contains(it, xi, yi) } && !obstacle.inside(x, y)) { pts.add(doubleArrayOf(x, y)); hit = true }
                             iy++
                         }
                         ix++
                     }
                     if (!hit) {
-                        // a piece the lattice misses: one tip at a point inside it (half a line in)
-                        val inner = Offset.offset(listOf(outer) + holes, -p.lineWidthUm / 2).firstOrNull { it.isCcw() } ?: continue
+                        // a piece the lattice misses: one tip at a point inside it (half a line in), clear of the object here
+                        val piece = listOf(outer) + holes
+                        val clear = if (outlines[j].isEmpty()) piece else Booleans.difference(piece, outlines[j])
+                        val inner = (if (clear.isEmpty()) clear else Offset.offset(clear, -p.lineWidthUm / 2)).firstOrNull { it.isCcw() } ?: continue
                         pts.add(doubleArrayOf(inner.x(0).toDouble(), inner.y(0).toDouble()))
                     }
                 }
@@ -203,14 +220,108 @@ object TreeSupports {
                 if (j - lowest < p.interfaceBottomLayers) bottomAt[j].add(disc) else circlesAt[j].add(disc)
             }
         }
-        return List(n) { j ->
-            if (circlesAt[j].isEmpty() && bottomAt[j].isEmpty() && roof[j].isEmpty()) return@List empty
+        // the roof's pieces on each layer (less the object grown by the XY gap), each with its face
+        val roofAt = Array(n) { j ->
+            if (roof[j].isEmpty()) emptyList()
+            else Polygons.group(Booleans.difference(roof[j], grownAt(j))).map { (o, hs) ->
+                val piece = listOf(o) + hs
+                RoofPiece(piece, faces.of(piece, j + 1 + p.topGapLayers, minOf(n - 1, j + p.topGapLayers + p.interfaceTopLayers)))
+            }
+        }
+        val w = p.lineWidthUm
+        fun layer(j: Int, top: List<Polygon>): LayerSupport {
             val block = grownAt(j)
-            val top = if (roof[j].isEmpty()) emptyList() else Booleans.difference(roof[j], block)
             val area = if (circlesAt[j].isEmpty()) emptyList() else Booleans.difference(Booleans.difference(Booleans.unionPositive(circlesAt[j]), block), top)
             val bottom = if (bottomAt[j].isEmpty()) emptyList() else Booleans.difference(Booleans.difference(Booleans.unionPositive(bottomAt[j]), block), top)
-            val w = p.lineWidthUm
-            LayerSupport(Offset.offset(area, -w), top, bottom, Offset.offset(area, -w / 2))
+            val loops = Offset.offset(area, -w / 2)
+            return LayerSupport(Offset.offset(area, -w), top, bottom, loops)
         }
+        // what a layer lays: the branches where their loop is laid (a sliver of a branch narrower than a line lays
+        // nothing), and the interface
+        fun laid(ls: LayerSupport) = (if (ls.walls.isEmpty()) emptyList() else Offset.offset(ls.walls, w / 2)) + ls.interfaceTop + ls.interfaceBottom
+        // bottom up, which roof pieces stand on what the layer below lays ([stands]), counting only the pieces that do;
+        // a face is laid whole where one of its pieces stands
+        val held = BooleanArray(faces.size)
+        var below: List<Polygon> = emptyList()
+        for (j in 0 until n) {
+            val top = ArrayList<Polygon>()
+            if (roofAt[j].isNotEmpty()) {
+                val reach = if (j == 0) null else holds(below + outlines[j - 1], p.overhangStepUm)
+                for (rp in roofAt[j]) if (reach == null || (reach.isNotEmpty() && Booleans.intersection(rp.piece, reach).isNotEmpty())) {
+                    rp.stands = true; top.addAll(rp.piece)
+                    if (rp.face >= 0) held[faces.find(rp.face)] = true
+                }
+            }
+            below = if (j + 1 < n && roofAt[j + 1].isNotEmpty()) laid(layer(j, top)) else emptyList()
+        }
+        val out = ArrayList<LayerSupport>(n)
+        for (j in 0 until n) {
+            val top = roofAt[j].filter { if (it.face >= 0) held[faces.find(it.face)] else it.stands }.flatMap { it.piece }
+            out.add(if (circlesAt[j].isEmpty() && bottomAt[j].isEmpty() && top.isEmpty()) empty else layer(j, top))
+        }
+        return out
+    }
+
+    /** A piece of a layer's roof, the [face] its overhang belongs to ([Faces.of]), and whether it [stands] by itself. */
+    private class RoofPiece(val piece: List<Polygon>, val face: Int) { var stands = false }
+
+    /**
+     * What holds a roof piece up ([generate] step 6): [under], what the layer below lays (its branches where their loops
+     * are laid, its interface, and the model), grown by [stepUm], the filament's overhang step: a piece held as a layer
+     * of the model is, stepping out no further than that beyond what is under it. The step is less the offset's chord
+     * tolerance, so a sliver exactly a step beyond the one below does not stand by the rounding of the offset's arcs.
+     * A sloped face's slivers do not hold each other up: each starts a step beyond the edge of the one below and lies
+     * further out (that is why the face is supported), so only a sliver over or beside a tip, a branch, or the model
+     * stands by itself.
+     */
+    private fun holds(under: List<Polygon>, stepUm: Long): List<Polygon> {
+        if (under.isEmpty()) return under
+        val reach = stepUm - ARC_TOL_UM
+        return if (reach > 0) Offset.offset(under, reach, Offset.Join.ROUND, arcTolerance = ARC_TOL_UM) else Booleans.normalize(under)
+    }
+
+    /**
+     * The faces support is judged by: each layer's overhang pieces ([overhang]), joined across the layers as the speck
+     * filter stacks them (Supports.stackOf: the downward faces within [stackUm] of height, together, opened by half that
+     * width): pieces of the layers within that height that lie in one piece of a layer's stack are one face. A sloped
+     * face's per-layer slivers are one face; a piece outside every stack (a locked spot's speck) is its own.
+     */
+    private class Faces(overhang: List<List<Polygon>>, stacks: List<List<Polygon>>, tops: LongArray, stackUm: Long) {
+        private val pieces = overhang.map { set -> Polygons.group(set).map { (o, hs) -> listOf(o) + hs } }
+        private val boxes = pieces.map { ps -> ps.map { it[0].bounds() } }
+        private val first = IntArray(overhang.size + 1).also { f -> for (k in overhang.indices) f[k + 1] = f[k] + pieces[k].size }
+        private val parent = IntArray(first[overhang.size]) { it }
+        val size get() = parent.size
+
+        fun find(a: Int): Int {
+            var x = a
+            while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }
+            return x
+        }
+        private fun join(a: Int, b: Int) { val ra = find(a); val rb = find(b); if (ra != rb) parent[maxOf(ra, rb)] = minOf(ra, rb) }
+        private fun overlap(a: LongArray, b: LongArray) = a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+
+        /** The pieces of layers [from]..[to] that meet [set] (bounds [box]), joined; the face of the first, or -1. */
+        private fun meet(set: List<Polygon>, box: LongArray, from: Int, to: Int): Int {
+            var face = -1
+            for (k in maxOf(0, from)..to) for ((i, pc) in pieces[k].withIndex()) {
+                if (!overlap(boxes[k][i], box) || Booleans.intersection(pc, set).isEmpty()) continue
+                val id = first[k] + i
+                if (face < 0) face = id else join(face, id)
+            }
+            return face
+        }
+
+        init {
+            val n = overhang.size
+            for (k in 0 until n) {
+                if (pieces[k].isEmpty() || stacks[k].isEmpty()) continue
+                var hi = k; while (hi + 1 < n && tops[hi + 1] - tops[k] <= stackUm) hi++
+                for ((o, hs) in Polygons.group(stacks[k])) meet(listOf(o) + hs, o.bounds(), k, hi)
+            }
+        }
+
+        /** The face of a roof [piece] laid under the overhang of layers [from]..[to]: the faces it meets, joined; -1: none. */
+        fun of(piece: List<Polygon>, from: Int, to: Int): Int = meet(piece, piece[0].bounds(), from, to)
     }
 }

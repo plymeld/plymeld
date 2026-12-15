@@ -3798,3 +3798,51 @@ beside a second part (166 to 130), the speck beside a part (72 to 24), with fewe
 cases: the 3DBenchy (both its cases) on 12 layers (the first two at the hull's corners, and z 24.9 to 27.1 at the
 transom's rear corners) 21 outer-wall tips and 24 inner-wall pieces laid as part of their loops, 3.4 mm more outer wall
 and 2.5 mm more inner wall; the pre-print check unchanged.
+
+## 96. A tree support's roof is laid under a face only where something holds the face up (2026-12-15)
+
+**Context.** A tree support's roof (its top interface, `plan.support.interface.top_layers` layers under an overhang)
+covered the whole overhang, while its tips stood only at the points of a lattice that fell in the overhang, or at a
+point half a line in from a piece's edges. A sloped face is a stack of per-layer slivers, each one layer's advance less
+the step wide, and the slivers do not hold each other up: each starts a step beyond the edge of the one below and lies
+further out, more than a layer holds, which is why the face is supported at all. Where every sliver of a face is too
+narrow for a tip and falls between the lattice's points (a narrow hole's rising ceiling), the face got its roof and no
+tip: dabs a fraction of a millimeter across laid in the air, each with travels to it, holding nothing up. Separately, a
+lattice point inside the object on the tip's layer counted as the overhang's tip, though no tip can stand there, so a
+small overhang beside an undercut wall got no tip at all.
+
+**Decision.** A roof is judged by the face it lies under, not piece by piece. A face is the overhang's pieces stacked as
+the speck filter stacks them (`Supports.stackOf`: the downward faces within a column's width of height, together,
+opened by half that width; without a column width, a tip's): pieces of the layers within that height that lie in one
+piece of a layer's stack are one face, so a sloped face's slivers are one. Bottom up, a roof piece stands where it
+reaches within the filament's overhang step (`plymeld.model.Overhang`) of what the layer below lays, as a layer of the
+model is held: its branches where their loops are laid (a sliver of a branch narrower than a line lays nothing), the
+roof below that stands, its bottom interface, or the model's outline there; on the first layer every piece stands. The
+step is taken less the offset's chord tolerance, so a sliver exactly a step beyond the one below does not stand by the
+rounding of an arc. A face one of whose pieces stands is laid whole, its slivers between its tips included, as before;
+a face none of whose pieces stands gets no roof. The faces are `TreeSupports.Faces`; the only distances are the step and
+the column's width, both settings already, so the rule adds none. A lattice point inside the object on the tip's layer
+is no hit, and the fallback tip of a piece the lattice misses is placed in the part of it clear of the object there.
+
+**Rejected.** A minimum area or width for a support piece: the free pieces are not all small (a ceiling's sliver runs
+the length of the ceiling), and a small piece on a branch holds up what is over it; a size says nothing about whether a
+piece stands. Judging each piece alone (a piece kept only where it stands by itself): a sloped face with tips lost the
+roof under every sliver between its tips, though the roof was laid there before and the face is held up. Overlap with
+what is below, without the step: a roof piece beside a branch's loop, its beads lying on the loop's, was left out. A
+line's width as the reach: a bead hanging that far past the one below is not held, by the same rule that has the face
+supported. Tips along every sliver of a face the lattice misses: a change to how tips are placed, larger than this fix;
+listed as a next step.
+
+**Consequences.** A face too narrow for a tip under every one of its slivers, with no branch or model under any of
+them, gets no support at all instead of interface in the air; the surface it would have held is the same. A support
+spot of the plan (chosen or locked) whose only support was such a roof now has none printed in it, which the pre-print
+check reports as a problem. TreeSupportsTest: a block with a tunnel open to the bed that rises 0.3 mm a layer at 0.2 mm
+layers (a step of 0.2 mm), its cap closing a straight shaft: the ceiling's slivers get no roof, the cap keeps its roof
+on its tip; without the rule the slivers' roofs stand on nothing on layers 29 to 47; control: a piece put back in the
+tunnel's air is found. A face advancing 0.23 mm a layer at 0.08 mm layers (slivers 0.09 mm wide), one of its slivers
+on a lattice column: the roof under every sliver is laid; judged piece by piece, the slivers away from the tips lose
+theirs; control: the same face 1 mm deep, between the lattice's rows, gets no roof. A ledge over an undercut wall, the
+lattice point in its overhang inside the wall on the tip layer: branches under it; without the fix none; controls: on a
+straight wall the lattice's tip, without the ledge nothing. SupportSpecksTest's one-layer speck is 0.6 mm wide, wide
+enough for a tip, so the speck filter still decides it; a 0.3 mm one gets no support with the filter off too. The
+regression cases and the catalog are unchanged: their supported faces all stand on a tip somewhere.

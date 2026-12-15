@@ -726,7 +726,7 @@ object Schema {
         q("plan.technique.corner_seam.corner_angle", Dimension.ANGLE, "the smallest turn of a wall loop (measured across two line widths each side) that counts as a corner for its seam (also for scarf seams' where = smooth)", feeds = true)
         val su = "plan.support"
         d("$su.enabled", Type.Bool, "the support switch, a lock: true = tree support under every face too steep to hold itself up; false = never (and a region's support = \"always\" is then refused); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against the droop without it. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never", feeds = true)
-        q("$su.interface.top_layers", Dimension.COUNT, "INHERITED: interface layers under the object", feeds = true)
+        q("$su.interface.top_layers", Dimension.COUNT, "INHERITED: interface layers under the object; a face nothing under it holds up (no branch, interface below, or model within the filament's overhang step, under any of its parts) gets none", feeds = true)
         q("$su.interface.bottom_layers", Dimension.COUNT, "INHERITED: interface layers on what it stands on", feeds = true)
         q("$su.gap.top.value", Dimension.LENGTH, "the gap between support's top and the object it holds up, rounded to whole layers; unset = one layer, at least gap.top.min", feeds = true)
         q("$su.gap.top.min", Dimension.LENGTH, "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm)", feeds = true)
