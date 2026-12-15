@@ -3948,3 +3948,39 @@ pass over it: a hole 0.30 mm wide refused on each layer; without the joining, th
 catalog: "tip inside a second part" added, no problem; the speck beside a part lays a line into the pockets at the
 triangle's two 44 deg corners set in the base, 24 short paths more (48 outer-wall paths), with their seams and
 restarts. The regression cases are unchanged: none sets a part's sharp tip in another part.
+
+## 99. Internal solid is laid in no path shorter than two line widths, and a strip of it narrower than a line's spacing is left out (2026-12-15)
+
+**Context.** The shell rule (Regions: every point within an ellipsoid of the surface) gives a steep face a band of
+internal solid beside its walls about sqrt(W^2 + (T tan theta)^2) - W wide: a fraction of a line where the face is
+nearly vertical. The solid fill laid a band of it as loops along it where a loop of at least half a line fits, and left
+a narrower one to the hatch, which crossed it with lines as long as the strip is wide: a zigzag of line ends a fraction
+of a millimeter each, and where the strip broke into pieces, a piece of one or two such lines, each a travel of its own,
+often a retraction and the restart after it for a dab of plastic. Where a band's pieces met at a corner, a hatch's stub
+or a loop round a corner's speck was shorter than a millimeter as well. Sparse infill already left out a stub shorter
+than two line widths.
+
+**Decision.** Internal solid (hidden) is held to the sparse infill's rule: no path of it (a hatch's chain, a narrow
+piece's loop, a band's piece) shorter than two of its line widths is laid. A narrow piece of it without holes too thin for
+a loop of half a line, narrower than a line's spacing, is left out as a hairline is (the hairline rule, narrower than
+half a line, already left such pieces out): the walls beside it and the layer over it close it. Both thresholds are the
+fill's own line width and spacing; no setting is added. A visible surface (a top, a bottom) and a bridge keep every
+line: what they lay is seen, or spans air.
+
+**Rejected.** Laying the strip as one line along its middle, as wide as it: a center line through a region is the walls'
+construction, not the fill's, and the band is a shell's rounding, less than one line beyond the walls already laid. Giving
+the strip to the sparse infill beside it: the sparse pattern lays nothing in a strip narrower than its cell (its narrow
+rule leaves a piece too thin for its loop empty), so it is the same as leaving it out, with more geometry. A setting for
+the length: two line widths is the sparse rule's, and the same idea is the same number in both. Merging a short chain
+into the next one: the chains are already linked wherever a connector fits; what is left is apart.
+
+**Consequences.** SolidScrapTest: a 20 mm block whose two sides lean in 0.2 mm a 0.2 mm layer has a band of internal solid
+narrower than a line's spacing (control) and no internal solid on its layer; leaning 0.16 to 0.28 mm a layer, no internal
+solid path shorter than two line widths; a band wider than a line's spacing keeps its loops (control); prisms of five and
+six sides narrowing 0.12 to 0.32 mm a layer, each with internal solid laid (control), lay no such path, where each laid
+one 0.09 to 0.75 mm long. Regression: the Benchy lays 34 fewer internal solid paths (57 mm less; 20 of them were shorter than
+0.84 mm), and no longer lays plastic twice on four of its layers; a few layers over one that now
+ends elsewhere start their walls elsewhere, eight more retractions in all (three with ironing); the test plate 11 fewer
+paths (59 mm less, one retraction fewer); the coupon with support one strip's zigzag less on each layer from 0.9 to
+9.2 mm (625 mm). The catalog: the overhang ladder lays 11 fewer internal solid paths (44 mm less),
+65 mm less travel, 11 fewer unretracted travels, 0.7 s less; the stand with a spherical cup one path less.
