@@ -114,7 +114,12 @@ a filament change), and its layers are shorter than the whole model's, so they c
 
 A setting under `plan` applies to every object unless a narrower scope sets it: `plan.object.<key>.…` for one object
 (`"bracket.stl"`; one copy as `"bracket.stl#2"`), and `plan.object.<key>.part.<part>.…` for one part of a 3MF by its
-name. A part with settings of its own that change how it is laid is laid as its own unit, walled on its own.
+name. A part with settings of its own that change how it is laid is laid as its own unit, walled on its own. Its motion
+and cooling values (its speeds and `mechanism.motion.speed.factor`, its accelerations, its part fan, its minimum layer
+time) apply to its own lines, the rest of the object keeping the object's; a part's minimum layer time holds the
+object's whole layer to it where the part has lines in it. A travel's rules (`mechanism.motion.avoid_crossing`,
+`.detour.*`, `.no_retract_in_island`) are decided for the object's whole layer, so plymeld refuses them on a part, and
+`plymeld slice` warns about any value set for a part that nothing in the slice read.
 
 A region is part of an object chosen by its geometry: a box in the model's own coordinates, a height range as printed,
 the faces its lines lay, or several of these together. Its values apply to the lines in it, and the object stays one:

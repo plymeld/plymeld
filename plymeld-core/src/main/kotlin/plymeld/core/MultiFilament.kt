@@ -293,6 +293,10 @@ object MultiFilament {
         require(own == null || objects.size == 1) { "an object's own layers are laid for a lone object" }
         val hs = heightsUm ?: Planner.heights(layerTopsUm)
         val byspool = objects.map { o -> o.filaments.groupBy { it.spool } }
+        // each object's paths laid by a part group with settings of its own (FilamentPlan.unit other than its spool): the
+        // group's key on each of its lines (Extrude.partSettings), so the writer lays them with that group's settings
+        val unitOf = objects.map { o -> java.util.IdentityHashMap<ToolPath, String>().also { m ->
+            for (f in o.filaments) if (f.unit != f.spool) for (l in f.layers) for (p in l.paths) m[p] = f.unit } }
         val perLayer = purgesPerLayer(order, toolOf, startTool, loadedOn)
         // layers topping at one height share one layer of the tower ([towerLayers]): its base once, their purges in turn; an
         // object's own layers (curved islands) the flat layer's before them
@@ -309,8 +313,12 @@ object MultiFilament {
         // (another object's block, the tower, a tool change) starts from the layer's top, and with exclude-object a skipped
         // block does not leave the head low
         val head = ZAntiAlias.Head()
-        /** Path [p] of object [o] on layer [i], laid with tool [t]. */
-        fun extrude(p: ToolPath, i: Int, t: Int, o: Int) { if (own?.lay?.invoke(i, p, t, out) != true) head.lay(out, p, layerTopsUm[i], hs[i], t, objects[o].zaa, layerTopsUm[i]) }
+        /** Path [p] of object [o] on layer [i], laid with tool [t], its lines marked with part group [unit]'s settings (null: none). */
+        fun extrude(p: ToolPath, i: Int, t: Int, o: Int, unit: String? = unitOf[o][p]) {
+            val from = out.size
+            if (own?.lay?.invoke(i, p, t, out) != true) head.lay(out, p, layerTopsUm[i], hs[i], t, objects[o].zaa, layerTopsUm[i])
+            if (unit != null) for (k in from until out.size) (out[k] as? plymeld.program.Extrude)?.let { out[k] = it.withPartSettings(unit) }
+        }
         fun endBlock(name: String) { head.lift(out); out += plymeld.program.ObjectEnd(name) }
         /** A path of the tower: on its first layer (its brim included) no faster than the tower's first-layer speed, when set. */
         fun towerExtrude(p: ToolPath, i: Int, t: Int) {
@@ -422,7 +430,7 @@ object MultiFilament {
                         for ((q, p) in planned.withIndex()) plannedBefore[p] = planned.getOrNull(q - 1)
                         for ((q, p) in laid.withIndex()) {
                             val before = laid.getOrNull(q - 1)
-                            extrude(if (plannedBefore[p] === before || p.retractBefore) p else p.withRetract(true), i, t, o)
+                            extrude(if (plannedBefore[p] === before || p.retractBefore) p else p.withRetract(true), i, t, o, unitOf[o][p])
                         }
                     }
                     endBlock(obj.name)

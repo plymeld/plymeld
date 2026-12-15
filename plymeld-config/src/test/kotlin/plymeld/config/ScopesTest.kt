@@ -31,6 +31,16 @@ class ScopesTest : StringSpec({
         e.message!! shouldContain "job.priorities.quality cannot be set for a part; it applies to the plate or an object"
         cfg(*base, "job.object.dual-benchy.priorities.quality" to "10", models = listOf(benchy))
     }
+    "a part's travel rule is refused with the reason (travels are decided for the object's layer); controls: the object's is accepted, and a part's speed factor" {
+        val e = shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.part.deck.mechanism.motion.no_retract_in_island" to "true", models = listOf(benchy)) }
+        e.message!! shouldContain "plan.mechanism.motion.no_retract_in_island cannot be set for a part; it applies to the plate or an object: a travel runs between lines"
+        shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.part.deck.mechanism.motion.detour.margin" to "2 mm", models = listOf(benchy)) }
+            .message!! shouldContain "detour.margin cannot be set for a part"
+        cfg(*base, "plan.object.dual-benchy.mechanism.motion.no_retract_in_island" to "true", models = listOf(benchy))
+        cfg(*base, "plan.object.dual-benchy.part.deck.mechanism.motion.speed.factor" to "50%", models = listOf(benchy))
+        // a refusal with nothing more to say keeps the plain words
+        Schema.scopeReason(listOf("plan", "pause", "lid", "at")) shouldBe null
+    }
     "a flat-layer value may be set on an object or a part; the object-level declarations are accepted as written" {
         cfg(*base, "plan.object.dual-benchy.part.deck.technique.flat.core.layers" to "1", models = listOf(benchy))
         cfg(*base, "plan.object.dual-benchy.technique.flat.layer.height" to "0.1 mm", models = listOf(benchy))

@@ -254,8 +254,8 @@ class Config(stack: ConfigStack, models: List<ModelObject>, machineArg: String? 
         // a value under a scope the code never reads (an object's pause, a part's priorities) is refused, not ignored
         val scope = Schema.scopeOf(e.path)
         if (scope != Schema.Scope.PLATE && !Schema.declaredAsIs(e.path) && scope !in decl.scopes) {
-            problems += "${e.key} (${e.source}): ${decl.path} cannot be set for ${scope.words}; it applies to ${decl.scopes.joinToString(" or ") { it.words }} " +
-                ""; return
+            problems += "${e.key} (${e.source}): ${decl.path} cannot be set for ${scope.words}; it applies to ${decl.scopes.joinToString(" or ") { it.words }}" +
+                (Schema.scopeReason(decl.segments)?.let { ": $it" } ?: ""); return
         }
         Schema.refusedValue(e.path, e.value)?.let { problems += "${e.key} (${e.source}): $it"; return }
         if (!decl.used && !e.source.startsWith(ConfigFiles.BUNDLED_SOURCE)) warnings += "${e.key} (${e.source}): not used yet, so it has no effect (${decl.meaning})"

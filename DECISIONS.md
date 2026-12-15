@@ -3634,3 +3634,42 @@ leaving at the layer's height to be caught; each now takes the writer's lifts ou
 (LiftControls), as the melt plate's controls already did. Tests: TravelClearanceTest (leaving a 2 mm top of five lines,
 every sideways move of the travel a whole lift above it; control: a lift made on the travel's move, read by the same
 reader, is caught at the layer's height); the clearance cases' controls rise by the lift alone.
+
+## 92. A part's own values apply to its own lines: each line carries its part group, and the writer lays it with that group's settings (2026-12-15)
+
+**Context.** A part with settings of its own is laid as a group of its object's parts (its walls, regions, and paths
+planned with its settings), but the writer took its settings per object, or per tool where a part prints with another
+filament, and then only the first part's on that tool. A part on its object's own filament, or a second part on a tool,
+was written with the object's (or the first part's) speeds, speed factor, accelerations, part fan, flow, retraction, and
+minimum layer time: its own values were read by nothing and changed nothing, though the setting's description says they
+apply to that part. Nothing said so; only the g-code's source block listed them among the values the print never read.
+
+**Decision.**
+- Every line of a part group with settings of its own carries the group's key (`Extrude.partSettings`), marked where the
+  per-filament steps lay it (MultiFilament), and kept through every later change to the path. The writer lays a marked
+  line with that group's settings (`perObjectPart`, by object and group), before the tool's and the object's; a line
+  marked for a group it was not given is refused, never laid with another's.
+- A part's minimum layer time holds its object's layer to the longest of the object's own and those of the part groups
+  with lines in that layer: the layer is the object's, and the part's lines in it get at least the part's time.
+- A travel's rules (`plan.mechanism.motion.avoid_crossing`, `detour.*`, `no_retract_in_island`) are decided for an
+  object's whole layer: a travel runs between lines, often from one part to another. Set on a part, they are refused by
+  the config, the message saying why (`Schema.scopeReason`).
+- After the slice, every value set for a part that no stage read is a warning naming it: a part's value is applied or
+  refused, so one left unread changed nothing (the value the part has anyway, or one for something it does not lay),
+  and says so.
+
+**Rejected.** Scaling the part's speeds by per-segment values on its paths, as a region's caps are: it would cover the
+speed factor alone, and leave the acceleration, fan, and the rest unread the same way. Refusing every part value the
+writer reads: they can apply, and the setting's description says they do. Refusing an unread part value outright: a
+value equal to what the part has anyway, or one for a feature off, is harmless; a warning says it without stopping the
+print. A part's own minimum layer time slowing only its own lines: the layer's time is the time between the object's
+layers, and the part's lines lie in the object's layer.
+
+**Consequences.** A part's motion and cooling values reach its lines; a part with only such values is still laid as its
+own unit (walled on its own, with what that costs where it touches the rest: the open item of laying it without
+splitting the object stands). The regression cases set no part values, so they are byte for byte the same. Tests:
+PartMotionTest (two boxes, one part with half speed, its own visible acceleration and fan: its lines at half the other's
+speeds, first layer included, at its acceleration and fan, the other part unchanged; control: without them, both alike,
+and the test fails on the code before this change; a part's minimum layer time slows the object's layer, control
+without it; an unread part value warned about, read ones not), ScopesTest (a part's travel rule refused with the
+reason; controls: the object's accepted, a part's speed factor accepted).

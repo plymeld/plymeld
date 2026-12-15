@@ -54,7 +54,8 @@ object Schema {
      * The scopes a declared path may be set at. `plan.*` values are read per object and
      * per part (the resolver's context) unless the code reads them once for the plate: the pauses, the object order,
      * the placement and the pose switch, the purge tower, a parked tool's heat, the plan's fingerprints; a locked support spot, an insert, and the
-     * support's filaments belong to an object, not a part; `job.*` values are read per object at most (the weights, the techniques allowed).
+     * support's filaments belong to an object, not a part, and so do the travels' rules ([OBJECT_TRAVEL], [scopeReason]); `job.*` values are
+     * read per object at most (the weights, the techniques allowed).
      * Everything else (`hardware.*`, `model.*`, `method.*`) is the plate's. A region's values are only [REGION_VALUES].
      */
     fun scopesOf(segments: List<String>): Set<Scope> {
@@ -63,6 +64,7 @@ object Schema {
         return when {
             under("plan.pause", "plan.objects.printing", "plan.objects.order", "plan.objects.gap", "plan.bridge_order", "plan.placement", "plan.pose", "plan.source_fingerprint", "plan.mechanism.purge.tower", "plan.mechanism.tool_change") -> setOf(Scope.PLATE)
             under("plan.insert") -> setOf(Scope.PLATE, Scope.OBJECT)
+            under(*OBJECT_TRAVEL.toTypedArray()) -> setOf(Scope.PLATE, Scope.OBJECT)
             // the support's filaments are the object's: one column of support holds up several parts
             under("plan.support.filament", "plan.support.interface.filament") -> setOf(Scope.PLATE, Scope.OBJECT)
             p in REGION_VALUES -> setOf(Scope.PLATE, Scope.OBJECT, Scope.PART, Scope.REGION)
@@ -71,6 +73,19 @@ object Schema {
             segments[0] == "job" -> setOf(Scope.PLATE, Scope.OBJECT)
             else -> setOf(Scope.PLATE)
         }
+    }
+
+    /**
+     * The travels' rules: how a travel is routed (around the layer's islands, inside its own) and whether it retracts inside an
+     * island. A travel runs between lines, often from one part to another, and these are decided for an object's whole layer
+     * (TravelRouter, the retraction decision), so they are not read per part: set on a part, they are refused ([scopeReason]).
+     */
+    val OBJECT_TRAVEL = listOf("plan.mechanism.motion.avoid_crossing", "plan.mechanism.motion.detour", "plan.mechanism.motion.no_retract_in_island")
+
+    /** Why [path] cannot be set at a scope [scopesOf] leaves out, where there is more to say than the scopes it can be set at; null = nothing more. */
+    fun scopeReason(path: List<String>): String? {
+        val p = path.joinToString(".")
+        return if (OBJECT_TRAVEL.any { p == it || p.startsWith("$it.") }) "a travel runs between lines, often from one part to another, and its route and retraction are decided for the object's whole layer" else null
     }
 
     /**
@@ -553,7 +568,7 @@ object Schema {
         // first-layer window ([made], ConfigSetup.derived)
         q("$mo.first_layer.speed", Dimension.SPEED, "speed of everything on the first layer (adhesion): a value in a config locks it over the filament's first-layer window (hardware.filament.<key>.first_layer.window.<plate>), its motion.first_layer.speed, and the machine's (hardware.machine.<key>.motion.first_layer.speed); plymeld's bundled value is only the stand-in for a machine and filament that set none")
         q("$mo.bridge.speed", Dimension.SPEED, "bridge speed; a wall line slows toward it as more of it hangs over air", feeds = true)
-        q("$mo.speed.factor", Dimension.RATIO, "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Bundled: 100%", feeds = true)
+        q("$mo.speed.factor", Dimension.RATIO, "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Set on an object or a part (plan.object.<key>.part.<part>.mechanism.motion.speed.factor) for its own lines only. Bundled: 100%", feeds = true)
         q("$mo.speed.max", Dimension.SPEED, "the fastest any line prints, whatever its own speed; set on a region (plan.object.<key>.region.<key>.mechanism.motion.speed.max) for the lines in it only, without laying the object in pieces; unset = no cap", feeds = true)
         q("$mo.acceleration.max", Dimension.ACCEL, "the most any line accelerates, whatever its own acceleration; set on a region for the lines in it only; unset = no cap", feeds = true)
         q("$mo.melt.buffer", Dimension.RATIO, "the share of the filament's maximum flow (melt.flow.max) kept unused: every move's flow is capped at the maximum flow less this share (10 % = capped at 90 % of it); the calibration tests that probe the limit itself (the melt plate's rows) are not; 0 % = no buffer; bundled 10 %", feeds = true)
@@ -563,8 +578,8 @@ object Schema {
         q("$mo.detour.speck.ratio.max", Dimension.RATIO, "avoid_crossing: a travel to or from an outer-wall speck routed along the wall it lines (where combing finds no way inside) is not taken when longer than this many times the straight travel plus detour.speck.extra.max; bundled 5", feeds = true)
         q("$mo.detour.speck.extra.max", Dimension.LENGTH, "avoid_crossing: the length added to detour.speck.ratio.max times the straight travel that a route along the wall to or from a speck may still have; bundled 50 mm", feeds = true)
         q("$mo.detour.inset", Dimension.LENGTH, "avoid_crossing: how far inside an island's outer wall (its center line) a travel within the island runs; unset = the widest outer wall's line width on the layer. Where no route stays this far inside (material thinner than two insets), a half, a quarter, and an eighth of it are tried, so the route runs down the material's middle", feeds = true)
-        d("$mo.avoid_crossing", Type.Bool, "travels go around the layer's other islands rather than straight over them (a string a travel draws then lies over nothing): every closed outer wall of the layer is an island, its convex hull detour.margin outside the wall; and a travel within one island stays inside it, detour.inset inside its outer walls (never out over an edge or across a notch in its outline; a travel to an outer-wall speck just past the walls, a line kept because it lines the outline, hops out to it only at the speck; where no route inside reaches a speck, the travel runs along the outer wall it lines, retracting as usual, within detour.speck.ratio.max and detour.speck.extra.max); an island the travel leaves or enters cannot be avoided; a detour or route longer than detour.ratio.max times the straight travel plus detour.extra.max is not taken", feeds = true)
-        d("$mo.no_retract_in_island", Type.Bool, "no retraction and no lift for a travel whose straight path stays inside the island being printed (the piece of the layer it is on), crosses no wall line already laid on the layer nor any outer wall of the layer, and neither leaves nor enters a top surface or ironing (above the first layer); a travel that leaves the island, crosses a gap or a wall retracts and lifts as usual. Unset = decided per object by the plan on its planned layers, by the job's weights (the strings those travels risk against the restarts and the time of retracting them; plan and slice say which, `plan -o` writes it); true = on (off, a small island's runs each retract, lift, and restore for 1-2 mm moves inside it); false = every travel over retract.travel.min retracts and lifts, except those plymeld keeps hidden inside the infill and the travel into an outer-wall speck (a wall line shorter than two of its widths) that passes these tests or is reached from its own outer wall in its island, then lifted over that wall but not retracted (a restart for a dot leaves a blob)", feeds = true)
+        d("$mo.avoid_crossing", Type.Bool, "travels go around the layer's other islands rather than straight over them (a string a travel draws then lies over nothing): every closed outer wall of the layer is an island, its convex hull detour.margin outside the wall; and a travel within one island stays inside it, detour.inset inside its outer walls (never out over an edge or across a notch in its outline; a travel to an outer-wall speck just past the walls, a line kept because it lines the outline, hops out to it only at the speck; where no route inside reaches a speck, the travel runs along the outer wall it lines, retracting as usual, within detour.speck.ratio.max and detour.speck.extra.max); an island the travel leaves or enters cannot be avoided; a detour or route longer than detour.ratio.max times the straight travel plus detour.extra.max is not taken. The plate's or an object's, as are detour.*: a travel runs between lines, often from one part to another, so a part's own is refused", feeds = true)
+        d("$mo.no_retract_in_island", Type.Bool, "no retraction and no lift for a travel whose straight path stays inside the island being printed (the piece of the layer it is on), crosses no wall line already laid on the layer nor any outer wall of the layer, and neither leaves nor enters a top surface or ironing (above the first layer); a travel that leaves the island, crosses a gap or a wall retracts and lifts as usual. Unset = decided per object by the plan on its planned layers, by the job's weights (the strings those travels risk against the restarts and the time of retracting them; plan and slice say which, `plan -o` writes it); true = on (off, a small island's runs each retract, lift, and restore for 1-2 mm moves inside it); false = every travel over retract.travel.min retracts and lifts, except those plymeld keeps hidden inside the infill and the travel into an outer-wall speck (a wall line shorter than two of its widths) that passes these tests or is reached from its own outer wall in its island, then lifted over that wall but not retracted (a restart for a dot leaves a blob). The plate's or an object's: a part's own is refused", feeds = true)
         // not fed directly (ConfigSetup.derived): over the filament's own, for the scope it is set at (a
         // nozzle temperature per object: nothing calls for a limit)
         val te = "plan.mechanism.temperature"
