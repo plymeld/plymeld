@@ -2206,8 +2206,8 @@ speck beside a part	base	feature.Internal Bridge.length_mm	837.54
 speck beside a part	base	feature.Internal Bridge.paths	3
 speck beside a part	base	feature.Internal solid infill.length_mm	2378.51
 speck beside a part	base	feature.Internal solid infill.paths	13
-speck beside a part	base	feature.Outer wall.length_mm	1713.36
-speck beside a part	base	feature.Outer wall.paths	24
+speck beside a part	base	feature.Outer wall.length_mm	1715.47
+speck beside a part	base	feature.Outer wall.paths	48
 speck beside a part	base	feature.Prime tower.length_mm	3500.11
 speck beside a part	base	feature.Prime tower.paths	25
 speck beside a part	base	feature.Sparse infill.length_mm	1170.73
@@ -2215,8 +2215,8 @@ speck beside a part	base	feature.Sparse infill.paths	36
 speck beside a part	base	feature.Top surface.length_mm	1157.27
 speck beside a part	base	feature.Top surface.paths	3
 speck beside a part	base	filament.T0_mm	326.42
-speck beside a part	base	filament.T1_mm	75.36
-speck beside a part	base	filament_mm	401.78
+speck beside a part	base	filament.T1_mm	75.41
+speck beside a part	base	filament_mm	401.83
 speck beside a part	base	laid_twice.area_mm2	0.000
 speck beside a part	base	laid_twice.layers	0
 speck beside a part	base	laid_twice.spots	0
@@ -2225,26 +2225,26 @@ speck beside a part	base	lines.outer_kinks	0
 speck beside a part	base	lines.outer_zigzags	0
 speck beside a part	base	lines.tiny_moves	9
 speck beside a part	base	lines.tiny_moves.outer_wall	3
-speck beside a part	base	seams.count	24
+speck beside a part	base	seams.count	72
 speck beside a part	base	seams.jog_mm	0.000
-speck beside a part	base	seams.point	24
-speck beside a part	base	seams.scar_mm2	0.000
+speck beside a part	base	seams.point	72
+speck beside a part	base	seams.scar_mm2	0.824
 speck beside a part	base	seams.scarf	0
-speck beside a part	base	strings.restart_starved_mm	35.00
-speck beside a part	base	strings.retractions	95
-speck beside a part	base	strings.travel_mm	3321.95
+speck beside a part	base	strings.restart_starved_mm	95.00
+speck beside a part	base	strings.retractions	102
+speck beside a part	base	strings.travel_mm	3414.75
 speck beside a part	base	strings.unretracted_across_tops_mm	0.00
 speck beside a part	base	strings.unretracted_over_air_mm	0.46
 speck beside a part	base	strings.unretracted_shown_mm	0.46
-speck beside a part	base	strings.unretracted_travels	134
-speck beside a part	base	strings.visible_restarts	7
+speck beside a part	base	strings.unretracted_travels	151
+speck beside a part	base	strings.visible_restarts	19
 speck beside a part	base	sweep.Bottom surface.lines	78
 speck beside a part	base	sweep.Bottom surface.reversed_lines	0
 speck beside a part	base	sweep.Internal solid infill.lines	318
 speck beside a part	base	sweep.Internal solid infill.reversed_lines	0
 speck beside a part	base	sweep.Top surface.lines	159
 speck beside a part	base	sweep.Top surface.reversed_lines	0
-speck beside a part	base	time_s	183.4
+speck beside a part	base	time_s	186.6
 stand with a spherical cup	base	check.problems	0
 stand with a spherical cup	base	feature.Bottom surface.length_mm	11263.64
 stand with a spherical cup	base	feature.Bottom surface.paths	11
@@ -2469,6 +2469,54 @@ teeth under a second part	scarf seams	strings.visible_restarts	51
 teeth under a second part	scarf seams	sweep.Top surface.lines	29
 teeth under a second part	scarf seams	sweep.Top surface.reversed_lines	0
 teeth under a second part	scarf seams	time_s	275.2
+tip inside a second part	base	check.problems	0
+tip inside a second part	base	feature.Bottom surface.length_mm	62.73
+tip inside a second part	base	feature.Bottom surface.paths	2
+tip inside a second part	base	feature.Inner wall.length_mm	2574.90
+tip inside a second part	base	feature.Inner wall.paths	190
+tip inside a second part	base	feature.Internal Bridge.length_mm	100.69
+tip inside a second part	base	feature.Internal Bridge.paths	3
+tip inside a second part	base	feature.Internal solid infill.length_mm	1237.07
+tip inside a second part	base	feature.Internal solid infill.paths	39
+tip inside a second part	base	feature.Outer wall.length_mm	1533.44
+tip inside a second part	base	feature.Outer wall.paths	63
+tip inside a second part	base	feature.Prime tower.length_mm	13973.56
+tip inside a second part	base	feature.Prime tower.paths	43
+tip inside a second part	base	feature.Sparse infill.length_mm	198.12
+tip inside a second part	base	feature.Sparse infill.paths	10
+tip inside a second part	base	feature.Top surface.length_mm	134.30
+tip inside a second part	base	feature.Top surface.paths	4
+tip inside a second part	base	filament.T0_mm	98.50
+tip inside a second part	base	filament.T1_mm	180.91
+tip inside a second part	base	filament_mm	279.40
+tip inside a second part	base	laid_twice.area_mm2	0.000
+tip inside a second part	base	laid_twice.layers	0
+tip inside a second part	base	laid_twice.spots	0
+tip inside a second part	base	laid_twice.widest_mm	0.000
+tip inside a second part	base	lines.outer_kinks	0
+tip inside a second part	base	lines.outer_zigzags	0
+tip inside a second part	base	lines.tiny_moves	75
+tip inside a second part	base	lines.tiny_moves.outer_wall	53
+tip inside a second part	base	seams.count	84
+tip inside a second part	base	seams.jog_mm	0.000
+tip inside a second part	base	seams.point	84
+tip inside a second part	base	seams.scar_mm2	0.554
+tip inside a second part	base	seams.scarf	0
+tip inside a second part	base	strings.restart_starved_mm	130.00
+tip inside a second part	base	strings.retractions	177
+tip inside a second part	base	strings.travel_mm	4890.11
+tip inside a second part	base	strings.unretracted_across_tops_mm	0.41
+tip inside a second part	base	strings.unretracted_over_air_mm	0.46
+tip inside a second part	base	strings.unretracted_shown_mm	0.86
+tip inside a second part	base	strings.unretracted_travels	176
+tip inside a second part	base	strings.visible_restarts	26
+tip inside a second part	base	sweep.Bottom surface.lines	20
+tip inside a second part	base	sweep.Bottom surface.reversed_lines	0
+tip inside a second part	base	sweep.Internal solid infill.lines	390
+tip inside a second part	base	sweep.Internal solid infill.reversed_lines	0
+tip inside a second part	base	sweep.Top surface.lines	44
+tip inside a second part	base	sweep.Top surface.reversed_lines	0
+tip inside a second part	base	time_s	245.2
 two blobs and a neck	base	check.problems	0
 two blobs and a neck	base	feature.Brim.length_mm	180.98
 two blobs and a neck	base	feature.Brim.paths	9

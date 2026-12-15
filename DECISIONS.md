@@ -3906,3 +3906,45 @@ apply, and, printed one at a time with the setup's second object printed first, 
 temperature and the prime line takes its first-layer width; the travel clearance by the widest bore; and the bed temperature warning, naming each filament and the values used (control: agreeing filaments, no warning). Each control
 gives the other filament or object the first one's value. ScopesTest: an object's or a part's prime line refused with
 the reason; controls: the plate's accepted, an object's first-layer width accepted.
+
+## 98. The outer loop's band is read as its bead lays it in a tip inside the object; the check reads a scarf seam's two passes as one line (2026-12-15)
+
+Amends 90 and 95.
+
+**Context.** Decision 95 mitres a loop into a corner its fit turns sharper than 60 deg at, and grows its band (what it
+covers) the same way, so the corner is not handed to the thin areas again. The bead, round, stops short of the mitre's
+point: in a corner of angle a a bead of radius r leaves a pocket 2 r (1 / sin(a / 2) - 1) / (1 / sin(a / 2) + 1) across,
+for a 0.44 mm line 0.15 mm at 60 deg (the usual bevel) and 0.26 mm at 30 deg. Decision 90 reads the inner loops' bands as
+their beads lay them, so the thin areas take their pockets; the outer loop's it left mitred, its corners being the
+outline's, open to the outside. That holds at the object's surface. Where a part's sharp tip is set in another part, the
+outer loop's tip lies inside the object, the other part's walls close the pocket in, and it is a hole inside the walls
+wider than the narrowest line between walls that no line takes.
+
+Separately, a scarf seam lays its ramp under the layer's top with its plastic rising, and at the loop's end a pass over
+the ramp with its plastic falling: each pass as wide as the line and its share of the layer thick. The pre-print check
+reads a line's width from its plastic on the layer's whole height, so the ramp's first segments read a fraction of a line
+wide, and the ground beside them bare.
+
+**Decision.** Where the outer loop is mitred past the usual bevel, each piece the mitred band adds to the round one
+(the outline shrunk and grown back round by the loop's inset) is read as the bead lays it, round, where it keeps more than
+the slicing tolerance and a sample (half of `plan.layer.walls.feature.min`, 75 µm at least) from the object's surface:
+the pocket is left to the thin areas, which lay a line into it where it is as wide as the narrowest line between walls
+(decision 90). A piece reaching the surface keeps the mitred band. The rule adds no number: the inset, the tolerance and
+the sample are the walls' own. In the check, a wall segment laid under its layer's top (more than 0.5 µm, under the
+file's Z step) and a segment of the same path over the top lying on it (within 5 µm, the arc tolerance's order) are
+read as one line: each with the plastic per mm of both. Both distances are the check's reading of the file, not values
+of the print.
+
+**Rejected.** Beveling the outer loop again at a tip between parts: the loop opens at the corner, the outline's line
+along it with two ends there, which decision 95 removed. Reading every outer tip as laid round, also at the surface: the
+thin areas lay a line into the outline's corner past the loop's bead, two ends on the surface where the loop closes
+round it. In the check, reading the ramp on its own share of the layer's thickness: its share is not in the file, and
+the pass over it lays the rest of the same line.
+
+**Consequences.** TipBetweenPartsTest (a 34 deg tip 8 mm long set in a block, 0.44 mm lines): the widest bare spot at the
+tip 0.063 mm; without the rule 0.234 mm, a hole the check refuses; control, the same tip at the surface: 0.234 mm, left
+to the outline's corner. ScarfCheckTest (a 10 mm box, its outer loop scarfed): no problem; control, the ramp without the
+pass over it: a hole 0.30 mm wide refused on each layer; without the joining, the box with its scarf seam refused. The
+catalog: "tip inside a second part" added, no problem; the speck beside a part lays a line into the pockets at the
+triangle's two 44 deg corners set in the base, 24 short paths more (48 outer-wall paths), with their seams and
+restarts. The regression cases are unchanged: none sets a part's sharp tip in another part.

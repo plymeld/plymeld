@@ -164,7 +164,12 @@ class SliceSession(private val keepSlicers: Boolean = true) {
      */
     class Checked(val problems: List<String>, /** The refusal as `slice` prints it (its message), or null when the file passed. */ val refusal: String?,
                   /** The laid-twice rule's measure over the file (DoubledCheck), as the "laid twice" line says it. */
-                  val laidTwice: plymeld.core.check.DoubledCheck.Summary = plymeld.core.check.DoubledCheck.Summary.NONE)
+                  val laidTwice: plymeld.core.check.DoubledCheck.Summary = plymeld.core.check.DoubledCheck.Summary.NONE,
+                  /** The problems found past those listed (the model check lists the first of each object's, [ModelCheck.Result.unlisted]): counted, not in [problems]. */
+                  val unlisted: Int = 0) {
+        /** Every problem found, listed or not. */
+        val total get() = problems.size + unlisted
+    }
 
     fun check(w: Written, echo: (String) -> Unit, progress: Progress = Progress.NONE): Checked {
         val (pr, plan, setup, output, text, partTools) = w
@@ -276,11 +281,13 @@ class SliceSession(private val keepSlicers: Boolean = true) {
                     surface = frameSurfaces!![i], partTools = fr.partIndex.map { partTools[it] }, zaa = if (fr.flat) zaa else null, progress = progress,
                     handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                     slicingTolMm = slicingTol(0), endOverlap = endOverlap(0)).let { r ->
-                        plymeld.core.check.ModelCheck.Result(r.problems.map { "${fr.name}: $it" }, r.laidTwice.at(fr.name), r.said.map { "${fr.name}: $it" }) } }
+                        plymeld.core.check.ModelCheck.Result(r.problems.map { "${fr.name}: $it" }, r.laidTwice.at(fr.name), r.said.map { "${fr.name}: $it" }, r.unlisted) } }
             else listOf(plymeld.core.check.ModelCheck.checkAll(checkText, checkParts, zBase, imagesDir = Path.of("$output.check"), surface = surface, partTools = checkTools, zaa = zaa, progress = progress,
                 handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                 slicingTolMm = slicingTol(0), endOverlap = endOverlap(0)))
         val problems = spotProblems + (plate?.problems ?: emptyList()) + (curved?.problems ?: emptyList()) + gProblems + modelResults.flatMap { it.problems }
+        // the model check lists the first of each object's problems and counts the rest: the count is every one found
+        val unlisted = (plate?.unlisted ?: 0) + modelResults.sumOf { it.unlisted }
         // plastic laid twice (DoubledCheck): measured on every layer, reported here; among the problems only when DoubledCheck.REFUSES
         val laidTwice = modelResults.fold(plate?.laidTwice ?: plymeld.core.check.DoubledCheck.Summary.NONE) { a, r -> a + r.laidTwice }
         plate?.let { echo("check: ${plan.layout.placed.size} objects, ${if (sequential) "one at a time: each object's run of layers" else "together: each object's lines, by the file's object markers,"} read against that object alone") }
@@ -292,8 +299,12 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val took = (System.nanoTime() - t1) / 1_000_000
         val times = "$took ms: model cut $tCut, g-code check $tG, model check ${took - tCut - tG}"
         if (problems.isEmpty()) { echo("check: the g-code reads back as the config and the model say ($times)"); return Checked(problems, null, laidTwice) }
-        return Checked(problems, "check: ${problems.size} problem(s) in $output ($times); do not print it before they are understood:\n" + problems.joinToString("\n") { "  $it" }, laidTwice)
+        // the count is every problem found; where some are not listed, how many are
+        return Checked(problems, "check: ${problems.size + unlisted} problem(s) in $output ($times); " +
+            (if (unlisted > 0) "${problems.size} of them listed; " else "") + "do not print it before they are understood:\n" +
+            problems.joinToString("\n") { "  $it" }, laidTwice, unlisted)
     }
+
 
     /**
      * The values set for one part (`plan.object.<key>.part.<part>.…`) that no stage of the slice read, each as a warning: a part's

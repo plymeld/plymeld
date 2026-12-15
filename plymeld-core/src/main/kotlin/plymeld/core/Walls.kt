@@ -74,7 +74,9 @@ object Walls {
      *     wall overlap, or at least the bead's rounded flank, h (1 - pi / 4)) are left empty too: the narrowest line there
      *     would overlap the walls on both sides by more (centerLines' interiorMinUm). The thin areas also take the pockets the
      *     loops' beads leave past their sharp turns, where the mitred bands read them as covered (round there, as a bead is
-     *     laid, where that leaves a spot as wide as the narrowest place a line is laid in).
+     *     laid, where that leaves a spot as wide as the narrowest place a line is laid in): the inner loops' everywhere, the
+     *     outer loop's in a tip it is mitred into past the usual bevel that lies inside the object, a part's tip another
+     *     part closes in ([outerAsLaid]); at the object's surface the pocket is the outline's corner, open to the outside.
      *  3. Where an area's width hovers at the width a loop needs (a ridge narrowing to one line, its outline a little uneven
      *     as any sliced surface is), a loop laid wherever it fits came and went along the area: a string of tiny closed
      *     loops overlapping each other, the pieces between them fragments, a gap where a loop ended. So the change in the
@@ -201,6 +203,8 @@ object Walls {
             val walls = ArrayList<List<Polygon>>(fits.size)
             var covered: List<Polygon> = emptyList()
             var coveredLaid: List<Polygon> = emptyList()
+            // whether a band was read as its bead lays it (an inner loop's; an outer loop's tip between parts)
+            var asLaid = false
             for ((k, f) in fits.withIndex()) {
                 val kept = f.pieces.indices.filter { !f.tiny[it] || (k to it) in keep }
                 if (kept.isEmpty()) break
@@ -247,14 +251,20 @@ object Walls {
                 // the band as the bead lays it: an inner loop's outward side round at its turns, as its bead is. Mitred, it
                 // claims the corner past a sharp turn that no bead lays (a loop cut back at a pinch, its end facing the loop
                 // outside it round a notch: a pocket closed in by three beads, given no line)
-                val laid = if (k == 0 || !bandsAsLaid) band
+                // The outer loop's outward side is the outline, which no bead lays into a corner: at the object's surface the
+                // corner past it is the outline's, open to the outside. Where its corner is mitred past the usual bevel into
+                // a part's tip that another part closes in ([grown], a tip between parts, [surface]), its band claims the tip
+                // and its bead stops short of it, round: read so there, the pocket is left to the thin areas
+                val laid = if (!bandsAsLaid) band
+                    else if (k == 0) (if (tipped && surface != null) outerAsLaid(loop, band, inside, f.inset, outline, surface, toleranceUm + sample) else band)
                     else Booleans.difference(Booleans.intersection(Offset.offset(loop, f.sk / 2, Offset.Join.ROUND), outline), inside)
+                if (laid !== band) asLaid = true
                 coveredLaid = if (coveredLaid.isEmpty()) laid else Booleans.union(coveredLaid, laid)
             }
             val left = if (covered.isEmpty()) outline else Booleans.difference(outline, covered)
             // what the loops leave as their beads lay it, for the thin areas (the infill region, the slits the loops share
             // and the reach of a line's end into the walls read the bands as before)
-            val leftLaid = if (!bandsAsLaid || walls.size <= 1) left else {
+            val leftLaid = if (!asLaid) left else {
                 // only where a spot as wide as the narrowest place a line is laid in (feature.min and the slicing tolerance a
                 // side) fits as the beads lay it and did not as the mitred bands read it: a pocket. The slip past every other
                 // turn, narrower, would only move the forks of the lines beside it from layer to layer
@@ -471,6 +481,24 @@ object Walls {
      * [cornerMinDeg]: 1 / sin(angle / 2); 60 deg is the offset's usual [Offset.MITER_LIMIT], 2.
      */
     private fun loopMiterLimit(cornerMinDeg: Double) = 1 / Math.sin(Math.toRadians(cornerMinDeg / 2))
+
+    /**
+     * An outer loop's [band] (mitred into the outline's corners, [grown]) as its bead lays it where a corner lies inside the
+     * object, a part's tip closed in by another part: there the bead, round, stops short of the tip the band claims (in a
+     * corner of angle a, by a bead of radius r, a pocket 2 r (1 / sin(a / 2) - 1) / (1 / sin(a / 2) + 1) across: 0.15 mm
+     * for a 0.44 mm line at 60 deg, the usual bevel, 0.26 mm at 30 deg). Each piece the round band leaves of the mitred one
+     * is read as the bead's where it keeps more than [edgeUm] from the object's [surface] (the tips at the surface are the
+     * outline's, open to the outside). [inset]: the loop's distance from the outline; [inside]: the loop's inner side.
+     */
+    private fun outerAsLaid(loop: List<Polygon>, band: List<Polygon>, inside: List<Polygon>, inset: Long, outline: List<Polygon>,
+                            surface: List<Polygon>, edgeUm: Long): List<Polygon> {
+        val round = Booleans.difference(Booleans.intersection(Offset.offset(loop, inset, Offset.Join.ROUND), outline), inside)
+        val tips = Booleans.difference(band, round)
+        if (tips.isEmpty()) return band
+        val edge = Booleans.difference(outline, Offset.offset(surface, -edgeUm, Offset.Join.ROUND))
+        val inner = plymeld.geom.Polygons.group(tips).filter { (o, _) -> edge.isEmpty() || Booleans.intersection(listOf(o), edge).isEmpty() }
+        return if (inner.isEmpty()) band else Booleans.difference(band, inner.flatMap { (o, hs) -> listOf(o) + hs })
+    }
 
     /**
      * A loop's fit [mitred] (the outline shrunk by [d], mitred, round past the miter limit) with the necks the mitre cut

@@ -62,7 +62,9 @@ plymeld slice -m 'parts/*.stl' -o plate.gcode
 plates, `--plate N` picks one. A 3MF puts each part on a filament number; `model.slots` in a config file maps those
 numbers to your loadout's slots (`model.slots = { 4 = 1, 5 = 2 }`), and `--slot N` prints every part from slot N, a
 multi-color model in one filament. `-o` names the g-code file to write. Before writing it, plymeld checks the g-code against
-the machine (its limits, retraction, travels, tools, start, and end) and against the model.
+the machine (its limits, retraction, travels, tools, start, and end) and against the model. A file that fails is refused
+with every problem counted (`check: 41 problem(s) in bracket.gcode (...); 30 of them listed`): the check against the
+model lists the first 30 of each object's, in layer order, and counts the rest.
 
 To see how plymeld would print the models, and why:
 

@@ -83,6 +83,8 @@ object Catalog {
             { listOf(Models.webBlock(2.2)) }, walls = webWindow(2.2)),
         Entry("finger inside a second part", "a finger of one part in another, its neck a short pocket inside the object", Slicing.WALLS,
             { Models.finger }),
+        Entry("tip inside a second part", "a part's 34 deg tip set in another part: its outer loop mitred into the tip, the pocket its round bead leaves short of the tip laid by a line",
+            Slicing.WALLS, { Models.tipInPart }),
         // a ridge narrowing to a line, then to nothing
         Entry("ridge, flat", "a ridge about as wide as two walls need along much of its length", Slicing.RIDGE, { listOf(Models.flatRidge.part) }),
         Entry("ridge, flat, beside a second part", "the flat ridge against a second part on a second tool", Slicing.RIDGE_TWO,

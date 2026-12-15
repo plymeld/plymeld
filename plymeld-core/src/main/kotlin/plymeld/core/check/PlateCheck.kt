@@ -55,10 +55,11 @@ object PlateCheck {
     /**
      * [surfaces]: each run's (each frame's) model surface, for GcodeCheck's travel rule ([ModelCheck.Surfaces]); [laidTwice]:
      * the laid-twice rule's measure over every object, each layer named by its object (and frame); [said]: what the check
-     * found and says without refusing ([ModelCheck.Result.said]), each named by its object.
+     * found and says without refusing ([ModelCheck.Result.said]), each named by its object; [unlisted]: the model check's
+     * problems found past those it lists ([ModelCheck.Result.unlisted]), over every object.
      */
     class Result(val text: String, val parts: List<TriangleSoup>, val problems: List<String>, val curvedLayers: Int, val surfaces: List<ModelCheck.Surface> = emptyList(),
-                 val laidTwice: DoubledCheck.Summary = DoubledCheck.Summary.NONE, val said: List<String> = emptyList())
+                 val laidTwice: DoubledCheck.Summary = DoubledCheck.Summary.NONE, val said: List<String> = emptyList(), val unlisted: Int = 0)
 
     /** How far outside an object's X and Y extent a printed line end may lie and still be over it (mm): the walls' squish, a brim. plymeld's choice. */
     const val FOOTPRINT_MARGIN_MM = 3.0
@@ -97,6 +98,7 @@ object PlateCheck {
         val surfaces = ArrayList<ModelCheck.Surface>()
         val twice = ArrayList<DoubledCheck.Summary>()
         val said = ArrayList<String>()
+        val unlisted = IntArray(1)
         var curved = 0
         for ((ri, r) in runs.withIndex()) {
             val k = owner[ri] ?: continue
@@ -104,9 +106,9 @@ object PlateCheck {
             // read alone, the run would start on T0
             val tool = (r.first - 1 downTo 0).firstOrNull { TOOL.matches(lines[it].substringBefore(';').trim()) }?.let { lines[it].substringBefore(';').trim() }
             curved += readObject(k, objects[k], lines.subList(r.first, r.last + 1), null, r.first, if (tool != null) "$tool\n" else "", zBase, imagesDir, zaa,
-                problems, surfaces, checkParts, twice, said) { rl -> for (i in rl.indices) out[r.first + i] = rl[i] }
+                problems, surfaces, checkParts, twice, said, unlisted) { rl -> for (i in rl.indices) out[r.first + i] = rl[i] }
         }
-        return Result(out.joinToString("\n"), checkParts.flatten(), problems, curved, surfaces, twice.fold(DoubledCheck.Summary.NONE, DoubledCheck.Summary::plus), said)
+        return Result(out.joinToString("\n"), checkParts.flatten(), problems, curved, surfaces, twice.fold(DoubledCheck.Summary.NONE, DoubledCheck.Summary::plus), said, unlisted[0])
     }
 
     /** [zaa]: as for [oneAtATime]. */
@@ -145,6 +147,7 @@ object PlateCheck {
         val surfaces = ArrayList<ModelCheck.Surface>()
         val twice = ArrayList<DoubledCheck.Summary>()
         val said = ArrayList<String>()
+        val unlisted = IntArray(1)
         var curved = 0
         // which objects print on each layer
         val onLayer = List(layers) { HashSet<Int>() }
@@ -165,10 +168,10 @@ object PlateCheck {
                 if (keep) raw else ""
             }
             // what comes back re-warped: its own lines, and all of a layer only it prints on (the layer's header in its warp)
-            curved += readObject(k, o, own, text, 0, "", zBase, imagesDir, zaa, problems, surfaces, checkParts, twice, said) { rl ->
+            curved += readObject(k, o, own, text, 0, "", zBase, imagesDir, zaa, problems, surfaces, checkParts, twice, said, unlisted) { rl ->
                 for (i in rl.indices) if (owner[i] == k || (layerOf[i] >= 0 && onLayer[layerOf[i]] == setOf(k) && owner[i] < 0)) out[i] = rl[i] }
         }
-        return Result(out.joinToString("\n"), checkParts.flatten(), problems, curved, surfaces, twice.fold(DoubledCheck.Summary.NONE, DoubledCheck.Summary::plus), said)
+        return Result(out.joinToString("\n"), checkParts.flatten(), problems, curved, surfaces, twice.fold(DoubledCheck.Summary.NONE, DoubledCheck.Summary::plus), said, unlisted[0])
     }
 
     /**
@@ -181,7 +184,7 @@ object PlateCheck {
      */
     private fun readObject(k: Int, o: Obj, text: List<String>, headText: String?, lineOffset: Int, pre: String, zBase: Double, imagesDir: java.nio.file.Path?, zaa: ZaaRule?,
                            problems: MutableList<String>, surfaces: MutableList<ModelCheck.Surface>, checkParts: MutableList<List<TriangleSoup>>,
-                           twice: MutableList<DoubledCheck.Summary>, said: MutableList<String>, writeBack: (List<String>) -> Unit): Int {
+                           twice: MutableList<DoubledCheck.Summary>, said: MutableList<String>, unlisted: IntArray, writeBack: (List<String>) -> Unit): Int {
         var runText = text.joinToString("\n")
         var frames: List<CurvedCheck.Frame>? = null
         var thickness: ModelCheck.Thickness? = null
@@ -207,6 +210,7 @@ object PlateCheck {
                 surface = sf, partTools = o.partTools?.let { t -> fr.partIndex.map { t[it] } }, zaa = z, handOverMm = o.handOverMm, featureMinMm = o.featureMinMm, firstLayerInsetMm = o.firstLayerInsetMm, surfaceHandOverMm = o.surfaceHandOverMm, fuzzMm = o.fuzzMm, infillMinMm = o.infillMinMm,
                 slicingTolMm = o.slicingTolMm, endOverlap = o.endOverlap)
             problems += r.problems.map { "$where: $it" }
+            unlisted[0] += r.unlisted
             twice += r.laidTwice.at(where)
             said += r.said.map { "$where: $it" }
         }
