@@ -793,7 +793,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         require((nBelow until nBelow + own.count).all { i -> r.support.getOrNull(i).isNullOrEmpty() && r.supportInterface.getOrNull(i).isNullOrEmpty() }) {
             "'$objectName': curved island '${isl.key}' needs support in its own layers; on an object laid per part that is not laid yet (lock its start above the overhang, or keep support off there)" }
         val keep = (nBelow until nBelow + own.count).filter { i -> r.filaments.any { it.layers[i].paths.isNotEmpty() } }
-        val layers = keep.map { i -> LayerPlanOut(i, pTops[i], r.filaments.first().layers[i].heightUm, r.filaments.flatMap { it.layers[i].paths }) }
+        val layers = keep.map { i -> LayerPlanOut(i, pTops[i], r.filaments.first().layers[i].heightUm, r.filaments.flatMap { it.layers[i].paths }, r.filaments.flatMap { it.layers[i].open }) }
         return IslandLayers(k, w, layers, r.filaments.map { f -> f.unit to keep.map { f.layers[it] } })
     }
 
@@ -806,7 +806,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             val queue = islandsStage.get().flatMap { il -> il.layers.map { it to il.k } }.sortedBy { it.first.topZUm }
             islandOf.clear()
             val out = ArrayList<LayerPlanOut>()
-            fun add(l: LayerPlanOut, k: Int?) { val n = LayerPlanOut(out.size, l.topZUm, l.heightUm, l.paths); if (k != null) islandOf[n] = k; out += n }
+            fun add(l: LayerPlanOut, k: Int?) { val n = LayerPlanOut(out.size, l.topZUm, l.heightUm, l.paths, l.open); if (k != null) islandOf[n] = k; out += n }
             var q = 0
             for ((i, l) in flat.withIndex()) {
                 add(l, null)
@@ -828,7 +828,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         val bands = bandsStage.get()
         bandOf.clear()
         val out = ArrayList<LayerPlanOut>()
-        fun add(l: LayerPlanOut, band: Int?) { val n = LayerPlanOut(out.size, l.topZUm, l.heightUm, l.paths); if (band != null) bandOf[n] = band; out += n }
+        fun add(l: LayerPlanOut, band: Int?) { val n = LayerPlanOut(out.size, l.topZUm, l.heightUm, l.paths, l.open); if (band != null) bandOf[n] = band; out += n }
         for ((i, l) in flat.withIndex()) {
             add(l, null)
             for ((k, bd) in bands.withIndex()) if (bd.after == i) {
@@ -1276,7 +1276,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         for (l in planned) {
             if (l.index > 0) steps.add(ObjectEnd(obj.name))
             val (z, ls) = layerSteps(l, tool, last)
-            steps.add(LayerStart(l.index, z, l.heightUm, archedBridge = isArchedBridgeLayer(l), printTemp = isBridgePrintTempLayer(l), island = islandKeyOf(l)))
+            steps.add(LayerStart(l.index, z, l.heightUm, open = l.open.map { it.xy }, archedBridge = isArchedBridgeLayer(l), printTemp = isBridgePrintTempLayer(l), island = islandKeyOf(l)))
             steps.add(ObjectStart(obj.name))
             steps.addAll(ls)
         }
@@ -1756,7 +1756,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         val st = s!!
         val lockE = Resolver.resolveOrNull(setup, "plan.mechanism.motion.no_retract_in_island", ctx)
         val weights = Resolver.resolve(setup, "job.priorities", ctx).let { plymeld.core.decide.Weights.parse(it.value as String, it.from) }
-        val off = planned.map { l -> LayerPlanOut(l.index, l.topZUm, l.heightUm, l.paths.map { if (it.islandHidden) it.withRetract(true) else it }) }
+        val off = planned.map { l -> LayerPlanOut(l.index, l.topZUm, l.heightUm, l.paths.map { if (it.islandHidden) it.withRetract(true) else it }, l.open) }
         val margin = st.detourMarginUm ?: plymeld.gcode.TravelRouter.MARGIN_UM
         // each side's program made here, one after the other; its routing and measure (the slow part, the program not
         // changed by them) both sides at once
@@ -1833,12 +1833,12 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
      */
     private fun multiLayers(): Pair<List<LayerPlanOut>, Map<LayerPlanOut, Int>> {
         val (r, tops) = sectioned(filamentsStage.get())
-        val flat = tops.indices.map { i -> LayerPlanOut(i, tops[i], r.filaments.firstOrNull()?.layers?.get(i)?.heightUm ?: 0L, r.filaments.flatMap { it.layers[i].paths }) }
+        val flat = tops.indices.map { i -> LayerPlanOut(i, tops[i], r.filaments.firstOrNull()?.layers?.get(i)?.heightUm ?: 0L, r.filaments.flatMap { it.layers[i].paths }, r.filaments.flatMap { it.layers[i].open }) }
         val stack = HashMap<LayerPlanOut, Int>()
         if (islands.isEmpty()) return flat to stack
         val queue = islandsStage.get().flatMap { il -> il.layers.map { it to il.k } }.sortedBy { it.first.topZUm }
         val out = ArrayList<LayerPlanOut>()
-        fun add(l: LayerPlanOut, k: Int?) { val n = LayerPlanOut(out.size, l.topZUm, l.heightUm, l.paths); if (k != null) stack[n] = k; out += n }
+        fun add(l: LayerPlanOut, k: Int?) { val n = LayerPlanOut(out.size, l.topZUm, l.heightUm, l.paths, l.open); if (k != null) stack[n] = k; out += n }
         var q = 0
         for ((i, l) in flat.withIndex()) {
             add(l, null)

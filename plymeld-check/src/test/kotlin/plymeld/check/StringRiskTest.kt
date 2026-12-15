@@ -80,4 +80,17 @@ class StringRiskTest : StringSpec({
         // control: no limit, no short hop
         StringRisk.measure(p, 1.0, 5.0, 1000).shortRetractions shouldBe 0
     }
+
+    "inside an island, a travel over the layer's open region (the hidden core on a layer that skips it) is over open air; control: without the region it counts nothing" {
+        // a 20 mm walled square, two inner-wall lines along its sides, the travel between them unretracted across the middle;
+        // the open region a 10 mm square in the middle (CCW)
+        val steps = arrayOf<Step>(square(0.0, 0.0, 20.0), line(2.0, 2.0, 2.0, 10.0, "Inner wall"), line(18.0, 10.0, 18.0, 2.0, "Inner wall", retractBefore = false))
+        val open = listOf(longArrayOf(5_000, 5_000, 15_000, 5_000, 15_000, 15_000, 5_000, 15_000))
+        val withOpen = PrintProgram(listOf(LayerStart(0, 200, 200, open = open)) + steps.toList(), emptyList())
+        val r = StringRisk.measure(withOpen, 1.0, 5.0, 1000)
+        r.unretractedTravels shouldBe 1
+        r.openMm shouldBe (10.0 plusOrMinus 1e-6)
+        // control: the same program read without the region (the reading before it was known): the travel is inside the island
+        StringRisk.measure(program(*steps), 1.0, 5.0, 1000).openMm shouldBe (0.0 plusOrMinus 1e-9)
+    }
 })

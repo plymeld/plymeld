@@ -158,7 +158,7 @@ object MultiFilament {
                 // supports leave the object-wide unit: the filament that prints them is chosen per layer
                 support[i] = l.paths.filter { it.feature == Feature.SUPPORT }
                 supportInterface[i] = l.paths.filter { it.feature == Feature.SUPPORT_INTERFACE }
-                LayerPlanOut(l.index, l.topZUm, l.heightUm, l.paths.filter { it.feature != Feature.SUPPORT && it.feature != Feature.SUPPORT_INTERFACE })
+                LayerPlanOut(l.index, l.topZUm, l.heightUm, l.paths.filter { it.feature != Feature.SUPPORT && it.feature != Feature.SUPPORT_INTERFACE }, l.open)
             }
             FilamentPlan(spoolOf.getValue(m.u), m.areas, layers, m.u)
         }
@@ -344,7 +344,8 @@ object MultiFilament {
         }
         var tl: PurgeTower.Layer? = null; var baseDone = true; var k = 0
         for (i in layerTopsUm.indices) {
-            out += plymeld.program.LayerStart(i, layerTopsUm[i], hs[i], objectLayer = objectLayers?.get(i) ?: i, island = own?.island?.invoke(i))
+            out += plymeld.program.LayerStart(i, layerTopsUm[i], hs[i], objectLayer = objectLayers?.get(i) ?: i, island = own?.island?.invoke(i),
+                open = byspool.flatMap { m -> m.values.flatten().flatMap { f -> f.layers.getOrNull(i)?.open.orEmpty().map { it.xy } } })
             val ti = towerOf[i]
             if (i == 0 || towerOf[i - 1] != ti) {
                 // what each change on this layer of the tower (every layer topping here) still purges into the tower after

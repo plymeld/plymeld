@@ -11,6 +11,8 @@ import java.util.Locale
  * - `string_risk` (mm): the length of travels made WITHOUT a retraction where a string would show: over open air between
  *   the layer's islands (the string hangs there) and across a top surface (the travel leaves or enters one; the string
  *   lies on the finished top). A travel hidden inside an island on another layer is covered by later layers: nothing.
+ *   Inside an island, the layer's open region ([LayerStart.open]: the hidden core on a layer that skips it) is open air
+ *   too: the part of a travel over it ([plymeld.geom.SegmentCover], the planner's own reading, Planner.overPlastic) counts.
  *   The writer's own rule says which travels retract: longer than the filament's minimum travel, or on a detour, and not
  *   one the planner kept hidden ([Extrude.retractBefore] false).
  * - `restart_starved` (mm): each visible path (an outer wall, a top or a bottom surface) started after a retraction prints
@@ -58,13 +60,19 @@ object StringRisk {
             return steps.subList(from, to)
         }
         var hulls: List<TravelRouter.Hull> = emptyList(); var hullsOf = -1
+        // the layer's open region inside its islands (null: none)
+        var openCover: plymeld.geom.SegmentCover? = null
         var x = Double.NaN; var y = Double.NaN
         var lastFeature = ""
         var open = 0.0; var top = 0.0; var unretracted = 0; var restarts = 0; var retractions = 0; var travel = 0.0; var shorts = 0
         // the head already retracted when the next path's travel starts (no short hop then)
         var retractedBefore = true
         for ((i, st) in steps.withIndex()) {
-            if (st is LayerStart) { hullsOf = -1; retractedBefore = true; continue }
+            if (st is LayerStart) {
+                hullsOf = -1; retractedBefore = true
+                openCover = if (st.open.isEmpty()) null else plymeld.geom.SegmentCover(st.open.map { plymeld.geom.Polygon(it) })
+                continue
+            }
             if (st !is Extrude) {
                 // what the writer retracts for: a tool change, a park, a lift, a wait, a swap heated
                 if (st is plymeld.program.ToolChange || st is plymeld.program.Park || st is plymeld.program.LiftTo ||
@@ -99,7 +107,9 @@ object StringRisk {
                         val bx = pts[k]; val by = pts[k + 1]
                         val len = Math.hypot(bx - ax, by - ay) / 1000.0
                         if (len > 0) {
-                            val inside = insideShare(ax, ay, bx, by, hulls) * len
+                            // inside the islands but over the layer's open region: open air as well
+                            val hulled = insideShare(ax, ay, bx, by, hulls) * len
+                            val inside = hulled - minOf(hulled, (openCover?.share(ax, ay, bx, by) ?: 0.0) * len)
                             open += len - inside
                             if (st.feature == TOP || lastFeature == TOP) top += inside
                         }
