@@ -117,9 +117,11 @@ A setting under `plan` applies to every object unless a narrower scope sets it: 
 name. A part with settings of its own that change how it is laid is laid as its own unit, walled on its own. Its motion
 and cooling values (its speeds and `mechanism.motion.speed.factor`, its accelerations, its part fan, its minimum layer
 time) apply to its own lines, the rest of the object keeping the object's; a part's minimum layer time holds the
-object's whole layer to it where the part has lines in it. A travel's rules (`mechanism.motion.avoid_crossing`,
-`.detour.*`, `.no_retract_in_island`) are decided for the object's whole layer, so plymeld refuses them on a part, and
-`plymeld slice` warns about any value set for a part that nothing in the slice read.
+object's whole layer to it where the part has lines in it. A travel's route (`mechanism.motion.avoid_crossing`,
+`.detour.*`) is the plate's alone, since a layer's travels are routed together from one object or part to another, so
+plymeld refuses it on an object or a part; whether a travel retracts inside an island (`.no_retract_in_island`) is
+decided per object, so plymeld refuses it on a part. `plymeld slice` warns about any value set for a part that nothing
+in the slice read.
 
 A region is part of an object chosen by its geometry: a box in the model's own coordinates, a height range as printed,
 the faces its lines lay, or several of these together. Its values apply to the lines in it, and the object stays one:
