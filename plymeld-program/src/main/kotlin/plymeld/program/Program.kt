@@ -70,6 +70,12 @@ class Extrude(
     val ofLoop: Boolean = false,
     /** A scarf seam's ramp or its closing pass: laid at the scarf's own speed and flow (plan.technique.scarf_seam.speed, .flow). */
     val scarf: Boolean = false,
+    /**
+     * The group of its object's parts whose own settings it prints with (parts with settings of their own: IncrementalSlicer
+     * lays them as a group, MultiFilament.FilamentPlan.unit); the writer looks the settings up by the path's object and this
+     * key. null = its object's settings (its tool's in its object, for a part on another filament).
+     */
+    val partSettings: String? = null,
 ) : Step {
     init {
         val m = xy.size / 2
@@ -100,12 +106,14 @@ class Extrude(
     val curved: Boolean get() = zs != null || heights != null
 
     /** The same path with the travel into it going through [via] (null = straight). */
-    fun withVia(via: LongArray?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf)
+    fun withVia(via: LongArray?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings)
     /** The same path with [hopOnly] set: false where the travel into it is not a hop after all (routed along the wall, TravelRouter.alongWall). */
-    fun withHopOnly(hop: Boolean) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hop, speedMax, accelMax, ofLoop, scarf)
+    fun withHopOnly(hop: Boolean) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hop, speedMax, accelMax, ofLoop, scarf, partSettings)
     /** The same path with [retractBefore] set (the retraction decision clearing the planner's hidden travels). */
-    fun withRetract(retract: Boolean) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retract, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf)
-    fun withSegmentSpeeds(speeds: DoubleArray?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, speeds, hopOnly, speedMax, accelMax, ofLoop, scarf)
+    fun withRetract(retract: Boolean) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retract, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings)
+    fun withSegmentSpeeds(speeds: DoubleArray?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, speeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings)
+    /** The same path printed with its object's part group [key]'s settings ([partSettings]). */
+    fun withPartSettings(key: String?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, key)
 }
 
 /** A speck's hop ([Extrude.hops]) reaches at most this many of its line widths when not combed. */

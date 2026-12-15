@@ -62,6 +62,13 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                      */
                     private val perObjectTool: Map<Pair<String, Int>, SliceSettings> = emptyMap(),
                     /**
+                     * An object's settings for the lines of one of its part groups with settings of their own (object name, the
+                     * group: Extrude.partSettings): their speeds (times the group's speed factor), accelerations, fan, flow,
+                     * retraction, and minimum layer time are that group's, the rest of the object keeping its own. A path
+                     * marked with a group not listed is refused.
+                     */
+                    private val perObjectPart: Map<Pair<String, String>, SliceSettings> = emptyMap(),
+                    /**
                      * A parked tool's temperature and its reheat before its next pickup ([ToolHeat]); null = every tool put down
                      * at its idle temperature (ToolChange.fromIdleC), and each pickup waits for its tool.
                      */
@@ -98,6 +105,14 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
     }
     /** Settings in force at this point of the program: the plate's, or the current object's. */
     private var s = plate
+
+    /**
+     * The settings path [p] of object [o] prints with where they are not the object's own: its part group's
+     * ([perObjectPart], by [Extrude.partSettings]), else its tool's in the object ([perObjectTool]); null = the object's.
+     */
+    private fun ownSettings(o: String, p: Extrude): SliceSettings? =
+        p.partSettings?.let { k -> perObjectPart[o to k] ?: error("a '${p.feature}' line of '$o' is marked for the settings of its part group '$k', which the writer was not given") }
+            ?: perObjectTool[o to p.tool]
     /** The path being written (null before the first) and its layer's height (mm), for the refusal of a number ([f], [whole]). */
     private var writing: Extrude? = null
     private var writingZ = Double.NaN
@@ -191,7 +206,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 is LayerStart -> { cur = ArrayList(); layerPaths[st] = cur; island = st.island }
                 is ObjectStart -> { os = perObject[st.name] ?: plate; osName = st.name }
                 is ObjectEnd -> { os = plate; osName = null }
-                is Extrude -> { cur?.add(st); pathSettings[st] = osName?.let { perObjectTool[it to st.tool] } ?: os; pathObject[st] = osName?.let { if (island != null) it + ISLAND_STACK + island else it } }
+                is Extrude -> { cur?.add(st); pathSettings[st] = osName?.let { ownSettings(it, st) } ?: os; pathObject[st] = osName?.let { if (island != null) it + ISLAND_STACK + island else it } }
                 else -> Unit
             }
         }
@@ -259,8 +274,12 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                         val upTo = timed[j].obj.indexOf(o)
                         for (k in 0 until upTo) gap += timed[j].extrudeS[k] + timed[j].travelS[k]
                     }
-                    // each object's own minimum layer time (plan.mechanism.cooling.layer.time.min over its filament's)
-                    val target = (o?.let { perObject[it.substringBefore(ISLAND_STACK)] } ?: plate).slowDownLayerTimeS
+                    // each object's own minimum layer time (plan.mechanism.cooling.layer.time.min over its filament's), or the
+                    // longest of a part group's with settings of its own that has lines in its layer here: the object's layer
+                    // takes at least that long, so the group's lines in it do
+                    val ps = layerPaths.getValue(layerStarts[i])
+                    val target = (from until t.obj.size).filter { t.obj[it] == o && ps[it].partSettings != null }.maxOfOrNull { pathSettings.getValue(ps[it]).slowDownLayerTimeS }
+                        .let { own -> Math.max((o?.let { perObject[it.substringBefore(ISLAND_STACK)] } ?: plate).slowDownLayerTimeS, own ?: 0.0) }
                     slow[o] = if (s.coolingSlowdown == "even") slowFactor(eoa, gap, target).let { doubleArrayOf(it, it) }
                     // hidden_first: what belongs to no object (the prime tower's purge) gets no factor of its own (with one,
                     // it would be slowed for its own minimum as well, and the layer would overshoot its minimum); it is hidden, so it is part of each object's hidden lines, the
@@ -398,7 +417,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         // what every travel must clear: the plastic printed so far, under the tip, its cone, and the head (Clearance)
         // the strictest head of every tool on the plate (the plate's first object's tool alone): the narrowest cone,
         // the lowest nozzle, the furthest reach each way
-        val heads = listOf(plate) + perObject.values + perObjectTool.values
+        val heads = listOf(plate) + perObject.values + perObjectTool.values + perObjectPart.values
         val reaches = heads.mapNotNull { it.headReachUm }
         val clearance = Clearance(plate.bedUm?.let { b -> DoubleArray(4) { b[it] / 1000.0 } }, plate.nozzleDiameterUm / 1000.0, heads.mapNotNull { it.nozzleAngleDeg }.minOrNull(),
             heads.mapNotNull { it.nozzleHeightUm }.minOrNull()?.let { it / 1000.0 }, if (reaches.isEmpty()) null else DoubleArray(4) { i -> reaches.maxOf { it[i] } / 1000.0 })
@@ -706,7 +725,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     // incoming line is laid with (its object's, as the steps up to it set them)
                     var o = objectNow; var sAt = sIn
                     for (j in stepIndex + 1 until next.index) when (val st = program.steps[j]) { is ObjectStart -> { o = st.name; sAt = perObject[st.name] ?: plate }; is ObjectEnd -> sAt = plate; else -> {} }
-                    val sIncoming = o?.let { perObjectTool[it to p.tool] ?: perObject[it] ?: plate } ?: sAt
+                    val sIncoming = o?.let { ownSettings(it, p) ?: perObject[it] ?: plate } ?: sAt
                     travelTo(p, via, lifts = true) { val sOut = s; s = sIncoming; insideFor(p).also { s = sOut } }
                     changedOver = p
                 } else if (!retracted) retract()
@@ -787,8 +806,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
             // lift clear, retracted, travel there, and wait
             is plymeld.program.Park -> park(step.xUm / 1000.0, step.yUm / 1000.0, step.dwellS)
             is Extrude -> {
-                // the settings of this path's tool in its object (a part printing with another filament): perObjectTool
-                objectNow?.let { o -> s = perObjectTool[o to step.tool] ?: perObject[o] ?: plate }
+                // the settings of this path's part group (a part with settings of its own: perObjectPart), else of its tool
+                // in its object (a part printing with another filament: perObjectTool), else its object's
+                objectNow?.let { o -> s = ownSettings(o, step) ?: perObject[o] ?: plate }
                 laidWith = s
                 writing = step; writingZ = lz
                 nextRetract = step.exact?.retractMm

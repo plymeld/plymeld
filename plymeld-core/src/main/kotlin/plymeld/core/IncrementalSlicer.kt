@@ -919,6 +919,20 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             .associate { (k, u) -> u to SliceSettings.of(setup!!, plymeld.model.Context(objectId, k)) }
 
     /**
+     * The settings each of this object's part groups with settings of their own ([partUnits]) is written with, by the
+     * writer's key: the object's program [name] and the group (Extrude.partSettings, which MultiFilament marks on the group's
+     * lines). Their speeds, accelerations, fan, minimum layer time, flow and retraction apply to those lines only, the rest
+     * of the object keeping its own. Empty for an object with no such part.
+     */
+    fun partSettings(setup: Setup, name: String): Map<Pair<String, String>, SliceSettings> {
+        this.setup = setup
+        val spools = partSpools(); val units = partUnits()
+        val own = units.filterIndexed { k, u -> u != spools[k] }.toSet()
+        if (own.isEmpty()) return emptyMap()
+        return unitSettings(units).filterKeys { it in own }.mapKeys { (u, _) -> name to u }
+    }
+
+    /**
      * Whether this object is planned part group by part group: its parts are on more than one spool
      * (multi-color), or some part has settings of its own that change what it is laid with ([partUnits]).
      */
@@ -1855,7 +1869,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             val program = withPauses(multiProgram(setup))
             val heat = ToolHeats.of(setup)
             timed("gcode") { val w = KlipperWriter(s!!, setup.foreignTemplateVars, version, toolHeat = heat, pressureAdvance = setup.pressureAdvanceByTool(), progress = progress,
-                perObjectTool = toolSettings(setup, objectId, printObject.name)); w.write(program, out); out.flush(); lastStrings = w.strings; lastHeat = w.heat }
+                perObjectTool = toolSettings(setup, objectId, printObject.name), perObjectPart = partSettings(setup, printObject.name)); w.write(program, out); out.flush(); lastStrings = w.strings; lastHeat = w.heat }
             return ran.toList()
         }
         lastHeat = null

@@ -128,6 +128,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         }
         echo("${pr.plate.size} object(s): ${(System.nanoTime() - t0) / 1_000_000} ms -> $output" + (if (reused) " (the slicer kept from the last run: unchanged stages skipped)" else ""))
         if (!keepSlicers) kept = null
+        unreadPartValues(pr).forEach { echo("warning: $it") }
         progress.check()
         progress.at("prediction", 0, 0)
         val changeS = (plymeld.model.Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
@@ -288,6 +289,21 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val times = "$took ms: model cut $tCut, g-code check $tG, model check ${took - tCut - tG}"
         if (problems.isEmpty()) { echo("check: the g-code reads back as the config and the model say ($times)"); return Checked(problems, null, laidTwice) }
         return Checked(problems, "check: ${problems.size} problem(s) in $output ($times); do not print it before they are understood:\n" + problems.joinToString("\n") { "  $it" }, laidTwice)
+    }
+
+    /**
+     * The values set for one part (`plan.object.<key>.part.<part>.…`) that no stage of the slice read, each as a warning: a part's
+     * value is applied to that part's lines or refused where it cannot be (Schema.scopesOf), so one left unread changed nothing
+     * in this print (the value the part has anyway, or one for something the part does not lay here), and is said, never left
+     * silent.
+     */
+    internal fun unreadPartValues(pr: Product): List<String> {
+        val used = pr.usedKeys
+        return pr.usedStack.effective.values.filter { e ->
+            plymeld.config.Schema.scopeOf(e.path) == plymeld.config.Schema.Scope.PART && !e.source.startsWith(plymeld.config.ConfigFiles.BUNDLED_SOURCE) && e.key !in used
+        }.sortedBy { it.key }.map { e ->
+            "${e.key} (${e.source}): nothing in this slice read it for part '${e.path[4]}', so it changes nothing in this print (it is the value the part has anyway, or one for something the part does not lay)"
+        }
     }
 
     /** The file's writer, with [tap] written to as well when given. */

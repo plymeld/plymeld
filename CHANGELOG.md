@@ -159,6 +159,13 @@ section the release's version and date.
   the pattern's cell fell between its lines, leaving the post hollow inside its walls. What is too narrow for the
   pattern at the group's height (`plan.layer.infill.narrow.cells`) is now left to each layer, which lays it by the narrow
   rule (`plan.layer.infill.narrow.fill`).
+- A part's own motion and cooling values now apply to its lines: its speeds and speed factor
+  (`plan.object.<key>.part.<part>.mechanism.motion.speed.factor`), its accelerations, its part fan, and its minimum layer
+  time, also where the part prints with its object's own filament or shares its tool with another part. The rest of the
+  object keeps its own values; a part's minimum layer time holds the object's whole layer to it where the part has lines
+  in it. A travel's rules (`mechanism.motion.avoid_crossing`, `.detour.*`, `.no_retract_in_island`) are decided for the object's
+  whole layer, so a part's own is now refused with that reason, and `plymeld slice` warns about any value set for a part
+  that nothing in the slice read.
 - What the walls leave about two inner lines wide is laid by the line along it, not handed to infill as a piece too
   small for an infill line. A band between walls whose leftover hovers at that width (a ring between two faceted
   outlines, such as a flat rim beside a curved island's layers) gets its middle line all the way round: a speck a few
