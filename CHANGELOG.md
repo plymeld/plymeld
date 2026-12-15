@@ -163,9 +163,14 @@ section the release's version and date.
   (`plan.object.<key>.part.<part>.mechanism.motion.speed.factor`), its accelerations, its part fan, and its minimum layer
   time, also where the part prints with its object's own filament or shares its tool with another part. The rest of the
   object keeps its own values; a part's minimum layer time holds the object's whole layer to it where the part has lines
-  in it. A travel's rules (`mechanism.motion.avoid_crossing`, `.detour.*`, `.no_retract_in_island`) are decided for the object's
-  whole layer, so a part's own is now refused with that reason, and `plymeld slice` warns about any value set for a part
-  that nothing in the slice read.
+  in it, on a plate of several objects as for one alone. `plymeld slice` warns about any value set for a part that
+  nothing in the slice read.
+- A travel's route (`plan.mechanism.motion.avoid_crossing` and `.detour.*`) is the plate's alone: the writer routes a
+  layer's travels together, around every island on it, from one object or part to another. Set on objects of a plate
+  of several, the first object's value routed every object's travels and the others' changed nothing; set on a part, it
+  changed nothing. Either is now refused with that reason.
+  Whether a travel retracts inside an island (`.no_retract_in_island`) is decided per object, so an object's own still
+  applies and a part's own is refused.
 - A travel left unretracted (inside its island, `plan.mechanism.motion.no_retract_in_island`; between interior fills; a
   step onto the outer wall; a speck's hop) retracts where it crosses the hidden core on a layer that does not lay it
   (`plan.technique.flat.core.layers` over 1): there it ran over open air, not over the layer's plastic, and drew strings

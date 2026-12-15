@@ -8,7 +8,8 @@ import io.kotest.matchers.string.shouldContain
 /**
  * Where a value may be set: a value under a scope the code never reads is refused by name, not
  * ignored. A pause is the plate's (an object's pause was accepted and ignored before); the weights are the plate's or
- * an object's, never a part's; a flat-layer value may be set on a part. Declarations written at the object level
+ * an object's, never a part's; a travel's route is the plate's alone, its in-island retraction the plate's or an object's; a
+ * flat-layer value may be set on a part. Declarations written at the object level
  * (plan.object.<key>.pose.turn) are accepted as written.
  */
 class ScopesTest : StringSpec({
@@ -31,15 +32,25 @@ class ScopesTest : StringSpec({
         e.message!! shouldContain "job.priorities.quality cannot be set for a part; it applies to the plate or an object"
         cfg(*base, "job.object.dual-benchy.priorities.quality" to "10", models = listOf(benchy))
     }
-    "a part's travel rule is refused with the reason (travels are decided for the object's layer); controls: the object's is accepted, and a part's speed factor" {
+    "a part's in-island retraction is refused with the reason (decided for the object's layer); controls: the object's is accepted, and a part's speed factor" {
         val e = shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.part.deck.mechanism.motion.no_retract_in_island" to "true", models = listOf(benchy)) }
         e.message!! shouldContain "plan.mechanism.motion.no_retract_in_island cannot be set for a part; it applies to the plate or an object: a travel runs between lines"
-        shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.part.deck.mechanism.motion.detour.margin" to "2 mm", models = listOf(benchy)) }
-            .message!! shouldContain "detour.margin cannot be set for a part"
         cfg(*base, "plan.object.dual-benchy.mechanism.motion.no_retract_in_island" to "true", models = listOf(benchy))
         cfg(*base, "plan.object.dual-benchy.part.deck.mechanism.motion.speed.factor" to "50%", models = listOf(benchy))
         // a refusal with nothing more to say keeps the plain words
         Schema.scopeReason(listOf("plan", "pause", "lid", "at")) shouldBe null
+    }
+    "an object's travel route (avoid_crossing, detour.*) is refused with the reason (a layer's travels are routed together); controls: the plate's is accepted, and an object's in-island retraction" {
+        val e = shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.mechanism.motion.avoid_crossing" to "false", models = listOf(benchy)) }
+        e.message!! shouldContain "plan.mechanism.motion.avoid_crossing cannot be set for an object; it applies to the plate: the travels of a layer are routed together"
+        shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.mechanism.motion.detour.margin" to "2 mm", models = listOf(benchy)) }
+            .message!! shouldContain "plan.mechanism.motion.detour.margin cannot be set for an object; it applies to the plate: the travels of a layer are routed together"
+        shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.part.deck.mechanism.motion.detour.inset" to "0.2 mm", models = listOf(benchy)) }
+            .message!! shouldContain "detour.inset cannot be set for a part; it applies to the plate:"
+        cfg(*base, "plan.mechanism.motion.avoid_crossing" to "false", "plan.mechanism.motion.detour.margin" to "2 mm", models = listOf(benchy))
+        cfg(*base, "plan.object.dual-benchy.mechanism.motion.no_retract_in_island" to "false", models = listOf(benchy))
+        Schema.scopesOf(listOf("plan", "mechanism", "motion", "detour", "speck", "ratio", "max")) shouldBe setOf(Schema.Scope.PLATE)
+        Schema.scopesOf(listOf("plan", "mechanism", "motion", "no_retract_in_island")) shouldBe setOf(Schema.Scope.PLATE, Schema.Scope.OBJECT)
     }
     "a flat-layer value may be set on an object or a part; the object-level declarations are accepted as written" {
         cfg(*base, "plan.object.dual-benchy.part.deck.technique.flat.core.layers" to "1", models = listOf(benchy))

@@ -3653,7 +3653,8 @@ apply to that part. Nothing said so; only the g-code's source block listed them 
   with lines in that layer: the layer is the object's, and the part's lines in it get at least the part's time.
 - A travel's rules (`plan.mechanism.motion.avoid_crossing`, `detour.*`, `no_retract_in_island`) are decided for an
   object's whole layer: a travel runs between lines, often from one part to another. Set on a part, they are refused by
-  the config, the message saying why (`Schema.scopeReason`).
+  the config, the message saying why (`Schema.scopeReason`). (The route, `avoid_crossing` and `detour.*`, is the plate's
+  alone: decision 94.)
 - After the slice, every value set for a part that no stage read is a warning naming it: a part's value is applied or
   refused, so one left unread changed nothing (the value the part has anyway, or one for something it does not lay),
   and says so.
@@ -3717,3 +3718,36 @@ rule left it, and 0 read without the region; on the block's layers as the in-isl
 layer, and 0 without the region; on the layers as planned now, 0 (CoreLayersTest, StringRiskTest, SegmentCoverTest
 against a sampled reference). No measure of the catalog moves, nor any regression case: where the catalog's models
 have a core, no travel crosses it unretracted.
+
+## 94. A travel's route is the plate's alone; an object's is refused (2026-12-15)
+
+**Context.** The writer routes a layer's travels in one pass over the whole program (TravelRouter): every island on the
+layer is an obstacle grown by one margin, every travel inside an island is kept in by one inset, and the caps on a
+detour are one pair. On a plate of several objects the writer's own settings are resolved for the first object
+(`SliceSettings.of(setup)`, object 0), so `avoid_crossing` and `detour.*` set on the first object routed every object's
+travels, and set on any other object they were read only by that object's retraction decision (its string measure
+routes the object's travels with them), which then weighed routes the file never took. On a plate of one object the
+object's values were the writer's. The same line in a config so applied to one object, to all, or to none, by what else
+was on the plate and in what order. Decision 92's warning about an unread value could not catch this even if it covered
+objects: each object's value is read, by the writer or by the retraction decision.
+
+**Decision.** `plan.mechanism.motion.avoid_crossing` and `detour.*` are the plate's alone (`Schema.PLATE_TRAVEL`). Set
+on an object or a part, the config refuses them, the message saying why: the travels of a layer are routed together,
+around every island on it, from one object or part to another. `no_retract_in_island` stays the plate's or an object's
+(`Schema.OBJECT_TRAVEL`): it is decided per object on the object's own planned layers, and the planner marks each
+object's paths by it.
+
+**Rejected.** Routing each object's travels by its own values: a travel between two objects belongs to neither, an
+island grown by one object's margin is an obstacle to every other object's travels, and the comb regions are made per
+layer at one inset; giving each its own would split the router's layer-wide pass for a value with no known use per
+object. Refusing an object's value only on a plate of several objects: the same config would be accepted or refused by
+what else is on the plate, where the plate's value does the same for one object.
+
+**Consequences.** A config that set a travel's route on an object is refused with the reason, and the value moves to
+the plate (`plan.mechanism.motion.*`), where it applies on every plate. The window's per-object settings no longer offer
+them (they follow the scopes). The regression cases set none, so they are byte for byte the same. Tests: ScopesTest (an
+object's `avoid_crossing` and `detour.margin`, and a part's `detour.inset`, refused with the reason; controls: the
+plate's accepted, an object's `no_retract_in_island` accepted), PartMotionTest (an object's `avoid_crossing` refused by
+`plymeld slice` on a plate of two objects and on one; control: the plate's changes the plate's travels; and a part's
+speed factor, acceleration, and fan applied to its lines alone on a plate of two objects, written together, the other
+part and object unchanged; control: without them, all alike).

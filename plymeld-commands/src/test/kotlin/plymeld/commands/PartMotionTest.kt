@@ -19,9 +19,13 @@ import java.util.zip.ZipOutputStream
  * object without the part's values, b's lines as a's. A part's minimum layer time (the cooling slow-down on, every line by one factor) holds the
  * object's layer to it, so a's lines slow too; control: without it, a's lines at their own speed. A part's value no stage
  * reads (part a's density, the value it has anyway) is reported after the slice; control: b's values, read, are not.
+ * On a plate of two objects (the pair and a box beside it, written together), b's values apply to b's lines alone, a's
+ * and the other object's lines unchanged; control: without them, all alike. A travel's route is the plate's: an object's
+ * avoid_crossing is refused with the reason, on a plate of several objects as on one; control: the plate's changes the
+ * travels.
  */
 class PartMotionTest : StringSpec({
-    fun config(part: String, cooling: String = "slowdown.enabled = false", style: String = "hidden_first") = """
+    fun config(part: String, cooling: String = "slowdown.enabled = false", style: String = "hidden_first", placement: String = "center", motion: String = "") = """
         [hardware.machine.m]
         model = "qidi-q2"
         build.x = "250 mm"
@@ -48,13 +52,14 @@ class PartMotionTest : StringSpec({
         $cooling
         [plan]
         pose = "as-given"
-        placement = "center"
+        placement = "$placement"
         [plan.mechanism.adhesion.prime]
         enabled = false
         [plan.mechanism.motion]
         visible.speed = "100 mm/s"
         visible.acceleration = "3000 mm/s2"
         first_layer.speed = "40 mm/s"
+        $motion
         [plan.mechanism.cooling]
         fan = "40%"
         slowdown.style = "$style"
@@ -80,42 +85,52 @@ class PartMotionTest : StringSpec({
             f.joinToString("") { "<triangle v1=\"${it[0]}\" v2=\"${it[1]}\" v3=\"${it[2]}\"/>" } + "</triangles></mesh>"
     }
     val d: Path = Files.createTempDirectory("plymeld-part-motion")
-    /** A project of one object, boxes a (x 0 to 10) and b (x 15 to 25) as its parts. */
-    val project: Path = d.resolve("pair.3mf").also { p ->
+    /** A 3MF project of one object [name] at x [atX] mm (y 100), its [parts] (name to box's x range) on filament 1. */
+    fun project(name: String, atX: Double, parts: List<Pair<String, ClosedFloatingPointRange<Double>>>): Path = d.resolve("$name.3mf").also { p ->
+        val id = parts.size + 1
         ZipOutputStream(Files.newOutputStream(p)).use { z ->
             z.putNextEntry(ZipEntry("3D/3dmodel.model"))
             z.write(("""<?xml version="1.0" encoding="utf-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>""" +
-                """<object id="1" type="model">${boxMesh(0.0, 10.0)}</object><object id="2" type="model">${boxMesh(15.0, 25.0)}</object>""" +
-                """<object id="3" type="model"><components><component objectid="1"/><component objectid="2"/></components></object>""" +
-                """</resources><build><item objectid="3" transform="1 0 0 0 1 0 0 0 1 100 100 0"/></build></model>""").toByteArray())
+                parts.withIndex().joinToString("") { (i, pt) -> """<object id="${i + 1}" type="model">${boxMesh(pt.second.start, pt.second.endInclusive)}</object>""" } +
+                """<object id="$id" type="model"><components>""" + parts.indices.joinToString("") { """<component objectid="${it + 1}"/>""" } + """</components></object>""" +
+                """</resources><build><item objectid="$id" transform="1 0 0 0 1 0 0 0 1 $atX 100 0"/></build></model>""").toByteArray())
             z.closeEntry()
             z.putNextEntry(ZipEntry("Metadata/model_settings.config"))
-            z.write(("""<?xml version="1.0" encoding="UTF-8"?><config><object id="3"><metadata key="name" value="pair"/>""" +
-                """<part id="1" subtype="normal_part"><metadata key="name" value="a"/><metadata key="extruder" value="1"/></part>""" +
-                """<part id="2" subtype="normal_part"><metadata key="name" value="b"/><metadata key="extruder" value="1"/></part>""" +
+            z.write(("""<?xml version="1.0" encoding="UTF-8"?><config><object id="$id"><metadata key="name" value="$name"/>""" +
+                parts.withIndex().joinToString("") { (i, pt) -> """<part id="${i + 1}" subtype="normal_part"><metadata key="name" value="${pt.first}"/><metadata key="extruder" value="1"/></part>""" } +
                 """</object></config>""").toByteArray())
             z.closeEntry()
         }
     }
+    /** A project of one object, boxes a (x 0 to 10) and b (x 15 to 25) as its parts. */
+    val project: Path = project("pair", 100.0, listOf("a" to 0.0..10.0, "b" to 15.0..25.0))
+    /** A second object, one box (x 0 to 10), placed 15 mm right of the pair's b where the plate keeps the models as given. */
+    val solo: Path = project("solo", 140.0, listOf("box" to 0.0..10.0))
 
-    /** One printing move: its part ("a" or "b", by where it lies), layer, feature, feed (mm/s), the acceleration and fan in force. */
+    /** One printing move: its part ("a" or "b", by where it lies; "solo" for the second object), layer, feature, feed (mm/s), the acceleration and fan in force. */
     data class Move(val part: String, val layer: Int, val feature: String, val feed: Double, val accel: Double, val fan: Double)
-    class Sliced(val moves: List<Move>, val said: List<String>) {
+    class Sliced(val moves: List<Move>, val said: List<String>, val gcode: String) {
         /** The feeds of [part]'s [feature] moves on [layers], rounded to 0.1 mm/s, distinct. */
         fun feeds(part: String, feature: String, layers: IntRange) = moves.filter { it.part == part && it.feature == feature && it.layer in layers }.map { Math.round(it.feed * 10) / 10.0 }.distinct().sorted()
     }
 
     var n = 0
-    fun slice(cfgText: String): Sliced {
+    /** `plymeld slice` of [models] with [cfgText]: its exit code, what it said, and its g-code (empty when refused). */
+    fun run(cfgText: String, models: List<Path>): Triple<Int, List<String>, String> {
         val name = "pair-${n++}"
         val cfg = d.resolve("$name.toml").also { Files.writeString(it, cfgText) }
         val out = d.resolve("$name.gcode")
         val said = ArrayList<String>()
-        Commands.invoke(listOf("slice", "-cf", cfg.toString(), "-m", project.toString(), "-o", out.toString()), { said += it }) shouldBe 0
+        val code = Commands.invoke(listOf("slice", "-cf", cfg.toString()) + models.flatMap { listOf("-m", it.toString()) } + listOf("-o", out.toString()), { said += it })
+        return Triple(code, said, if (code == 0) Files.readString(out) else "")
+    }
+    fun slice(cfgText: String, models: List<Path> = listOf(project)): Sliced {
+        val (code, said, gcode) = run(cfgText, models)
+        code shouldBe 0
         // each printing move with its x (its middle) for now: the part is told by which side of the gap between the boxes it lies
         val raw = ArrayList<Pair<Double, Move>>()
         var layer = -1; var feature = ""; var x = Double.NaN; var y = Double.NaN; var f = 0.0; var a = Double.NaN; var fan = 0.0
-        for (l in Files.readAllLines(out)) {
+        for (l in gcode.lines()) {
             if (l.startsWith("; PLYMELD_SOURCE_BLOCK_START")) break
             when {
                 l.startsWith("; CHANGE_LAYER") -> layer++
@@ -135,9 +150,12 @@ class PartMotionTest : StringSpec({
                 l.startsWith("G2 ") || l.startsWith("G3 ") -> error("arcs are off in this config: $l")
             }
         }
-        // box a is the object's left 10 mm, box b its right 10 mm, 5 mm apart: the gap's middle halfway across what is printed
-        val mid = (raw.minOf { it.first } + raw.maxOf { it.first }) / 2
-        return Sliced(raw.map { (mx, m) -> m.copy(part = if (mx < mid) "a" else "b") }, said)
+        // box a is the pair's left 10 mm, box b its right 10 mm, 5 mm apart: alone, the gap's middle is halfway across what is
+        // printed; with the solo box 15 mm right of b, a ends 12.5 mm and b 32.5 mm right of the leftmost line
+        val x0 = raw.minOf { it.first }
+        val mid = (x0 + raw.maxOf { it.first }) / 2
+        fun part(mx: Double) = if (models.size == 1) (if (mx < mid) "a" else "b") else when { mx < x0 + 12.5 -> "a"; mx < x0 + 32.5 -> "b"; else -> "solo" }
+        return Sliced(raw.map { (mx, m) -> m.copy(part = part(mx)) }, said, gcode)
     }
 
     "a part's speed factor, visible acceleration and fan apply to its lines alone; control: without them, its lines as the other part's" {
@@ -192,4 +210,52 @@ class PartMotionTest : StringSpec({
         warned.single() shouldNotContain "part.b."
         s.moves.map { it.part }.distinct().sorted() shouldContainAll listOf("a", "b")
     }
+
+    "on a plate of two objects, a part's speed factor, acceleration and fan apply to its lines alone; control: without them, its lines as the rest's" {
+        val both = listOf(project, solo)
+        val own = slice(config(bMotion, placement = "as-given"), both)
+        val plain = slice(config("", placement = "as-given"), both)
+        own.gcode shouldContain "; object start solo"     // two objects on the plate: written together (Job), not one object's slice
+        val above = 1..Int.MAX_VALUE
+        for (feature in listOf("Outer wall", "Inner wall")) {
+            println("$feature feeds on the plate, a / b / solo: with b's own values ${own.feeds("a", feature, above)} / ${own.feeds("b", feature, above)} / ${own.feeds("solo", feature, above)}; without ${plain.feeds("a", feature, above)} / ${plain.feeds("b", feature, above)} / ${plain.feeds("solo", feature, above)}")
+            // the control: without the part's values, b's lines and the other object's at a's speeds
+            plain.feeds("b", feature, above) shouldBe plain.feeds("a", feature, above)
+            plain.feeds("solo", feature, above) shouldBe plain.feeds("a", feature, above)
+            // a's and the other object's lines unchanged by b's values; b's at half of them
+            own.feeds("a", feature, above) shouldBe plain.feeds("a", feature, above)
+            own.feeds("solo", feature, above) shouldBe plain.feeds("solo", feature, above)
+            own.feeds("b", feature, above) shouldBe own.feeds("a", feature, above).map { Math.round(it * 5) / 10.0 }
+        }
+        own.feeds("b", "Outer wall", 0..0) shouldBe listOf(20.0)
+        own.feeds("solo", "Outer wall", 0..0) shouldBe listOf(40.0)
+        fun accels(s: Sliced, part: String) = s.moves.filter { it.part == part && it.feature == "Outer wall" && it.layer >= 3 }.map { it.accel }.distinct()
+        fun fans(s: Sliced, part: String) = s.moves.filter { it.part == part && it.feature == "Outer wall" && it.layer >= 3 }.map { Math.round(it.fan) }.distinct()
+        println("outer-wall accelerations a / b / solo: ${accels(own, "a")} / ${accels(own, "b")} / ${accels(own, "solo")}; fans ${fans(own, "a")} / ${fans(own, "b")} / ${fans(own, "solo")}")
+        accels(own, "b") shouldBe listOf(1234.0)
+        accels(own, "a") shouldBe listOf(3000.0)
+        accels(own, "solo") shouldBe listOf(3000.0)
+        accels(plain, "b") shouldBe listOf(3000.0)
+        fans(own, "b") shouldBe listOf(100L)
+        fans(own, "solo") shouldBe listOf(40L)
+        fans(plain, "b") shouldBe listOf(40L)
+        own.said.none { "part.b." in it && it.startsWith("warning:") } shouldBe true
+    }
+
+    "an object's travel route is refused, with the reason, on a plate of several objects as on one; control: the plate's is read and changes the travels" {
+        val both = listOf(project, solo)
+        for (models in listOf(both, listOf(project))) {
+            val (code, said, _) = run(config("[plan.object.pair.mechanism.motion]\navoid_crossing = false", placement = "as-given"), models)
+            println(said.filter { "avoid_crossing" in it }.joinToString("\n"))
+            (code != 0) shouldBe true
+            said.any { "plan.mechanism.motion.avoid_crossing cannot be set for an object; it applies to the plate: the travels of a layer are routed together" in it } shouldBe true
+        }
+        // the control: the same value on the plate is accepted and reaches the plate's writer (the travels change)
+        val routed = slice(config("", placement = "as-given"), both).gcode
+        val straight = slice(config("", placement = "as-given", motion = "avoid_crossing = false"), both).gcode
+        fun travels(g: String) = g.lines().takeWhile { !it.startsWith("; PLYMELD_SOURCE_BLOCK_START") }.filter { (it.startsWith("G1 ") || it.startsWith("G0 ")) && " E" !in it && " X" in it }
+        println("travel moves on the plate: avoid_crossing on ${travels(routed).size}, off ${travels(straight).size}")
+        (travels(routed) == travels(straight)) shouldBe false
+    }
+
 })
