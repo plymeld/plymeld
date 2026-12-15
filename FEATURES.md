@@ -108,7 +108,8 @@ Plans change. An item can move between labels or drop off as experiments come ba
 ### Print techniques
 
 - **Planned — A visible shell at its own layer heights beside a thicker hidden core** (a hidden core in thicker layers
-  is built; the shell's own heights are not).
+  is built, what is too narrow for the pattern at the core's height left to each layer's narrow rule; the shell's own
+  heights are not).
 - **Planned — A seamless outer wall**: the outer wall climbs one layer per turn with no seam while the inside stays
   flat; spiral (vase) mode as its empty case.
 - **Planned — One region before the next**: tall features standing apart each finished in turn within a height band,
