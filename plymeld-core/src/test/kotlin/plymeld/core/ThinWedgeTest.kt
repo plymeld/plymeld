@@ -18,7 +18,7 @@ class ThinWedgeTest : StringSpec({
     val wedge = Polygon(longArrayOf(14728, 2837, 14790, 2500, 13316, 2500, 12757, 2500, 12747, 2550, 12744, 2569, 12736, 2602, 12642, 3007, 13408, 3184,
         13618, 3239, 13816, 3291, 14587, 3470, 14697, 2995, 14704, 2965)).let { if (it.isCcw()) it else it.reversed() }
     "a thin wedge has a line beside every point of its outline, each within the narrowest and widest a wall line may be" {
-        val w = Walls.arachne(listOf(wedge), 3, 440, 440, 100, 300, 150, 2.0, 300)
+        val w = Walls.arachne(listOf(wedge), 3, 440, 440, 100, 300, 150, 2.0, 300, 30.0, 60.0)
         // its lines: the beads' loops (laid as wall loops) and open lines
         val lines = w.center.map { it.xy to it.widths } + w.walls.flatMapIndexed { k, lv -> lv.mapIndexed { li, p ->
             (p.xy + longArrayOf(p.x(0), p.y(0))) to ((w.widthsOf(k, li) ?: LongArray(p.size) { 440L }).let { it + it[0] }) } }

@@ -14,7 +14,7 @@ class ArachneWallsTest : StringSpec({
 
     "a 1.5 mm band (too narrow for its four walls): four lines across it, the outer two at the outer width, the inner two sharing the rest; classic crowds two loops" {
         val band = listOf(rect(0, 0, 20_000, 1_500))
-        val a = Walls.arachne(band, 4, wo, wi, h, minBeadUm = 340, minFeatureUm = 100, minLengthFactor = 0.5, transitionUm = 400)
+        val a = Walls.arachne(band, 4, wo, wi, h, minBeadUm = 340, minFeatureUm = 100, minLengthFactor = 0.5, transitionUm = 400, cornerMinDeg = 30.0, cornerTurnDeg = 60.0)
         val c = Walls.generate(band, 4, wo, wi, h)
         c.walls.size shouldBe 2                                   // control: classic keeps the crowded second loop
         // worked: the band is laid by its local width (Beads); beads overlap by the flank f = h (1 - pi/4). Three lines: the
@@ -51,7 +51,7 @@ class ArachneWallsTest : StringSpec({
     // prints all four. Every fin must be printed along its whole length, by loops or a center line.
     for (t in listOf(500L, 800L, 1_200L, 1_600L)) ("a %.1f mm fin is printed along its length".format(Locale.ROOT, t / 1000.0)) {
         val fin = listOf(rect(0, 0, t, 12_000))
-        val a = Walls.arachne(fin, 3, wo, wi, 200, minBeadUm = 340, minFeatureUm = 100, minLengthFactor = 0.0, transitionUm = 400)
+        val a = Walls.arachne(fin, 3, wo, wi, 200, minBeadUm = 340, minFeatureUm = 100, minLengthFactor = 0.0, transitionUm = 400, cornerMinDeg = 30.0, cornerTurnDeg = 60.0)
         var loopY = 0L
         for (w in a.walls) for (p in w) { val ys = (0 until p.size).map { p.y(it) }; loopY = maxOf(loopY, ys.max() - ys.min()) }
         var lineY = 0L
@@ -62,7 +62,7 @@ class ArachneWallsTest : StringSpec({
 
     "a thick block: the same loops as classic, no center lines" {
         val block = listOf(rect(0, 0, 20_000, 10_000))
-        val a = Walls.arachne(block, 2, wo, wi, h, minBeadUm = 340, minFeatureUm = 100, minLengthFactor = 0.5, transitionUm = 400)
+        val a = Walls.arachne(block, 2, wo, wi, h, minBeadUm = 340, minFeatureUm = 100, minLengthFactor = 0.5, transitionUm = 400, cornerMinDeg = 30.0, cornerTurnDeg = 60.0)
         val c = Walls.generate(block, 2, wo, wi, h)
         a.walls.size shouldBe 2
         a.center.isEmpty() shouldBe true

@@ -390,6 +390,41 @@ object Models {
         listOf(a, b)
     }
 
+    // ---- letters leaning out, their outer wall round the corners their face makes with their sides (RimWallTest) ----
+
+    /** The letters' strokes lean out this far from vertical (deg): their face as far from level the other way. */
+    const val LEANING_LETTERS_DEG = 55.0
+    /** How deep the letters are along their lean (mm). */
+    const val LEANING_LETTERS_DEPTH = 6.8
+    /**
+     * Two letter-like shapes, 4 mm strokes, drawn upright on their face (x across, y up the face; mm) and extruded
+     * [LEANING_LETTERS_DEPTH] along their lean, the whole tipped [LEANING_LETTERS_DEG] about X so the face looks up and back
+     * and the strokes lean out toward -y: a bar slanted at 57.5 deg on the face, whose sides meet the face's edge across a
+     * layer at about 70 and 110 deg; and an arch (an n: two legs and a half ring round to the other) whose curved sides meet
+     * it at every angle as the edge climbs the letter layer by layer. Every layer's cut is a letter cut short by the face in
+     * front and the back behind, its corners moving along the sides from layer to layer; where the back's edge meets the
+     * arch's outer side high up (z 10.6 to 11), the side curves away from the corner and the loops' fits turn sharper than
+     * 60 deg there. They stand on a foot 0.6 mm tall.
+     */
+    val leaningLetters by lazy {
+        val bar = listOf(doubleArrayOf(CX - 12.0, 0.0), doubleArrayOf(CX - 12.0 + 4 / Math.sin(Math.toRadians(57.5)), 0.0)).let { (a, b) ->
+            val s = 9.0 / Math.tan(Math.toRadians(57.5))
+            listOf(a, b, doubleArrayOf(b[0] + s, 9.0), doubleArrayOf(a[0] + s, 9.0)) }
+        val ax = CX + 6.0
+        fun arc(r: Double, from: Double, to: Double) = (0..48).map { k -> val t = Math.toRadians(from + (to - from) * k / 48)
+            doubleArrayOf(ax + r * Math.cos(t), 4.0 + r * Math.sin(t)) }
+        val arch = listOf(doubleArrayOf(ax + 6.5, 0.0)) + arc(6.5, 0.0, 180.0) + listOf(doubleArrayOf(ax - 6.5, 0.0), doubleArrayOf(ax - 2.5, 0.0)) +
+            arc(2.5, 180.0, 0.0) + listOf(doubleArrayOf(ax + 2.5, 0.0))
+        val a = Math.toRadians(LEANING_LETTERS_DEG); val c = Math.cos(a); val s = Math.sin(a)
+        val upright = join(prism(bar, 0.0, LEANING_LETTERS_DEPTH), prism(arch, 0.0, LEANING_LETTERS_DEPTH))
+        // tipped about X: the face's up (y) to (0, cos, sin), the depth (z) to (0, -sin, cos)
+        val tipped = TriangleSoup(FloatArray(upright.coords.size) { k -> val v = k - k % 3
+            val y = upright.coords[v + 1].toDouble(); val z = upright.coords[v + 2].toDouble()
+            when (k % 3) { 0 -> upright.coords[k]; 1 -> (CY + y * c - z * s).toFloat(); else -> (y * s + z * c).toFloat() } }, upright.count)
+        // standing on a foot 0.6 mm tall along the edge they stand on (the bed holds no edge)
+        join(box(CX - 13.0, CY - 1.5, 0.0, CX + 13.0, CY + 1.0, 0.6), tipped)
+    }
+
     // ---- seams ----
 
     /** A smooth cylinder 12 mm across, 8 mm tall: no corner to hide a seam in. */

@@ -176,6 +176,15 @@ section the release's version and date.
   (`plan.technique.flat.core.layers` over 1): there it ran over open air, not over the layer's plastic, and drew strings
   inside the part. The string measure (`string_risk`) now counts such a travel as over open air; it took every travel inside
   an island as covered, and could not see these strings.
+- An outer wall is one closed loop round a corner where one side curves away from it. Where the loop's fit (the
+  outline shrunk to the loop's middle) turned sharper than 60 degrees, the loop was cut across the corner short of it,
+  and the corner's tip was laid as a short line of its own with both ends at the corner. On a leaning part whose
+  corner moves along a curved side from layer to layer, those ends lined up as a ragged edge. Each loop is now mitred
+  into such a corner, within the loop's inset from the outline, down to the corner set by the new
+  `plan.layer.walls.corner.angle.min` (30 degrees, a placeholder; 60 or more keeps the old cut). The corner's tip is
+  added only where the outline turns by at least `plan.layer.walls.corner.turn.min` within it (60 degrees, a
+  placeholder), so a band narrowing past a loop's end is not mistaken for a corner. Where two pieces of a loop point at
+  each other across a pinch, they still stop short of each other.
 - What the walls leave about two inner lines wide is laid by the line along it, not handed to infill as a piece too
   small for an infill line. A band between walls whose leftover hovers at that width (a ring between two faceted
   outlines, such as a flat rim beside a curved island's layers) gets its middle line all the way round: a speck a few

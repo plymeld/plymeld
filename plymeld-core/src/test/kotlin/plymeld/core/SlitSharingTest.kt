@@ -27,7 +27,7 @@ class SlitSharingTest : StringSpec({
         102083, 100897, 101917, 100897, 101738, 100868, 101581, 100818, 101423, 100735, 101297, 100639, 101185, 100520, 101053, 100281,
         101007, 100250, 98995, 100250, 98966, 100259)).let { if (it.isCcw()) it else it.reversed() })
     val wo = 440L; val wi = 440L; val h = 80L; val tol = 13L
-    fun walls(shared: Boolean) = Walls.arachne(outline, 3, wo, wi, h, 300, 150, 2.0, 300, toleranceUm = tol, endOverlap = 0.25, maxBeadUm = 880,
+    fun walls(shared: Boolean) = Walls.arachne(outline, 3, wo, wi, h, 300, 150, 2.0, 300, 30.0, 60.0, toleranceUm = tol, endOverlap = 0.25, maxBeadUm = 880,
         keptWallsShared = shared)
     fun beads(r: LayerWalls): List<IslandCheck.Line> = r.walls.flatMapIndexed { k, lv -> lv.mapIndexed { li, p -> val ws = r.widthsOf(k, li)
         IslandCheck.Line(p.xy, DoubleArray(p.size) { (ws?.get(it) ?: (if (k == 0) wo else wi)).toDouble() }, true) } } +

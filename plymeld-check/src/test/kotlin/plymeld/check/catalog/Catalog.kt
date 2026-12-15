@@ -12,7 +12,7 @@ import plymeld.mesh.TriangleSoup
  * technique it exercises or the weakness it shows), the parts it is built from ([Models]), the [Rig] it is sliced with, and
  * the [Row]s of settings it is measured under (the first always [BASE], the rig as it is). CatalogTest slices every entry
  * under every row, takes the measures (CatalogMeasures) and compares them with the recorded baseline; the technique tests
- * (WallsByWidthTest, ThinRidgeTest, WallChannelTest, ExposedSliverTest, SpeckNearPartTest, PocketWallTest) read the same
+ * (WallsByWidthTest, ThinRidgeTest, WallChannelTest, ExposedSliverTest, SpeckNearPartTest, PocketWallTest, RimWallTest) read the same
  * models against their own limits.
  *
  * Adding a model: build it in [Models] (synthetic, in code; never a user's model), add an [Entry] here with what it is for,
@@ -52,6 +52,8 @@ object Catalog {
      * height: the first part's lines there (none of the first part lies behind the face within it).
      */
     val POCKET_WINDOW = Fragments.Window(CX - 4.0, CY - Models.POCKET_FACE_MM - 0.4, CX + 4.0, CY + 1.8)
+    /** The leaning letters' walls: 2 mm thick (five lines of the walls rig), the inner walls laid as the visible lines are. */
+    val LETTER_WALLS: List<Pair<String, Any>> = listOf("plan.layer.walls.thickness" to "2 mm", "plan.mechanism.motion.inner_walls.as_visible" to true)
     /** The oval's top layer alone (0.2 mm layers: its middle at 1.1 mm), on 0.02 mm cells (at the walls' 5 microns the oval's grid is 23 million cells). */
     val OVAL_TOP_LAYER = WallRead(1.05, 1.2, cellMm = 0.02)
 
@@ -117,7 +119,9 @@ object Catalog {
             Slicing.WALLS, { Models.teethUnderBand }, rows = listOf(BASE, SEAM_ROWS[2])),
         Entry("sliver tips inside a second part", "tongues of one filament too thin for a line inside another's area, a few microns from it, and the other's blunt spikes into it: no crack, no loop over its notch",
             Slicing.WALLS, { Models.sliverTips }),
-        Entry("U pocket in a thin face", "a U recessed through a face of one filament 1.2 mm thick down to a slab of another, its walls sloping at 27.5 deg: the face cut into narrow islands, each laid with as few starts and retractions as it allows",
+        Entry("leaning letters", "letters leaning out at 55 deg from vertical, 2 mm walls: the face meeting their sides at corners that move along them layer by layer, some curving away from it; the outer wall one closed loop round each, mitred into its corners",
+            Slicing.WALLS, { listOf(Models.leaningLetters) }, extra = LETTER_WALLS),
+        Entry("U pocket in a thin face","a U recessed through a face of one filament 1.2 mm thick down to a slab of another, its walls sloping at 27.5 deg: the face cut into narrow islands, each laid with as few starts and retractions as it allows",
             Slicing.WALLS, { Models.pocketU }, fragments = POCKET_WINDOW),
         // seams
         Entry("smooth cylinder", "a cylinder: no corner to hide a seam in", Slicing.ONE_TOOL, { listOf(Models.smoothCylinder) }, rows = SEAM_ROWS),

@@ -3751,3 +3751,50 @@ plate's accepted, an object's `no_retract_in_island` accepted), PartMotionTest (
 `plymeld slice` on a plate of two objects and on one; control: the plate's changes the plate's travels; and a part's
 speed factor, acceleration, and fan applied to its lines alone on a plate of two objects, written together, the other
 part and object unchanged; control: without them, all alike).
+
+## 95. A wall loop is mitred into a corner its fit turns sharper than 60 deg at, within its inset (2026-12-15)
+
+Amends 52 on how a loop is grown back from its fit.
+
+**Context.** A loop of the variable-width walls is its fit (the outline shrunk to the loop's middle) grown back by half
+its spacing with mitred corners. The offset's usual miter limit (2) bevels a turn sharper than 60 deg: the loop cuts
+across the corner short of it. What it leaves in the corner is a tip the thin areas lay as a line of its own, and a line
+along the outline prints as outer wall: an open outer wall with its two ends at the corner. A fit's corner is sharper
+than the outline's where a side curves away from the corner (the fit's corner lies on the side's tangent deeper in) or
+where the corner is blunted: a straight edge meeting a side that curves away at 85 deg can leave a fit corner under 60
+deg. On a leaning part whose layers' corners move along a curved side, the ends line up layer after layer along the
+edge, a ragged rim; on an acute corner of the outline the loop is beveled the same way.
+
+**Decision.** A loop is grown with a miter limit that mitres a fit corner down to `plan.layer.walls.corner.angle.min`
+(30 deg bundled; the limit is 1 / sin(angle / 2), the offset's usual 2 at 60 deg, so 60 or more mitres nothing past the
+usual bevel). Only the tips that adds past the usual bevels are kept, each cut to the outline shrunk by the loop's inset
+(a mitre past a blunted corner can reach beyond the line's distance from the outline), and only where:
+- the shrunk outline's boundary within the tip turns by at least `plan.layer.walls.corner.turn.min` in all (60 deg
+  bundled): a corner, not the side of a band narrowing past the fit's end, which a line along the band lays;
+- the tip comes within the loop's spacing of no other piece of the loop: two pieces of a fit pointing at each other
+  across a pinch keep their bevels, the loops kept apart as decision 58 has them.
+Where a tip is added, the loop's band (what it covers) is grown with the same limit, so the corner is not handed to the
+thin areas again. Both numbers change what is laid, so both are settings with provenance, read only with
+variable-width walls and keyed in the walls stage. Neither follows from another value: the 30 deg is half the usual
+bevel's 60, short of the 10 deg that misread narrowing bands as corners; the 60 deg turn sits between a corner of 120 deg
+or sharper and a band's side, which turns by a few degrees. Both bundled values are placeholders, not measured. A test's
+control sets `corner.angle.min` to 60 deg, which bevels as before.
+
+**Rejected.** Mitring down to a 10 deg fit corner: spikes ran along bands narrowing past a fit's end (a dipped ridge's
+layers laid 14 spots short and in 9 more pieces; a 1.6 mm web's layer short of its line). Adding a tip only where the
+outline's own corner is 60 deg or wider: an acute corner of the outline kept its bevel and its tip line. The whole
+mitred growth intersected with the outline's shrink, with no tip test: spikes from cut pieces of a loop merged them
+across a pinch (one loop where decision 58 keeps two). Round joins past the limit: the loop still stops short of the
+corner, leaving a smaller tip with the same two ends.
+
+**Consequences.** RimWallTest (the catalog's leaning letters: a slanted bar and an arch, 4 mm strokes, leaning out 55
+deg, 2 mm walls at 0.08 mm layers): on each of 66 layers every island one outer loop and no line along the outline; with
+the bevel (control) 10 lines along the outline at z 10.64 to 10.96, where the face's back edge meets the arch's outer
+side. Sliced, every outer-wall path on those layers is closed, one per island, and no ground in the walls' band is bare
+wider than the narrowest line; with the bevel (control, `corner.angle.min` 60 deg) 10 outer-wall paths open, at z 10.68
+to 11.00. The catalog: the leaning letters added; the outer wall in fewer pieces on the dipped ridge (108 to 85 paths) and
+beside a second part (166 to 130), the speck beside a part (72 to 24), with fewer seams, retractions and restarts; the
+1.0 mm web 0.18 mm more inner wall; the pre-print check's problems and laid twice move on no model. The regression
+cases: the 3DBenchy (both its cases) on 12 layers (the first two at the hull's corners, and z 24.9 to 27.1 at the
+transom's rear corners) 21 outer-wall tips and 24 inner-wall pieces laid as part of their loops, 3.4 mm more outer wall
+and 2.5 mm more inner wall; the pre-print check unchanged.
