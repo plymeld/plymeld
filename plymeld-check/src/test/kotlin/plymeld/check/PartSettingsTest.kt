@@ -10,6 +10,7 @@ import plymeld.mesh.LayerPlan
 import plymeld.mesh.Slicer
 import plymeld.model.SliceSettings
 import java.util.Locale
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Per-part settings: two parts on ONE
@@ -32,7 +33,9 @@ class PartSettingsTest : StringSpec({
         val m = p.xy.size / 2
         (0 until m - 1).sumOf { k -> Math.hypot((p.xy[2 * k + 2] - p.xy[2 * k]).toDouble(), (p.xy[2 * k + 3] - p.xy[2 * k + 1]).toDouble()) } } } / 1000.0
 
-    "a part with its own sparse density is planned with it; the other part and the tool are unchanged" {
+    // three plans of the whole two-color Benchy: up to 686 s on a CI runner, past kotest's default 600 s; 20 min is
+    // headroom over that, not a limit on how long it should take
+    "a part with its own sparse density is planned with it; the other part and the tool are unchanged".config(timeout = 20.minutes) {
         val own = MultiFilament.plan(s, partLayers, spools, listOf(0, 1), tops, "spool 1", units, mapOf("spool 1 / part B" to dense))
         val control = MultiFilament.plan(s, partLayers, spools, listOf(0, 1), tops, "spool 1", units, emptyMap())
         own.filaments.map { it.unit } shouldBe listOf("spool 1", "spool 1 / part B")

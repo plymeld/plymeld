@@ -9,6 +9,7 @@ import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
 import plymeld.config.ConfigStack
 import java.nio.file.Files
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * The catalog's stand with a spherical cup at full size (25 mm tall, 190 mm across; [CreaseModels]), its curved island locked
@@ -114,7 +115,9 @@ class CurvedIslandFullSizeTest : StringSpec({
         }
     }
 
-    "30 mm stand: the slivers beside the line go to the island, its visible restarts within the flat plan's and the island's own; control: the slivers kept in the flat layers" {
+    // three full-size slices of the 30 mm stand: up to 608 s on a CI runner, past kotest's default 600 s; 20 min is
+    // headroom over that, not a limit on how long it should take
+    "30 mm stand: the slivers beside the line go to the island, its visible restarts within the flat plan's and the island's own; control: the slivers kept in the flat layers".config(timeout = 20.minutes) {
         val tris = CreaseModels.cupStand(30.0, 1.0)
         fun restarts(plan: String, lock: Boolean) = slice30(tris, plan, lock).prediction.strings!!.visibleRestarts
         val flat = restarts("[job]\nfaces.sloped_top.look = \"concentric_steps\"\n", false)
