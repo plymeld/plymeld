@@ -2,23 +2,24 @@
 # locally, tools/slow-check.sh when asked); `gradlew test` runs everything. One test class per line (a Gradle test filter: a class name, or a
 # pattern). The list: every class over 30 s in a full run of the commit check
 # (1643 s of test time in all; these 12 took about 1170 s of it). A class moves here only with its time, or when it is a
-# development report rather than a gate (it prints findings; its assertions are a floor).
+# development report rather than a gate (it prints findings; its assertions are a floor). A test case whose CI runs reach
+# more than about 70 % of kotest's default 600 s carries its own timeout, with headroom over its worst CI run (noted below).
 plymeld.commands.DocumentedCommandsTest   # 295 s: the README's and the docs' plan / slice commands, run as written
 plymeld.check.CalibrationPlateTest         # 157 s
 plymeld.commands.PressureAdvanceCommandTest # 593 s alone: the pressure-advance plate made many ways, its suggestions run as printed, its lines with long keys
 plymeld.commands.PlateBeforePrintingTest  # 152 s alone: every calibration plate on a machine that levels, and with --no-level; its page's steps
 plymeld.commands.CalibrateLinesTest       # 138 s alone: every calibration plate, readings, and values with long keys, a line per command checked
-plymeld.check.OffsetVsSleevesTest          # 155 s: the two offset methods against each other on many shapes
+plymeld.check.OffsetVsSleevesTest          # 155 s: the two offset methods against each other on many shapes; on CI runners 415 to 611 s, a 20 min timeout
 plymeld.commands.CalibrateSamplesTest     # 99 s
 plymeld.commands.ToolAssignmentTest       # 111 s in the slow suite (the dual Benchy's case 85 s alone)
-plymeld.check.PartSettingsTest             # 54 s
+plymeld.check.PartSettingsTest             # 54 s; on CI runners 427 to 686 s, a 20 min timeout
 plymeld.commands.CurvedCheckTest          # 53 s
 plymeld.commands.LiftedBridgeTest         # 51 s
 plymeld.check.MultiFilamentTest            # 50 s
 plymeld.check.SupportFilamentTest          # 44 s
 plymeld.commands.SeamReadingsTest         # 41 s
 plymeld.commands.CurvedIslandBenchyTest   # 134 s in the slow suite, 43 s alone: the 3DBenchy sliced with an island on its bow, checked
-plymeld.commands.CurvedIslandFullSizeTest  # full-size slices of the stand with a cup, coarse and fine, an island on it bounded at a crease: strings, restarts, thin layers; the 30 mm stand's slivers
+plymeld.commands.CurvedIslandFullSizeTest  # full-size slices of the stand with a cup, coarse and fine, an island on it bounded at a crease: strings, restarts, thin layers; the 30 mm stand's slivers (on CI runners 462 to 608 s, a 20 min timeout)
 plymeld.commands.CurvedIslandTrimTest     # 50 s: the half-size stand with a cup sliced with its island trimmed to a ring, and in flat layers
 plymeld.commands.IroningReadingsTest      # 33 s
 plymeld.check.CurvedRegionsModelsTest      # 10 s (the 3DBenchy survey; a development report, not a gate on the fast suites)

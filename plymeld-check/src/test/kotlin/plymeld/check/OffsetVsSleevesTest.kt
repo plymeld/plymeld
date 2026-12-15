@@ -7,6 +7,7 @@ import plymeld.geom.Offset
 import plymeld.mesh.LayerPlan
 import plymeld.mesh.Slicer
 import java.util.Locale
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * The fast offset against the independent sleeve method on real layers (the two-color Benchy's
@@ -18,7 +19,9 @@ import java.util.Locale
  * as a tangle of fragments (the former offset differed there by 0.35 mm²).
  */
 class OffsetVsSleevesTest : StringSpec({
-    "fast offset agrees with the sleeve method on Benchy layers" {
+    // the sleeve method on 13 layers of both halves at three distances: up to 611 s on a CI runner, past kotest's default
+    // 600 s; 20 min is headroom over that, not a limit on how long it should take
+    "fast offset agrees with the sleeve method on Benchy layers".config(timeout = 20.minutes) {
         val parts = benchyDualParts()
         val all = parts.fold(FloatArray(0)) { acc, p -> acc + p.coords }.let { plymeld.mesh.TriangleSoup(it, parts.sumOf { p -> p.count }) }
         val b = all.bounds()
