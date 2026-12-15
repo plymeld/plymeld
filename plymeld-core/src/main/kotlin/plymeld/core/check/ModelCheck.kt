@@ -92,7 +92,8 @@ object ModelCheck {
     /**
      * [parts]: the placed meshes in bed coordinates; [zBaseMm]: the height of the bed in their frame
      * (g-code Z = mesh Z - zBase). [tolUm]: extra allowance beyond half a line (fuzzy skin, rounding); gaps in the
-     * cross-section narrower than it are not outline.
+     * cross-section narrower than it are not outline. [maxProblems]: how many problems are listed, the first in layer order;
+     * the rest are counted ([Result.unlisted]), never dropped unsaid.
      * [imagesDir]: when given, a picture of each layer with a problem or a spot laid twice (ModelCheckPlot). [surface]: the
      * model cut at this g-code's layers, when already made (shared with GcodeCheck's travel rule).
      * [partTools]: the tool (0-based, T0 = the tool of index 1) the config's loadout assigns each of [parts], in their
@@ -115,7 +116,7 @@ object ModelCheck {
      * allows ([DoubledCheck]); 0: none.
      * The problems only; [checkAll] gives the laid-twice rule's measure too.
      */
-    fun check(text: String, parts: List<TriangleSoup>, zBaseMm: Double, tolUm: Long = 100, maxProblems: Int = 30,
+    fun check(text: String, parts: List<TriangleSoup>, zBaseMm: Double, tolUm: Long = 100, maxProblems: Int = LISTED,
               imagesDir: java.nio.file.Path? = null, surface: Surface? = null, partTools: List<Int>? = null, zaa: ZaaRule? = null,
               progress: plymeld.program.Progress = plymeld.program.Progress.NONE, handOverMm: Double = 0.0, featureMinMm: Double = 0.0,
               firstLayerInsetMm: Double = 0.0, surfaceHandOverMm: Double = 0.0, fuzzMm: Double = 0.0, infillMinMm: Double = Double.MAX_VALUE,
@@ -127,11 +128,13 @@ object ModelCheck {
      * The check's outcome: its [problems] (the file is refused on any), and the laid-twice rule's measure over every layer
      * ([DoubledCheck.Summary]: reported, and among the problems only when [DoubledCheck.REFUSES]), and what it [said]
      * without refusing: the held-bridge rule's findings ([bridgeProblems]), reported until the planner lays no such line.
+     * [unlisted]: the problems found past the first maxProblems, counted but not listed (problems.size + unlisted is all
+     * of them).
      */
-    class Result(val problems: List<String>, val laidTwice: DoubledCheck.Summary, val said: List<String> = emptyList())
+    class Result(val problems: List<String>, val laidTwice: DoubledCheck.Summary, val said: List<String> = emptyList(), val unlisted: Int = 0)
 
     /** As [check], with the laid-twice rule's measure and the held-bridge rule's findings ([Result]). */
-    fun checkAll(text: String, parts: List<TriangleSoup>, zBaseMm: Double, tolUm: Long = 100, maxProblems: Int = 30,
+    fun checkAll(text: String, parts: List<TriangleSoup>, zBaseMm: Double, tolUm: Long = 100, maxProblems: Int = LISTED,
                  imagesDir: java.nio.file.Path? = null, surface: Surface? = null, partTools: List<Int>? = null, zaa: ZaaRule? = null,
                  progress: plymeld.program.Progress = plymeld.program.Progress.NONE, handOverMm: Double = 0.0, featureMinMm: Double = 0.0,
                  firstLayerInsetMm: Double = 0.0, surfaceHandOverMm: Double = 0.0, fuzzMm: Double = 0.0, infillMinMm: Double = Double.MAX_VALUE,
@@ -161,10 +164,17 @@ object ModelCheck {
             val lines = layers[k].segs.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1, it.w, if (it.wall) 1.0 else 0.0) }
             if (p.uncoveredIs == null) ModelCheckPlot.write(file, p.title, sf.wallLoops(k), lines, p.outPts, p.uncPts, p.cx, p.cy)
             else ModelCheckPlot.write(file, p.title, sf.wallLoops(k), lines, p.outPts, p.uncPts, p.cx, p.cy, uncoveredIs = p.uncoveredIs) }
-        return Result(per.flatMap { it.problems }.take(maxProblems),
+        val all = per.flatMap { it.problems }
+        return Result(all.take(maxProblems),
             DoubledCheck.Summary(per.indices.mapNotNull { k -> per[k].twice.takeIf { it.spots.isNotEmpty() || it.capped }?.let { DoubledCheck.Layer(layers[k].z, "", it) } }),
-            per.flatMap { it.said }.take(maxProblems))
+            per.flatMap { it.said }.take(maxProblems), unlisted = maxOf(0, all.size - maxProblems))
     }
+
+    /**
+     * How many of a model's problems the check lists, the first in layer order (the rest are counted, [Result.unlisted]):
+     * enough to see what kind of fault a file has and where it starts, few enough to read. plymeld's choice.
+     */
+    const val LISTED = 30
 
     /** The unlaid area over air a waved layer may leave (mm2): a few sampling cells, so a corner's rounding is not one. */
     private const val AIR_MM2 = 0.25
@@ -906,6 +916,8 @@ object ModelCheck {
         val path = ArrayList<Pair<Seg, Double>>()
         fun endPath() {
             if (path.isEmpty()) return
+            // a scarf seam's ramp and the pass laid over it at the loop's end are one line ([scarfJoined])
+            scarfJoined(path, z)?.let { r -> for (i in path.indices) path[i] = path[i].first to r[i] }
             // the widest from segments long enough that the file's rounding of E does not set it
             val long = path.filter { (s, _) -> Math.hypot(s.x1 - s.x0, s.y1 - s.y0) >= 0.05 }.takeIf { it.isNotEmpty() } ?: path
             val ts = if (thickness == null || z.isNaN()) null else DoubleArray(path.size) { i -> val s = path[i].first
@@ -977,6 +989,48 @@ object ModelCheck {
         }
         flush()
         return out
+    }
+
+    /**
+     * A scarf seam (Scarf) lays a loop's start as a ramp, rising from under the layer's top to it with its plastic rising,
+     * and lays that stretch again at the loop's end, at the layer's top with its plastic falling: two passes, one over
+     * the other, each as wide as the line and as thick as its share of the layer, together the line. Read alone on the
+     * layer's thickness, each pass's plastic per mm is a fraction of the line's, so each read as a bead that fraction as
+     * wide: a ramp beside another wall read as bare ground between them, a hole inside the walls. Here each segment of a wall's
+     * run under the layer's top and the segment of the same run on the other side of the top laid over its middle (within
+     * [SCARF_TOL_MM]) take the plastic per mm of both: one line on the layer's thickness. Null: the path has no segment
+     * under its layer's top (no scarf), its rates as they are.
+     */
+    private fun scarfJoined(path: List<Pair<Seg, Double>>, layerZ: Double): DoubleArray? {
+        if (layerZ.isNaN()) return null
+        val low = BooleanArray(path.size) { i -> val s = path[i].first
+            s.wall && !s.z0.isNaN() && !s.z1.isNaN() && minOf(s.z0, s.z1) < layerZ - SCARF_Z_MM }
+        if (low.none { it }) return null
+        // the ramp's box: only segments there can lie over it
+        var bx0 = Double.MAX_VALUE; var by0 = Double.MAX_VALUE; var bx1 = -Double.MAX_VALUE; var by1 = -Double.MAX_VALUE
+        for (i in path.indices) if (low[i]) { val s = path[i].first
+            bx0 = minOf(bx0, s.x0, s.x1); by0 = minOf(by0, s.y0, s.y1); bx1 = maxOf(bx1, s.x0, s.x1); by1 = maxOf(by1, s.y0, s.y1) }
+        val t = SCARF_TOL_MM
+        val near = path.indices.filter { i -> val s = path[i].first
+            maxOf(s.x0, s.x1) >= bx0 - t && minOf(s.x0, s.x1) <= bx1 + t && maxOf(s.y0, s.y1) >= by0 - t && minOf(s.y0, s.y1) <= by1 + t }
+        val r = DoubleArray(path.size) { path[it].second }
+        for (i in near) {
+            val a = path[i].first
+            if (!a.wall) continue
+            val mx = (a.x0 + a.x1) / 2; val my = (a.y0 + a.y1) / 2
+            val j = near.firstOrNull { j -> low[j] != low[i] && path[j].first.let { b -> b.wall && b.run == a.run && segDist(b, mx, my) <= t } } ?: continue
+            r[i] = path[i].second + path[j].second
+        }
+        return r
+    }
+    /** How far under its layer's top a segment's end lies to be a scarf ramp's (mm): under the file's Z step (0.001 mm). plymeld's choice. */
+    private const val SCARF_Z_MM = 0.0005
+    /** How near a pass's middle lies to the pass over or under it to be laid on it (mm): the file's rounding of X and Y, a few times over. plymeld's choice. */
+    private const val SCARF_TOL_MM = 0.005
+    private fun segDist(s: Seg, px: Double, py: Double): Double {
+        val dx = s.x1 - s.x0; val dy = s.y1 - s.y0; val l2 = dx * dx + dy * dy
+        val u = if (l2 == 0.0) 0.0 else (((px - s.x0) * dx + (py - s.y0) * dy) / l2).coerceIn(0.0, 1.0)
+        return Math.hypot(s.x0 + u * dx - px, s.y0 + u * dy - py)
     }
 
     /**

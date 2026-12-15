@@ -393,8 +393,10 @@ class JobState(val viewer: ViewerState) {
     /** The command line the window is about to run, into the console as a terminal would show it: `$ plymeld WORDS`, a word with a space quoted; then [tail]. */
     private fun sayLine(words: List<String>, tail: String = "") = say("$ plymeld " + words.joinToString(" ") { if (' ' in it) "'$it'" else it } + tail)
 
-    /** The check's problems from the last slice (`check: N problem(s) ...` and its indented lines), empty when it passed. */
+    /** The check's problems listed from the last slice (`check: N problem(s) ...` and its indented lines), empty when it passed. */
     var checkProblems by mutableStateOf(emptyList<String>()); private set
+    /** The check's problems found past those listed (SliceSession.Checked.unlisted): [checkProblems] and these are all of them. */
+    var checkUnlisted by mutableStateOf(0); private set
 
     /** The slicer kept across edits (SliceSession): the same plate's unchanged stages are not computed again. */
     private val session = plymeld.commands.SliceSession()
@@ -535,7 +537,7 @@ class JobState(val viewer: ViewerState) {
                         matters = StepView(Status.WAIT, listOf("after a model is open"))
                         plan = StepView(Status.WAIT, listOf("decided from the model, the printer, and what matters"))
                         slice = StepView(Status.WAIT, listOf(SLICE_WAITS))
-                        stack = null; config = null; partNames = emptyList(); checkProblems = emptyList(); planText = ""
+                        stack = null; config = null; partNames = emptyList(); checkProblems = emptyList(); checkUnlisted = 0; planText = ""
                     } else {
                         plan = StepView(Status.FAILED, listOf(e.message ?: e.toString()))
                         slice = StepView(Status.WAIT, listOf(SLICE_WAITS))
@@ -853,7 +855,7 @@ class JobState(val viewer: ViewerState) {
                 val a = args("slice", "-o", out.toString())
                 sayLine(a)
                 cancelAsked.set(false)
-                Snapshot.withMutableSnapshot { slice = StepView(Status.BUSY, listOf("slicing…")); checkProblems = emptyList(); previewing = null }
+                Snapshot.withMutableSnapshot { slice = StepView(Status.BUSY, listOf("slicing…")); checkProblems = emptyList(); checkUnlisted = 0; previewing = null }
                 // the file goes into the stage as it is written (StreamingLoad): the first layers show while the rest are laid
                 val stream = StreamingLoad(viewer, out.fileName.toString())
                 val ts = System.nanoTime()
@@ -874,12 +876,13 @@ class JobState(val viewer: ViewerState) {
                 shownNanos = System.nanoTime()   // the toolpaths are on screen from here; the check runs while they are looked at
                 val c = session.check(w, ::say, progressFor("checking"))
                 Snapshot.withMutableSnapshot {
-                    checkProblems = c.problems
+                    checkProblems = c.problems; checkUnlisted = c.unlisted
                     if (c.refusal == null) {
                         slice = StepView(Status.DONE, listOfNotNull("✓ checked: the g-code reads back as the config and the model say", "predicted $predicted") + (if (pauses > 0) listOf("$pauses pause(s)") else emptyList()), out.fileName.toString())
                         send = StepView(Status.NOW, listOf("Ready for the $printerName."), "an upload; printing starts on the printer")
                     } else {
-                        slice = StepView(Status.FAILED, listOf((c.refusal ?: "").substringBefore(";"), "${c.problems.size} problem${if (c.problems.size == 1) "" else "s"}: the tray's Check pane lists them"))
+                        slice = StepView(Status.FAILED, listOf((c.refusal ?: "").substringBefore(";"), "${c.total} problem${if (c.total == 1) "" else "s"}: the tray's Check pane lists " +
+                            (if (c.unlisted > 0) "the first ${c.problems.size}" else "them")))
                     }
                 }
                 c.refusal?.let { say("plymeld: $it") }

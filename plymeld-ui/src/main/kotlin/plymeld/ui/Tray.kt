@@ -46,7 +46,7 @@ fun Tray(j: JobState, tab: TrayTab, onTab: (TrayTab) -> Unit, onLayer: (Int) -> 
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             for (t in TrayTab.entries) {
                 val on = t == tab
-                val count = when (t) { TrayTab.CHECK -> j.checkProblems.size; TrayTab.HISTORY -> j.journal?.entries?.size ?: 0; else -> 0 }
+                val count = when (t) { TrayTab.CHECK -> j.checkProblems.size + j.checkUnlisted; TrayTab.HISTORY -> j.journal?.entries?.size ?: 0; else -> 0 }
                 Text(t.label.uppercase() + (if (count > 0) " $count" else ""), color = if (on) Ink.text else Ink.faint, fontSize = 11.sp, letterSpacing = 0.6.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (on) Ink.surface3 else Color.Transparent).clickable { onTab(t) }.padding(8.dp, 3.dp))
             }
@@ -116,7 +116,10 @@ private fun ConsoleInput(j: JobState) {
     }
 }
 
-/** The check's problems, one per line; a problem at a layer is a link to that layer in the Layers tab. */
+/**
+ * The check's problems, one per line; a problem at a layer is a link to that layer in the Layers tab. Where the check
+ * found more than it lists, a last line says how many more.
+ */
 @Composable
 private fun CheckPane(j: JobState, onLayer: (Int) -> Unit) {
     val p = j.viewer.paths
@@ -132,6 +135,8 @@ private fun CheckPane(j: JobState, onLayer: (Int) -> Unit) {
                 Text(problem, color = Ink.warn, fontSize = 11.5.sp, lineHeight = 15.sp)
             }
         }
+        if (j.checkUnlisted > 0) Text("and ${j.checkUnlisted} more, not listed: the check lists the first ${plymeld.core.check.ModelCheck.LISTED} of each object's problems, in layer order",
+            color = Ink.muted, fontSize = 11.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(start = 84.dp, top = 4.dp))
     }
 }
 

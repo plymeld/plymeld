@@ -150,6 +150,17 @@ section the release's version and date.
 
 ### Fixed
 
+- A part's sharp tip set in another part: its outer wall, mitred into the tip, stops short of it, round, as a line does,
+  and the pocket it leaves there (up to about a quarter of a millimeter across at 30 degrees) is now given a line as the
+  inner walls' pockets are. It was left bare, closed in by the other part's walls, and the pre-print check refused it as
+  a hole inside the walls. At the object's surface the tip is the outline's corner, open to the outside, and is left as
+  it was.
+- The pre-print check reads a scarf seam's ramp and the pass laid over it at the loop's end as one line. Each is as wide
+  as the line and only its share of the layer thick; read alone on the layer's whole height, the ramp's start read a
+  fraction of a line wide, and the ground beside it was refused as a hole inside the walls.
+- The pre-print check's refusal counts every problem it found: `check: 41 problem(s) in FILE (...); 30 of them listed`.
+  It lists the first 30 of each object's problems against the model, in layer order, and said only those 30, as if they
+  were all. The window's slice step says the same count, and its Check pane says how many more it does not list.
 - A travel's lift (`hardware.filament.<key>.retract.z_hop`, and a short hop's `retract.short.z_hop`) is made straight up
   where the head is, before it moves sideways. Made on the travel's move, the nozzle left at the layer's height and passed
   over what was laid beside its start (the rest of a top it had just finished, a thin post's top) with almost none of the

@@ -146,6 +146,21 @@ object Models {
     }
 
     /**
+     * A part ending in a 34 deg tip set in a second part: a wedge 8 mm long (4.9 mm wide at its foot, room for all its walls)
+     * whose tip points into a block 12 by 10 mm, 1.8 mm tall. The wedge (the first part), then the block round it. Its outer
+     * loop is mitred into the tip (sharper than 60 deg), and the bead, round, stops short of it: the pocket left is closed in
+     * by the block's walls.
+     */
+    val tipInPart: List<TriangleSoup> by lazy {
+        val half = 8 * Math.tan(Math.toRadians(17.0))
+        val foot = CX - 5; val tip = CX + 3
+        val wedge = prism(listOf(doubleArrayOf(foot, CY - half), doubleArrayOf(tip, CY), doubleArrayOf(foot, CY + half)), 0.0, 1.8)
+        val block = prism(listOf(doubleArrayOf(foot, CY - 5), doubleArrayOf(CX + 7, CY - 5), doubleArrayOf(CX + 7, CY + 5), doubleArrayOf(foot, CY + 5),
+            doubleArrayOf(foot, CY + half), doubleArrayOf(tip, CY), doubleArrayOf(foot, CY - half)), 0.0, 1.8)
+        listOf(wedge, block)
+    }
+
+    /**
      * A finger of one part hanging into a second part off a band of the first, joined to the band by a neck too narrow for
      * the finger's loop and about as long as it is wide: the finger 1 mm wide, 3 mm long, its neck 0.5 mm long and, layer by
      * layer, 0.36 to 0.58 mm wide (a slab a layer: the layers' tops are 0.2 mm, then every 0.08 mm). The band and
