@@ -105,10 +105,11 @@ object GcodeCheck {
         val zaa: ZaaRule? = null,
         /**
          * Spiral skin (plan.faces.sloped_top.technique = "spiral_skin"): a skin line (its block from its mark, SkinCheck.skinLines)
-         * is laid on the MODEL's top in its cup ([SkinCheck.off], from the model and the config), not at its layer's height. Null:
-         * a skin line is held to its layer's height as any other.
+         * is laid on the MODEL's top in its cup ([SkinCheck.off], from the model and the config; on a plate, in the cup of the
+         * object whose block it is in, SkinCheck.byObject), not at its layer's height. Null: a skin line is held to its layer's
+         * height as any other.
          */
-        val skin: SkinCheck? = null,
+        val skin: SkinRule? = null,
         /**
          * The restore after a travel may be spread over the path's first this many mm (hardware.filament.retract.return.distance,
          * where the tool's extrude.section.max is known): a standing restore may then push back only part of the retraction.
@@ -201,6 +202,7 @@ object GcodeCheck {
         var layerIndex = -1
         var cell: String? = null
         var skinOn = false     // in a spiral skin's block (SkinCheck.skinLines)
+        var skinObject: String? = null   // the object whose block the line is in (the writer's `; object start` name)
         var lowStanding = Double.NaN    // the lowest standing cell's height met on this layer so far ([Expect.standing])
         var relativeE = false; var absoluteReported = false
         // the start and end templates' own lines (a template may set pressure advance itself: not the config's to judge)
@@ -210,6 +212,12 @@ object GcodeCheck {
             val l = raw.trim()
             if (isLayer(l)) { printed.clear(); layerIndex++; lowStanding = Double.NaN; skinOn = false; continue }
             if (l.startsWith("; " + plymeld.core.SpiralSkin.MARK)) { skinOn = true; continue }
+            // a skin is laid within its object's block (SkinCheck.skinLines)
+            if (raw.startsWith(plymeld.gcode.KlipperWriter.OBJECT_START) || raw.startsWith(plymeld.gcode.KlipperWriter.OBJECT_END)) {
+                skinOn = false
+                // the block's object: a skin line lies in its own object's cup (SkinRule)
+                skinObject = if (raw.startsWith(plymeld.gcode.KlipperWriter.OBJECT_START)) raw.removePrefix(plymeld.gcode.KlipperWriter.OBJECT_START).trim() else null
+            }
             if (l.startsWith("; CELL: ")) {
                 cell = l.removePrefix("; CELL: ").trim()
                 e.standing[cell]?.let { lowStanding = if (lowStanding.isNaN()) it else minOf(lowStanding, it) }
@@ -304,8 +312,8 @@ object GcodeCheck {
                             // a tack, lies on the model's top within the layer, all along it (ZaaRule), or it is refused
                             // spiral skin: a skin line lies on the model's top in its cup, all along it (SkinCheck.off), or it is refused
                             val skinLine = skinOn && e.skin != null && !z.isNaN()
-                            val skinOff = if (skinLine) e.skin.off(x, y, z, nx, ny, nz) else null
-                            if (skinOff != null) bad(ln, "a spiral skin line (Z${fmt(z, 3)} to Z${fmt(nz, 3)}) off the model's top: Z${fmt(skinOff[2], 3)} at (${fmt(skinOff[0], 2)}, ${fmt(skinOff[1], 2)}), where the model puts it at Z${fmt(skinOff[3], 3)}, or outside the cup")
+                            val skinOff = if (skinLine) e.skin.off(skinObject, x, y, z, nx, ny, nz) else null
+                            if (skinOff != null) bad(ln, "a spiral skin line (Z${fmt(z, 3)} to Z${fmt(nz, 3)}) off the model's top: Z${fmt(skinOff[2], 3)} at (${fmt(skinOff[0], 2)}, ${fmt(skinOff[1], 2)}), where the model puts it at Z${fmt(skinOff[3], 3)}, or outside its object's cup")
                             val zaaLine = !skinLine && e.zaa != null && own == null && !printZ.isNaN() && !z.isNaN() && !onScarf && !tack &&
                                 (nz < printZ - 1e-6 || z < printZ - 1e-6) && nz <= printZ + 1e-6 && z <= printZ + 1e-6
                             val zaaOff = if (zaaLine) e.zaa.off(x, y, z, nx, ny, nz, layerZ - layerH, layerZ) else null
@@ -337,7 +345,7 @@ object GcodeCheck {
                             // a spiral skin's piece whose plastic rounds to nothing (on the top like the rest), or its travel in:
                             // judged by the skin's rules (SkinCheck: the head's), not the layer's floor
                             zaaMove = true
-                            if (num('E') != null) e.skin.off(x, y, z, nx, ny, nz)?.let { o -> bad(ln, "a spiral skin line (Z${fmt(z, 3)} to Z${fmt(nz, 3)}) off the model's top: Z${fmt(o[2], 3)} at (${fmt(o[0], 2)}, ${fmt(o[1], 2)}), where the model puts it at Z${fmt(o[3], 3)}, or outside the cup") }
+                            if (num('E') != null) e.skin.off(skinObject, x, y, z, nx, ny, nz)?.let { o -> bad(ln, "a spiral skin line (Z${fmt(z, 3)} to Z${fmt(nz, 3)}) off the model's top: Z${fmt(o[2], 3)} at (${fmt(o[0], 2)}, ${fmt(o[1], 2)}), where the model puts it at Z${fmt(o[3], 3)}, or outside its object's cup") }
                         } else if (ev == 0.0 && xy && num('E') != null && e.zaa != null && !printZ.isNaN() && !z.isNaN() && own == null &&
                             (nz < printZ - 1e-6 || z < printZ - 1e-6) && nz <= printZ + 1e-6 && z <= printZ + 1e-6 &&
                             !(!scarfLow.isNaN() && z >= scarfLow - 1e-6 && nz >= scarfLow - 1e-6)) {

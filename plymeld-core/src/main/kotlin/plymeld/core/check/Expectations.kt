@@ -22,8 +22,8 @@ object Expectations {
                  supportTools: Set<Int>? = null, interfaceTools: Set<Int>? = null,
                  /** The print sets pressure advance itself before each element it measures (the pressure-advance plate): any value accepted. */
                  pressureAdvanceSetByPlate: Boolean = false,
-                 /** A spiral skin's rules (SkinCheck, from the model and the config); null = no skin. */
-                 skin: SkinCheck? = null): GcodeCheck.Expect {
+                 /** Where a spiral skin's lines lie (SkinCheck, from the model and the config; a plate's, each object's in its own cup: SkinCheck.byObject); null = no skin. */
+                 skin: SkinRule? = null): GcodeCheck.Expect {
         val s = SliceSettings.of(setup)
         val pa = s.machineDescription.pressureAdvance?.let { GcodeCheck.PressureAdvanceRule.of(it.template, it.unit, setup.pressureAdvanceByTool(), pressureAdvanceSetByPlate) }
         fun bed(k: String) = (Resolver.resolve(setup, "hardware.machine.build.$k").value as Number).toDouble()

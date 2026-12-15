@@ -6,6 +6,12 @@ import plymeld.mesh.TriangleSoup
 import java.util.Locale
 
 /**
+ * Where a spiral skin's line must lie (GcodeCheck's rule): [off] the first point of the line, laid in the block of the object
+ * named [obj] (the writer's `; object start` name; null outside every block), off the model's top in that object's cup, or null.
+ */
+fun interface SkinRule { fun off(obj: String?, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double): DoubleArray? }
+
+/**
  * The pre-print check's rules for a spiral skin (plan.faces.sloped_top.technique = "spiral_skin", a prototype: SpiralSkin),
  * made from the MODEL (the object's parts as placed, [zBase] the bed's height in their frame: g-code Z = mesh Z - zBase) and
  * the config ([p], the nozzle's [tip]), never from what the slicer planned: the cup found again from them.
@@ -13,8 +19,11 @@ import java.util.Locale
  *  - [off]: a skin line (its g-code block: from its mark, `; ` + SpiralSkin.MARK, to the next feature, mark or layer) lies on
  *    the model's top in the cup, within [tolMm] (the slicing resolution and the file's rounding), all along it;
  *  - [check]:
- *     - the head: at every skin move, the plastic printed before it under the head (CurvedCheck.headWorst, the head's box) is
- *       less than the nozzle's height above the tip, and the top under the skin no steeper than the nozzle's angle (its cone);
+ *     - the head: at every skin move, the plastic printed before it under the head (CurvedCheck.headWorst, the head's box, over
+ *       every object's lines on a plate) is less than the nozzle's height above the tip, and the top under the skin no steeper
+ *       than the nozzle's angle (its cone);
+ *     - over plastic: at every skin move, its object's flat layers under it already printed up to within the skin's thickness
+ *       and two layers (a stretch laid before the body under it would lie on air);
  *     - no bare top: every point of the cup, but the strip of half a line inside its edge, lies within half a line (and
  *       [tolMm]) of a skin line, along the top;
  *     - nothing laid twice: no flat layer's line in the cup above the model's top less the skin's thickness (and [tolMm]); no
@@ -24,7 +33,7 @@ import java.util.Locale
  * ([withoutSkin]).
  */
 class SkinCheck(parts: List<TriangleSoup>, private val zBase: Double, val p: SpiralSkin.Params, private val tip: CurvedCheck.Tip?,
-                /** The flat layers' height (mm): the clip reads a layer's top from its middle. */ private val layerMm: Double) {
+                /** The flat layers' height (mm): the clip reads a layer's top from its middle. */ private val layerMm: Double) : SkinRule {
     /** The cup, in the parts' frame; why there is none, when the model has none. */
     private val found: Result<SpiralSkin.Cup> = runCatching { SpiralSkin.find(if (parts.size == 1) parts[0] else merged(parts), p) }
     val cup: SpiralSkin.Cup? get() = found.getOrNull()
@@ -38,6 +47,9 @@ class SkinCheck(parts: List<TriangleSoup>, private val zBase: Double, val p: Spi
      * Whether the straight skin line (x0, y0, z0) -> (x1, y1, z1) (g-code frame) lies on the model's top in the cup within
      * [tolMm], at both ends and every [ZaaRule.ALONG_MM] between; the first point off it (x, y, z, the top there), or null.
      */
+    /** A lone object's skin: its one cup, whatever block a line is in. */
+    override fun off(obj: String?, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double): DoubleArray? = off(x0, y0, z0, x1, y1, z1)
+
     fun off(x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double): DoubleArray? {
         val c = cup ?: return doubleArrayOf(x0, y0, z0, Double.NaN)
         val n = maxOf(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / ZaaRule.ALONG_MM).toInt())
@@ -60,12 +72,17 @@ class SkinCheck(parts: List<TriangleSoup>, private val zBase: Double, val p: Spi
     /** A skin line read back: its ends (g-code frame), its stage, its line index, and how far along the skin it starts (mm). */
     private class Seg(val x0: Double, val y0: Double, val z0: Double, val x1: Double, val y1: Double, val z1: Double, val stage: Int, val idx: Int, val along: Double)
 
-    /** The problems with the skin laid in g-code [text] ([lineOffset]: the file's line number of the text's first line, less one). */
-    fun check(text: String, lineOffset: Int = 0): List<String> {
+    /**
+     * The problems with the skin laid in g-code [text] ([lineOffset]: the file's line number of the text's first line, less
+     * one). [mine]: on a plate, the object's own lines (by line index; null = every line): only its skin and its flat lines are
+     * judged, while the head is read over everything printed before each of its skin moves, every object's.
+     */
+    fun check(text: String, lineOffset: Int = 0, mine: ((Int) -> Boolean)? = null): List<String> {
         val c = cup ?: return listOf("spiral skin: ${found.exceptionOrNull()?.message}")
         val problems = ArrayList<String>()
         val lines = text.lines()
-        val marked = skinLines(lines)
+        val all = skinLines(lines)
+        val marked = if (mine == null) all else BooleanArray(all.size) { all[it] && mine(it) }
         val skin = ArrayList<Seg>(); val flat = ArrayList<DoubleArray>()
         // the moves, as GcodeCheck reads them
         var x = Double.NaN; var y = Double.NaN; var z = Double.NaN; var along = 0.0; var stage = -1
@@ -80,7 +97,7 @@ class SkinCheck(parts: List<TriangleSoup>, private val zBase: Double, val p: Spi
             if (e > 0 && !x.isNaN() && (nx != x || ny != y)) {
                 fun add(ax: Double, ay: Double, az: Double, bx: Double, by: Double, bz: Double) {
                     if (marked[i]) { skin += Seg(ax, ay, az, bx, by, bz, stage, i, along); along += Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az)) }
-                    else flat += doubleArrayOf(ax, ay, az, bx, by, bz, i.toDouble())
+                    else if (!all[i] && (mine == null || mine(i))) flat += doubleArrayOf(ax, ay, az, bx, by, bz, i.toDouble())
                 }
                 // an arc (G2, G3) as its chords, its Z shared out along them: read as one straight line, its chord cuts inside the
                 // curve the plastic follows
@@ -105,6 +122,42 @@ class SkinCheck(parts: List<TriangleSoup>, private val zBase: Double, val p: Spi
                 if (r[3] >= tip.protrusionMm) problems += "spiral skin: with the nozzle at (${f(r[0], 2)}, ${f(r[1], 2)}) z ${f(r[2], 3)}, the head is over plastic ${f(r[3], 3)} mm higher, not under the nozzle height ${f(tip.protrusionMm, 3)} mm: the head could meet it (${at(r[4].toInt())})" }
             skin.firstOrNull { s -> val a = c.ts.slopeDeg(s.x1, s.y1); !a.isNaN() && a > tip.coneDeg + CurvedCheck.CONE_SLACK_DEG }?.let { s ->
                 problems += "spiral skin: the top under the skin is ${f(c.ts.slopeDeg(s.x1, s.y1), 1)} deg steep at (${f(s.x1, 2)}, ${f(s.y1, 2)}), over the nozzle angle (${f(tip.coneDeg, 1)} deg): the nozzle's cone would meet it (${at(s.idx)})" }
+        }
+        // the skin over plastic: each skin move is laid once its object's flat layers under it are printed, up to within the
+        // skin's thickness and two of their layers (the bead fills from their stepped top, a layer, to the model's top; a second
+        // layer for a line of the layer below standing nearer than one of its own): a stretch laid before the body under it,
+        // against an earlier layer, would lie on air
+        run {
+            val cs = BODY_CELL_MM
+            val bx0 = skin.minOf { minOf(it.x0, it.x1) } - 1.0; val by0 = skin.minOf { minOf(it.y0, it.y1) } - 1.0
+            val nx = Math.ceil((skin.maxOf { maxOf(it.x0, it.x1) } + 1.0 - bx0) / cs).toInt() + 1
+            val ny = Math.ceil((skin.maxOf { maxOf(it.y0, it.y1) } + 1.0 - by0) / cs).toInt() + 1
+            val body = FloatArray(nx * ny) { Float.NEGATIVE_INFINITY }
+            fun lay(px: Double, py: Double, pz: Double) {
+                val i = ((px - bx0) / cs).toInt(); val j = ((py - by0) / cs).toInt()
+                if (i in 0 until nx && j in 0 until ny && pz > body[j * nx + i]) body[j * nx + i] = pz.toFloat()
+            }
+            fun under(px: Double, py: Double): Double {
+                val i0 = ((px - bx0) / cs).toInt(); val j0 = ((py - by0) / cs).toInt()
+                var best = Double.NEGATIVE_INFINITY
+                for (j in j0 - 1..j0 + 1) for (i in i0 - 1..i0 + 1) if (i in 0 until nx && j in 0 until ny) best = maxOf(best, body[j * nx + i].toDouble())
+                return best
+            }
+            val reach = p.thicknessMm + 2 * layerMm + tolMm
+            var fi = 0
+            for (s in skin) {
+                while (fi < flat.size && flat[fi][6] < s.idx) {
+                    val g = flat[fi]; val n = maxOf(1, Math.ceil(Math.hypot(g[3] - g[0], g[4] - g[1]) / (cs / 2)).toInt())
+                    for (k in 0..n) { val t = k.toDouble() / n; lay(g[0] + (g[3] - g[0]) * t, g[1] + (g[4] - g[1]) * t, g[2] + (g[5] - g[2]) * t) }
+                    fi++
+                }
+                val u = under(s.x1, s.y1)
+                if (s.z1 - u > reach) {
+                    problems += "spiral skin: laid over nothing printed: its line at (${f(s.x1, 2)}, ${f(s.y1, 2)}) z ${f(s.z1, 3)} has its object's layers under it printed " +
+                        (if (u.isInfinite()) "nowhere near" else "up to z ${f(u, 3)} only") + ", more than the skin's thickness and two layers (${f(reach, 3)} mm) under it: laid before the body under it (${at(s.idx)})"
+                    break
+                }
+            }
         }
         // the skin's lines by cell, for the nearest-line questions below
         val cell = maxOf(w, 1.0)
@@ -183,18 +236,49 @@ class SkinCheck(parts: List<TriangleSoup>, private val zBase: Double, val p: Spi
     }
 
     companion object {
-        /** Which of g-code [lines] are a spiral skin's: from a mark (`; ` + SpiralSkin.MARK) to the next feature, mark or layer. */
+        /** The cell (mm) the body under the skin is read on: the highest flat line printed in it and its eight neighbors. plymeld's choice. */
+        const val BODY_CELL_MM = 0.5
+
+        /**
+         * Which of g-code [lines] are a spiral skin's: from a mark (`; ` + SpiralSkin.MARK) to the next feature, mark, layer, or
+         * object's block start or end (a skin is laid within its object's block; the next object's block may start without
+         * naming its feature again).
+         */
         fun skinLines(lines: List<String>): BooleanArray {
             val out = BooleanArray(lines.size)
             var on = false
             for ((i, raw) in lines.withIndex()) {
                 val l = raw.trim()
-                if (l.startsWith(";LAYER_CHANGE") || l.startsWith("; CHANGE_LAYER") || l.startsWith(";TYPE:") || l.startsWith("; FEATURE:")) on = false
+                if (ends(l) || raw.startsWith(plymeld.gcode.KlipperWriter.OBJECT_START) || raw.startsWith(plymeld.gcode.KlipperWriter.OBJECT_END)) on = false
                 if (l.startsWith("; " + SpiralSkin.MARK)) on = true
                 out[i] = on
             }
             return out
         }
+
+        /** Whether g-code line [l] (trimmed) ends a skin's block by itself: a layer change or a feature. */
+        fun ends(l: String): Boolean = l.startsWith(";LAYER_CHANGE") || l.startsWith("; CHANGE_LAYER") || l.startsWith(";TYPE:") || l.startsWith("; FEATURE:")
+
+        /** Which of g-code [lines] lie in the writer's blocks for the object named [name] (`; object start` .. `; object end`). */
+        fun objectLines(lines: List<String>, name: String): BooleanArray {
+            val out = BooleanArray(lines.size)
+            var on = false
+            for ((i, raw) in lines.withIndex()) {
+                if (raw.startsWith(plymeld.gcode.KlipperWriter.OBJECT_START)) on = plymeld.core.IncrementalSlicer.namesObject(raw.removePrefix(plymeld.gcode.KlipperWriter.OBJECT_START), name)
+                out[i] = on
+                if (raw.startsWith(plymeld.gcode.KlipperWriter.OBJECT_END)) on = false
+            }
+            return out
+        }
+
+        /**
+         * A plate's skins ([skins]: each object's name and its skin): a skin line lies on the model's top in the cup of the
+         * object whose block it is in, never another's (a stretch laid in the wrong object's cup is refused); null for none.
+         */
+        fun byObject(skins: List<Pair<String, SkinCheck>>): SkinRule? = if (skins.isEmpty()) null else
+            SkinRule { obj, x0, y0, z0, x1, y1, z1 ->
+                val s = skins.firstOrNull { obj != null && plymeld.core.IncrementalSlicer.namesObject(obj, it.first) }?.second
+                s?.off(x0, y0, z0, x1, y1, z1) ?: if (s == null) doubleArrayOf(x0, y0, z0, Double.NaN) else null }
 
         /** [text] with a spiral skin's printing moves made comments (its line count kept): the flat layers' text, for ModelCheck. */
         fun withoutSkin(text: String): String {

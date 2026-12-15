@@ -230,22 +230,34 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         // for the laid-twice rule: overlaps between lines the planner makes on purpose
         fun slicingTol(j: Int): Double = plymeld.model.SliceSettings.of(setup, plymeld.model.Context(j)).resolutionUm / 1000.0
         fun endOverlap(j: Int): Double = plymeld.model.SliceSettings.of(setup, plymeld.model.Context(j)).infillWallOverlap
+        // each object's spiral skin (flat layers: the plan refuses the rest): its own cup and rules, from its model and its
+        // config (SkinCheck); null for an object without one
+        val skins: List<plymeld.core.check.SkinCheck?> = plan.layout.placed.indices.map { j ->
+            plymeld.model.SliceSettings.of(setup, plymeld.model.Context(plan.layout.objectIndex[j])).takeIf { it.spiralSkin }?.let { st ->
+                plymeld.core.check.SkinCheck(plan.layout.placed[j].parts, zBase, plymeld.core.SpiralSkin.params(st), curvedLimits(plan, setup, j).tip,
+                    plan.layout.techniques[j].layerHeightMm ?: st.layerHeightUm / 1000.0) } }
         val plate = if (!several) null else {
             var at = 0
             val objs = plan.layout.placed.withIndex().map { (j, pl) ->
                 val tools = partTools.subList(at, at + pl.parts.size).also { at += pl.parts.size }
                 val (ps, ts) = if (curvedSpec(plan, setup, j) == null) cutParts(j, pl.parts, tools) else pl.parts to tools
-                plymeld.core.check.PlateCheck.Obj(pl.name, ps, ts, curvedSpec(plan, setup, j), cutOf(j), handOver(j), featureMin(j), firstInset(j), surfaceHandOver(j), fuzz(j), infillMin(j), slicingTol(j), endOverlap(j))
+                plymeld.core.check.PlateCheck.Obj(pl.name, ps, ts, curvedSpec(plan, setup, j), cutOf(j), handOver(j), featureMin(j), firstInset(j), surfaceHandOver(j), fuzz(j), infillMin(j), slicingTol(j), endOverlap(j),
+                    skin = skins[j])
             }
             if (sequential) plymeld.core.check.PlateCheck.oneAtATime(text, objs, zBase, Path.of("$output.check"), zaa)
             else plymeld.core.check.PlateCheck.together(text, objs, zBase, Path.of("$output.check"), zaa)
         }
         val curved = if (several) null else curvedRead(text, plan, setup, zBase)
-        // a spiral skin (a lone object, flat layers: the plan refuses the rest): its rules from the model and the config (SkinCheck)
-        val skin = if (several) null else plymeld.model.SliceSettings.of(setup, plymeld.model.Context(plan.layout.objectIndex[0])).takeIf { it.spiralSkin }?.let { st ->
-            plymeld.core.check.SkinCheck(plan.layout.placed[0].parts, zBase, plymeld.core.SpiralSkin.params(st), curvedLimits(plan, setup, 0).tip,
-                plan.layout.techniques[0].layerHeightMm ?: st.layerHeightUm / 1000.0) }
-        val skinProblems = skin?.check(text).orEmpty()
+        // a lone object's spiral skin: its rules over the whole file; on a plate, each object's over the file's lines in its
+        // blocks (the head read over every object's plastic), its flat layers read by PlateCheck
+        val skin = if (several) null else skins[0]
+        val skinProblems = if (!several) skin?.check(text).orEmpty() else {
+            val lines = text.lines()
+            skins.withIndex().flatMap { (j, s) -> if (s == null) emptyList() else {
+                val name = plan.layout.placed[j].name
+                val mine = plymeld.core.check.SkinCheck.objectLines(lines, name)
+                s.check(text, mine = mine::get).map { "'$name': $it" } } }
+        }
         val checkText = plate?.text ?: curved?.text ?: text
         // the flat layers' own rules read them without the skin's lines, the cup held back
         val modelText = if (skin == null) checkText else plymeld.core.check.SkinCheck.withoutSkin(checkText)
@@ -268,7 +280,8 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val allowedTools = partTools.toSet() + plymeld.config.LoadoutTools.supportTools(pr.config, setup)
         // where the config names the support's filaments, the tools each support and interface line may be laid by
         val supportTools = plymeld.config.LoadoutTools.supportFilamentTools(pr.config)
-        val gProblems = plymeld.core.check.GcodeCheck.check(checkText, plymeld.core.check.Expectations.forSetup(setup, onSurface, partTools.toSet(), allowedTools, lifted, zaa, skin = skin,
+        val gProblems = plymeld.core.check.GcodeCheck.check(checkText, plymeld.core.check.Expectations.forSetup(setup, onSurface, partTools.toSet(), allowedTools, lifted, zaa,
+            skin = if (!several) skin else plymeld.core.check.SkinCheck.byObject(skins.withIndex().mapNotNull { (j, s) -> s?.let { plan.layout.placed[j].name to it } }),
             supportTools = supportTools?.first, interfaceTools = supportTools?.second))
         val tG = (System.nanoTime() - t1) / 1_000_000 - tCut
         progress.check()
