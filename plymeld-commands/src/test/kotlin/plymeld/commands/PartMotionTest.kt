@@ -18,7 +18,9 @@ import java.util.zip.ZipOutputStream
  * fan at 100 %; a's lines at the object's own (the visible lines' 100 mm/s, its 3000 mm/s2 and 40 %). Control: the same
  * object without the part's values, b's lines as a's. A part's minimum layer time (the cooling slow-down on, every line by one factor) holds the
  * object's layer to it, so a's lines slow too; control: without it, a's lines at their own speed. A part's value no stage
- * reads (part a's density, the value it has anyway) is reported after the slice; control: b's values, read, are not.
+ * reads (part a's density, the value it has anyway) is reported after the slice; control: b's values, read, are not. Parts
+ * setting the same values (b and c of three boxes, walls 2.4 mm thick) are planned with the first's settings: c's walls laid
+ * as b's and its values not reported; control: c's density set to the value it has anyway, reported.
  * On a plate of two objects (the pair and a box beside it, written together), b's values apply to b's lines alone, a's
  * and the other object's lines unchanged; control: without them, all alike. A travel's route is the plate's: an object's
  * avoid_crossing is refused with the reason, on a plate of several objects as on one; control: the plate's changes the
@@ -209,6 +211,43 @@ class PartMotionTest : StringSpec({
         warned.single() shouldContain "nothing in this slice read it for part 'a'"
         warned.single() shouldNotContain "part.b."
         s.moves.map { it.part }.distinct().sorted() shouldContainAll listOf("a", "b")
+    }
+
+    "parts setting the same values share their first's settings: each one's value counts as read and lays its lines; control: a value a part has anyway is still reported" {
+        // three boxes 5 mm apart: a at the object's walls, b and c each with walls 2.4 mm thick (planned as one group, with b's settings)
+        val trio = project("trio", 100.0, listOf("a" to 0.0..10.0, "b" to 15.0..25.0, "c" to 30.0..40.0))
+        val thick = { p: String -> "[plan.object.trio.part.$p.layer]\nwalls.thickness = \"2.4 mm\"\ntop.thickness = \"1.2 mm\"" }
+        fun cfg(extra: String) = config(thick("b") + "\n" + thick("c") + "\n" + extra)
+        /** What the slice said about parts, and each part's inner-wall moves on layer 5 (a, b, c by x: 12.5 and 27.5 mm right of the leftmost line). */
+        fun read(extra: String): Pair<List<String>, Map<String, Int>> {
+            val (code, said, gcode) = run(cfg(extra), listOf(trio))
+            code shouldBe 0
+            val mids = ArrayList<Double>(); var layer = -1; var feature = ""; var x = Double.NaN; val all = ArrayList<Double>()
+            for (l in gcode.lines()) {
+                if (l.startsWith("; PLYMELD_SOURCE_BLOCK_START")) break
+                if (l.startsWith("; CHANGE_LAYER")) layer++
+                if (l.startsWith("; FEATURE: ")) feature = l.removePrefix("; FEATURE: ")
+                if (l.startsWith("G1 ")) {
+                    val nx = Regex(" X(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: x
+                    val e = Regex(" E(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: 0.0
+                    if (e > 0 && !x.isNaN()) { all += (nx + x) / 2; if (layer == 5 && feature == "Inner wall") mids += (nx + x) / 2 }
+                    x = nx
+                }
+            }
+            val x0 = all.min()
+            val byPart = mids.groupingBy { when { it < x0 + 12.5 -> "a"; it < x0 + 27.5 -> "b"; else -> "c" } }.eachCount()
+            return said.filter { it.startsWith("warning:") && ".part." in it } to byPart
+        }
+        val (warned, walls) = read("")
+        println("warnings: $warned; inner-wall moves on layer 5 by part: $walls")
+        warned shouldBe emptyList()
+        walls.getValue("c") shouldBe walls.getValue("b")
+        (walls.getValue("c") > walls.getValue("a")) shouldBe true
+        // the control: c's density set to the object's own (15 %), the value it has anyway, is reported for c
+        val (controlWarned, _) = read("[plan.object.trio.part.c.layer.infill]\ndensity = \"15%\"")
+        println("control: $controlWarned")
+        controlWarned.size shouldBe 1
+        controlWarned.single() shouldContain "plan.object.trio.part.c.layer.infill.density"
     }
 
     "on a plate of two objects, a part's speed factor, acceleration and fan apply to its lines alone; control: without them, its lines as the rest's" {

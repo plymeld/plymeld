@@ -106,8 +106,12 @@ class Setup(
 class ImportReport(val source: String, val mapped: Set<String>, val unmapped: Set<String>, val notes: List<String> = emptyList())
 
 /** Which print element a value is wanted for. */
-/** [record]: a value read counts as used by the print ([Setup.used]); false for a check that reads every setting. */
-class Context(val obj: Int = 0, val part: Int? = null, val record: Boolean = true)
+/**
+ * [record]: a value read counts as used by the print ([Setup.used]); false for a check that reads every setting.
+ * [alike]: the object's other parts laid with [part]'s settings (its settings group, planned with its first part's): a value
+ * of [part]'s own read counts as used for each of them that sets the same value, the group's lines being theirs too.
+ */
+class Context(val obj: Int = 0, val part: Int? = null, val record: Boolean = true, val alike: List<Int> = emptyList())
 
 class Resolved(val setting: Setting, val value: Any, val entityName: String, val from: String) {
     override fun toString() = "${setting.id} = $value${if (setting.kind.unit.isNotEmpty() && value !is Boolean && value !is String) " " + setting.kind.unit else ""}  [${setting.entity.label} '$entityName': $from]"
@@ -159,6 +163,9 @@ object Resolver {
         val spool = setup.spool(part?.spool ?: obj.spool)
         fun from(v: Values): Resolved? = v[id]?.let { if (ctx.record && setup.counting.get()) setup.used.addAll(it.keys); Resolved(s, it.value, v.name, it.from) }
         val partOwnValue = if (partOwn) part?.let { from(it.overrides) } else null
+        // the parts laid with this one's settings: the same value of their own is read for their lines too
+        if (partOwnValue != null && ctx.record && setup.counting.get()) for (m in ctx.alike)
+            obj.parts.getOrNull(m)?.overrides?.get(id)?.takeIf { it.value == partOwnValue.value }?.let { setup.used.addAll(it.keys) }
         // a part's or object's own value wins whatever entity the setting lives on (no reason a value such as
         // the nozzle temperature cannot differ per object), then the entity's own
         val own = if (s.entity == Entity.INTENT) null

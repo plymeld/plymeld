@@ -912,11 +912,12 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     /**
      * The settings each part group is planned with (its first part's): a group with overrides, or on another spool than the
      * object's own (a group differing only by its spool was planned with the object's settings, so its filament's
-     * overhang share and its tool's bore were the first part's).
+     * overhang share and its tool's bore were the first part's). A value the group reads from its first part's own counts
+     * as read for every part of the group that sets it alike (Context.alike): it is laid on their lines as well.
      */
     private fun unitSettings(units: List<String>): Map<String, SliceSettings> =
         units.withIndex().filter { it.value != setup!!.objects[objectId].spool }.distinctBy { it.value }
-            .associate { (k, u) -> u to SliceSettings.of(setup!!, plymeld.model.Context(objectId, k)) }
+            .associate { (k, u) -> u to SliceSettings.of(setup!!, plymeld.model.Context(objectId, k, alike = units.indices.filter { it != k && units[it] == u })) }
 
     /**
      * The settings each of this object's part groups with settings of their own ([partUnits]) is written with, by the
