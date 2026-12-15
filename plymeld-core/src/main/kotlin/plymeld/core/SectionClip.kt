@@ -19,7 +19,7 @@ object SectionClip {
 
     /** [layers] with every path cut to x [x0]..[x1], y [y0]..[y1] (µm), and the layers topping above [topUm] left out. */
     fun layers(layers: List<LayerPlanOut>, x0: Long, x1: Long, y0: Long, y1: Long, topUm: Long, same: (LayerPlanOut, LayerPlanOut) -> LayerPlanOut = { c, _ -> c }): List<LayerPlanOut> =
-        layers.filter { it.topZUm <= topUm + 1 }.map { l -> same(LayerPlanOut(l.index, l.topZUm, l.heightUm, paths(l.paths, x0, x1, y0, y1)), l) }
+        layers.filter { it.topZUm <= topUm + 1 }.map { l -> same(LayerPlanOut(l.index, l.topZUm, l.heightUm, paths(l.paths, x0, x1, y0, y1), l.open), l) }
 
     fun paths(ps: List<ToolPath>, x0: Long, x1: Long, y0: Long, y1: Long): List<ToolPath> {
         val out = ArrayList<ToolPath>()

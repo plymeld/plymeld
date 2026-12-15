@@ -21,7 +21,7 @@ enum class Feature(val label: String) {
 /** One extrusion path: polyline in grid units (closed = loop), with its bead geometry. */
 class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val widthUm: Long, val heightUm: Long, val overhangShare: IntArray? = null,
                /** Filament mm per mm of path, when not the bead model (ironing). */ val ePerMmOverride: Double? = null,
-               /** Retract (and lift) for the travel INTO this path; false when that travel stays hidden inside the part, or inside its island crossing no wall ([Planner.keepInIsland]). */ val retractBefore: Boolean = true,
+               /** Retract (and lift) for the travel INTO this path; false when that travel stays hidden inside the part, or inside its island crossing no wall ([Planner.keepInIsland]), over plastic the layer lays ([Planner.overPlastic]). */ val retractBefore: Boolean = true,
                /** Line width at each vertex (variable-width walls); null = [widthUm] throughout ([widthUm] is then the widest). */ val widths: LongArray? = null,
                /** A closed outer wall printed with a scarf seam this long (µm; [Scarf]); 0 = none. */ val scarfUm: Long = 0,
                /** The scarf ramp's starting thickness, a share of the layer. */ val scarfStart: Double = 0.0,
@@ -150,7 +150,12 @@ enum class AfterLayer(val label: String) {
     SECOND_PASS("Wave overhang, second pass"), X_LAYER("Wave overhang, X layer"), SPAN_LAYER("Wave overhang, span layer")
 }
 
-class LayerPlanOut(val index: Int, val topZUm: Long, val heightUm: Long, val paths: List<ToolPath>)
+class LayerPlanOut(val index: Int, val topZUm: Long, val heightUm: Long, val paths: List<ToolPath>,
+                   /**
+                    * Inside the layer's islands, where it lays nothing: the hidden core on the layers of its group before its last
+                    * (plan.technique.flat.core.layers). A travel over it is over open air ([Planner.overPlastic], StringRisk).
+                    */
+                   val open: List<Polygon> = emptyList())
 
 /**
  * Turns per-layer outlines into ordered toolpaths using the imported settings:
@@ -1583,7 +1588,9 @@ object Planner {
         for (i in 0 until n) {
             // the layer's print order from its built paths and where the head is (LayerCache): a layer under an unchanged one
             // starts where it did, so the whole stack below a change comes back as it was
-            val kb = LayerCache.Builder("order").text(sk).text(i).text(hs[i]).text(layerTopsUm[i]).text(endX).text(endY).polys(effOutlines[i]).polys(asPrinted[i])
+            // the hidden core where this layer skips it: travels over it retract (overPlastic), so it is part of the key
+            val open = if (coreLast[i] >= 0 && coreLast[i] != i) coreRegion.getValue(coreLast[i]) else emptyList()
+            val kb = LayerCache.Builder("order").text(sk).text(i).text(hs[i]).text(layerTopsUm[i]).text(endX).text(endY).polys(effOutlines[i]).polys(asPrinted[i]).polys(open)
             for (p in built[i].paths) {
                 kb.text(p.feature.ordinal).text(p.closed).text(p.widthUm).text(p.heightUm).text(p.ePerMmOverride).text(p.retractBefore).text(p.scarfUm).text(p.scarfStart).longs(p.xy)
                 p.widths?.let { kb.longs(it) }; p.overhangShare?.let { kb.longs(LongArray(it.size) { k -> it[k].toLong() }) }
@@ -1610,7 +1617,8 @@ object Planner {
             val inIsland = (if (s.innerWallsFirst) listOf(Feature.INNER_WALL, Feature.OUTER_WALL) else listOf(Feature.OUTER_WALL, Feature.INNER_WALL)) +
                 (if (wavesLast) fills - Feature.WAVE + Feature.WAVE else fills)
             // A travel between two INTERNAL fill paths that stays inside the part — within the inner
-            // edge of the outer wall — can only ooze where nothing is seen: no retraction, no lift.
+            // edge of the outer wall — can only ooze where nothing is seen: no retraction, no lift (and over plastic this
+            // layer lays: overPlastic, below).
             val hidden = if (first) emptyList() else Offset.offset(effOutlines[i], -s.outerWallWidthUm)
             val hiddenGroups = Polygons.group(hidden)
             val edges = hidden.flatMap { p -> (0 until p.size).map { e -> val j = (e + 1) % p.size; plymeld.geom.IntPoint(p.x(e), p.y(e)) to plymeld.geom.IntPoint(p.x(j), p.y(j)) } }
@@ -1858,10 +1866,13 @@ object Planner {
                 }
             }
             if (!first) { if (s.noRetractInIsland != false) keepInIsland(ordered, effOutlines[i]) else keepInIsland(ordered, effOutlines[i]) { it.speck } }
+            // every travel those rules leave unretracted lies over plastic this layer lays: the hidden core is not laid on the
+            // layers of its group before its last, so a travel over it there is over open air (DECISIONS 93)
+            overPlastic(ordered, open)
             Triple(ordered.toList(), lastX, lastY)
             }
             endX = ex; endY = ey
-            out.add(LayerPlanOut(i, layerTopsUm[i], hs[i], orderedPaths))
+            out.add(LayerPlanOut(i, layerTopsUm[i], hs[i], orderedPaths, open))
         }
         return out
     }
@@ -1893,6 +1904,29 @@ object Planner {
         return if (cost(backward) < cost(forward)) backward else forward
     }
 
+    /**
+     * Every travel of [ordered] (one layer's paths in print order) that the rules leave unretracted (the interior's hidden
+     * travels, the seam step, [keepInIsland]'s, and a speck's hop) assumes the nozzle stays over plastic: what it oozes lands
+     * on a line of this layer or is covered by one. Where it crosses [open], a region this layer lays nothing in (the hidden
+     * core on the layers of its group before its last), it would draw a string over the open air between the layers' lines,
+     * so it retracts as any travel ([ToolPath.retracted]). Over open air means any part of the straight travel, from
+     * where the head is (a scarfed loop's ramp's end, Scarf.endOf) to the next path's start, inside [open]: plain
+     * containment, no margin.
+     */
+    fun overPlastic(ordered: MutableList<ToolPath>, open: List<Polygon>) {
+        if (open.isEmpty() || ordered.size < 2) return
+        // the same reading as the string measure's (StringRisk): any piece of the travel inside the region
+        val cover = plymeld.geom.SegmentCover(open)
+        fun crosses(x0: Long, y0: Long, x1: Long, y1: Long) = cover.share(x0.toDouble(), y0.toDouble(), x1.toDouble(), y1.toDouble()) > 0.0
+        for (k in 1 until ordered.size) {
+            val b = ordered[k]
+            if (b.retractBefore && !b.hopOnly) continue
+            val a = ordered[k - 1]
+            val ends = listOf(Scarf.endOf(a), if (a.closed) longArrayOf(a.xy[0], a.xy[1]) else longArrayOf(a.xy[a.xy.size - 2], a.xy[a.xy.size - 1]))
+            if (ends.any { e -> crosses(e[0], e[1], b.xy[0], b.xy[1]) }) ordered[k] = b.retracted()
+        }
+    }
+
     /** Paths that belong to no island of the layer: a travel to or from them leaves the island. */
     private val OUTSIDE_ISLANDS = setOf(Feature.BRIM, Feature.SUPPORT, Feature.SUPPORT_INTERFACE, Feature.TOWER)
     /** Surfaces seen from above: ooze from a travel leaving or reaching them would show (plymeld's choice). */
@@ -1916,6 +1950,8 @@ object Planner {
      * but not retracted ([ToolPath.hopOnly]; without the lift only 0 µm point-specks would be clear).
      * Elsewhere a speck retracts as any path (entered unretracted everywhere, travels crossed outer walls at
      * print height and the pre-print check refused them).
+     * Every travel this leaves unretracted must also lie over plastic the layer lays ([overPlastic]: not over the hidden
+     * core on a layer that skips it).
      */
     fun keepInIsland(ordered: MutableList<ToolPath>, outline: List<Polygon>, only: (ToolPath) -> Boolean = { true }) {
         if (ordered.size < 2 || outline.isEmpty()) return

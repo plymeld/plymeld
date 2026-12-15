@@ -166,6 +166,11 @@ section the release's version and date.
   in it. A travel's rules (`mechanism.motion.avoid_crossing`, `.detour.*`, `.no_retract_in_island`) are decided for the object's
   whole layer, so a part's own is now refused with that reason, and `plymeld slice` warns about any value set for a part
   that nothing in the slice read.
+- A travel left unretracted (inside its island, `plan.mechanism.motion.no_retract_in_island`; between interior fills; a
+  step onto the outer wall; a speck's hop) retracts where it crosses the hidden core on a layer that does not lay it
+  (`plan.technique.flat.core.layers` over 1): there it ran over open air, not over the layer's plastic, and drew strings
+  inside the part. The string measure (`string_risk`) now counts such a travel as over open air; it took every travel inside
+  an island as covered, and could not see these strings.
 - What the walls leave about two inner lines wide is laid by the line along it, not handed to infill as a piece too
   small for an infill line. A band between walls whose leftover hovers at that width (a ring between two faceted
   outlines, such as a flat rim beside a curved island's layers) gets its middle line all the way round: a speck a few

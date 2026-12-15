@@ -81,7 +81,7 @@ class Job(val layout: Layout, setup: Setup, private val version: String) {
             if (mine.isEmpty()) l else {
                 val rest = ArrayList<ToolPath>(l.paths.size)
                 for (p in l.paths) { val c = mine.firstOrNull { it.takes(p, l) }; if (c == null) rest += p else c.layers.getOrPut(l.index) { Pair(l, ArrayList()) }.second += p }
-                slicers[k].sameLayer(LayerPlanOut(l.index, l.topZUm, l.heightUm, rest), l)
+                slicers[k].sameLayer(LayerPlanOut(l.index, l.topZUm, l.heightUm, rest, l.open), l)
             }
         } }
         var idx = 0
@@ -129,7 +129,7 @@ class Job(val layout: Layout, setup: Setup, private val version: String) {
                         // a curved layer's top is its highest Z, above the flat layer it was planned as
                         val built = group.map { (k, l) -> k to slicers[k].layerSteps(l, tools[k], last[k]) }
                         val z = built.maxOf { it.second.first }
-                        steps.add(LayerStart(idx++, z, l0.heightUm, objectLayer = group.minOf { it.second.index },
+                        steps.add(LayerStart(idx++, z, l0.heightUm, objectLayer = group.minOf { it.second.index }, open = group.flatMap { (_, l) -> l.open.map { it.xy } },
                             archedBridge = group.any { (k, l) -> slicers[k].isArchedBridgeLayer(l) }, printTemp = group.any { (k, l) -> slicers[k].isBridgePrintTempLayer(l) },
                             island = slicers[k0].islandKeyOf(l0)))
                         for ((k, b) in built) paths(k, b.second)
@@ -183,7 +183,7 @@ class Job(val layout: Layout, setup: Setup, private val version: String) {
                     for ((j, l) in ls.withIndex()) {
                         columnsBefore(k, l.index)
                         val (z, b) = slicers[k].layerSteps(l, tools[k], last[k])
-                        steps.add(LayerStart(idx++, z, l.heightUm, objectLayer = j, archedBridge = slicers[k].isArchedBridgeLayer(l), printTemp = slicers[k].isBridgePrintTempLayer(l),
+                        steps.add(LayerStart(idx++, z, l.heightUm, objectLayer = j, open = l.open.map { it.xy }, archedBridge = slicers[k].isArchedBridgeLayer(l), printTemp = slicers[k].isBridgePrintTempLayer(l),
                             island = slicers[k].islandKeyOf(l))); paths(k, b)
                         finishedTopUm = maxOf(finishedTopUm, z)
                     }

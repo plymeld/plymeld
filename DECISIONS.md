@@ -3673,3 +3673,47 @@ speeds, first layer included, at its acceleration and fan, the other part unchan
 and the test fails on the code before this change; a part's minimum layer time slows the object's layer, control
 without it; an unread part value warned about, read ones not), ScopesTest (a part's travel rule refused with the
 reason; controls: the object's accepted, a part's speed factor accepted).
+
+## 93. A travel left unretracted lies over plastic the layer lays (2026-12-15)
+
+**Context.** Four rules leave a travel unretracted: a travel inside its island crossing no wall line
+(`plan.mechanism.motion.no_retract_in_island`), a travel between interior fills inside the outer wall's inner edge, the
+step from an inner wall onto the outer wall (and from the outer wall onto the wall beside it, decision 17), and the hop
+into an outer-wall speck, lifted but not retracted. Each assumes the nozzle stays over plastic: what oozes lands on a
+line of the layer or is covered by one. With the hidden core in thicker layers (`plan.technique.flat.core.layers` over
+1), the layers of a core group before its last lay nothing in the core's region. A travel across it there, between two
+of the layer's walls, crosses no wall line and stays in the island, and went unretracted over open air: a string drawn
+inside the part, as long as the core is wide, on two layers of every three. The string measure (`string_risk`) took
+every travel inside an island as covered, so it could not see these strings either.
+
+**Decision.** Every travel those rules leave unretracted lies over plastic the layer lays: its walls, and fill laid on
+this layer. Where any part of the straight travel lies inside the core's region on a layer that does not lay it, it
+retracts as any travel (Planner.overPlastic). Plain containment, no margin: a travel that only touches the region's
+edge is not over it. The space between sparse lines on a layer that lays its sparse fill counts as plastic (the region,
+not the lines), so the rules are unchanged where the core is laid and without the core. This amends decisions 17 and 87
+(the seam step they keep unretracted now also lies over plastic) and the in-island, interior and speck rules.
+
+The string measure reads the same region the same way: each planned layer carries it (LayerPlanOut.open, the layer
+start's `open` in the program), and the part of an unretracted travel over it counts as over open air, not as inside the
+island. One reading serves both (SegmentCover: the travel cut where it crosses the region's edges, a piece inside where
+its middle is). A layer's print order is kept across slices by what it reads (LayerCache); the region is now one of its
+inputs.
+
+**Rejected.** The lines alone as plastic, the gaps between sparse lines as open: almost every travel across sparse
+infill would retract, retiring the interior rule for the travels it was made for, whose strands are covered by the next
+layer's fill. Routing the travel round the core over the walls: the travel router (TravelRouter) routes round islands'
+outer walls, not round an open region inside an island, and the way round a core along its walls is up to half its
+perimeter; a router for it is a change of its own, not made here. Leaving the travels to the
+retraction decision (RetractionDecision): it weighs the in-island rule for the whole object, and keeps it where most of
+its travels are good, so the ones over the core would stay (reasoned, not tried).
+
+**Consequences.** On a 40 mm block with a 10 mm hole, one wall, in 0.1 mm layers under a core of three: every
+layer before a group's last had one travel across the core from the outer contour's wall to the hole's, unretracted;
+now none is, and the layers that lay the core keep their travels across it unretracted (CoreLayersTest; control: the
+in-island rule alone leaves those travels unretracted). Between short open inner-wall runs of varying width along an
+island's sides, the two travels across a skipped core retract and the one beside it stays unretracted (control: the
+in-island rule alone clears all three). The string measure reads 2 x 24 mm over open air on that layer as the in-island
+rule left it, and 0 read without the region; on the block's layers as the in-island rule left them, more than 5 mm a
+layer, and 0 without the region; on the layers as planned now, 0 (CoreLayersTest, StringRiskTest, SegmentCoverTest
+against a sampled reference). No measure of the catalog moves, nor any regression case: where the catalog's models
+have a core, no travel crosses it unretracted.

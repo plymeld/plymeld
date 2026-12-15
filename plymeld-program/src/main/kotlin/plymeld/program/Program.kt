@@ -156,7 +156,12 @@ class LayerStart(val index: Int, val zUm: Long, val heightUm: Long, val objectLa
                   * the layer with it; the pre-print check reads the layer in that island's warp (a flat layer marked so lies off the
                   * island's surface, an island layer unmarked off its flat height: either is refused).
                   */
-                 val island: String? = null) : Event {
+                 val island: String? = null,
+                 /**
+                  * Inside the layer's islands, where it lays nothing (the hidden core on a layer that skips it): polygons, flat
+                  * x, y pairs in µm, outers CCW and holes CW. A travel over it is over open air (StringRisk).
+                  */
+                 val open: List<LongArray> = emptyList()) : Event {
     companion object {
         /** The comment line, after the layer change, that marks a curved island's layer: this, then the island's key. */
         const val ISLAND_MARK = "; CURVED_ISLAND: "
