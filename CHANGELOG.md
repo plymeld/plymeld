@@ -185,6 +185,12 @@ section the release's version and date.
   added only where the outline turns by at least `plan.layer.walls.corner.turn.min` within it (60 degrees, a
   placeholder), so a band narrowing past a loop's end is not mistaken for a corner. Where two pieces of a loop point at
   each other across a pinch, they still stop short of each other.
+- Tree support's interface is left out under a face nothing holds up: no branch, interface below, or model within the
+  filament's overhang step, under any of its parts. Such a face (a narrow hole's rising ceiling, its slivers one layer
+  wide each too narrow for a tip, between the tips' lattice points) had its interface laid in the air as dabs, each
+  with travels to it, holding nothing up. A face held up somewhere keeps all of its interface, as before.
+- A small overhang beside an undercut wall gets its tree support tip. A point of the tips' lattice inside the object on
+  the tip's layer counted as the overhang's tip, though no tip can stand there, and the overhang got none.
 - What the walls leave about two inner lines wide is laid by the line along it, not handed to infill as a piece too
   small for an infill line. A band between walls whose leftover hovers at that width (a ring between two faceted
   outlines, such as a flat rim beside a curved island's layers) gets its middle line all the way round: a speck a few

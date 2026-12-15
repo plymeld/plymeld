@@ -421,7 +421,7 @@ object Catalog {
             0.2, "one layer with a minimum; 0.2 mm the top gap that held in another slicer's print where 0.1 mm fused")
         s("plan.support.gap.bottom", INTENT, LENGTH, "vertical gap between support standing on the model and the model's top under it (the support's lowest interface.bottom_layers above it bottom interface); unset = one layer, 0 = laid onto it")
         s("plan.support.column.width", INTENT, LENGTH, "the narrowest column of support laid: the narrowest overhang that gets support, judged with the overhang within this height above and below it (a sloped face is a stack of thin strips); narrower = no support, a speck; unset = plymeld's rule, a tree tip (two support lines)")
-        s("plan.support.interface.top_layers", INTENT, COUNT, "interface layers under the object")
+        s("plan.support.interface.top_layers", INTENT, COUNT, "interface layers under the object; a face nothing under it holds up (no branch, interface below, or model within the filament's overhang step, under any of its parts) gets none")
         s("plan.support.interface.bottom_layers", INTENT, COUNT, "interface layers on top of what support stands on")
         s("plan.support.spacing", INTENT, LENGTH, "gap between support lines")
         s("plan.support.interface.spacing", INTENT, LENGTH, "gap between interface lines; unset = plymeld's rule, lines at bead contact")

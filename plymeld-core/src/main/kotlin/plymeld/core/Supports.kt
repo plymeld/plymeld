@@ -64,17 +64,32 @@ object Supports {
      * chosen boxes only, plus every downward face (the layer beyond the one below, no step allowed) within a locked box;
      * [layerTopsUm] places each layer in the boxes' height ranges (needed then).
      */
-    fun overhangs(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray? = null): List<List<Polygon>> {
+    fun overhangs(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray? = null): List<List<Polygon>> =
+        overhangsAndStacks(outlines, p, layerTopsUm, null, 0).byLayer
+
+    /**
+     * Each layer's overhang ([byLayer], as [overhangs]) and its downward faces stacked as the speck filter judges them
+     * ([stacks]: [stackOf]; empty where the layer has no overhang, and everywhere when no stack was asked for).
+     */
+    class Overhangs(val byLayer: List<List<Polygon>>, val stacks: List<List<Polygon>>)
+
+    /**
+     * [overhangs], with the stacks of the downward faces ([stackOf]): the speck filter's own when it is on
+     * ([Params.minWidthUm]), else stacked over [stackUm] of height by [stackTopsUm] (null or 0: none).
+     */
+    fun overhangsAndStacks(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray?, stackTopsUm: LongArray?, stackUm: Long): Overhangs {
         val n = outlines.size
         val rg = p.regions
         require(rg == null || layerTopsUm != null) { "support confined to regions needs the layer tops" }
         require(p.minWidthUm <= 0 || layerTopsUm != null) { "the support speck filter needs the layer tops" }
+        val stackW = if (p.minWidthUm > 0) p.minWidthUm else stackUm
+        val stackTops = if (p.minWidthUm > 0) layerTopsUm else stackTopsUm
         // what the layer stands on: the layer below, and a planned insert's cover where one is laid onto here
         fun below(i: Int) = p.covered[i]?.let { Booleans.union(outlines[i - 1], it) } ?: outlines[i - 1]
         val raw = ArrayList<List<Polygon>>(n)
         raw.add(emptyList())
         // the downward faces (the layer beyond the one below, no step allowed), the speck filter's stack
-        val faces = if (p.minWidthUm > 0) ArrayList<List<Polygon>>(n).also { it.add(emptyList()) } else null
+        val faces = if (stackW > 0 && stackTops != null) ArrayList<List<Polygon>>(n).also { it.add(emptyList()) } else null
         for (i in 1 until n) {
             if (outlines[i].isEmpty()) { raw.add(emptyList()); faces?.add(emptyList()); continue }
             val under = below(i)
@@ -83,7 +98,15 @@ object Supports {
             val chosenHere = rg?.chosen?.filter { it.spans(layerTopsUm!![i - 1], layerTopsUm[i]) }?.map { it.polygon() }
             raw.add(if (chosenHere == null) over else if (chosenHere.isEmpty() || over.isEmpty()) emptyList() else Booleans.intersection(over, chosenHere))
         }
-        val kept = if (faces != null && n > 1) dropSpecks(raw, faces, layerTopsUm!!, p.minWidthUm) else raw
+        val stacks = if (faces != null && n > 1) stackOf(raw, faces, stackTops!!, stackW) else List(n) { emptyList() }
+        val kept = if (p.minWidthUm > 0 && n > 1) within(raw, stacks) else raw
+        return Overhangs(regions(outlines, p, layerTopsUm, kept, ::below), stacks)
+    }
+
+    /** Step 1's regions: the overhang [kept] by the speck filter, less the blocked boxes, plus the locked spots' downward faces. */
+    private fun regions(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray?, kept: List<List<Polygon>>, below: (Int) -> List<Polygon>): List<List<Polygon>> {
+        val n = outlines.size
+        val rg = p.regions
         if (rg == null || (rg.locked.isEmpty() && rg.blocked.isEmpty())) return kept
         // a blocked box (a region support is kept off): no overhang in it on the layers of its height range
         fun unblocked(i: Int, ov: List<Polygon>): List<Polygon> {
@@ -117,19 +140,29 @@ object Supports {
      * fraction of a line wide, one layer), and a face narrower than [widthUm] everywhere, under which no column that
      * wide can be laid. The layers run in parallel; each result is a subset of its input.
      */
-    fun dropSpecks(overhang: List<List<Polygon>>, faces: List<List<Polygon>>, layerTopsUm: LongArray, widthUm: Long): List<List<Polygon>> {
+    fun dropSpecks(overhang: List<List<Polygon>>, faces: List<List<Polygon>>, layerTopsUm: LongArray, widthUm: Long): List<List<Polygon>> =
+        within(overhang, stackOf(overhang, faces, layerTopsUm, widthUm))
+
+    /** Each layer's [overhang] where its [stacks] lie ([dropSpecks]). */
+    private fun within(overhang: List<List<Polygon>>, stacks: List<List<Polygon>>): List<List<Polygon>> =
+        overhang.mapIndexed { k, o -> if (o.isEmpty()) o else if (stacks[k].isEmpty()) emptyList() else Booleans.intersection(o, stacks[k]) }
+
+    /**
+     * The speck filter's stack ([dropSpecks]), for each layer whose [overhang] is not empty: the downward faces ([faces])
+     * of every layer within [widthUm] of height above and below it, taken together, opened by half that width. A sloped
+     * face's per-layer strips lie in one piece of it. The layers run in parallel.
+     */
+    fun stackOf(overhang: List<List<Polygon>>, faces: List<List<Polygon>>, layerTopsUm: LongArray, widthUm: Long): List<List<Polygon>> {
         val n = overhang.size
         val out = arrayOfNulls<List<Polygon>>(n)
         val half = widthUm / 2
         java.util.stream.IntStream.range(0, n).parallel().forEach { k ->
-            val o = overhang[k]
-            if (o.isEmpty()) { out[k] = o; return@forEach }
+            if (overhang[k].isEmpty()) { out[k] = emptyList(); return@forEach }
             var lo = k; while (lo > 0 && layerTopsUm[k] - layerTopsUm[lo - 1] <= widthUm) lo--
             var hi = k; while (hi + 1 < n && layerTopsUm[hi + 1] - layerTopsUm[k] <= widthUm) hi++
             var stack: List<Polygon> = faces[k]
             for (j in lo..hi) if (j != k && faces[j].isNotEmpty()) stack = Booleans.union(stack, faces[j])
-            val opened = Offset.offset(Offset.offset(stack, -half), half)
-            out[k] = if (opened.isEmpty()) emptyList() else Booleans.intersection(o, opened)
+            out[k] = Offset.offset(Offset.offset(stack, -half), half)
         }
         return out.map { it!! }
     }

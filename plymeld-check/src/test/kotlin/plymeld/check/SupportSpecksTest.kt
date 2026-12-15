@@ -13,8 +13,8 @@ import plymeld.geom.Polygon
 /**
  * plan.support.column.width (Supports.dropSpecks: no dabs of support under specks): an
  * overhang is kept only where the overhang stacked over a column's width of height around it is at least that wide.
- * Judged as a stack, a sloped face (thin strips, one per layer) keeps all its support; a one-layer speck a fraction of
- * a line wide gets none; a flat fin narrower than a column gets none, a wider one
+ * Judged as a stack, a sloped face (thin strips, one per layer) keeps all its support; a one-layer speck narrower than
+ * a column gets none; a flat fin narrower than a column gets none, a wider one
  * is supported; a locked spot keeps its speck. Controls: without the filter, each speck has its column.
  */
 class SupportSpecksTest : StringSpec({
@@ -43,15 +43,17 @@ class SupportSpecksTest : StringSpec({
         total(kept) shouldBe (total(plain) plusOrMinus total(plain) * 0.01)
     }
 
-    "a one-layer speck 0.3 mm wide gets no support; control: a column without the filter" {
-        // a nub 0.9 mm out from the wall (clear of the side gap) and 0.3 mm wide: its overhang 0.76 x 0.3 mm
-        val nub = sq(20.0, 9.85, 20.9, 10.15)
+    "a one-layer speck 0.6 mm wide gets no support; control: a column without the filter" {
+        // a nub 0.9 mm out from the wall (clear of the side gap) and 0.6 mm wide: its overhang 0.76 x 0.6 mm, narrower than
+        // a column but wide enough for a tip (a narrower one gets none without the filter either: no tip fits in it, and a
+        // face nothing holds up gets no roof)
+        val nub = sq(20.0, 10.4, 20.9, 11.0)
         val model = List(n) { j -> if (j == 30) Booleans.union(listOf(block), listOf(nub)) else listOf(block) }
         val plain = gen(model, params(0), tops)
         total(plain) shouldBeGreaterThan 0.0
         total(gen(model, params(width), tops)) shouldBe 0.0
         // the speck inside a locked spot is kept
-        val locked = Supports.Regions(null, listOf(Supports.Box(u(19.0), u(21.0), u(9.0), u(11.0), tops[25], tops[35])))
+        val locked = Supports.Regions(null, listOf(Supports.Box(u(19.0), u(21.0), u(9.0), u(12.0), tops[25], tops[35])))
         total(gen(model, params(width, locked), tops)) shouldBeGreaterThan 0.0
     }
 

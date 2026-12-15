@@ -5679,7 +5679,7 @@
               "additionalProperties": false,
               "properties": {
                 "top_layers": {
-                  "description": "INHERITED: interface layers under the object — a count; or a formula (= ...)",
+                  "description": "INHERITED: interface layers under the object; a face nothing under it holds up (no branch, interface below, or model within the filament's overhang step, under any of its parts) gets none — a count; or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -7689,7 +7689,7 @@
               "additionalProperties": false,
               "properties": {
                 "top_layers": {
-                  "description": "INHERITED: interface layers under the object — a count; or a formula (= ...)",
+                  "description": "INHERITED: interface layers under the object; a face nothing under it holds up (no branch, interface below, or model within the filament's overhang step, under any of its parts) gets none — a count; or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -9923,7 +9923,7 @@
               "additionalProperties": false,
               "properties": {
                 "top_layers": {
-                  "description": "INHERITED: interface layers under the object — a count; or a formula (= ...)",
+                  "description": "INHERITED: interface layers under the object; a face nothing under it holds up (no branch, interface below, or model within the filament's overhang step, under any of its parts) gets none — a count; or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
