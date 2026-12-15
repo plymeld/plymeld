@@ -154,6 +154,11 @@ section the release's version and date.
   where the head is, before it moves sideways. Made on the travel's move, the nozzle left at the layer's height and passed
   over what was laid beside its start (the rest of a top it had just finished, a thin post's top) with almost none of the
   lift under it. Each lift is now a move of its own, which the Z axis's speed and acceleration limit.
+- A thin post's sparse infill is laid on every layer again where the hidden core is on (`plan.technique.flat.core.layers`
+  above 1). The core gave each group of layers one pass of the pattern at the group's height, and a core narrower than
+  the pattern's cell fell between its lines, leaving the post hollow inside its walls. What is too narrow for the
+  pattern at the group's height (`plan.layer.infill.narrow.cells`) is now left to each layer, which lays it by the narrow
+  rule (`plan.layer.infill.narrow.fill`).
 - What the walls leave about two inner lines wide is laid by the line along it, not handed to infill as a piece too
   small for an infill line. A band between walls whose leftover hovers at that width (a ring between two faceted
   outlines, such as a flat rim beside a curved island's layers) gets its middle line all the way round: a speck a few

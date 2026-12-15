@@ -1,6 +1,8 @@
 package plymeld.check
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import plymeld.config.Config
 import plymeld.config.ConfigFiles
@@ -62,6 +64,27 @@ class CoreLayersTest : StringSpec({
         (Math.abs(p - q) / q < 0.1) shouldBe true
         // control: without the core every layer lays sparse infill at the layer height
         for (i in mid) { (lengthMm(sparse(plain[i])) > 0) shouldBe true; sparse(plain[i]).all { it.heightUm == 100L } shouldBe true }
+    }
+    // a 20 x 20 mm block and, beside it, eight 4 x 4 mm posts 6.7 mm apart (each at another phase of the pattern's lines):
+    // inside a post's walls a sparse region under 2 mm across, narrower than one of the pattern's cells
+    val posts = (0 until 8).map { k -> val x0 = 30_000L + 6_700L * k; Polygon(longArrayOf(x0, 0, x0 + 4_000, 0, x0 + 4_000, 4_000, x0, 4_000)) }
+    val block = Polygon(longArrayOf(0, 0, 20_000, 0, 20_000, 20_000, 0, 20_000))
+    val withPosts = List(n) { listOf(block) + posts }
+
+    "a post's core narrower than the pattern's cell is left to its layers, each laying it by the narrow rule: every group of layers has infill in every post; control: the block's core is still laid once per group" {
+        val extra = listOf("plan.technique.flat.core.layers" to "3", "plan.layer.infill.density" to "10%")
+        val plan = Planner.plan(settings(extra), withPosts, tops)
+        fun inside(p: plymeld.core.ToolPath, sq: Polygon): Boolean {
+            val b = sq.bounds()
+            return (0 until p.xy.size / 2).all { k -> p.xy[2 * k] in b[0] + 1_000..b[2] - 1_000 && p.xy[2 * k + 1] in b[1] + 1_000..b[3] - 1_000 }
+        }
+        val groups = (12 until 87 step 3).map { it until it + 3 }
+        for ((k, post) in posts.withIndex()) for (g in groups)
+            withClue("post $k, layers ${g.first}..${g.last}") { lengthMm(g.flatMap { i -> sparse(plan[i]).filter { inside(it, post) } }) shouldBeGreaterThan 0.0 }
+        // control: the block's sparse infill is still the core's, laid 0.3 mm thick once per group of three
+        val thick = (12 until 87).filter { i -> sparse(plan[i]).any { it.heightUm == 300L && inside(it, block) } }
+        (thick.size > 20) shouldBe true
+        thick.zipWithNext().all { (a, b) -> b - a == 3 } shouldBe true
     }
     "the bundled value: as many layers as fit the tool's thickest layer (3 at 0.1 mm under 0.3 mm)" {
         settings(emptyList()).coreLayers shouldBe 3

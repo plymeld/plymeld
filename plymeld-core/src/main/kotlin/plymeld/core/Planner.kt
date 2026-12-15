@@ -222,6 +222,37 @@ object Planner {
     }
 
     /**
+     * [region]'s pieces (outer contours with their holes) split into those narrower than [narrowUm] and the rest (first,
+     * second): narrowness judged locally, an opening by half that width keeping what is wide enough and what it removes
+     * narrow (a wide area joined to a thin strip keeps its wide part), then each piece left whose mean width (twice its area
+     * over its perimeter) is under [narrowUm] narrow too. Pieces of 0.01 mm² or less that the opening removes are dropped.
+     */
+    fun narrowSplit(region: List<Polygon>, narrowUm: Long): Pair<List<Pair<Polygon, List<Polygon>>>, List<Pair<Polygon, List<Polygon>>>> {
+        val core = if (region.isEmpty()) region
+            else Offset.offset(Offset.offset(region, -narrowUm / 2, Offset.Join.MITER), narrowUm / 2, Offset.Join.MITER)
+        val narrowParts = (if (core.isEmpty()) region else Booleans.difference(region, core))
+            .let { Polygons.group(it) }.filter { (o, hs) -> o.signedAreaMm2() + hs.sumOf { it.signedAreaMm2() } > 0.01 }
+        val wideRegion = if (narrowParts.isEmpty()) region else Booleans.difference(region, narrowParts.flatMap { (o, hs) -> listOf(o) + hs })
+        return Polygons.group(wideRegion).partition { (o, hs) ->
+            val area = o.signedAreaMm2() + hs.sumOf { it.signedAreaMm2() }
+            val perim = o.perimeterMm() + hs.sumOf { it.perimeterMm() }
+            perim > 0 && 2 * area / perim * 1000 < narrowUm
+        }.let { (n, w) -> (narrowParts + n) to w }
+    }
+
+    /**
+     * The width under which a sparse pattern cannot form ([s]' plan.layer.infill.narrow.cells of its cells): a cell is a
+     * family's line spacing for lines [widthUm] wide and [hUm] high (each family spaced so the pattern holds its density), or
+     * half a gyroid's period (the distance between its neighboring curves).
+     */
+    fun sparseNarrowUm(s: SliceSettings, widthUm: Long, hUm: Long): Long {
+        val families = when (s.sparsePattern) { "grid" -> 2; "cubic" -> 3; else -> 1 }
+        val cell = if (s.sparsePattern == "gyroid") Gyroid.periodUm(Walls.spacing(widthUm, hUm).toDouble(), s.sparseDensity) / 2.0
+            else Math.round(Walls.spacing(widthUm, hUm) / s.sparseDensity * families).toDouble()
+        return Math.round(cell * s.narrowCells)
+    }
+
+    /**
      * The point an object's sparse patterns are laid out from (µm): the middle of its outline seen from above, over all its
      * layers, so a symmetric part gets a symmetric pattern (on a grid from the bed's origin, where the lines fell in a part was
      * chance). The same point on every layer, so the pattern stays in line layer to layer; null without an outline.
@@ -562,6 +593,10 @@ object Planner {
                     for (k in i + 1 until j) if (shared.isNotEmpty()) shared = Booleans.intersection(shared, regions[k].sparse)
                     // slivers narrower than two sparse lines would be stubs: left to the layers
                     if (shared.isNotEmpty()) shared = Offset.offset(Offset.offset(shared, -s.sparseWidthUm), s.sparseWidthUm)
+                    // and so is what is too narrow for the core's own pattern to form (narrowSplit, at the group's height): hatched,
+                    // a narrow core between the pattern's lines got no line on any of the group's layers, a hollow inside the walls;
+                    // left to the layers, each lays it by the narrow rule (plan.layer.infill.narrow.fill)
+                    if (shared.isNotEmpty()) shared = narrowSplit(shared, sparseNarrowUm(s, s.sparseWidthUm, sum)).second.flatMap { (o, hs) -> listOf(o) + hs }
                     if (shared.isNotEmpty()) { for (k in i until j) coreLast[k] = j - 1; coreRegion[j - 1] = shared; coreHeight[j - 1] = sum }
                 }
                 i = j
@@ -1445,21 +1480,12 @@ object Planner {
             // below it. Too thin for even one loop: left as a gap between walls.
             // How narrow (an option): narrower than plan.layer.infill.narrow.cells cells (default 1).
             // (a gyroid's cell: half its period, the distance between its neighboring curves, as a family's line spacing)
-            val narrowUm = Math.round((if (s.sparsePattern == "gyroid") sparseSpacing / 2.0 else sparseSpacing.toDouble()) * s.narrowCells)
+            val narrowUm = sparseNarrowUm(s, sparseW, h)
             // Narrowness is judged LOCALLY: an opening by half that width keeps what is wide enough for
             // the pattern; only what it removes is narrow. Judging whole connected pieces instead would leave a wide area
             // joined to a thin strip (the Benchy's bow, 10 mm wide, joined to the strip around the deck at z 8.0-8.2) with
             // nothing but an edge loop.
-            val core = if (sparseRegion.isEmpty()) sparseRegion
-                else Offset.offset(Offset.offset(sparseRegion, -narrowUm / 2, Offset.Join.MITER), narrowUm / 2, Offset.Join.MITER)
-            val narrowParts = (if (core.isEmpty()) sparseRegion else Booleans.difference(sparseRegion, core))
-                .let { Polygons.group(it) }.filter { (o, hs) -> o.signedAreaMm2() + hs.sumOf { it.signedAreaMm2() } > 0.01 }
-            val wideRegion = if (narrowParts.isEmpty()) sparseRegion else Booleans.difference(sparseRegion, narrowParts.flatMap { (o, hs) -> listOf(o) + hs })
-            val (narrowSparse, wideSparse) = Polygons.group(wideRegion).partition { (o, hs) ->
-                val area = o.signedAreaMm2() + hs.sumOf { it.signedAreaMm2() }
-                val perim = o.perimeterMm() + hs.sumOf { it.perimeterMm() }
-                perim > 0 && 2 * area / perim * 1000 < narrowUm
-            }.let { (n, w) -> (narrowParts + n) to w }
+            val (narrowSparse, wideSparse) = narrowSplit(sparseRegion, narrowUm)
             val narrowAll = narrowSparse.flatMap { (o, hs) -> listOf(o) + hs }
             val wideAll = wideSparse.flatMap { (o, hs) -> listOf(o) + hs }
             val topW = if (first) s.firstLayerWidthUm else s.topWidthUm

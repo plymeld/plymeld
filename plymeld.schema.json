@@ -3841,7 +3841,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "layers": {
-                      "description": "the hidden core in thicker layers: every this many layers, the sparse infill those layers share is laid once, on the last of them, the layers' height thick (within the tool's thickest layer); each layer's sparse infill outside what the group shares is laid on its own layer. \"1\" = every layer its own (off). Bundled: as many layers as fit the tool's thickest layer — a count; or a formula (= ...)",
+                      "description": "the hidden core in thicker layers: every this many layers, the sparse infill those layers share is laid once, on the last of them, the layers' height thick (within the tool's thickest layer), except what is too narrow for the pattern at that height (plan.layer.infill.narrow.cells), which each layer lays by the narrow rule; each layer's sparse infill outside what the group lays is laid on its own layer. \"1\" = every layer its own (off). Bundled: as many layers as fit the tool's thickest layer — a count; or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -6064,7 +6064,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "layers": {
-                      "description": "the hidden core in thicker layers: every this many layers, the sparse infill those layers share is laid once, on the last of them, the layers' height thick (within the tool's thickest layer); each layer's sparse infill outside what the group shares is laid on its own layer. \"1\" = every layer its own (off). Bundled: as many layers as fit the tool's thickest layer — a count; or a formula (= ...)",
+                      "description": "the hidden core in thicker layers: every this many layers, the sparse infill those layers share is laid once, on the last of them, the layers' height thick (within the tool's thickest layer), except what is too narrow for the pattern at that height (plan.layer.infill.narrow.cells), which each layer lays by the narrow rule; each layer's sparse infill outside what the group lays is laid on its own layer. \"1\" = every layer its own (off). Bundled: as many layers as fit the tool's thickest layer — a count; or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -8380,7 +8380,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "layers": {
-                      "description": "the hidden core in thicker layers: every this many layers, the sparse infill those layers share is laid once, on the last of them, the layers' height thick (within the tool's thickest layer); each layer's sparse infill outside what the group shares is laid on its own layer. \"1\" = every layer its own (off). Bundled: as many layers as fit the tool's thickest layer — a count; or a formula (= ...)",
+                      "description": "the hidden core in thicker layers: every this many layers, the sparse infill those layers share is laid once, on the last of them, the layers' height thick (within the tool's thickest layer), except what is too narrow for the pattern at that height (plan.layer.infill.narrow.cells), which each layer lays by the narrow rule; each layer's sparse infill outside what the group lays is laid on its own layer. \"1\" = every layer its own (off). Bundled: as many layers as fit the tool's thickest layer — a count; or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
