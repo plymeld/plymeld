@@ -155,6 +155,18 @@ section the release's version and date.
   each; it is now left out, as a hairline is, the walls beside it and the layer over it closing it. A path of internal
   solid shorter than two of its line widths (a stub at a corner, a loop round a corner's speck) is left out as a sparse
   stub is: each was a travel, often a retraction and its restart, for a dab of plastic.
+- The pre-print check no longer refuses outline as bare where no line belongs or where a line already covers it. It
+  read every line as the walls' usual width, so the outline beside a wider line (a band laid as one line as wide as it,
+  ending on the outline) read as bare where that line's bead covers it. And it judged a point as holding a line where the
+  disc a line needs fitted within its tolerance (0.1 mm) of the point, so a neck narrower than the narrowest line,
+  where the planner rightly lays none, read as bare near its ends. Each line is now read by its own width, and a point
+  holds a line only where that disc, set against it, lies inside the model and clear of every line.
+- Where parts of two filaments meet at a junction (one part's sharp tip pointing at a third part's edge), the pocket each
+  filament's walls leave there may each be narrower than the narrowest place a line is laid in, and together one hole
+  wider, which the pre-print check refused. Each filament's pockets are now measured with the ground the other filaments'
+  walls leave bare beside them, and one that is part of such a hole is given a line. Where the tips of two filaments meet
+  at one hole, only the filament holding more of it lays the line, so no two lines lie over each other there. Each
+  filament reads the others' walls as first built, so the result does not depend on which filament is planned first.
 - A part's sharp tip set in another part: its outer wall, mitred into the tip, stops short of it, round, as a line does,
   and the pocket it leaves there (up to about a quarter of a millimeter across at 30 degrees) is now given a line as the
   inner walls' pockets are. It was left bare, closed in by the other part's walls, and the pre-print check refused it as

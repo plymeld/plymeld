@@ -113,6 +113,12 @@ object Walls {
                  * [outline] is the surface.
                  */
                 surface: List<Polygon>? = null,
+                /**
+                 * The ground other filaments' walls leave bare on this layer beside [outline], across the boundary between
+                 * parts ([bare] of their walls): a pocket of this outline's thin areas is judged with it ([wideBeside]).
+                 * Empty: none.
+                 */
+                bareBeside: List<Polygon> = emptyList(),
                 /** False: a narrow island whose beads are not taken keeps its walls with their slits unshared (a test's control). */
                 keptWallsShared: Boolean = true,
                 /** False: an island laid by its beads gives up what the walls hand to infill only by each piece's first point (a test's control). */
@@ -267,12 +273,29 @@ object Walls {
             val leftLaid = if (!asLaid) left else {
                 // only where a spot as wide as the narrowest place a line is laid in (feature.min and the slicing tolerance a
                 // side) fits as the beads lay it and did not as the mitred bands read it: a pocket. The slip past every other
-                // turn, narrower, would only move the forks of the lines beside it from layer to layer
+                // turn, narrower, would only move the forks of the lines beside it from layer to layer. Measured with the
+                // ground other filaments' walls leave bare beside it ([bareBeside], closed across the boundary between parts by
+                // the slicing tolerance): a pocket narrower alone that is one hole with theirs ([wideBeside])
                 val laidLeft = if (coveredLaid.isEmpty()) outline else Booleans.difference(outline, coveredLaid)
                 val half = (minFeatureUm + 2 * toleranceUm) / 2
                 fun opened(p: List<Polygon>) = if (p.isEmpty()) p else Offset.offset(Offset.offset(p, -half, Offset.Join.ROUND), half, Offset.Join.ROUND)
-                val wideLaid = opened(laidLeft)
-                val pockets = if (wideLaid.isEmpty()) wideLaid else opened(opened(left).let { if (it.isEmpty()) wideLaid else Booleans.difference(wideLaid, it) })
+                val beside = if (bareBeside.isEmpty()) bareBeside else Offset.offset(bareBeside, maxOf(1L, toleranceUm), Offset.Join.ROUND)
+                fun with(p: List<Polygon>) = if (beside.isEmpty()) p else Booleans.union(p, beside)
+                val wideLaid = opened(with(laidLeft))
+                val alone = if (wideLaid.isEmpty()) wideLaid else opened(opened(with(left)).let { if (it.isEmpty()) wideLaid else Booleans.difference(wideLaid, it) })
+                // and with ground beside, where such a spot fits only as the beads lay it, by its centers: part of the spot may
+                // be theirs, wide enough alone, and what is left of the pocket once the spots that fit as the bands read it are
+                // taken off is then narrower than the spot (kept where the centers are more than the tolerance across: a slip
+                // past a turn is narrower)
+                val joint = if (beside.isEmpty() || wideLaid.isEmpty()) emptyList() else {
+                    val tol = maxOf(1L, toleranceUm)
+                    val fits = Offset.offset(with(laidLeft), -half, Offset.Join.ROUND)
+                    val fitted = if (fits.isEmpty()) fits else Offset.offset(with(left), -half, Offset.Join.ROUND)
+                    val fresh = if (fitted.isEmpty()) fits else Booleans.difference(fits, fitted)
+                    val core = if (fresh.isEmpty()) fresh else Offset.offset(fresh, -tol, Offset.Join.ROUND)
+                    if (core.isEmpty()) core else Offset.offset(core, half + tol, Offset.Join.ROUND)
+                }
+                val pockets = if (joint.isEmpty()) alone else if (alone.isEmpty()) joint else Booleans.union(alone, joint)
                 if (pockets.isEmpty()) left else Booleans.union(left, Booleans.intersection(Offset.offset(pockets, sample, Offset.Join.ROUND), laidLeft))
             }
             // thick leftovers are infill (at least two inner lines wide); the rest, if not too thin, gets center lines
@@ -311,9 +334,10 @@ object Walls {
             // h (1 - pi / 4)). The flanks alone (0.02 to 0.03 mm a side) left a leftover 0.29 mm wide between two inner walls
             // empty along 9 mm, where the narrowest line (0.36 mm) reached 0.035 mm into each
             val interiorOverlap = maxOf(innerWidthUm - si, Math.round(endOverlap * minBeadUm))
+            val keepWider = minFeatureUm + 2 * toleranceUm
             val center = if (thin.isEmpty()) emptyList() else centerLines(thin, minBeadUm, minFeatureUm, maxBeadUm, minLengthFactor, transitionUm, outline,
-                interiorMinUm = minBeadUm - 2 * interiorOverlap, keepWiderUm = minFeatureUm + 2 * toleranceUm, endOverlap = endOverlap, surface = surface,
-                pieceCache = pieceLines)
+                interiorMinUm = minBeadUm - 2 * interiorOverlap, keepWiderUm = keepWider, endOverlap = endOverlap, surface = surface,
+                pieceCache = pieceLines, wideAt = wideBeside(thin, bareBeside, keepWider, toleranceUm, sample))
             return LayerWalls(walls, thick, if (covered.isEmpty()) center else center.map { c -> carried(c) { reachInto(it, covered, endOverlap, sample, readsAhead(it)) } }) to left
         }
         val firstBuilt = build(emptySet()); val first = firstBuilt.first
@@ -1011,6 +1035,157 @@ object Walls {
         return if (ok) listOf(beads) else emptyList()
     }
 
+    /**
+     * Where a short line of [thin] is kept though its area is no wider than [keepWiderUm] (centerLines' wideAt): where a disc
+     * wider than that fits in the thin area joined with [bareBeside], the ground other filaments' walls leave bare across
+     * the boundary between parts, near that ground (within [keepWiderUm] of it: the disc spans the boundary). Grown by
+     * [sampleUm], a line's points read that far apart. The two sides, each cut on its own, meet along the boundary within
+     * the slicing tolerance ([toleranceUm]), closed across it here. Empty where none fits, or nothing is bare beside.
+     */
+    internal fun wideBeside(thin: List<Polygon>, bareBeside: List<Polygon>, keepWiderUm: Long, toleranceUm: Long, sampleUm: Long): List<Polygon> {
+        if (thin.isEmpty() || bareBeside.isEmpty()) return emptyList()
+        val beside = Booleans.intersection(Offset.offset(bareBeside, maxOf(1L, toleranceUm), Offset.Join.ROUND), Offset.offset(thin, keepWiderUm, Offset.Join.ROUND))
+        if (beside.isEmpty()) return emptyList()
+        val half = keepWiderUm / 2 + 1
+        val open = Offset.offset(Offset.offset(Booleans.union(thin, beside), -half, Offset.Join.ROUND), half, Offset.Join.ROUND)
+        if (open.isEmpty()) return emptyList()
+        val across = Booleans.intersection(open, Offset.offset(bareBeside, keepWiderUm, Offset.Join.ROUND))
+        return if (across.isEmpty()) across else Offset.offset(across, sampleUm, Offset.Join.ROUND)
+    }
+
+    /**
+     * The ground of [area] within [near] that [lw]'s lines leave bare, as their beads lay it: the loops' beads ([outerWidthUm]
+     * the outer one's, [innerWidthUm] the others', or their own widths where they vary) round at their turns, the center
+     * lines' beads, and the infill region with the reach of its lines into its corners (a line's width past it, as the
+     * thin areas leave the slivers there to it). The ground another filament's thin areas judge a pocket with
+     * (Walls.arachne's bareBeside). Each bead is read [toleranceUm] (the slicing tolerance) wider a side, the outline known no
+     * closer: the hairline between a bead and the outline is no ground left bare.
+     */
+    fun bare(area: List<Polygon>, lw: LayerWalls, outerWidthUm: Long, innerWidthUm: Long, near: List<Polygon>, toleranceUm: Long): List<Polygon> {
+        if (area.isEmpty() || near.isEmpty()) return emptyList()
+        // the layer's polygons cut to [near]'s box first (the infill region to that box and the reach below), so the Booleans
+        // below work on the few corners [near] is round, not on the whole layer
+        val nb = near.map { it.bounds() }.reduce { a, q -> longArrayOf(minOf(a[0], q[0]), minOf(a[1], q[1]), maxOf(a[2], q[2]), maxOf(a[3], q[3])) }
+        val inArea = clipToBox(area, nb)
+        var res = if (inArea.isEmpty()) inArea else Booleans.intersection(inArea, near)
+        if (res.isEmpty()) return res
+        // each piece's own box: the ground lies round a few corners spread over the layer, and their joint box would take in
+        // every bead of it
+        val boxes = res.filter { it.isCcw() }.map { it.bounds() }
+        val ground = res
+        // the infill region near the ground (grown from where it is cut, it stays a line clear of it), with its lines' reach
+        val reach = 2 * innerWidthUm
+        val innerBox = clipToBox(lw.inner, longArrayOf(nb[0] - reach, nb[1] - reach, nb[2] + reach, nb[3] + reach))
+        val innerNear = if (innerBox.isEmpty()) innerBox else Booleans.intersection(innerBox, Offset.offset(ground, reach, Offset.Join.ROUND))
+        if (innerNear.isNotEmpty()) res = Booleans.difference(res, Offset.offset(innerNear, innerWidthUm, Offset.Join.ROUND))
+        // the beads near the ground taken off it a few dozen pieces at a time (the ground left shrinks as they go): a quad along
+        // each segment, and a disc where the quads alone fall short of the bead by more than the discs' own sag: at a line's
+        // ends, where the width steps, and at a corner turning enough to open a notch between the quads (a finely divided
+        // curve turns little at each point, and its quads meet within the sag). Every piece is counter-clockwise, so the
+        // difference reads them together by the nonzero rule, with no union of them first.
+        val sag = maxOf(1L, toleranceUm)
+        val beads = ArrayList<Polygon>()
+        fun cut() { if (beads.isNotEmpty() && res.isNotEmpty()) res = Booleans.difference(res, beads); beads.clear() }
+        fun near(x0: Long, y0: Long, x1: Long, y1: Long, r: Long) = boxes.any { q -> !(x1 + r < q[0] || x0 - r > q[2] || y1 + r < q[1] || y0 - r > q[3]) }
+        /** One line's beads: [n] points, closed or open, segment s from point s to the next with half-width [rOf] (s). */
+        fun chain(n: Int, closed: Boolean, x: (Int) -> Long, y: (Int) -> Long, rOf: (Int) -> Long) {
+            val segs = if (closed) n else n - 1
+            for (s in 0 until segs) {
+                if (res.isEmpty()) return
+                val t = (s + 1) % n; val r = rOf(s)
+                val ax = x(s); val ay = y(s); val bx = x(t); val by = y(t)
+                if (!near(minOf(ax, bx), minOf(ay, by), maxOf(ax, bx), maxOf(ay, by), r)) continue
+                val dx = (bx - ax).toDouble(); val dy = (by - ay).toDouble(); val l = Math.hypot(dx, dy)
+                if (l >= 1.0) {
+                    val ox = Math.round(-dy / l * r); val oy = Math.round(dx / l * r)
+                    beads += Polygon(longArrayOf(ax + ox, ay + oy, ax - ox, ay - oy, bx - ox, by - oy, bx + ox, by + oy))
+                }
+                if (beads.size >= BARE_BATCH) cut()
+            }
+            for (k in 0 until n) {
+                if (res.isEmpty()) return
+                val inS = if (k > 0) k - 1 else if (closed) n - 1 else -1
+                val outS = if (k < segs) k else -1
+                val r = maxOf(if (inS >= 0) rOf(inS) else 0L, if (outS >= 0) rOf(outS) else 0L)
+                if (!near(x(k), y(k), x(k), y(k), r)) continue
+                val joint = inS < 0 || outS < 0 || Math.abs(rOf(inS) - rOf(outS)) > sag || run {
+                    val p = if (k > 0) k - 1 else n - 1; val q = (k + 1) % n
+                    val ux = (x(k) - x(p)).toDouble(); val uy = (y(k) - y(p)).toDouble(); val vx = (x(q) - x(k)).toDouble(); val vy = (y(q) - y(k)).toDouble()
+                    val lu = Math.hypot(ux, uy); val lv = Math.hypot(vx, vy)
+                    // the notch between two quads turning by t is r (1 - cos t/2) deep
+                    lu < 1.0 || lv < 1.0 || r * (1 - Math.sqrt(((1 + (ux * vx + uy * vy) / (lu * lv)) / 2).coerceIn(0.0, 1.0))) > sag
+                }
+                if (joint) { beads += Offset.disc(x(k), y(k), r, sag); if (beads.size >= BARE_BATCH) cut() }
+            }
+        }
+        for ((k, lv) in lw.walls.withIndex()) for ((li, p) in lv.withIndex()) {
+            val ws = lw.widthsOf(k, li); val w = if (k == 0) outerWidthUm else innerWidthUm
+            val q = p.bounds(); val r = (if (ws == null) w else ws.max()) / 2 + toleranceUm
+            if (p.size < 2 || !near(q[0], q[1], q[2], q[3], r)) continue
+            chain(p.size, true, p::x, p::y) { s -> (if (ws == null) w else maxOf(ws[s], ws[(s + 1) % p.size])) / 2 + toleranceUm }
+        }
+        for (c in lw.center) if (c.xy.size >= 4)
+            chain(c.xy.size / 2, false, { c.xy[2 * it] }, { c.xy[2 * it + 1] }) { s -> maxOf(c.widths[s], c.widths[s + 1]) / 2 + toleranceUm }
+        cut()
+        return res
+    }
+
+    /** How many bead pieces [bare] takes off the ground at a time: a lookup's batch, not a dimension of the print. */
+    private const val BARE_BATCH = 96
+
+    /**
+     * [polys] (outlines and holes, each keeping its turn) cut to the box [b] (x0, y0, x1, y1), each ring on its own against
+     * each side of the box in turn: a polygon wholly outside is dropped, one wholly inside kept as it is. The rings cut stay
+     * nested as they were (the box is convex), with edges along its sides; a ring cut to nothing is dropped.
+     */
+    internal fun clipToBox(polys: List<Polygon>, b: LongArray): List<Polygon> {
+        val out = ArrayList<Polygon>()
+        for (p in polys) {
+            val q = p.bounds()
+            if (q[2] < b[0] || q[0] > b[2] || q[3] < b[1] || q[1] > b[3]) continue
+            if (q[0] >= b[0] && q[2] <= b[2] && q[1] >= b[1] && q[3] <= b[3]) { out += p; continue }
+            var xs = DoubleArray(p.size) { p.x(it).toDouble() }; var ys = DoubleArray(p.size) { p.y(it).toDouble() }
+            // side k: 0 x >= minX, 1 x <= maxX, 2 y >= minY, 3 y <= maxY ([b] is minX, minY, maxX, maxY)
+            for (k in 0 until 4) {
+                if (xs.isEmpty()) break
+                val lim = b[when (k) { 0 -> 0; 1 -> 2; 2 -> 1; else -> 3 }].toDouble()
+                fun inside(x: Double, y: Double) = when (k) { 0 -> x >= lim; 1 -> x <= lim; 2 -> y >= lim; else -> y <= lim }
+                val nx = ArrayList<Double>(); val ny = ArrayList<Double>()
+                for (i in xs.indices) {
+                    val j = (i + 1) % xs.size
+                    val ai = inside(xs[i], ys[i]); val aj = inside(xs[j], ys[j])
+                    if (ai) { nx += xs[i]; ny += ys[i] }
+                    if (ai != aj) {
+                        val t = if (k < 2) (lim - xs[i]) / (xs[j] - xs[i]) else (lim - ys[i]) / (ys[j] - ys[i])
+                        nx += xs[i] + t * (xs[j] - xs[i]); ny += ys[i] + t * (ys[j] - ys[i])
+                    }
+                }
+                xs = nx.toDoubleArray(); ys = ny.toDoubleArray()
+            }
+            if (xs.size < 3) continue
+            val c = Polygon(LongArray(2 * xs.size) { if (it % 2 == 0) Math.round(xs[it / 2]) else Math.round(ys[it / 2]) })
+            if (c.signedArea2() != 0L) out += c
+        }
+        return out
+    }
+
+    /**
+     * Whether [own] (ground a group's walls leave bare) and [theirs] (what other filaments' walls leave bare beside it, closed
+     * across the boundary between parts by [toleranceUm]) together hold a spot wider than [keepWiderUm] that neither holds
+     * alone, more than the tolerance across: a pocket narrower alone that is part of a wider hole ([bareBeside]'s case).
+     */
+    internal fun joinsWider(own: List<Polygon>, theirs: List<Polygon>, keepWiderUm: Long, toleranceUm: Long): Boolean {
+        if (own.isEmpty() || theirs.isEmpty()) return false
+        val beside = Offset.offset(theirs, maxOf(1L, toleranceUm), Offset.Join.ROUND)
+        val half = keepWiderUm / 2 + 1
+        fun opened(p: List<Polygon>) = if (p.isEmpty()) p else Offset.offset(Offset.offset(p, -half, Offset.Join.ROUND), half, Offset.Join.ROUND)
+        val joined = opened(Booleans.union(own, beside))
+        if (joined.isEmpty()) return false
+        val alone = opened(own) + opened(beside)
+        val more = if (alone.isEmpty()) joined else Booleans.difference(joined, Booleans.unionPositive(alone))
+        return more.isNotEmpty() && Offset.offset(more, -maxOf(1L, toleranceUm), Offset.Join.ROUND).isNotEmpty()
+    }
+
     /** A thin piece's points (each polygon's), compared by content: centerLines' piece cache key. */
     class PieceKey(private val xys: List<LongArray>) {
         private val hash = xys.fold(1) { h, a -> 31 * h + a.contentHashCode() }
@@ -1138,13 +1313,18 @@ object Walls {
                      * False: a small area keeps the two longest of the forks a round of pruning cuts, though one may be a short
                      * trunk whose own forks went in an earlier round, laid out and back (a test's control).
                      */
-                    trunksGo: Boolean = true): List<CenterLine> {
+                    trunksGo: Boolean = true,
+                    /**
+                     * Where a short line is kept as wider than [keepWiderUm] though its area is not, with the ground beside it
+                     * that other filaments' walls leave bare ([wideBeside]): one pocket across the boundary between parts.
+                     */
+                    wideAt: List<Polygon> = emptyList()): List<CenterLine> {
         // one triangulation per connected thin piece: one for a whole layer's thin areas can run out of
         // memory on a large model's layer
         val lines = plymeld.geom.Polygons.group(thin).map { (o, hs) -> val piece = listOf(o) + hs
             fun lay(): PieceLines {
                 fun of(trunks: Boolean) = centerLinesOfPiece(piece, minBeadUm, minFeatureUm, maxWidthUm, minLengthFactor, transitionUm, outline,
-                    maxOf(minFeatureUm, interiorMinUm), keepWiderUm, surface, trunks)
+                    maxOf(minFeatureUm, interiorMinUm), keepWiderUm, surface, trunks, wideAt)
                 val (laid, stubbed) = of(trunksGo)
                 return PieceLines(laid, if (stubbed && trunksGo) of(false).first else null)
             }
@@ -1593,7 +1773,7 @@ object Walls {
     }
 
     private fun centerLinesOfPiece(thin: List<Polygon>, minBeadUm: Long, minFeatureUm: Long, maxWidthUm: Long, minLengthFactor: Double, transitionUm: Long, outline: List<Polygon>,
-                                   interiorMinUm: Long, keepWiderUm: Long, surface: List<Polygon>?, trunksGo: Boolean): Pair<List<CenterLine>, Boolean> {
+                                   interiorMinUm: Long, keepWiderUm: Long, surface: List<Polygon>?, trunksGo: Boolean, wideAt: List<Polygon>): Pair<List<CenterLine>, Boolean> {
         val sample = maxOf(MIN_SAMPLE_UM, minFeatureUm / 2)
         // whether a small area's pruning left out a short fork the two longest of the forks cut would have kept (a stub:
         // CenterLine.withStubs)
@@ -1802,7 +1982,8 @@ object Walls {
         // Nor is an area wider somewhere than [keepWiderUm] (the narrowest place a line is laid in, and the slicing tolerance
         // a side) a corner void: left empty it is a hole inside the walls. A web 1.6 mm wide between a hole and the side,
         // where the next loops of both end, left 0.72 mm bare between the two outer loops over 1.4 mm: its line, 0.68 mm
-        // long, was dropped as short
+        // long, was dropped as short. Nor is a pocket that, with the ground other filaments' walls leave bare beside it across
+        // the boundary between parts, is that wide ([wideAt]): each tool's pockets narrower alone, together one hole
         return chains().flatMap { split(it) }.filter { c ->
             if (c.size < 2) return@filter false
             val len = length(c)
@@ -1811,7 +1992,9 @@ object Walls {
             if (closed) return@filter len >= c.maxOf { width(it) }
             val along by lazy { outline.isNotEmpty() &&
                 alongOutline(LongArray(2 * c.size) { k -> Math.round(if (k % 2 == 0) nx[c[k / 2]] else ny[c[k / 2]]) }, LongArray(c.size) { Math.round(width(c[it])) }, outline) }
-            val wide = c.any { 2 * nr[it] > keepWiderUm }
+            val wide = c.any { 2 * nr[it] > keepWiderUm } || wideAt.isNotEmpty() && c.any { v ->
+                val x = Math.round(nx[v]); val y = Math.round(ny[v])
+                wideAt.any { p -> p.isCcw() && plymeld.geom.Polygons.contains(p, x, y) } && wideAt.none { p -> !p.isCcw() && plymeld.geom.Polygons.contains(p, x, y) } }
             // (a band's piece: kept when at least as long as it is narrow, not a dot)
             if (bandPieces.any { it === c }) return@filter along || wide || len >= c.minOf { width(it) }
             if (len < minLengthFactor * c.minOf { width(it) } && !along && !wide) return@filter false
