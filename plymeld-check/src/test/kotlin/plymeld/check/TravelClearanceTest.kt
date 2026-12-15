@@ -23,7 +23,7 @@ import java.io.StringWriter
  * lowest the nozzle is while it moves sideways. Expected heights worked from the rules: the tip over a line it crosses; the
  * cone (45 deg, from the bore's edge) over a line beside it; the head (4 mm above the tip, reaching 70 / 20 / 40 / 35 mm towards
  * -X / +X / -Y / +Y) over a line under it; plus the tool's z-hop (0.2 mm), and a rise straight up before moving. Each with a
- * control that must not lift: the same travel clear of the line, or without the head value that rule needs.
+ * control that must rise by the hop alone: the same travel clear of the line, or without the head value that rule needs.
  */
 class TravelClearanceTest : StringSpec({
     val machine = listOf(
@@ -76,21 +76,21 @@ class TravelClearanceTest : StringSpec({
         error("no travel from $from to $to")
     }
 
-    "the tip: a travel crossing a 5 mm line rises over it first (5 + 0.2 hop); control: 10 mm clear of it, no lift (it rises as it goes, from the print height)" {
+    "the tip: a travel crossing a 5 mm line rises over it first (5 + 0.2 hop); control: 10 mm clear of it, the hop alone (0.4 + 0.2)" {
         val tall = line(100.0, 110.0, 120.0, 110.0, 5.0)
         val g = write(bareModel + cone, program(tall, 110.0 to 100.0, 110.0 to 120.0))
         travelLow(g, 110.0 to 100.0, 110.0 to 120.0) shouldBe (5.2 plusOrMinus 1e-6)
         val c = write(bareModel + cone, program(tall, 110.0 to 100.0, 130.0 to 100.0))
-        travelLow(c, 110.0 to 100.0, 130.0 to 100.0) shouldBe (0.4 plusOrMinus 1e-6)
+        travelLow(c, 110.0 to 100.0, 130.0 to 100.0) shouldBe (0.6 plusOrMinus 1e-6)
     }
-    "the cone: a travel 4 mm beside a 5 mm line rises to at least 5 - (4 - 0.2) + 0.2 = 1.4; control: without a nozzle angle (the tool's or its model's), no lift" {
+    "the cone: a travel 4 mm beside a 5 mm line rises to at least 5 - (4 - 0.2) + 0.2 = 1.4; control: without a nozzle angle (the tool's or its model's), only the hop (0.6)" {
         val tall = line(100.0, 110.0, 120.0, 110.0, 5.0)
         val g = write(machine + cone, program(tall, 90.0 to 106.0, 130.0 to 106.0))
         val low = travelLow(g, 90.0 to 106.0, 130.0 to 106.0)
         // at least the cone's own height there; at most a cell's diagonal (0.71 mm) higher, the grid counting a cell at its closest
         withClue("travel at $low") { (low >= 1.4 - 1e-6 && low <= 1.4 + 0.71 + 1e-6) shouldBe true }
         val noAngle = cone.filter { it.first != "hardware.tool.t1.head.nozzle.angle" }
-        travelLow(write(bareModel + noAngle, program(tall, 90.0 to 106.0, 130.0 to 106.0)), 90.0 to 106.0, 130.0 to 106.0) shouldBe (0.4 plusOrMinus 1e-6)
+        travelLow(write(bareModel + noAngle, program(tall, 90.0 to 106.0, 130.0 to 106.0)), 90.0 to 106.0, 130.0 to 106.0) shouldBe (0.6 plusOrMinus 1e-6)
     }
     "the cone where the tool sets none is its machine model's toolhead's (the Creator 5's 45 deg, 4 mm): the same travel lifts as with the tool's own; control: the tool's own 80 deg cone wins, and lifts less" {
         val tall = line(100.0, 110.0, 120.0, 110.0, 5.0)
@@ -99,21 +99,33 @@ class TravelClearanceTest : StringSpec({
         val own = travelLow(write(machine + tiny + cone, program(tall, 90.0 to 106.0, 130.0 to 106.0)), 90.0 to 106.0, 130.0 to 106.0)
         val model = travelLow(write(machine + tiny, program(tall, 90.0 to 106.0, 130.0 to 106.0)), 90.0 to 106.0, 130.0 to 106.0)
         withClue("tool's own $own, model's $model") { model shouldBe (own plusOrMinus 1e-6); (model > 0.4 + 1e-6) shouldBe true }
-        // an 80 deg cone, 4 mm high, reaches about 0.7 mm out from the bore's edge: 4 mm beside the line it clears it, no lift
+        // an 80 deg cone, 4 mm high, reaches about 0.7 mm out from the bore's edge: 4 mm beside the line it clears it, only the hop
         val steep = travelLow(write(machine + tiny + listOf("hardware.tool.t1.head.nozzle.angle" to "80 deg"), program(tall, 90.0 to 106.0, 130.0 to 106.0)), 90.0 to 106.0, 130.0 to 106.0)
-        steep shouldBe (0.4 plusOrMinus 1e-6)
+        steep shouldBe (0.6 plusOrMinus 1e-6)
     }
-    "the head: a 10 mm line 20 mm towards +Y (the head reaches 35) lifts the travel to 10 - 4 + 0.2 = 6.2; control: 40 mm away, no lift" {
+    "the head: a 10 mm line 20 mm towards +Y (the head reaches 35) lifts the travel to 10 - 4 + 0.2 = 6.2; control: 40 mm away, only the hop (0.6)" {
         val near = line(100.0, 110.0, 120.0, 110.0, 10.0)
         travelLow(write(machine + head, program(near, 90.0 to 90.0, 130.0 to 90.0)), 90.0 to 90.0, 130.0 to 90.0) shouldBe (6.2 plusOrMinus 1e-6)
         val far = line(100.0, 130.0, 120.0, 130.0, 10.0)
-        travelLow(write(machine + head, program(far, 90.0 to 90.0, 130.0 to 90.0)), 90.0 to 90.0, 130.0 to 90.0) shouldBe (0.4 plusOrMinus 1e-6)
+        travelLow(write(machine + head, program(far, 90.0 to 90.0, 130.0 to 90.0)), 90.0 to 90.0, 130.0 to 90.0) shouldBe (0.6 plusOrMinus 1e-6)
     }
-    "a tool that sets no outline takes its machine model's toolhead's (the Creator 5's); control: on a model that gives none, the body is not counted (the 10 mm line 20 mm away: no lift)" {
+    "a tool that sets no outline takes its machine model's toolhead's (the Creator 5's); control: on a model that gives none, the body is not counted (the 10 mm line 20 mm away: only the hop, 0.6)" {
         val near = line(100.0, 110.0, 120.0, 110.0, 10.0)
         val noOutline = head.filter { !it.first.contains("head.size") && !it.first.contains("head.nozzle.x") && !it.first.contains("head.nozzle.y") }
         travelLow(write(machine + noOutline, program(near, 90.0 to 90.0, 130.0 to 90.0)), 90.0 to 90.0, 130.0 to 90.0) shouldBe (6.2 plusOrMinus 1e-6)
-        travelLow(write(bareModel + noOutline, program(near, 90.0 to 90.0, 130.0 to 90.0)), 90.0 to 90.0, 130.0 to 90.0) shouldBe (0.4 plusOrMinus 1e-6)
+        travelLow(write(bareModel + noOutline, program(near, 90.0 to 90.0, 130.0 to 90.0)), 90.0 to 90.0, 130.0 to 90.0) shouldBe (0.6 plusOrMinus 1e-6)
+    }
+    "the lift is straight up: leaving a top laid on this layer (a 2 mm square of lines at 0.4 mm), every sideways move of the travel is a whole hop over it; control: the reader sees a lift made on the way, at the layer's height" {
+        // a top: five lines 0.4 mm apart across a 2 mm square, the last ending at (102, 101.6); the travel leaves it across the others
+        val top = (0 until 5).map { k -> val yy = 100.0 + 0.4 * k; if (k % 2 == 0) line(100.0, yy, 102.0, yy, 0.4) else line(102.0, yy, 100.0, yy, 0.4) }
+        val steps = listOf(LayerStart(0, 400, 200)) + top + line(90.0, 98.0, 89.0, 98.0, 0.4)
+        val g = write(bareModel, steps)
+        withClue(g.lines().dropWhile { !it.contains("X102 Y101.6") }.take(6).joinToString("\n")) {
+            travelLow(g, 102.0 to 101.6, 90.0 to 98.0) shouldBe (0.6 plusOrMinus 1e-6)
+        }
+        // control: the same travel with its lift on its sideways move, as a ramp, leaves at 0.4: the reader must say so
+        val ramp = "G1 Z0.4\nG1 X102 Y101.6 E0.1\nG1 E-0.8 F2400\nG1 X90 Y98 Z0.6 F18000\nG1 Z0.4\nG1 E0.8\nG1 X89 Y98 E0.1\n"
+        travelLow(ramp, 102.0 to 101.6, 90.0 to 98.0) shouldBe (0.4 plusOrMinus 1e-6)
     }
 })
 

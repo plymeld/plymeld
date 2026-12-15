@@ -29,8 +29,9 @@ import java.util.Locale
  * acceleration) that is not finite where it is rounded ([whole]), and every line written passes BadNumbers on its way out
  * (CommandCheck: a NaN written with decimals, a template's line), each refusal saying where.
  *
- * Travel: retract + lift when longer than the filament's retract.travel.min, with a wipe when set; a short hop (a retracted
- * travel no longer than retract.short.travel.max along its route) retracts, lifts, and wipes by the filament's short-hop values.
+ * Travel: retract + lift when longer than the filament's retract.travel.min, with a wipe when set, the lift straight up
+ * before the head moves sideways; a short hop (a retracted travel no longer than retract.short.travel.max along its route)
+ * retracts, lifts, and wipes by the filament's short-hop values.
  * Also here: the minimum-layer-time slow-down (never below its minimum speed), graded overhang
  * speeds, the speed caps by a line's length (short walls, the steady share: lengthCap), arc fitting, exclude-object
  * markers, pauses, and tool changes (each made over the start of the incoming filament's first line, after the outgoing
@@ -538,7 +539,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         }
         /**
          * The travel to path [p]'s start, the head left retracted where it travels lifted ([lifts]: by the filament's hop over
-         * the path's layer, on the travel's first move), along [via] (TravelRouter's route; null = straight), first rising
+         * the path's layer, straight up before it moves sideways), along [via] (TravelRouter's route; null = straight), first rising
          * to clear what is printed on the way (Clearance); to the point [inside] gives (asked once the head is there, ahead of the
          * last move) in place of the start where the path is restored inside its seam, which it returns. From an unknown place
          * (after a tool change) the head first rises clear of everything printed so far. [liftMm]: the lift over the layer (a
@@ -564,22 +565,22 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 if (!retracted) { retract(); retracted = true }
                 out.write("G1 Z${n(tipNeeds + zHop)} F${f(moveF(s.travelSpeed))}\n"); z = tipNeeds + zHop
             }
-            // the detour around the layer's other islands first (TravelRouter), the lift on its first move
+            // the lift straight up where the head is, before it moves sideways: lifted on the way, the nozzle would leave at
+            // the layer's height and pass over what is laid beside it (the line it just left, a top it finished) with almost
+            // none of the lift under it (DECISIONS 91)
+            if (lifts && z < hop - 1e-9) { out.write("G1 Z${n(hop)} F${f(moveF(s.travelSpeed))}\n"); z = hop }
+            // the detour around the layer's other islands first (TravelRouter)
             via?.let { vs ->
                 var k = 0
                 while (k + 1 < vs.size) {
                     val vx = vs[k] / 1000.0; val vy = vs[k + 1] / 1000.0
-                    if (lifts && z < hop - 1e-9) { out.write("G1 X${n(vx)} Y${n(vy)} Z${n(hop)} F${f(moveF(s.travelSpeed))}\n"); z = hop }
-                    else out.write("G1 X${n(vx)} Y${n(vy)} F${f(moveF(s.travelSpeed))}\n")
+                    out.write("G1 X${n(vx)} Y${n(vy)} F${f(moveF(s.travelSpeed))}\n")
                     x = vx; y = vy; k += 2
                 }
             }
             val inside = insideOf()
             val tx = inside?.get(0) ?: sx; val ty = inside?.get(1) ?: sy
-            if (lifts && z < hop - 1e-9) {
-                // lift during the travel (one XY+Z move) rather than a separate slow Z-only move
-                out.write("G1 X${n(tx)} Y${n(ty)} Z${n(hop)} F${f(moveF(s.travelSpeed))}\n"); z = hop
-            } else if (x.isNaN() || n(tx) != n(x) || n(ty) != n(y)) out.write("G1 X${n(tx)} Y${n(ty)} F${f(moveF(s.travelSpeed))}\n")   // none to where the head is
+            if (x.isNaN() || n(tx) != n(x) || n(ty) != n(y)) out.write("G1 X${n(tx)} Y${n(ty)} F${f(moveF(s.travelSpeed))}\n")   // none to where the head is
             x = tx; y = ty
             return inside
         }

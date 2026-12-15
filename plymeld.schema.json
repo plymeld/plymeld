@@ -2169,7 +2169,7 @@
                     }
                   },
                   "z_hop": {
-                    "description": "how far the nozzle lifts for a travel that retracts — a length (mm); or a formula (= ...)",
+                    "description": "how far the nozzle lifts, straight up before it moves, for a travel that retracts — a length (mm); or a formula (= ...)",
                     "type": [
                       "string",
                       "number"

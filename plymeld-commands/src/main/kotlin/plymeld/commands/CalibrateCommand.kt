@@ -1022,7 +1022,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "the base's upper layer left out" to without("base"),
             "the first speed's label left out" to without("speedlabel"),
             "the first row's height label left out" to without("heightlabel"),
-            "the lift off the tiles left out" to without("tilelift"),
+            "the lift off the tiles left out" to plymeld.core.calibrate.LiftControls.withoutWriterLifts(without("tilelift"), plymeld.core.calibrate.LiftControls.ANY_CELL),
             "a travel across a finished tile at its height" to addTravelAcross(text, spec, plate),
             if ((0 until spec.blocks).any { k -> omitted(spec, k).isNotEmpty() }) "the tiles over the melt limit printed" to without("omit") else null,
             if (spec.rows.size > 1) "the rows 1 mm apart, not touching" to without("rowgap") else null,
@@ -1033,7 +1033,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "one frame layer, not ${plymeld.core.calibrate.FirstLayerGeometry.frameLayers}" to without("framelayers"),
             "the frame 1 mm further in, over the tiles' insides" to without("frameinside"),
             "the frame's first layer at its tiles' own height" to without("framelow"),
-            "the lift off the frame rings left out" to without("framelift"),
+            "the lift off the frame rings left out" to plymeld.core.calibrate.LiftControls.withoutWriterLifts(without("framelift"), plymeld.core.calibrate.LiftControls.ANY_CELL),
             "the border left out" to without("border"),
             "the border at the base's first-layer edge, off its upper layer" to without("borderedge"),
             "a line laid outside the plate's cells" to addStrayLine(text, spec),
@@ -1907,7 +1907,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "the arm marks in the faces' first third" to without("markearly"),
             "face 1's speed label left out" to without("speedlabel"),
             "face 1's speed label showing the fastest speed" to without("labeltext"),
-            "the speed labels laid after the walls (their travels across the walls unlifted)" to without("labelsafter"),
+            "the speed labels laid after the walls (their travels across the walls unlifted)" to plymeld.core.calibrate.LiftControls.withoutWriterLifts(without("labelsafter"), plymeld.core.calibrate.LiftControls.ANY_CELL),
             if (spec.firstTempC != spec.tempC) "the slab's first layer at the tower's temperature" to without("firsttemp") else null,
             if (spec.firstTempC != spec.tempC) "no wait for the tower's temperature before its first line" to without("towerwait") else null,
             "a wall at 1.5x its first face's speed" to alterTileSpeed(text, spec.outerLabel(0)),
@@ -2153,7 +2153,9 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val lines = text.lines().toMutableList()
         val at = lines.indexOfFirst { it == "; CELL: $label" }
         val end = (at until lines.size).first { lines[it] == "; CELL END" }
-        val k = (at until end).first { lines[it].startsWith("G1 Z") }
+        // the descent: the last Z move before its first line (the travel's lift, straight up, comes before the travel)
+        val firstLine = (at until end).first { Regex("G1 X[-0-9.]+ Y[-0-9.]+ E[0-9.]+.*").matches(lines[it]) }
+        val k = (at until firstLine).last { lines[it].startsWith("G1 Z") }
         lines[k] = "G1 Z" + String.format(Locale.ROOT, "%.3f", lines[k].removePrefix("G1 Z").substringBefore(' ').toDouble() + 0.04)
         return lines.joinToString("\n")
     }
