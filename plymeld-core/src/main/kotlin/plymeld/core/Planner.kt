@@ -329,6 +329,7 @@ object Planner {
             o to when (if (reference) "classic" else s.wallGenerator) {
                 "classic" -> Walls.generate(o, s.wallLoops, wo, wi, h)
                 "arachne" -> Walls.arachne(o, s.wallLoops, wo, wi, h, s.minBeadUm, s.minFeatureUm, s.minLengthFactor, s.transitionLengthUm,
+                    s.wallCornerMinDeg, s.wallCornerTurnDeg,
                     toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(wi),
                     surface = whole?.get(i)?.let { if (first && s.elephantFootUm > 0) Offset.offset(it, -s.elephantFootUm) else it })
                 else -> error("wall style '${s.wallGenerator}' is not known (fixed_width or variable_width; classic or arachne in another slicer's file)")

@@ -4700,6 +4700,38 @@
                     }
                   }
                 },
+                "corner": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "angle": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "min": {
+                          "description": "variable-width walls: the sharpest corner a wall loop is laid out into. Where the outline shrunk to a loop's middle turns sharper than 60 deg at one of the outline's corners (a side curving away from the corner, an acute corner), the loop is still laid into the corner, no nearer the outline than its place, down to a corner of this angle, so the outer wall stays one closed loop there; sharper, the loop is cut across the corner and the tip it leaves is laid as a line of its own, its two ends at the corner. \"60 deg\" or more: every such corner cut across. Bundled: 30 deg, a placeholder — a angle (deg); or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
+                    },
+                    "turn": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "min": {
+                          "description": "variable-width walls: how far the outline must turn in all, within the tip a loop is laid out into past a 60 deg corner (plan.layer.walls.corner.angle.min), for the tip to be a corner of the outline and laid as part of the loop; a band narrowing past the loop's end turns less, and the line along the band lays it. Bundled: 60 deg, a placeholder — a angle (deg); or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
                 "order": {
                   "description": "the order each contour's walls are laid in: outer_first = the outer wall, then inward (the layer's first line and its un-retraction land on the visible face); inner_first = the innermost first, the outer wall last, laid against the wall beside it (an overhanging outer wall leans on it); inner_outer_inner = the walls past the one beside the outer wall, then the outer wall, then that one: the first line and the travel's arrival land on hidden walls and the outer wall is laid free; with fewer than three walls, or where the outer wall hangs out past the layer below (as far as the overhang slow-down starts), inner_first. Bundled: inner_outer_inner",
                   "enum": [
@@ -6923,6 +6955,38 @@
                     }
                   }
                 },
+                "corner": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "angle": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "min": {
+                          "description": "variable-width walls: the sharpest corner a wall loop is laid out into. Where the outline shrunk to a loop's middle turns sharper than 60 deg at one of the outline's corners (a side curving away from the corner, an acute corner), the loop is still laid into the corner, no nearer the outline than its place, down to a corner of this angle, so the outer wall stays one closed loop there; sharper, the loop is cut across the corner and the tip it leaves is laid as a line of its own, its two ends at the corner. \"60 deg\" or more: every such corner cut across. Bundled: 30 deg, a placeholder — a angle (deg); or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
+                    },
+                    "turn": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "min": {
+                          "description": "variable-width walls: how far the outline must turn in all, within the tip a loop is laid out into past a 60 deg corner (plan.layer.walls.corner.angle.min), for the tip to be a corner of the outline and laid as part of the loop; a band narrowing past the loop's end turns less, and the line along the band lays it. Bundled: 60 deg, a placeholder — a angle (deg); or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
                 "order": {
                   "description": "the order each contour's walls are laid in: outer_first = the outer wall, then inward (the layer's first line and its un-retraction land on the visible face); inner_first = the innermost first, the outer wall last, laid against the wall beside it (an overhanging outer wall leans on it); inner_outer_inner = the walls past the one beside the outer wall, then the outer wall, then that one: the first line and the travel's arrival land on hidden walls and the outer wall is laid free; with fewer than three walls, or where the outer wall hangs out past the layer below (as far as the overhang slow-down starts), inner_first. Bundled: inner_outer_inner",
                   "enum": [
@@ -9134,6 +9198,38 @@
                       "properties": {
                         "max": {
                           "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min — a length (mm); or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "corner": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "angle": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "min": {
+                          "description": "variable-width walls: the sharpest corner a wall loop is laid out into. Where the outline shrunk to a loop's middle turns sharper than 60 deg at one of the outline's corners (a side curving away from the corner, an acute corner), the loop is still laid into the corner, no nearer the outline than its place, down to a corner of this angle, so the outer wall stays one closed loop there; sharper, the loop is cut across the corner and the tip it leaves is laid as a line of its own, its two ends at the corner. \"60 deg\" or more: every such corner cut across. Bundled: 30 deg, a placeholder — a angle (deg); or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
+                    },
+                    "turn": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "min": {
+                          "description": "variable-width walls: how far the outline must turn in all, within the tip a loop is laid out into past a 60 deg corner (plan.layer.walls.corner.angle.min), for the tip to be a corner of the outline and laid as part of the loop; a band narrowing past the loop's end turns less, and the line along the band lays it. Bundled: 60 deg, a placeholder — a angle (deg); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"

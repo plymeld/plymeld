@@ -19,7 +19,7 @@ class PinchLoopsTest : StringSpec({
         .let { if (it.isCcw()) it else it.reversed() })
     val wo = 440L; val wi = 440L; val h = 80L; val tol = 13L
     val so = Walls.spacing(wo, h)
-    fun walls(apart: Boolean) = Walls.arachne(outline, 3, wo, wi, h, 300, 150, 2.0, 300, toleranceUm = tol, endOverlap = 0.25, maxBeadUm = 880,
+    fun walls(apart: Boolean) = Walls.arachne(outline, 3, wo, wi, h, 300, 150, 2.0, 300, 30.0, 60.0, toleranceUm = tol, endOverlap = 0.25, maxBeadUm = 880,
         loopsApart = apart)
     /** The nearest the outer loops of different islands come (µm). */
     fun nearestAcross(r: LayerWalls): Double {

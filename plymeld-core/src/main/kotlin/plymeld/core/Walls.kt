@@ -57,7 +57,10 @@ object Walls {
      *     walls keep a loop wherever its center line exists, crowding two beads into a band.) The fit region is the outline
      *     shrunk mitred, so a loop keeps its corners sharp, but round where the miter would reach past its limit (a sharp
      *     notch's tip: no ground nearer it than the bead fits), and with the necks the mitre cuts at a turn into the area
-     *     joined again where the exact shrink keeps them ([necksJoined]). Two loops of a level grown from pieces of the fit
+     *     joined again where the exact shrink keeps them ([necksJoined]). Grown back from its fit, a loop is mitred into the
+     *     outline's corners down to a fit corner of [cornerMinDeg], within its inset ([grown]): not beveled short of a
+     *     corner where the fit turns sharper than 60 deg (a side curving away from the corner, an acute corner), its tip
+     *     left to a line of its own with two ends on the outline. Two loops of a level grown from pieces of the fit
      *     less than two spacings apart (a pinch narrower than the loop needs between them) are kept a spacing apart, the
      *     smaller cut back from the larger ([apart]).
      *  2. What the loops leave uncovered is split by width: pieces at least two inner lines wide are the infill region, each
@@ -95,6 +98,10 @@ object Walls {
      */
     fun arachne(outline: List<Polygon>, loops: Int, outerWidthUm: Long, innerWidthUm: Long, layerHeightUm: Long,
                 minBeadUm: Long, minFeatureUm: Long, minLengthFactor: Double, transitionUm: Long,
+                /** The sharpest fit corner a loop is mitred into (plan.layer.walls.corner.angle.min; 60 or more: none past the usual bevel), deg ([grown]). */
+                cornerMinDeg: Double,
+                /** How far the outline's shrink turns within a tip for it to be a corner (plan.layer.walls.corner.turn.min), deg ([grown]). */
+                cornerTurnDeg: Double,
                 toleranceUm: Long = 0L, endOverlap: Double = 0.0,
                 /** The widest a wall line may be (plan.layer.walls.line.width.max): a center line's cap, a narrow island's beads' bound. */
                 maxBeadUm: Long = 2 * innerWidthUm,
@@ -206,11 +213,16 @@ object Walls {
                 val joined = if (toleranceUm <= 0) emptyList() else kept.filter { f.held[it] > 1 }
                 val alone = kept.toHashSet().apply { removeAll(joined.toSet()) }
                 val high = f.strict.indices.filter { f.of[it] in alone }.flatMap { f.strict[it] }
-                val strict = if (high.isEmpty()) high else Offset.offset(high, f.sk / 2, Offset.Join.MITER)
+                // (its corners mitred into the outline's however sharp the fit turns there: [grown]; [tipped], some were)
+                var tipped = false
+                val strict = if (high.isEmpty()) high
+                    else grown(high, f.sk / 2, f.sk, cornerMinDeg, cornerTurnDeg, { tipped = true }) { Offset.offset(outline, -f.inset, Offset.Join.MITER) }
                 // (kept within the inset less the tolerance exactly, round, where a neck was joined into the fit: a mitred
                 // clip, deeper at the turn beside the neck, cut it again)
-                val loose = if (joined.isEmpty()) emptyList() else Booleans.intersection(Offset.offset(joined.flatMap { f.pieces[it] }, f.sk / 2 - toleranceUm, Offset.Join.MITER),
-                    Offset.offset(outline, -(f.inset - toleranceUm), if (f.necks) Offset.Join.ROUND else Offset.Join.MITER))
+                val loose = if (joined.isEmpty()) emptyList() else {
+                    val clip = Offset.offset(outline, -(f.inset - toleranceUm), if (f.necks) Offset.Join.ROUND else Offset.Join.MITER)
+                    Booleans.intersection(grown(joined.flatMap { f.pieces[it] }, f.sk / 2 - toleranceUm, f.sk, cornerMinDeg, cornerTurnDeg, { tipped = true }) { clip }, clip)
+                }
                 // a loop round any piece of fit region is at least a circle of the bead's spacing round (pi x spacing); one
                 // shorter is a degenerate scrap of the offset (on small discs, closed loops 0.08 mm round: a dot each, a
                 // restart and a retraction for a blob)
@@ -225,7 +237,10 @@ object Walls {
                 // claim every area no loop fits in as covered: on any layer with a loop anywhere, each
                 // thinner feature would print nothing (a 0.5 mm fin), and a fin tapering 800 -> 791 um
                 // only half (its loop fits the wider half).
-                val outerEdge = Offset.offset(loop, if (k == 0) f.inset else f.sk / 2, Offset.Join.MITER)
+                // (where a loop's corner was mitred past the usual limit, the band is too: beveled, it left the corner's
+                // tip to a line of its own)
+                val outerEdge = Offset.offset(loop, if (k == 0) f.inset else f.sk / 2, Offset.Join.MITER,
+                    miterLimit = if (tipped) loopMiterLimit(cornerMinDeg) else Offset.MITER_LIMIT)
                 val inside = Offset.offset(loop, -f.sk / 2, Offset.Join.MITER)
                 val band = Booleans.difference(Booleans.intersection(outerEdge, outline), inside)
                 covered = if (covered.isEmpty()) band else Booleans.union(covered, band)
@@ -318,7 +333,8 @@ object Walls {
         val floorUm = (minFeatureUm + 2 * toleranceUm).toDouble()
         // the parameters the decision reads, for the cache below
         val sig = longArrayOf(loops.toLong(), outerWidthUm, innerWidthUm, layerHeightUm, minBeadUm, minFeatureUm, transitionUm, toleranceUm,
-            maxBeadUm, sample, java.lang.Double.doubleToLongBits(endOverlap), java.lang.Double.doubleToLongBits(minLengthFactor))
+            maxBeadUm, sample, java.lang.Double.doubleToLongBits(endOverlap), java.lang.Double.doubleToLongBits(minLengthFactor),
+            java.lang.Double.doubleToLongBits(cornerMinDeg), java.lang.Double.doubleToLongBits(cornerTurnDeg))
         val taken = narrow.filter { (o, hs) ->
             val isl = listOf(o) + hs
             // the same island (an outline repeated exactly, as a prism's is on layer after layer) is decided once ([narrowCache])
@@ -381,6 +397,80 @@ object Walls {
         }
         return LayerWalls(levels, inner, center + open, levelWidths)
     }
+
+    /**
+     * A loop grown from its [fit] by [r] (half its spacing, mitred), its corners mitred into the outline's corners down to
+     * a fit corner of [cornerMinDeg] (plan.layer.walls.corner.angle.min). Grown with the offset's usual miter limit
+     * ([Offset.MITER_LIMIT], a fit corner of 60 deg), a turn of the fit sharper is beveled: the loop cuts across the corner
+     * short of it, and the tip it leaves is laid as a short line of its own, its two ends on the outline at the corner, on
+     * every layer the corner is that sharp: an outer wall's line ends lined up along the edge. A fit's corner is sharper
+     * than the outline's where a side curves away from the corner (the fit's corner lies on the side's tangent deeper in)
+     * or the corner is blunted: a straight edge meeting a side curving away at 85 deg can leave a fit corner under 60 deg;
+     * and an acute corner of the outline is as acute in the fit.
+     *
+     * So past each such bevel, the tip a mitre adds, cut to [clip] (the outline shrunk by the loop's inset: a mitre past a
+     * blunted corner can reach beyond the line's distance from the outline), is added where it reaches into a corner of
+     * the outline: [clip]'s boundary within the tip turns by at least [cornerTurnDeg] in all (plan.layer.walls.corner.turn.min:
+     * a corner, not the side of a band narrowing past the fit's end, which a line along the band lays); and only where
+     * the tip comes within the loop's spacing [sk] of no other piece of the loop (two pieces of a fit pointing at each
+     * other across a pinch keep their bevels, the loops kept apart as before). Every other stretch is the usual offset's.
+     * [tipped] is called when a tip is added. [cornerMinDeg] 60 or more: beveled throughout (a test's control).
+     */
+    private fun grown(fit: List<Polygon>, r: Long, sk: Long, cornerMinDeg: Double, cornerTurnDeg: Double, tipped: () -> Unit,
+                      clip: () -> List<Polygon>): List<Polygon> {
+        val mitred = Offset.offset(fit, r, Offset.Join.MITER)
+        val limit = loopMiterLimit(cornerMinDeg)
+        if (limit <= Offset.MITER_LIMIT) return mitred
+        val full = Offset.offset(fit, r, Offset.Join.MITER, miterLimit = limit)
+        // (the two offsets differ only at a beveled corner)
+        if (full.sumOf { it.signedArea2() } == mitred.sumOf { it.signedArea2() }) return mitred
+        val cl = clip()
+        val tips = Booleans.difference(Booleans.intersection(full, cl), mitred)
+        if (tips.isEmpty()) return mitred
+        val minTurn = Math.toRadians(cornerTurnDeg)
+        val pieces = plymeld.geom.Polygons.group(mitred).map { (o, hs) -> listOf(o) + hs }
+        val boxes = pieces.map { it[0].bounds() }
+        fun boxOf(ps: List<Polygon>) = ps[0].bounds().copyOf().also { for (p in ps) { val q = p.bounds()
+            it[0] = minOf(it[0], q[0]); it[1] = minOf(it[1], q[1]); it[2] = maxOf(it[2], q[2]); it[3] = maxOf(it[3], q[3]) } }
+        val kept = plymeld.geom.Polygons.group(tips).map { (o, hs) -> listOf(o) + hs }.filter { tip ->
+            // the clip's turns at its points within the tip (or on its edge, within the grid's rounding; its material on the
+            // left of every ring, so a left turn is a corner of it)
+            val tb = boxOf(tip); val t = NECK_TOUCH_UM
+            var turned = 0.0
+            for (p in cl) {
+                val pb = p.bounds()
+                if (pb[0] > tb[2] + t || pb[2] < tb[0] - t || pb[1] > tb[3] + t || pb[3] < tb[1] - t) continue
+                val n = p.size
+                for (i in 0 until n) {
+                    val x = p.x(i); val y = p.y(i)
+                    if (x < tb[0] - t || x > tb[2] + t || y < tb[1] - t || y > tb[3] + t) continue
+                    val inTip = tip.count { plymeld.geom.Polygons.contains(it, x, y) } % 2 == 1 ||
+                        tip.any { q -> (0 until q.size).any { e -> val f = (e + 1) % q.size
+                            pointSegUm(x.toDouble(), y.toDouble(), longArrayOf(q.x(e), q.y(e), q.x(f), q.y(f))) <= t } }
+                    if (!inTip) continue
+                    val a = (i + n - 1) % n; val c = (i + 1) % n
+                    val e1x = (x - p.x(a)).toDouble(); val e1y = (y - p.y(a)).toDouble(); val e2x = (p.x(c) - x).toDouble(); val e2y = (p.y(c) - y).toDouble()
+                    turned += Math.atan2(e1x * e2y - e1y * e2x, e1x * e2x + e1y * e2y)
+                }
+            }
+            if (turned < minTurn) return@filter false
+            // no other piece of the loop within a spacing
+            val reach = Offset.offset(tip, sk, Offset.Join.ROUND)
+            if (reach.isEmpty()) return@filter false
+            val b = boxOf(reach)
+            pieces.indices.count { i -> val a = boxes[i]
+                a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1] && Booleans.intersection(reach, pieces[i]).isNotEmpty() } <= 1
+        }
+        if (kept.isEmpty()) return mitred
+        tipped()
+        return Booleans.union(mitred, kept.flatten())
+    }
+
+    /**
+     * The miter limit (Offset's: how far a corner may reach from its fit's, in offsets) that mitres a fit corner as sharp as
+     * [cornerMinDeg]: 1 / sin(angle / 2); 60 deg is the offset's usual [Offset.MITER_LIMIT], 2.
+     */
+    private fun loopMiterLimit(cornerMinDeg: Double) = 1 / Math.sin(Math.toRadians(cornerMinDeg / 2))
 
     /**
      * A loop's fit [mitred] (the outline shrunk by [d], mitred, round past the miter limit) with the necks the mitre cut

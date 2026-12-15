@@ -32,7 +32,7 @@ import plymeld.model.SliceSettings
 class BeadIslandInfillTest : StringSpec({
     val s = SliceSettings.of(testSetup(*Slicing.WALLS.values.toTypedArray()))
     fun walls(o: List<Polygon>, byArea: Boolean, pastFlanks: Boolean = false) = Walls.arachne(o, s.wallLoops, s.outerWallWidthUm, s.innerWallWidthUm, 80,
-        s.minBeadUm, s.minFeatureUm, s.minLengthFactor, s.transitionLengthUm, toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap,
+        s.minBeadUm, s.minFeatureUm, s.minLengthFactor, s.transitionLengthUm, s.wallCornerMinDeg, s.wallCornerTurnDeg, toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap,
         maxBeadUm = s.maxBeadFor(s.innerWallWidthUm), innerTakenByArea = byArea, infillPastFlanks = pastFlanks)
     /** The area (mm²) of [w]'s infill region inside [o]. */
     fun handedIn(w: plymeld.core.LayerWalls, o: List<Polygon>) = if (w.inner.isEmpty()) 0.0 else Booleans.intersection(w.inner, o).sumOf { it.signedAreaMm2() }

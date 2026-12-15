@@ -41,7 +41,7 @@ class WallChannelTest : StringSpec({
         for (z in mids) {
             val section = Slicer.slice(part, doubleArrayOf(z))[0].loops
             val w = Walls.arachne(section, s.wallLoops, s.outerWallWidthUm, s.innerWallWidthUm, 80, s.minBeadUm, s.minFeatureUm, s.minLengthFactor,
-                s.transitionLengthUm, toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(s.innerWallWidthUm),
+                s.transitionLengthUm, s.wallCornerMinDeg, s.wallCornerTurnDeg, toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(s.innerWallWidthUm),
                 infillPastFlanks = pastFlanks)
             val lines = w.walls.flatMapIndexed { k, level -> level.mapIndexed { li, p ->
                     val width = (if (k == 0) s.outerWallWidthUm else s.innerWallWidthUm).toDouble()

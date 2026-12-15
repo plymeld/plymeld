@@ -34,7 +34,7 @@ class WallBandsLaidTest : StringSpec({
     val floor = (s.minFeatureUm + 2 * s.resolutionUm).toDouble()
 
     fun walls(asLaid: Boolean) = Walls.arachne(area, s.wallLoops, s.outerWallWidthUm, s.innerWallWidthUm, 80, s.minBeadUm, s.minFeatureUm, s.minLengthFactor,
-        s.transitionLengthUm, toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(s.innerWallWidthUm), bandsAsLaid = asLaid)
+        s.transitionLengthUm, s.wallCornerMinDeg, s.wallCornerTurnDeg, toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(s.innerWallWidthUm), bandsAsLaid = asLaid)
     fun lines(w: LayerWalls) = w.walls.flatMapIndexed { k, level -> level.mapIndexed { li, p ->
             val width = (if (k == 0) s.outerWallWidthUm else s.innerWallWidthUm).toDouble(); val ws = w.widthsOf(k, li)
             IslandCheck.Line(p.xy, DoubleArray(p.size) { ws?.get(it)?.toDouble() ?: width }, true) } } +

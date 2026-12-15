@@ -22,7 +22,7 @@ class NecksJoinedTest : StringSpec({
     val outline = listOf(Polygon(longArrayOf(0, 0, 0, -6_000, 8_489, -6_000, -6_000, 8_489, -6_000, 0)).let { if (it.isCcw()) it else it.reversed() })
     val wo = 440L; val wi = 440L; val h = 80L; val tol = 13L
     val si = Walls.spacing(wi, h)
-    fun walls(join: Boolean) = Walls.arachne(outline, 2, wo, wi, h, 300, 150, 2.0, 300, toleranceUm = tol, endOverlap = 0.25, maxBeadUm = 880,
+    fun walls(join: Boolean) = Walls.arachne(outline, 2, wo, wi, h, 300, 150, 2.0, 300, 30.0, 60.0, toleranceUm = tol, endOverlap = 0.25, maxBeadUm = 880,
         joinNecks = join, loopsApart = join)
     fun beads(r: LayerWalls): List<IslandCheck.Line> = r.walls.flatMapIndexed { k, lv -> lv.mapIndexed { li, p -> val ws = r.widthsOf(k, li)
         IslandCheck.Line(p.xy, DoubleArray(p.size) { (ws?.get(it) ?: (if (k == 0) wo else wi)).toDouble() }, true) } } +

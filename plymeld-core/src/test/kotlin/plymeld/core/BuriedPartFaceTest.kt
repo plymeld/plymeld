@@ -37,7 +37,7 @@ class BuriedPartFaceTest : StringSpec({
         103_950, 99_560, 103_985, 99_545, 104_000, 99_510, 104_000, 98_759, 103_985, 98_724, 103_950, 98_709)))
     val wo = 440L; val h = 80L; val tol = 13L
     fun walls(o: List<Polygon>, ahead: Boolean = true, anchored: Boolean = true, outerFixed: Boolean = true) =
-        Walls.arachne(o, 3, wo, wo, h, 300, 150, 2.0, 300, toleranceUm = tol, endOverlap = 0.25, maxBeadUm = 880, reachAhead = ahead, slitsAnchored = anchored,
+        Walls.arachne(o, 3, wo, wo, h, 300, 150, 2.0, 300, 30.0, 60.0, toleranceUm = tol, endOverlap = 0.25, maxBeadUm = 880, reachAhead = ahead, slitsAnchored = anchored,
             outerWallsFixed = outerFixed)
 
     /** The face's outer wall as (x, distance from the face, width) at each of its points along the face, by x. */

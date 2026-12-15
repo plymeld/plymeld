@@ -30,7 +30,7 @@ class NarrowIslandTimeTest : StringSpec({
         }
         return Polygon(xy).let { if (it.isCcw()) it else it.reversed() }
     }
-    fun walls(p: Polygon) = Walls.arachne(listOf(p), 3, 440, 440, 100, 300, 150, 2.0, 300, toleranceUm = 10, endOverlap = 0.25)
+    fun walls(p: Polygon) = Walls.arachne(listOf(p), 3, 440, 440, 100, 300, 150, 2.0, 300, 30.0, 60.0, toleranceUm = 10, endOverlap = 0.25)
     val cpu = java.lang.management.ManagementFactory.getThreadMXBean()
     fun timed(f: () -> Unit): Double { val t0 = cpu.currentThreadCpuTime; f(); return (cpu.currentThreadCpuTime - t0) / 1e6 }
 
