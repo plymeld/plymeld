@@ -164,7 +164,8 @@ section the release's version and date.
   time, also where the part prints with its object's own filament or shares its tool with another part. The rest of the
   object keeps its own values; a part's minimum layer time holds the object's whole layer to it where the part has lines
   in it, on a plate of several objects as for one alone. `plymeld slice` warns about any value set for a part that
-  nothing in the slice read.
+  nothing in the slice read. Parts that set the same values are planned together, and each part's own value counts as
+  read for its lines.
 - A travel's route (`plan.mechanism.motion.avoid_crossing` and `.detour.*`) is the plate's alone: the writer routes a
   layer's travels together, around every island on it, from one object or part to another. Set on objects of a plate
   of several, the first object's value routed every object's travels and the others' changed nothing; set on a part, it
