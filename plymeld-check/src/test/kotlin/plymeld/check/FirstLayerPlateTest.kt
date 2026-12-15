@@ -15,6 +15,7 @@ import plymeld.core.calibrate.FirstLayerInstructions
 import plymeld.core.calibrate.FirstLayerPlate
 import plymeld.core.calibrate.FirstLayerSpec
 import plymeld.core.calibrate.FirstLayerTiles
+import plymeld.core.calibrate.LiftControls
 import plymeld.core.calibrate.PathValues
 import plymeld.core.calibrate.PlateInstructions
 import plymeld.model.SliceSettings
@@ -186,7 +187,7 @@ class FirstLayerPlateTest : StringSpec({
             lines[k] = change(lines[k])
             return lines.joinToString("\n")
         }
-        val wrongZ = alter("block 3 tile 1.3", "G1 Z") { "G1 Z0.2" }
+        val wrongZ = alter("block 3 tile 1.3", "G1 Z0.24") { "G1 Z0.2" }   // the drop onto the tile (the lift before the travel is the line before)
         FirstLayerCheck.check(sp, wrongZ).any { it.contains("'block 3 tile 1.3': printed at z 0.2, not 0.24 (its height)") } shouldBe true
         gcheck(wrongZ, ownZ(sp)).any { it.contains("printing 'block 3 tile 1.3' at Z0.200, not its own height 0.240") } shouldBe true
         val wrongV = alter("block 2 tile 2.3", "G1 F") { "G1 F5400" }
@@ -196,7 +197,7 @@ class FirstLayerPlateTest : StringSpec({
     }
 
     "the lift: a travel crossing a FINISHED tile at or below its height is caught" {
-        caught(sp, "tilelift", "no lift")
+        FirstLayerCheck.check(sp, LiftControls.withoutWriterLifts(ctl(sp, "tilelift"), LiftControls.ANY_CELL)).any { it.contains("no lift") } shouldBe true
         // a travel at a finished tile's height straight across it (neither end on it), after the first column's tiles
         val lines = text.lines().toMutableList()
         val at = lines.indexOf("; CELL: block 2 prime")
@@ -315,7 +316,7 @@ class FirstLayerPlateTest : StringSpec({
         caught(sp, "framelayers", "no 'block 1 frame 1.1 2' cell")
         caught(sp, "frameinside", "not 0.08 mm in from its tile's edges")
         caught(sp, "framelow", "'block 1 frame 1.1 1': printed at z 0.16, not 0.36")
-        FirstLayerCheck.check(sp, ctl(sp, "framelift")).any { it.contains("across finished 'block") && it.contains("frame") && it.contains("no lift") } shouldBe true
+        FirstLayerCheck.check(sp, LiftControls.withoutWriterLifts(ctl(sp, "framelift"), LiftControls.ANY_CELL)).any { it.contains("across finished 'block") && it.contains("frame") && it.contains("no lift") } shouldBe true
     }
 
     "the border: three layers of a ring round the base, on its upper layer and flush with its edge, with the frame; its controls are caught" {

@@ -192,8 +192,8 @@ class IroningPlateTest : StringSpec({
 
     "the lift: the plate as generated rises off the top and off each zone; without the lifts (the writer's taken out too) a travel across a finished zone is caught" {
         problems(IroningControls.withoutZoneLifts(ctl("lift"))).any { it.contains("leaves zone") && it.contains("no lift") } shouldBe true
-        // the writer's own hop alone keeps the g-code check content, so the plate's check (the lower end of a rising travel) is what catches it
-        IroningCheck.check(sp, ctl("lift")).isEmpty() shouldBe false
+        // the writer's own lift alone, straight up before each travel, clears the finished zones: the plate's check passes it
+        IroningCheck.check(sp, ctl("lift")).isEmpty() shouldBe true
     }
 
     "the page names every zone with its values, the coverage of every value, the grades, and the picture is written" {

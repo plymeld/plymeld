@@ -7,6 +7,7 @@ import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import plymeld.core.calibrate.LiftControls
 import plymeld.core.calibrate.MotionCheck
 import plymeld.core.calibrate.MotionGeometry
 import plymeld.core.calibrate.MotionInstructions
@@ -114,7 +115,7 @@ class MotionPlateTest : StringSpec({
         MotionCheck.check(sp, ctl("towerwait")).any { it.contains("'band 1 inner': no wait (M109) for 210 C before it") } shouldBe true
         MotionCheck.check(sp, ctl("speedlabel")).any { it.contains("no 'speed label 1' cell") } shouldBe true
         MotionCheck.check(sp, ctl("labeltext")).any { it.contains("face 1's speed label") && it.contains("the box '30' takes") } shouldBe true
-        MotionCheck.check(sp, ctl("labelsafter")).any { it.contains("crosses face") && it.contains("no lift") } shouldBe true
+        MotionCheck.check(sp, LiftControls.withoutWriterLifts(ctl("labelsafter"), LiftControls.ANY_CELL)).any { it.contains("crosses face") && it.contains("no lift") } shouldBe true
         // a wall's plastic doubled (text), a stray line outside the cells (text)
         val ls = text.lines().toMutableList()
         val at = ls.indexOfFirst { it == "; CELL: band 2 outer" }; val end = (at until ls.size).first { ls[it] == "; CELL END" }

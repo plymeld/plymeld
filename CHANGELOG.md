@@ -150,6 +150,10 @@ section the release's version and date.
 
 ### Fixed
 
+- A travel's lift (`hardware.filament.<key>.retract.z_hop`, and a short hop's `retract.short.z_hop`) is made straight up
+  where the head is, before it moves sideways. Made on the travel's move, the nozzle left at the layer's height and passed
+  over what was laid beside its start (the rest of a top it had just finished, a thin post's top) with almost none of the
+  lift under it. Each lift is now a move of its own, which the Z axis's speed and acceleration limit.
 - What the walls leave about two inner lines wide is laid by the line along it, not handed to infill as a piece too
   small for an infill line. A band between walls whose leftover hovers at that width (a ring between two faceted
   outlines, such as a flat rim beside a curved island's layers) gets its middle line all the way round: a speck a few

@@ -77,7 +77,7 @@ U pocket in a thin face	base	strings.unretracted_over_air_mm	0.46
 U pocket in a thin face	base	strings.unretracted_shown_mm	0.46
 U pocket in a thin face	base	strings.unretracted_travels	124
 U pocket in a thin face	base	strings.visible_restarts	69
-U pocket in a thin face	base	time_s	467.8
+U pocket in a thin face	base	time_s	477.6
 bent strip	base	check.problems	0
 bent strip	base	feature.Brim.length_mm	222.52
 bent strip	base	feature.Brim.paths	10
@@ -110,7 +110,7 @@ bent strip	base	strings.unretracted_over_air_mm	8.83
 bent strip	base	strings.unretracted_shown_mm	8.83
 bent strip	base	strings.unretracted_travels	11
 bent strip	base	strings.visible_restarts	2
-bent strip	base	time_s	16.4
+bent strip	base	time_s	16.6
 bent strip	base	walls.doubled_mm2	0.0367
 bent strip	base	walls.largest_shift_mm	0.291
 bent strip	base	walls.layers	2
@@ -208,7 +208,7 @@ block	base	sweep.Internal solid infill.lines	207
 block	base	sweep.Internal solid infill.reversed_lines	0
 block	base	sweep.Top surface.lines	35
 block	base	sweep.Top surface.reversed_lines	0
-block	base	time_s	79.4
+block	base	time_s	80.0
 block	base	walls.doubled_mm2	0.0000
 block	base	walls.largest_shift_mm	0.312
 block	base	walls.layers	9
@@ -266,7 +266,7 @@ bridges	base	sweep.Internal solid infill.lines	249
 bridges	base	sweep.Internal solid infill.reversed_lines	0
 bridges	base	sweep.Top surface.lines	143
 bridges	base	sweep.Top surface.reversed_lines	0
-bridges	base	time_s	211.8
+bridges	base	time_s	216.5
 buried fin 0.1 mm	base	check.problems	0
 buried fin 0.1 mm	base	feature.Bottom surface.length_mm	296.58
 buried fin 0.1 mm	base	feature.Bottom surface.paths	2
@@ -314,7 +314,7 @@ buried fin 0.1 mm	base	sweep.Internal solid infill.lines	683
 buried fin 0.1 mm	base	sweep.Internal solid infill.reversed_lines	0
 buried fin 0.1 mm	base	sweep.Top surface.lines	81
 buried fin 0.1 mm	base	sweep.Top surface.reversed_lines	0
-buried fin 0.1 mm	base	time_s	260.6
+buried fin 0.1 mm	base	time_s	265.0
 buried fin 0.5 mm	base	check.problems	0
 buried fin 0.5 mm	base	feature.Bottom surface.length_mm	296.58
 buried fin 0.5 mm	base	feature.Bottom surface.paths	2
@@ -362,7 +362,7 @@ buried fin 0.5 mm	base	sweep.Internal solid infill.lines	680
 buried fin 0.5 mm	base	sweep.Internal solid infill.reversed_lines	0
 buried fin 0.5 mm	base	sweep.Top surface.lines	81
 buried fin 0.5 mm	base	sweep.Top surface.reversed_lines	0
-buried fin 0.5 mm	base	time_s	267.6
+buried fin 0.5 mm	base	time_s	272.6
 cornered post	base	check.problems	0
 cornered post	base	feature.Bottom surface.length_mm	82.99
 cornered post	base	feature.Bottom surface.paths	1
@@ -411,7 +411,7 @@ cornered post	base	sweep.Internal solid infill.lines	63
 cornered post	base	sweep.Internal solid infill.reversed_lines	0
 cornered post	base	sweep.Top surface.lines	32
 cornered post	base	sweep.Top surface.reversed_lines	0
-cornered post	base	time_s	269.6
+cornered post	base	time_s	269.9
 cornered post	least visible seam	check.problems	0
 cornered post	least visible seam	feature.Bottom surface.length_mm	82.99
 cornered post	least visible seam	feature.Bottom surface.paths	1
@@ -460,7 +460,7 @@ cornered post	least visible seam	sweep.Internal solid infill.lines	63
 cornered post	least visible seam	sweep.Internal solid infill.reversed_lines	0
 cornered post	least visible seam	sweep.Top surface.lines	32
 cornered post	least visible seam	sweep.Top surface.reversed_lines	0
-cornered post	least visible seam	time_s	269.6
+cornered post	least visible seam	time_s	269.9
 cornered post	scarf seams	check.problems	0
 cornered post	scarf seams	feature.Bottom surface.length_mm	82.99
 cornered post	scarf seams	feature.Bottom surface.paths	1
@@ -509,7 +509,7 @@ cornered post	scarf seams	sweep.Internal solid infill.lines	63
 cornered post	scarf seams	sweep.Internal solid infill.reversed_lines	0
 cornered post	scarf seams	sweep.Top surface.lines	32
 cornered post	scarf seams	sweep.Top surface.reversed_lines	0
-cornered post	scarf seams	time_s	277.7
+cornered post	scarf seams	time_s	278.2
 deep lens	base	check.problems	0
 deep lens	base	feature.Brim.length_mm	171.48
 deep lens	base	feature.Brim.paths	10
@@ -596,7 +596,7 @@ domed top	base	sweep.Bottom surface.lines	21
 domed top	base	sweep.Bottom surface.reversed_lines	0
 domed top	base	sweep.Internal solid infill.lines	59
 domed top	base	sweep.Internal solid infill.reversed_lines	0
-domed top	base	time_s	197.9
+domed top	base	time_s	198.6
 domed top	flat tops ironed	check.problems	0
 domed top	flat tops ironed	feature.Bottom surface.length_mm	175.24
 domed top	flat tops ironed	feature.Bottom surface.paths	1
@@ -643,7 +643,7 @@ domed top	flat tops ironed	sweep.Bottom surface.lines	21
 domed top	flat tops ironed	sweep.Bottom surface.reversed_lines	0
 domed top	flat tops ironed	sweep.Internal solid infill.lines	59
 domed top	flat tops ironed	sweep.Internal solid infill.reversed_lines	0
-domed top	flat tops ironed	time_s	198.9
+domed top	flat tops ironed	time_s	199.6
 exposed wedge	base	check.problems	0
 exposed wedge	base	feature.Bottom surface.length_mm	325.25
 exposed wedge	base	feature.Bottom surface.paths	1
@@ -691,7 +691,7 @@ exposed wedge	base	sweep.Internal solid infill.lines	551
 exposed wedge	base	sweep.Internal solid infill.reversed_lines	0
 exposed wedge	base	sweep.Top surface.lines	60
 exposed wedge	base	sweep.Top surface.reversed_lines	0
-exposed wedge	base	time_s	322.0
+exposed wedge	base	time_s	325.6
 exposed wedge	sliver at the surface to its neighbor	check.problems	0
 exposed wedge	sliver at the surface to its neighbor	feature.Bottom surface.length_mm	325.25
 exposed wedge	sliver at the surface to its neighbor	feature.Bottom surface.paths	1
@@ -739,7 +739,7 @@ exposed wedge	sliver at the surface to its neighbor	sweep.Internal solid infill.
 exposed wedge	sliver at the surface to its neighbor	sweep.Internal solid infill.reversed_lines	0
 exposed wedge	sliver at the surface to its neighbor	sweep.Top surface.lines	60
 exposed wedge	sliver at the surface to its neighbor	sweep.Top surface.reversed_lines	0
-exposed wedge	sliver at the surface to its neighbor	time_s	321.8
+exposed wedge	sliver at the surface to its neighbor	time_s	325.2
 finger inside a second part	base	check.problems	0
 finger inside a second part	base	feature.Bottom surface.length_mm	28.46
 finger inside a second part	base	feature.Bottom surface.paths	3
@@ -783,7 +783,7 @@ finger inside a second part	base	strings.unretracted_travels	197
 finger inside a second part	base	strings.visible_restarts	72
 finger inside a second part	base	sweep.Top surface.lines	43
 finger inside a second part	base	sweep.Top surface.reversed_lines	0
-finger inside a second part	base	time_s	263.2
+finger inside a second part	base	time_s	270.7
 holes	base	check.problems	0
 holes	base	feature.Bottom surface.length_mm	429.99
 holes	base	feature.Bottom surface.paths	11
@@ -832,7 +832,7 @@ holes	base	sweep.Internal solid infill.lines	339
 holes	base	sweep.Internal solid infill.reversed_lines	0
 holes	base	sweep.Top surface.lines	171
 holes	base	sweep.Top surface.reversed_lines	0
-holes	base	time_s	190.1
+holes	base	time_s	194.6
 inlay on a leaning face	base	check.problems	0
 inlay on a leaning face	base	feature.Bottom surface.length_mm	221.65
 inlay on a leaning face	base	feature.Bottom surface.paths	1
@@ -880,7 +880,7 @@ inlay on a leaning face	base	sweep.Internal solid infill.lines	102
 inlay on a leaning face	base	sweep.Internal solid infill.reversed_lines	0
 inlay on a leaning face	base	sweep.Top surface.lines	47
 inlay on a leaning face	base	sweep.Top surface.reversed_lines	0
-inlay on a leaning face	base	time_s	429.2
+inlay on a leaning face	base	time_s	438.4
 inlay on a leaning face	support	check.problems	0
 inlay on a leaning face	support	feature.Bottom surface.length_mm	221.65
 inlay on a leaning face	support	feature.Bottom surface.paths	1
@@ -932,7 +932,7 @@ inlay on a leaning face	support	sweep.Internal solid infill.lines	102
 inlay on a leaning face	support	sweep.Internal solid infill.reversed_lines	0
 inlay on a leaning face	support	sweep.Top surface.lines	47
 inlay on a leaning face	support	sweep.Top surface.reversed_lines	0
-inlay on a leaning face	support	time_s	433.1
+inlay on a leaning face	support	time_s	442.6
 leaning strips with a bulge in their middle channel	base	check.problems	0
 leaning strips with a bulge in their middle channel	base	feature.Brim.length_mm	275.58
 leaning strips with a bulge in their middle channel	base	feature.Brim.paths	10
@@ -973,7 +973,7 @@ leaning strips with a bulge in their middle channel	base	strings.unretracted_ove
 leaning strips with a bulge in their middle channel	base	strings.unretracted_shown_mm	7.86
 leaning strips with a bulge in their middle channel	base	strings.unretracted_travels	603
 leaning strips with a bulge in their middle channel	base	strings.visible_restarts	5
-leaning strips with a bulge in their middle channel	base	time_s	374.4
+leaning strips with a bulge in their middle channel	base	time_s	383.9
 lens alone	base	check.problems	0
 lens alone	base	feature.Brim.length_mm	206.01
 lens alone	base	feature.Brim.paths	10
@@ -1057,7 +1057,7 @@ lens beside a second part	base	strings.unretracted_travels	59
 lens beside a second part	base	strings.visible_restarts	9
 lens beside a second part	base	sweep.Internal solid infill.lines	21
 lens beside a second part	base	sweep.Internal solid infill.reversed_lines	0
-lens beside a second part	base	time_s	144.8
+lens beside a second part	base	time_s	146.7
 lens beside a second part	base	walls.doubled_mm2	0.6911
 lens beside a second part	base	walls.largest_shift_mm	0.038
 lens beside a second part	base	walls.layers	12
@@ -1113,7 +1113,7 @@ oval top in rings	base	sweep.Internal solid infill.lines	188
 oval top in rings	base	sweep.Internal solid infill.reversed_lines	0
 oval top in rings	base	sweep.Top surface.lines	37
 oval top in rings	base	sweep.Top surface.reversed_lines	0
-oval top in rings	base	time_s	74.8
+oval top in rings	base	time_s	77.0
 oval top in rings	base	walls.doubled_mm2	0.1660
 oval top in rings	base	walls.largest_shift_mm	0.000
 oval top in rings	base	walls.layers	1
@@ -1173,7 +1173,7 @@ overhang ladder	base	sweep.Internal solid infill.lines	322
 overhang ladder	base	sweep.Internal solid infill.reversed_lines	0
 overhang ladder	base	sweep.Top surface.lines	240
 overhang ladder	base	sweep.Top surface.reversed_lines	0
-overhang ladder	base	time_s	202.2
+overhang ladder	base	time_s	206.8
 overhang ladder	support	check.problems	0
 overhang ladder	support	feature.Bottom surface.length_mm	506.19
 overhang ladder	support	feature.Bottom surface.paths	1
@@ -1226,7 +1226,7 @@ overhang ladder	support	sweep.Internal solid infill.lines	322
 overhang ladder	support	sweep.Internal solid infill.reversed_lines	0
 overhang ladder	support	sweep.Top surface.lines	240
 overhang ladder	support	sweep.Top surface.reversed_lines	0
-overhang ladder	support	time_s	212.0
+overhang ladder	support	time_s	217.8
 plate behind a leaning face	base	check.problems	0
 plate behind a leaning face	base	feature.Bottom surface.length_mm	65.14
 plate behind a leaning face	base	feature.Bottom surface.paths	1
@@ -1274,7 +1274,7 @@ plate behind a leaning face	base	sweep.Internal solid infill.lines	235
 plate behind a leaning face	base	sweep.Internal solid infill.reversed_lines	0
 plate behind a leaning face	base	sweep.Top surface.lines	26
 plate behind a leaning face	base	sweep.Top surface.reversed_lines	0
-plate behind a leaning face	base	time_s	423.3
+plate behind a leaning face	base	time_s	428.8
 plate behind a leaning face	base	walls.doubled_mm2	0.3242
 plate behind a leaning face	base	walls.largest_shift_mm	1.307
 plate behind a leaning face	base	walls.layers	5
@@ -1333,7 +1333,7 @@ plates inlaid in a slab's bottom	base	sweep.Internal solid infill.lines	419
 plates inlaid in a slab's bottom	base	sweep.Internal solid infill.reversed_lines	0
 plates inlaid in a slab's bottom	base	sweep.Top surface.lines	110
 plates inlaid in a slab's bottom	base	sweep.Top surface.reversed_lines	0
-plates inlaid in a slab's bottom	base	time_s	154.8
+plates inlaid in a slab's bottom	base	time_s	156.9
 pointed blob	base	check.problems	0
 pointed blob	base	feature.Brim.length_mm	167.41
 pointed blob	base	feature.Brim.paths	10
@@ -1424,7 +1424,7 @@ ridge, dipped	base	sweep.Internal solid infill.lines	264
 ridge, dipped	base	sweep.Internal solid infill.reversed_lines	0
 ridge, dipped	base	sweep.Top surface.lines	45
 ridge, dipped	base	sweep.Top surface.reversed_lines	0
-ridge, dipped	base	time_s	295.1
+ridge, dipped	base	time_s	297.6
 ridge, dipped, beside a second part	base	check.problems	0
 ridge, dipped, beside a second part	base	feature.Bottom surface.length_mm	157.53
 ridge, dipped, beside a second part	base	feature.Bottom surface.paths	1
@@ -1472,7 +1472,7 @@ ridge, dipped, beside a second part	base	sweep.Internal solid infill.lines	312
 ridge, dipped, beside a second part	base	sweep.Internal solid infill.reversed_lines	0
 ridge, dipped, beside a second part	base	sweep.Top surface.lines	24
 ridge, dipped, beside a second part	base	sweep.Top surface.reversed_lines	0
-ridge, dipped, beside a second part	base	time_s	403.5
+ridge, dipped, beside a second part	base	time_s	411.2
 ridge, flat	base	check.problems	0
 ridge, flat	base	feature.Bottom surface.length_mm	74.74
 ridge, flat	base	feature.Bottom surface.paths	1
@@ -1517,7 +1517,7 @@ ridge, flat	base	sweep.Internal solid infill.lines	174
 ridge, flat	base	sweep.Internal solid infill.reversed_lines	0
 ridge, flat	base	sweep.Top surface.lines	19
 ridge, flat	base	sweep.Top surface.reversed_lines	0
-ridge, flat	base	time_s	143.5
+ridge, flat	base	time_s	144.1
 ridge, flat, beside a second part	base	check.problems	0
 ridge, flat, beside a second part	base	feature.Bottom surface.length_mm	74.76
 ridge, flat, beside a second part	base	feature.Bottom surface.paths	1
@@ -1563,7 +1563,7 @@ ridge, flat, beside a second part	base	sweep.Internal solid infill.lines	174
 ridge, flat, beside a second part	base	sweep.Internal solid infill.reversed_lines	0
 ridge, flat, beside a second part	base	sweep.Top surface.lines	19
 ridge, flat, beside a second part	base	sweep.Top surface.reversed_lines	0
-ridge, flat, beside a second part	base	time_s	176.3
+ridge, flat, beside a second part	base	time_s	178.4
 ridge, pointed	base	check.problems	0
 ridge, pointed	base	feature.Bottom surface.length_mm	74.74
 ridge, pointed	base	feature.Bottom surface.paths	1
@@ -1610,7 +1610,7 @@ ridge, pointed	base	sweep.Internal solid infill.lines	174
 ridge, pointed	base	sweep.Internal solid infill.reversed_lines	0
 ridge, pointed	base	sweep.Top surface.lines	19
 ridge, pointed	base	sweep.Top surface.reversed_lines	0
-ridge, pointed	base	time_s	164.0
+ridge, pointed	base	time_s	164.8
 ridge, steep	base	check.problems	0
 ridge, steep	base	feature.Bottom surface.length_mm	74.74
 ridge, steep	base	feature.Bottom surface.paths	1
@@ -1657,7 +1657,7 @@ ridge, steep	base	sweep.Internal solid infill.lines	174
 ridge, steep	base	sweep.Internal solid infill.reversed_lines	0
 ridge, steep	base	sweep.Top surface.lines	19
 ridge, steep	base	sweep.Top surface.reversed_lines	0
-ridge, steep	base	time_s	157.7
+ridge, steep	base	time_s	158.4
 ridge, wobbly	base	check.problems	0
 ridge, wobbly	base	feature.Bottom surface.length_mm	74.74
 ridge, wobbly	base	feature.Bottom surface.paths	1
@@ -1702,7 +1702,7 @@ ridge, wobbly	base	sweep.Internal solid infill.lines	191
 ridge, wobbly	base	sweep.Internal solid infill.reversed_lines	0
 ridge, wobbly	base	sweep.Top surface.lines	19
 ridge, wobbly	base	sweep.Top surface.reversed_lines	0
-ridge, wobbly	base	time_s	143.7
+ridge, wobbly	base	time_s	144.2
 ridge, wobbly, beside a second part	base	check.problems	0
 ridge, wobbly, beside a second part	base	feature.Bottom surface.length_mm	74.76
 ridge, wobbly, beside a second part	base	feature.Bottom surface.paths	1
@@ -1748,7 +1748,7 @@ ridge, wobbly, beside a second part	base	sweep.Internal solid infill.lines	174
 ridge, wobbly, beside a second part	base	sweep.Internal solid infill.reversed_lines	0
 ridge, wobbly, beside a second part	base	sweep.Top surface.lines	19
 ridge, wobbly, beside a second part	base	sweep.Top surface.reversed_lines	0
-ridge, wobbly, beside a second part	base	time_s	179.9
+ridge, wobbly, beside a second part	base	time_s	181.9
 ring	base	check.problems	0
 ring	base	feature.Brim.length_mm	206.60
 ring	base	feature.Brim.paths	10
@@ -1839,7 +1839,7 @@ round posts	base	sweep.Internal solid infill.lines	245
 round posts	base	sweep.Internal solid infill.reversed_lines	0
 round posts	base	sweep.Top surface.lines	169
 round posts	base	sweep.Top surface.reversed_lines	0
-round posts	base	time_s	214.3
+round posts	base	time_s	217.8
 sliver tips inside a second part	base	check.problems	0
 sliver tips inside a second part	base	feature.Bottom surface.length_mm	38.54
 sliver tips inside a second part	base	feature.Bottom surface.paths	1
@@ -1883,7 +1883,7 @@ sliver tips inside a second part	base	sweep.Internal solid infill.lines	143
 sliver tips inside a second part	base	sweep.Internal solid infill.reversed_lines	0
 sliver tips inside a second part	base	sweep.Top surface.lines	20
 sliver tips inside a second part	base	sweep.Top surface.reversed_lines	0
-sliver tips inside a second part	base	time_s	162.0
+sliver tips inside a second part	base	time_s	164.5
 sloped top	base	check.problems	0
 sloped top	base	feature.Bottom surface.length_mm	317.17
 sloped top	base	feature.Bottom surface.paths	1
@@ -1928,7 +1928,7 @@ sloped top	base	sweep.Bottom surface.lines	35
 sloped top	base	sweep.Bottom surface.reversed_lines	0
 sloped top	base	sweep.Internal solid infill.lines	87
 sloped top	base	sweep.Internal solid infill.reversed_lines	0
-sloped top	base	time_s	238.1
+sloped top	base	time_s	239.2
 small pillar	base	check.problems	0
 small pillar	base	feature.Brim.length_mm	186.18
 small pillar	base	feature.Brim.paths	10
@@ -1971,7 +1971,7 @@ small pillar	base	strings.unretracted_travels	189
 small pillar	base	strings.visible_restarts	1
 small pillar	base	sweep.Top surface.lines	4
 small pillar	base	sweep.Top surface.reversed_lines	0
-small pillar	base	time_s	394.2
+small pillar	base	time_s	394.3
 small pillar	no slowdown	check.problems	0
 small pillar	no slowdown	feature.Brim.length_mm	186.18
 small pillar	no slowdown	feature.Brim.paths	10
@@ -2063,7 +2063,7 @@ smooth cylinder	base	sweep.Internal solid infill.lines	81
 smooth cylinder	base	sweep.Internal solid infill.reversed_lines	0
 smooth cylinder	base	sweep.Top surface.lines	40
 smooth cylinder	base	sweep.Top surface.reversed_lines	0
-smooth cylinder	base	time_s	263.1
+smooth cylinder	base	time_s	264.7
 smooth cylinder	least visible seam	check.problems	0
 smooth cylinder	least visible seam	feature.Bottom surface.length_mm	175.32
 smooth cylinder	least visible seam	feature.Bottom surface.paths	1
@@ -2112,7 +2112,7 @@ smooth cylinder	least visible seam	sweep.Internal solid infill.lines	81
 smooth cylinder	least visible seam	sweep.Internal solid infill.reversed_lines	0
 smooth cylinder	least visible seam	sweep.Top surface.lines	40
 smooth cylinder	least visible seam	sweep.Top surface.reversed_lines	0
-smooth cylinder	least visible seam	time_s	263.1
+smooth cylinder	least visible seam	time_s	264.7
 smooth cylinder	scarf seams	check.problems	0
 smooth cylinder	scarf seams	feature.Bottom surface.length_mm	175.32
 smooth cylinder	scarf seams	feature.Bottom surface.paths	1
@@ -2161,7 +2161,7 @@ smooth cylinder	scarf seams	sweep.Internal solid infill.lines	81
 smooth cylinder	scarf seams	sweep.Internal solid infill.reversed_lines	0
 smooth cylinder	scarf seams	sweep.Top surface.lines	40
 smooth cylinder	scarf seams	sweep.Top surface.reversed_lines	0
-smooth cylinder	scarf seams	time_s	266.5
+smooth cylinder	scarf seams	time_s	266.8
 speck beside a part	base	check.problems	0
 speck beside a part	base	feature.Bottom surface.length_mm	599.97
 speck beside a part	base	feature.Bottom surface.paths	6
@@ -2209,7 +2209,7 @@ speck beside a part	base	sweep.Internal solid infill.lines	318
 speck beside a part	base	sweep.Internal solid infill.reversed_lines	0
 speck beside a part	base	sweep.Top surface.lines	159
 speck beside a part	base	sweep.Top surface.reversed_lines	0
-speck beside a part	base	time_s	193.2
+speck beside a part	base	time_s	196.6
 stand with a spherical cup	base	check.problems	0
 stand with a spherical cup	base	feature.Bottom surface.length_mm	11263.64
 stand with a spherical cup	base	feature.Bottom surface.paths	11
@@ -2256,7 +2256,7 @@ stand with a spherical cup	base	sweep.Internal solid infill.lines	1649
 stand with a spherical cup	base	sweep.Internal solid infill.reversed_lines	0
 stand with a spherical cup	base	sweep.Top surface.lines	101
 stand with a spherical cup	base	sweep.Top surface.reversed_lines	0
-stand with a spherical cup	base	time_s	1276.6
+stand with a spherical cup	base	time_s	1280.0
 stepped top	base	check.problems	0
 stepped top	base	feature.Bottom surface.length_mm	361.09
 stepped top	base	feature.Bottom surface.paths	1
@@ -2305,7 +2305,7 @@ stepped top	base	sweep.Internal solid infill.lines	175
 stepped top	base	sweep.Internal solid infill.reversed_lines	0
 stepped top	base	sweep.Top surface.lines	118
 stepped top	base	sweep.Top surface.reversed_lines	0
-stepped top	base	time_s	188.7
+stepped top	base	time_s	189.7
 strip	base	check.problems	0
 strip	base	feature.Brim.length_mm	293.12
 strip	base	feature.Brim.paths	10
@@ -2338,7 +2338,7 @@ strip	base	strings.unretracted_over_air_mm	9.43
 strip	base	strings.unretracted_shown_mm	9.43
 strip	base	strings.unretracted_travels	41
 strip	base	strings.visible_restarts	11
-strip	base	time_s	78.3
+strip	base	time_s	78.6
 strip	base	walls.doubled_mm2	0.5913
 strip	base	walls.largest_shift_mm	0.000
 strip	base	walls.layers	9
@@ -2391,7 +2391,7 @@ teeth under a second part	base	strings.unretracted_travels	76
 teeth under a second part	base	strings.visible_restarts	59
 teeth under a second part	base	sweep.Top surface.lines	29
 teeth under a second part	base	sweep.Top surface.reversed_lines	0
-teeth under a second part	base	time_s	268.9
+teeth under a second part	base	time_s	274.3
 teeth under a second part	scarf seams	check.problems	0
 teeth under a second part	scarf seams	feature.Inner wall.length_mm	1813.64
 teeth under a second part	scarf seams	feature.Inner wall.paths	63
@@ -2433,7 +2433,7 @@ teeth under a second part	scarf seams	strings.unretracted_travels	72
 teeth under a second part	scarf seams	strings.visible_restarts	59
 teeth under a second part	scarf seams	sweep.Top surface.lines	29
 teeth under a second part	scarf seams	sweep.Top surface.reversed_lines	0
-teeth under a second part	scarf seams	time_s	270.5
+teeth under a second part	scarf seams	time_s	276.5
 two blobs and a neck	base	check.problems	0
 two blobs and a neck	base	feature.Brim.length_mm	180.98
 two blobs and a neck	base	feature.Brim.paths	9
@@ -2466,7 +2466,7 @@ two blobs and a neck	base	strings.unretracted_over_air_mm	4.15
 two blobs and a neck	base	strings.unretracted_shown_mm	4.15
 two blobs and a neck	base	strings.unretracted_travels	39
 two blobs and a neck	base	strings.visible_restarts	13
-two blobs and a neck	base	time_s	72.5
+two blobs and a neck	base	time_s	73.3
 two blobs and a neck	base	walls.doubled_mm2	0.9488
 two blobs and a neck	base	walls.largest_shift_mm	0.227
 two blobs and a neck	base	walls.layers	9
@@ -2529,7 +2529,7 @@ two shelves on posts	base	sweep.Internal solid infill.lines	256
 two shelves on posts	base	sweep.Internal solid infill.reversed_lines	0
 two shelves on posts	base	sweep.Top surface.lines	98
 two shelves on posts	base	sweep.Top surface.reversed_lines	0
-two shelves on posts	base	time_s	391.3
+two shelves on posts	base	time_s	407.8
 two-color piece	base	check.problems	0
 two-color piece	base	feature.Bottom surface.length_mm	152.97
 two-color piece	base	feature.Bottom surface.paths	2
@@ -2577,7 +2577,7 @@ two-color piece	base	sweep.Internal solid infill.lines	129
 two-color piece	base	sweep.Internal solid infill.reversed_lines	0
 two-color piece	base	sweep.Top surface.lines	64
 two-color piece	base	sweep.Top surface.reversed_lines	0
-two-color piece	base	time_s	130.6
+two-color piece	base	time_s	133.0
 two-color piece	purge into infill	check.problems	0
 two-color piece	purge into infill	feature.Bottom surface.length_mm	152.97
 two-color piece	purge into infill	feature.Bottom surface.paths	2
@@ -2625,7 +2625,7 @@ two-color piece	purge into infill	sweep.Internal solid infill.lines	129
 two-color piece	purge into infill	sweep.Internal solid infill.reversed_lines	0
 two-color piece	purge into infill	sweep.Top surface.lines	64
 two-color piece	purge into infill	sweep.Top surface.reversed_lines	0
-two-color piece	purge into infill	time_s	131.3
+two-color piece	purge into infill	time_s	134.1
 web 1.0 mm	base	check.problems	0
 web 1.0 mm	base	feature.Bottom surface.length_mm	13.62
 web 1.0 mm	base	feature.Bottom surface.paths	4
@@ -2666,7 +2666,7 @@ web 1.0 mm	base	strings.unretracted_travels	138
 web 1.0 mm	base	strings.visible_restarts	17
 web 1.0 mm	base	sweep.Top surface.lines	20
 web 1.0 mm	base	sweep.Top surface.reversed_lines	0
-web 1.0 mm	base	time_s	90.9
+web 1.0 mm	base	time_s	93.1
 web 1.0 mm	base	walls.doubled_mm2	0.6429
 web 1.0 mm	base	walls.largest_shift_mm	0.228
 web 1.0 mm	base	walls.layers	9
@@ -2718,7 +2718,7 @@ web 1.6 mm	base	strings.unretracted_travels	159
 web 1.6 mm	base	strings.visible_restarts	18
 web 1.6 mm	base	sweep.Top surface.lines	20
 web 1.6 mm	base	sweep.Top surface.reversed_lines	0
-web 1.6 mm	base	time_s	93.3
+web 1.6 mm	base	time_s	95.6
 web 1.6 mm	base	walls.doubled_mm2	0.0907
 web 1.6 mm	base	walls.largest_shift_mm	0.043
 web 1.6 mm	base	walls.layers	9
@@ -2770,7 +2770,7 @@ web 2.2 mm	base	strings.unretracted_travels	143
 web 2.2 mm	base	strings.visible_restarts	10
 web 2.2 mm	base	sweep.Top surface.lines	32
 web 2.2 mm	base	sweep.Top surface.reversed_lines	0
-web 2.2 mm	base	time_s	93.9
+web 2.2 mm	base	time_s	96.2
 web 2.2 mm	base	walls.doubled_mm2	0.0000
 web 2.2 mm	base	walls.largest_shift_mm	0.021
 web 2.2 mm	base	walls.layers	9
@@ -2814,7 +2814,7 @@ wedge	base	strings.unretracted_over_air_mm	4.17
 wedge	base	strings.unretracted_shown_mm	4.17
 wedge	base	strings.unretracted_travels	21
 wedge	base	strings.visible_restarts	11
-wedge	base	time_s	72.7
+wedge	base	time_s	73.5
 wedge	base	walls.doubled_mm2	0.2252
 wedge	base	walls.largest_shift_mm	0.000
 wedge	base	walls.layers	9

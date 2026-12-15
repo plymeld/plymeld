@@ -3603,3 +3603,34 @@ pockets about 0.2 mm across at the junctions of inner walls beside the stern's h
 unchanged (12 spots, 4.229 mm²). The catalog: the inlay on a leaning face one more inner-wall line of 0.13 mm (both its
 rows); the pre-print check's problems and laid twice move on no model. Planning reads the walls' leftover twice where a
 layer has more than one loop.
+
+## 91. A travel's lift is made straight up before the head moves sideways (2026-12-14)
+
+**Context.** A retracting travel lifted by `hardware.filament.<key>.retract.z_hop` (a short hop by `retract.short.z_hop`)
+on its first move: one move sideways and up together. The nozzle left at the layer's height and rose along the whole
+move, so over its first part it had almost none of the lift under it: leaving a top it had just finished, it passed over
+the top's other lines a few hundredths of a millimeter above them, and its face dragged across them. The drop at the
+travel's end was already straight down.
+
+**Decision.** The lift is a move of its own, straight up where the head is, before any sideways move of the travel
+(and before a detour's first leg). The clearance rise over taller plastic in the way (Clearance) is unchanged: it was
+already straight up, and the lift is made only where the head is still below it. Every lift the writer makes is now
+vertical: a travel's, a short hop's, a speck's hop, a tool change's travel, a park, a cooling dwell's.
+
+**Rejected.** A ramp kept where the path below is clear: the head always starts over the line it has just laid (after a
+wipe, over that line's last millimeter), so a ramp from the layer's height passes over plastic at once wherever it goes;
+and the writer's record of what is printed (Clearance's 0.5 mm grid) cannot tell that line from one laid 0.4 mm beside it.
+A steeper ramp, the lift done within a set distance: a number nothing measures, and the nozzle still passes over the line's
+end with less than the lift under it. Keeping the ramp for its speed: a firmware limits a move with Z by the Z axis's own
+speed and acceleration (Klipper scales the whole move so its Z part stays within them), so on a short travel the ramp
+takes about as long as the lift alone, and on a long one the lift adds the time of a Z move of its height.
+
+**Consequences.** Each lift costs a Z move of its own: with a 0.4 mm lift at 20 mm/s and 300 mm/s² (a machine's Z limits),
+about 0.07 s (computed: a move of 0.4 mm that never reaches 20 mm/s takes 2·sqrt(0.4/300) s). On the catalog's models the
+predicted print time rises by 0 to 4.2 % (two shelves on posts 391.3 to 407.8 s, the U pocket in a thin face 467.8 to
+477.6 s); no other measure of the catalog moves. The calibration plates' lift controls (the first-layer plate's tile and frame lifts, the motion plate's
+labels laid after its walls, the ironing plate's zone lifts, the melt plate's strips) relied on the writer's own lift
+leaving at the layer's height to be caught; each now takes the writer's lifts out of the control's g-code
+(LiftControls), as the melt plate's controls already did. Tests: TravelClearanceTest (leaving a 2 mm top of five lines,
+every sideways move of the travel a whole lift above it; control: a lift made on the travel's move, read by the same
+reader, is caught at the layer's height); the clearance cases' controls rise by the lift alone.

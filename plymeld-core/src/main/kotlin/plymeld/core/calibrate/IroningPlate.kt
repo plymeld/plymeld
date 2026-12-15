@@ -523,25 +523,11 @@ class IroningPlate(private val spec: IroningSpec, private val without: Set<Strin
 }
 
 /**
- * Edits that make the ironing plate's "lift" control able to fail (as [MeltControls] for the melt plate): the writer rises by
+ * Edits that make the ironing plate's "lift" control able to fail (as [MeltControls] for the melt plate): the writer lifts by
  * the travel lift on every retracting travel of its own, so a plate written without its lifts is lifted anyway. [text] with the
- * writer's rise into every zone taken out: each Z-only move after a zone's cell marker and before its first extrusion, and the
- * Z of a travel that rises as it goes.
+ * writer's lift into every zone taken out ([LiftControls.withoutWriterLifts]).
  */
 object IroningControls {
-    fun withoutZoneLifts(text: String): String {
-        val out = ArrayList<String>()
-        var dropping = false
-        for (l in text.lines()) {
-            if (ZONE.matches(l)) { dropping = true; out += l; continue }
-            if (dropping && EXTRUSION.matches(l)) dropping = false
-            if (dropping && Z_ONLY.matches(l)) continue
-            if (dropping && l.startsWith("G1 X")) { out += l.replace(Regex(" Z[0-9.]+"), ""); continue }
-            out += l
-        }
-        return out.joinToString("\n")
-    }
+    fun withoutZoneLifts(text: String): String = LiftControls.withoutWriterLifts(text, ZONE)
     private val ZONE = Regex("; CELL: zone \\d+")
-    private val Z_ONLY = Regex("G1 Z[0-9.]+( F[0-9.]+)?")
-    private val EXTRUSION = Regex("G1 X[-0-9.]+ Y[-0-9.]+ E[0-9.]+.*")
 }
