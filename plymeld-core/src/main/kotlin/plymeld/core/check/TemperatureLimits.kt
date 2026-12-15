@@ -31,11 +31,11 @@ object TemperatureLimits {
      * It names each filament, its values, and the ones used; null when they agree.
      */
     fun bedWarning(setup: Setup, usedC: Pair<Int, Int>): String? {
-        // each spool the print uses, read where it is used (a part of its own, else an object on it)
+        // each spool the print uses, read where it is used (a part of its own, else an object on it); a check: not counted as used
         val where = LinkedHashMap<String, plymeld.model.Context>()
         setup.objects.forEachIndexed { oi, o ->
-            o.parts.forEachIndexed { pi, p -> where.putIfAbsent(p.spool, plymeld.model.Context(oi, pi)) }
-            if (o.parts.isEmpty()) where.putIfAbsent(o.spool, plymeld.model.Context(oi))
+            o.parts.forEachIndexed { pi, p -> where.putIfAbsent(p.spool, plymeld.model.Context(oi, pi, record = false)) }
+            if (o.parts.isEmpty()) where.putIfAbsent(o.spool, plymeld.model.Context(oi, record = false))
         }
         fun bed(id: String, ctx: plymeld.model.Context) =
             (plymeld.model.Resolver.resolveOrNull(setup, "hardware.filament.bed.temperature.$id", ctx)?.value as Number?)?.toInt()
