@@ -25,6 +25,8 @@ import plymeld.program.Step
  * the object, inside its outer hull, where an arch or a bridge spans them), round corners where the side is shorter
  * than the line. With no room on any side, none, and the note says so. A program that primes itself (a calibration plate
  * laying one per block) gets none.
+ * There is one per file, so whether and how it is laid (prime.enabled, prime.line, prime.length, prime.gap) is the plate's
+ * alone; its width on the first layer, and the brim gap its peel tab keeps, are the first object's, whose edge it follows.
  */
 object PrimeLine {
     /** How close the prime line may come to another object's first layer (µm). plymeld's choice: a millimetre, so it never fuses to it. */
@@ -34,7 +36,8 @@ object PrimeLine {
 
     class Result(val program: PrintProgram, val note: String)
 
-    fun insert(p: PrintProgram, s: SliceSettings): Result {
+    /** [s]: the plate's settings (the prime line's own); [objectSettings]: an object's, by its name in the program. */
+    fun insert(p: PrintProgram, s: SliceSettings, objectSettings: (String) -> SliceSettings = { s }): Result {
         if (p.selfPrimed) return Result(p, "none: the program lays its own")
         val steps = p.steps
         val i0 = steps.indexOfFirst { it is LayerStart }
@@ -58,15 +61,18 @@ object PrimeLine {
 
         // the first object's first-layer extrusions, and everyone else's
         val mine = ArrayList<Extrude>(); val others = ArrayList<Extrude>()
+        var firstObj: String? = null
         run {
-            var obj: String? = null; var firstObj: String? = null
+            var obj: String? = null
             for (st in firstLayer) when (st) {
                 is ObjectStart -> { obj = st.name; if (firstObj == null) firstObj = st.name }
                 is Extrude -> if (obj == null || obj == firstObj) mine += st else others += st
                 else -> {}
             }
         }
-        val w = s.firstLayerWidthUm
+        // the first object's own first-layer width and brim gap (its edge the line follows)
+        val os = firstObj?.let(objectSettings) ?: s
+        val w = os.firstLayerWidthUm
         // the print's edge: its outermost closed lines (outer walls; with a brim, the brim's), their outer edge
         val loops = mine.filter { it.closed && (it.feature == "Outer wall" || it.feature == "Brim") }.map { Polygon(it.xy) }
             .map { if (it.isCcw()) it else it.reversed() }
@@ -91,7 +97,7 @@ object PrimeLine {
             if (mode == "tab" && !brim) {
                 val sp = w - Math.round(layer.heightUm * (1 - Math.PI / 4))
                 var d = primeOut - sp
-                while (d >= s.brimGapUm + w / 2 - 1) {
+                while (d >= os.brimGapUm + w / 2 - 1) {
                     along(Offset.offset(edge, d).filter { it.isCcw() }, side, cx, cy, s.primeLengthUm / 2, w) { q -> under(q, line) }
                         ?.let { paths += if (paths.size % 2 == 1) reverse(it) else it }
                     d -= sp

@@ -172,6 +172,20 @@ section the release's version and date.
   changed nothing. Either is now refused with that reason.
   Whether a travel retracts inside an island (`.no_retract_in_island`) is decided per object, so an object's own still
   applies and a part's own is refused.
+- On a plate of several objects, the values the g-code writer applies come from the line they apply to, or from the
+  plate, and no longer from the first object for every object. Each line's filament gives the part fan and the layers
+  it stays off (`hardware.filament.<key>.cooling.fan`, `.cooling.fan_off_layers`), and the shortest travel that retracts
+  (`.retract.travel.min`). The string and restart measures read the short hop (`.retract.short.travel.max`) and the
+  restart lag (`.retract.restart_lag`) the same way; before, a part in another filament was measured by the first
+  object's filament. Each object's own slow-down style and cooling dwell (`plan.mechanism.cooling.slowdown.style`,
+  `.dwell.*`) apply to it. The start template's temperatures are the first printed line's, in the tool it selects. The bed is one per file:
+when the plate's filaments disagree on its temperature, `plymeld slice` warns, naming each filament, its values, and
+the ones used.
+  Between objects and at the end of the file, the head retracts by the filament it has just laid. A travel clears
+  what is printed by the widest nozzle bore among the plate's tools. The prime line is laid once per file, beside
+  whichever object prints first, at that object's first-layer width. Its settings (`plan.mechanism.adhesion.prime.*`)
+  are the plate's alone. Set on the first object, they used to apply to the whole plate; set on any other object, they
+  did nothing. Either is now refused, with that reason.
 - A travel left unretracted (inside its island, `plan.mechanism.motion.no_retract_in_island`; between interior fills; a
   step onto the outer wall; a speck's hop) retracts where it crosses the hidden core on a layer that does not lay it
   (`plan.technique.flat.core.layers` over 1): there it ran over open air, not over the layer's plastic, and drew strings

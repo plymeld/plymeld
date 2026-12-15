@@ -52,6 +52,18 @@ class ScopesTest : StringSpec({
         Schema.scopesOf(listOf("plan", "mechanism", "motion", "detour", "speck", "ratio", "max")) shouldBe setOf(Schema.Scope.PLATE)
         Schema.scopesOf(listOf("plan", "mechanism", "motion", "no_retract_in_island")) shouldBe setOf(Schema.Scope.PLATE, Schema.Scope.OBJECT)
     }
+    "an object's or a part's prime line is refused with the reason (one per file, beside the object printed first); controls: the plate's is accepted, and an object's first-layer width" {
+        shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.mechanism.adhesion.prime.enabled" to "false", models = listOf(benchy)) }
+            .message!! shouldContain "plan.mechanism.adhesion.prime.enabled cannot be set for an object; it applies to the plate: the prime line is laid once per file"
+        shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.mechanism.adhesion.prime.length" to "30 mm", models = listOf(benchy)) }
+            .message!! shouldContain "plan.mechanism.adhesion.prime.length cannot be set for an object; it applies to the plate: the prime line is laid once per file"
+        shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.part.deck.mechanism.adhesion.prime.line" to "near", models = listOf(benchy)) }
+            .message!! shouldContain "prime.line cannot be set for a part; it applies to the plate:"
+        cfg(*base, "plan.mechanism.adhesion.prime.enabled" to "true", "plan.mechanism.adhesion.prime.line" to "near", "plan.mechanism.adhesion.prime.gap" to "2 mm", models = listOf(benchy))
+        cfg(*base, "plan.object.dual-benchy.mechanism.adhesion.first_layer.line.width" to "0.6 mm", models = listOf(benchy))
+        Schema.scopesOf(listOf("plan", "mechanism", "adhesion", "prime", "gap")) shouldBe setOf(Schema.Scope.PLATE)
+        Schema.scopesOf(listOf("plan", "mechanism", "adhesion", "brim", "width")) shouldBe setOf(Schema.Scope.PLATE, Schema.Scope.OBJECT, Schema.Scope.PART)
+    }
     "a flat-layer value may be set on an object or a part; the object-level declarations are accepted as written" {
         cfg(*base, "plan.object.dual-benchy.part.deck.technique.flat.core.layers" to "1", models = listOf(benchy))
         cfg(*base, "plan.object.dual-benchy.technique.flat.layer.height" to "0.1 mm", models = listOf(benchy))

@@ -368,7 +368,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "start": {
-                    "description": "g-code before the print (plymeld's template variables: nozzle_temperature, first_layer_nozzle_temperature, bed_temperature, first_layer_bed_temperature, layers, max_z, max_layer_z, initial_tool (the tool the print starts with, as T<n>), max_filament_flow (mm3/s), filament_diameter (mm), z_hop (mm, the travel lift: the first filament's retract.z_hop), max_print_height (mm, the machine's build.z)); unset = its model's (hardware.model.<key>.gcode.start)",
+                    "description": "g-code before the print (plymeld's template variables, a filament's values those of the first printed line's filament: nozzle_temperature, first_layer_nozzle_temperature, bed_temperature, first_layer_bed_temperature, layers, max_z, max_layer_z, initial_tool (the tool the print starts with, as T<n>), max_filament_flow (mm3/s), filament_diameter (mm), z_hop (mm, the travel lift: the first filament's retract.z_hop), max_print_height (mm, the machine's build.z)); unset = its model's (hardware.model.<key>.gcode.start)",
                     "type": "string"
                   },
                   "end": {
@@ -5438,7 +5438,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "enabled": {
-                      "description": "a separate prime line before the first layer. Unset: on when prime.line is set, else off with a prime tower and on otherwise — true or false; or a formula (= ...)",
+                      "description": "a separate prime line before the first layer. Unset: on when prime.line is set, else off with a prime tower and on otherwise. The plate's alone, as are prime.line, prime.length and prime.gap: the prime line is laid once per file, beside whichever object prints first, so an object's or a part's own is refused — true or false; or a formula (= ...)",
                       "anyOf": [
                         {
                           "type": "boolean"
@@ -5456,7 +5456,7 @@
                       ]
                     },
                     "line": {
-                      "description": "where the prime line lies: near = alongside the first object, prime.gap from it; tab = the same on a peel tab, a partial brim joining it to the print (alongside the brim's outer edge when there is a brim). Unset: tab (near the model, with a brim, by default)",
+                      "description": "where the prime line lies: near = alongside the first object printed, prime.gap from it, at that object's first-layer line width; tab = the same on a peel tab, a partial brim joining it to the print (alongside the brim's outer edge when there is a brim). Unset: tab (near the model, with a brim, by default)",
                       "enum": [
                         "near",
                         "tab"
@@ -7585,51 +7585,6 @@
                     },
                     "height_ratio": {
                       "description": "INHERITED: a footprint is small for its height, too, when the object is taller than this many times the footprint's narrower side (of the box round its first layer): noted as under small_footprint.area — a multiplier (0.15 or 15%); or a formula (= ...)",
-                      "type": [
-                        "string",
-                        "number"
-                      ]
-                    }
-                  }
-                },
-                "prime": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "enabled": {
-                      "description": "a separate prime line before the first layer. Unset: on when prime.line is set, else off with a prime tower and on otherwise — true or false; or a formula (= ...)",
-                      "anyOf": [
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "enum": [
-                            "true",
-                            "false"
-                          ]
-                        },
-                        {
-                          "type": "string",
-                          "pattern": "^\\s*="
-                        }
-                      ]
-                    },
-                    "line": {
-                      "description": "where the prime line lies: near = alongside the first object, prime.gap from it; tab = the same on a peel tab, a partial brim joining it to the print (alongside the brim's outer edge when there is a brim). Unset: tab (near the model, with a brim, by default)",
-                      "enum": [
-                        "near",
-                        "tab"
-                      ]
-                    },
-                    "length": {
-                      "description": "the prime line's length — a length (mm); or a formula (= ...)",
-                      "type": [
-                        "string",
-                        "number"
-                      ]
-                    },
-                    "gap": {
-                      "description": "how far the prime line lies from the print (from the brim's outer edge on a tab) — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -9819,51 +9774,6 @@
                     },
                     "height_ratio": {
                       "description": "INHERITED: a footprint is small for its height, too, when the object is taller than this many times the footprint's narrower side (of the box round its first layer): noted as under small_footprint.area — a multiplier (0.15 or 15%); or a formula (= ...)",
-                      "type": [
-                        "string",
-                        "number"
-                      ]
-                    }
-                  }
-                },
-                "prime": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "enabled": {
-                      "description": "a separate prime line before the first layer. Unset: on when prime.line is set, else off with a prime tower and on otherwise — true or false; or a formula (= ...)",
-                      "anyOf": [
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "enum": [
-                            "true",
-                            "false"
-                          ]
-                        },
-                        {
-                          "type": "string",
-                          "pattern": "^\\s*="
-                        }
-                      ]
-                    },
-                    "line": {
-                      "description": "where the prime line lies: near = alongside the first object, prime.gap from it; tab = the same on a peel tab, a partial brim joining it to the print (alongside the brim's outer edge when there is a brim). Unset: tab (near the model, with a brim, by default)",
-                      "enum": [
-                        "near",
-                        "tab"
-                      ]
-                    },
-                    "length": {
-                      "description": "the prime line's length — a length (mm); or a formula (= ...)",
-                      "type": [
-                        "string",
-                        "number"
-                      ]
-                    },
-                    "gap": {
-                      "description": "how far the prime line lies from the print (from the brim's outer edge on a tab) — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"

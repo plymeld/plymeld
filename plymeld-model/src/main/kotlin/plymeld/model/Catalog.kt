@@ -359,7 +359,7 @@ object Catalog {
         s("plan.mechanism.motion.steady.share", INTENT, FRACTION, "a line prints no faster than the speed at which this share of its length is laid at a steady speed, starting and stopping at rest at its acceleration; unset = no cap")
         s("plan.mechanism.adhesion.small_footprint.area", INTENT, AREA, "a first layer under this area is a small footprint: an object standing on one with no brim gets a note when it is sliced")
         s("plan.mechanism.adhesion.small_footprint.height_ratio", INTENT, FRACTION, "a footprint is small for its height when the object is taller than this many times the footprint's narrower side")
-        s("plan.mechanism.adhesion.prime.line", INTENT, CHOICE, "the prime line: near the print, near it on a peel tab (alongside the brim), or none (plan.mechanism.adhesion.prime.enabled off); unset = by the print: none with a prime tower, tab otherwise")
+        s("plan.mechanism.adhesion.prime.line", INTENT, CHOICE, "the prime line: near the print, near it on a peel tab (alongside the brim), or none (plan.mechanism.adhesion.prime.enabled off); unset = by the print: none with a prime tower, tab otherwise. One per file, beside the object printed first, at its first-layer line width: the plate's alone")
         s("plan.mechanism.adhesion.prime.length", INTENT, LENGTH, "the prime line's length")
         s("plan.mechanism.adhesion.prime.gap", INTENT, LENGTH, "how far the prime line lies from the print")
         s("plan.technique.bridge.ramp_speeds", INTENT, TEXT, "an arched bridge's speeds over air in its layers after its first, in mm/s separated by commas; then ramp_growth; the usual speeds once the bridge speed is reached")

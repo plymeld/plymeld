@@ -47,10 +47,12 @@ import java.util.Locale
  *
  * [foreignVars]: the variable table of the slicer the start/end/layer-change templates were
  * imported from (they are written in its placeholder language); used only to render them.
- * [plate]: the settings of the print as a whole (machine, material, spool, and per-layer policies:
- * fan, minimum layer time, templates). [perObject]: each object's own settings by its program name;
- * inside that object's [ObjectStart]..[ObjectEnd] they decide how its paths print (speeds,
- * accelerations, flow, overhang and bridge handling, arcs). Objects not listed use [plate].
+ * [plate]: the settings of the print as a whole: the machine (its dialect, templates, bed), the values set for the plate
+ * alone (the travel's route, the prime line), and, for a program of one object, everything. [perObject]: each object's own
+ * settings by its program name; inside that object's [ObjectStart]..[ObjectEnd] they decide how its paths print (speeds,
+ * accelerations, flow, overhang and bridge handling, arcs), and its filament's values (retraction, the part fan and its
+ * fan-off layers, the slow-down for cooling) follow each line. The templates' temperatures are the first line's; between
+ * objects the head keeps the settings of the last line laid. Objects not listed use [plate].
  */
 class KlipperWriter(private val plate: SliceSettings, private val foreignVars: Map<String, List<String>>, private val version: String,
                     private val perObject: Map<String, SliceSettings> = emptyMap(),
@@ -103,7 +105,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         val FILAMENT_SWAP_LINE = Regex("""^; FILAMENT_SWAP: T(\d+) filament (\d+) -> (\d+)""")
         const val OBJECT_END = "; object end "
     }
-    /** Settings in force at this point of the program: the plate's, or the current object's. */
+    /** Settings in force at this point of the program: the current object's (its line's), else the last line's, else the plate's. */
     private var s = plate
 
     /**
@@ -138,13 +140,22 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
     private val dialect = plate.dialect
     /** What this machine accepts, with evidence; every emitted line is checked against it. */
     private val machine = plate.machineDescription
-    private val minTravelMm = plate.retractMinTravelMm
     /** string_risk and restart_starved of the last program written (StringRisk); null before a write, or for an exact program. */
     var strings: StringRisk.Result? = null; private set
     /** How the last program's parked tools were set and reheated ([ToolHeat]); null before a write, or without [toolHeat]. */
     var heat: ToolHeat.Report? = null; private set
-    private val fanFrom = plate.fanOffFirstLayers
-    private val fanPct = plate.fanMinPct
+    /**
+     * The bed temperatures (C: the first layer's, then the rest's) the last program's templates were given: the first printed
+     * line's filament's, the bed being one per file; null before a write.
+     */
+    var bedC: Pair<Int, Int>? = null; private set
+    /**
+     * The settings each path is laid with, as the writer picks them where it lays it: its object's (its part group's, its tool's
+     * in the object), and a path outside any object (a purge tower's) the last object's; before any object, [plate]'s. The
+     * travel into a path retracts by these (its filament's minimum travel, short hop, restart lag), in the g-code and in
+     * [strings] alike.
+     */
+    private val laidBy = java.util.IdentityHashMap<Extrude, SliceSettings>()
 
     /**
      * Writes a [PrintProgram]. Events decide the structure: [LayerStart] gives the layer markers,
@@ -153,8 +164,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
      * start of a layer is written before the next thing that moves after the layer start.
      */
     fun write(given: PrintProgram, target: Writer) {
-        // plymeld's own prime line, next to the first object (PrimeLine), in place of a start template's
-        val primed = PrimeLine.insert(given, plate)
+        // plymeld's own prime line, next to the first object (PrimeLine), in place of a start template's: the plate's own (one
+        // per file), laid by that object's settings
+        val primed = PrimeLine.insert(given, plate) { name -> perObject[name] ?: plate }
         // travels around the layer's other islands and inside their own (plan.mechanism.motion.avoid_crossing; TravelRouter), not for an exact program
         val routed = if (s.avoidCrossing && !given.exact) TravelRouter.routed(primed.program, s.detourMarginUm ?: TravelRouter.MARGIN_UM,
             s.detourMaxRatio ?: TravelRouter.MAX_DETOUR_RATIO, s.detourMaxExtraUm ?: TravelRouter.MAX_DETOUR_EXTRA_UM, s.detourInsetUm,
@@ -173,9 +185,23 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         if (exact) program.steps.filterIsInstance<Extrude>().firstOrNull { it.exact == null || it.widths != null }?.let {
             error("an exact program has a '${it.feature}' path without its own exact values (or with variable widths)")
         }
-        // the stringing and restart measures of the program as written (StringRisk); not for an exact program (its own retractions)
-        strings = if (exact) null else StringRisk.measure(program, minTravelMm, plate.restartLagMm, plate.detourMarginUm ?: TravelRouter.MARGIN_UM,
-            shortMaxMm = plate.shortTravelMaxMm)
+        // the settings each path is laid with (laidBy), as the writer picks them below; a line before any object's (the prime line,
+        // beside the first object, in its tool) by the first object's
+        val firstObject = program.objects.singleOrNull()?.name ?: program.steps.firstNotNullOfOrNull { (it as? ObjectStart)?.name }
+        laidBy.clear()
+        run {
+            var o: String? = firstObject
+            for (st in program.steps) when (st) {
+                is ObjectStart -> o = st.name
+                is Extrude -> laidBy[st] = o?.let { ownSettings(it, st) ?: perObject[it] } ?: plate
+                else -> Unit
+            }
+        }
+        fun laid(p: Extrude) = laidBy[p] ?: plate
+        // the stringing and restart measures of the program as written (StringRisk), each travel by its path's filament; not for
+        // an exact program (its own retractions)
+        strings = if (exact) null else StringRisk.measure(program, { laid(it).retractMinTravelMm }, { laid(it).restartLagMm },
+            plate.detourMarginUm ?: TravelRouter.MARGIN_UM, shortMaxMm = { laid(it).shortTravelMaxMm })
         val obj = program.objects.firstOrNull()
         val exclude = s.excludeObject && obj != null
         val layerStarts = program.layerStarts
@@ -186,6 +212,10 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         // (a program that changes tools first starts from the tool it changes from)
         val initialTool = program.steps.firstOrNull { it is Extrude || it is plymeld.program.ToolChange }
             ?.let { if (it is Extrude) it.tool else (it as plymeld.program.ToolChange).fromTool } ?: 0
+        // the templates' values (the nozzle and bed temperatures the start template heats to, the filament's): the first line's,
+        // the line the start template prepares (its tool is the initial tool)
+        s = program.steps.firstNotNullOfOrNull { (it as? Extrude)?.let(::laid) } ?: plate
+        bedC = s.bedTempFirstC to s.bedTempC
         val vars = templateVars(layerStarts.size, maxZ, initialTool)
         // each layer's extrusions, for the minimum-layer-time factor
         val layerPaths = HashMap<LayerStart, MutableList<Extrude>>()
@@ -238,7 +268,12 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         // the seconds a layer start still falls short of its objects' minimum layer time with its factors applied (the most
         // of its objects'): with plan.mechanism.cooling.dwell.enabled the head waits that long beside the layer before the next
         val dwellOf = HashMap<LayerStart, Double>()
-        if (s.slowDownForCooling && !exact) {
+        // the object whose shortfall [dwellOf] holds: its dwell's style and lift
+        val dwellBy = HashMap<LayerStart, SliceSettings>()
+        // each object's own cooling (its filament's slow-down, minimum speed and minimum layer time, its own style and dwell);
+        // what belongs to no object (a purge tower's lines) the plate's
+        fun cooling(o: String?) = o?.let { perObject[it.substringBefore(ISLAND_STACK)] } ?: plate
+        if (!exact && (listOf(plate) + perObject.values).any { it.slowDownForCooling }) {
             class Timed(val extrudeS: DoubleArray, val travelS: DoubleArray, val obj: List<String?>, val speed: DoubleArray, val visible: BooleanArray) {
                 val total get() = extrudeS.sum() + travelS.sum()
             }
@@ -249,7 +284,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 for ((i, p) in ps.withIndex()) {
                     val sx = p.xy[0] / 1000.0; val sy = p.xy[1] / 1000.0
                     // the travel as the head goes: through its detour's points where it has one (TravelRouter), else straight
-                    if (!px.isNaN()) tr[i] = travelMm(px, py, p.via, sx, sy) / s.travelSpeed
+                    if (!px.isNaN()) tr[i] = travelMm(px, py, p.via, sx, sy) / plate.travelSpeed
                     var len = 0.0; val m = p.xy.size / 2; val count = if (p.closed) m else m - 1
                     var x = sx; var y = sy
                     for (k in 1..count) { val idx = k % m; val nx = p.xy[2 * idx] / 1000.0; val ny = p.xy[2 * idx + 1] / 1000.0; len += Math.hypot(nx - x, ny - y); x = nx; y = ny }
@@ -265,6 +300,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
             for ((i, t) in timed.withIndex()) {
                 val slow = HashMap<String?, DoubleArray>()
                 for (o in t.obj.toSet()) {
+                    val os = cooling(o)
+                    // an object whose filament is not slowed for cooling: its lines as they are, no dwell for it
+                    if (!os.slowDownForCooling) { slow[o] = doubleArrayOf(1.0, 1.0); continue }
                     val from = t.obj.indexOf(o)
                     var eoa = 0.0; var gap = 0.0
                     for (k in from until t.obj.size) { eoa += t.extrudeS[k]; gap += t.travelS[k] }
@@ -279,8 +317,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     // takes at least that long, so the group's lines in it do
                     val ps = layerPaths.getValue(layerStarts[i])
                     val target = (from until t.obj.size).filter { t.obj[it] == o && ps[it].partSettings != null }.maxOfOrNull { pathSettings.getValue(ps[it]).slowDownLayerTimeS }
-                        .let { own -> Math.max((o?.let { perObject[it.substringBefore(ISLAND_STACK)] } ?: plate).slowDownLayerTimeS, own ?: 0.0) }
-                    slow[o] = if (s.coolingSlowdown == "even") slowFactor(eoa, gap, target).let { doubleArrayOf(it, it) }
+                        .let { own -> Math.max(os.slowDownLayerTimeS, own ?: 0.0) }
+                    slow[o] = if (os.coolingSlowdown == "even") slowFactor(eoa, gap, target).let { doubleArrayOf(it, it) }
                     // hidden_first: what belongs to no object (the prime tower's purge) gets no factor of its own (with one,
                     // it would be slowed for its own minimum as well, and the layer would overshoot its minimum); it is hidden, so it is part of each object's hidden lines, the
                     // first to give time, and takes the objects' factor below
@@ -288,26 +326,26 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                         // the object's own paths in the layer from its first, hidden and visible, and the tower's paths
                         // among them (hidden): their lengths and speeds
                         val mine = (from until t.obj.size).filter { t.obj[it] == o || t.obj[it] == null }
-                        hiddenFirst(eoa + gap, target, mine.filter { !t.visible[it] }.map { t.extrudeS[it] * t.speed[it] to t.speed[it] },
+                        hiddenFirst(eoa + gap, target, os.slowDownMinSpeed, mine.filter { !t.visible[it] }.map { t.extrudeS[it] * t.speed[it] to t.speed[it] },
                             mine.filter { t.visible[it] }.map { t.extrudeS[it] * t.speed[it] to t.speed[it] })
                     }
                     // what the factors leave short (the minimum speed binding), for the dwell: the object's own paths
-                    if (o != null && s.coolingDwell) {
+                    if (o != null && os.coolingDwell) {
                         val f = slow.getValue(o)
-                        val floor = s.slowDownMinSpeed
+                        val floor = os.slowDownMinSpeed
                         var added = 0.0
                         // (hidden_first: the tower's paths too, slowed by the objects' hidden factor)
-                        for (k in from until t.obj.size) if (t.obj[k] == o || (t.obj[k] == null && s.coolingSlowdown != "even")) {
+                        for (k in from until t.obj.size) if (t.obj[k] == o || (t.obj[k] == null && os.coolingSlowdown != "even")) {
                             val v = t.speed[k]; val len = t.extrudeS[k] * v
                             added += len / Math.max(Math.min(floor, v), v * (if (t.visible[k]) f[1] else f[0])) - t.extrudeS[k]
                         }
                         val short = target - (eoa + gap + added)
-                        if (short > (dwellOf[layerStarts[i]] ?: 0.0)) dwellOf[layerStarts[i]] = short
+                        if (short > (dwellOf[layerStarts[i]] ?: 0.0)) { dwellOf[layerStarts[i]] = short; dwellBy[layerStarts[i]] = os }
                     }
                 }
                 // hidden_first: the tower's paths slowed as the objects' hidden lines (the most slowed of them, where several
                 // objects share the layer: their minimums are then met, a little over for the others)
-                if (s.coolingSlowdown != "even" && null in slow) {
+                if (plate.coolingSlowdown != "even" && null in slow) {
                     val f = slow.filterKeys { it != null }.values.minOfOrNull { it[0] } ?: 1.0
                     slow[null] = doubleArrayOf(f, f)
                 }
@@ -409,17 +447,17 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         // best cooler; the bridge's layers only, below)
         val bridgeObjects = HashSet<String>()
         run { var bridgeNow = false; for (st in program.steps) when (st) { is LayerStart -> bridgeNow = st.archedBridge; is ObjectStart -> if (bridgeNow) bridgeObjects += st.name; else -> {} } }
-        var objectNow: String? = program.objects.singleOrNull()?.name
+        var objectNow: String? = firstObject
         // pressure advance for the tool the start template selected (Klipper: the active extruder)
         fun pressureAdvanceFor(tool: Int) { pressureAdvance[tool]?.let { out.write(pressureAdvanceLine(it) + "\n") } }
         pressureAdvanceFor(initialTool)
         var x = Double.NaN; var y = Double.NaN; var z = 0.0
         // what every travel must clear: the plastic printed so far, under the tip, its cone, and the head (Clearance)
-        // the strictest head of every tool on the plate (the plate's first object's tool alone): the narrowest cone,
-        // the lowest nozzle, the furthest reach each way
+        // the strictest head of every tool on the plate (not the first object's tool alone): the widest bore, the narrowest
+        // cone, the lowest nozzle, the furthest reach each way
         val heads = listOf(plate) + perObject.values + perObjectTool.values + perObjectPart.values
         val reaches = heads.mapNotNull { it.headReachUm }
-        val clearance = Clearance(plate.bedUm?.let { b -> DoubleArray(4) { b[it] / 1000.0 } }, plate.nozzleDiameterUm / 1000.0, heads.mapNotNull { it.nozzleAngleDeg }.minOrNull(),
+        val clearance = Clearance(plate.bedUm?.let { b -> DoubleArray(4) { b[it] / 1000.0 } }, heads.maxOf { it.nozzleDiameterUm } / 1000.0, heads.mapNotNull { it.nozzleAngleDeg }.minOrNull(),
             heads.mapNotNull { it.nozzleHeightUm }.minOrNull()?.let { it / 1000.0 }, if (reaches.isEmpty()) null else DoubleArray(4) { i -> reaches.maxOf { it[i] } / 1000.0 })
         var retracted = false
         var lastPath: Extrude? = null
@@ -436,8 +474,11 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         var first = false      // first-layer speeds apply only after a LayerStart with index 0
         var slowLayer: Map<String?, DoubleArray>? = null   // this layer start's slow-down per object, [hidden, visible] (slowOf)
         var liftPending = false
-        var fanOn = false
+        var fanOn = false      // a layer start turned the part fan on (its first line's filament past its fan-off layers)
         var fanNow = 0.0       // the part fan as last commanded, %
+        var objectLayer = 0    // the last layer start's layer of its object (LayerStart.objectLayer)
+        /** Whether the part fan is on for a line laid with [ls] on this layer: its own filament's fan-off layers past. */
+        fun fanOnFor(ls: SliceSettings) = !exact && objectLayer >= ls.fanOffFirstLayers
         fun fanTo(pct: Double) { if (pct != fanNow) { out.write("M106 S${whole(255 * pct / 100, "a part fan speed")}\n"); fanNow = pct } }
         // retraction length: the next exact path's own when it has one (the travel into it), else the filament's;
         // what was retracted is restored (an exact program only: other programs restore the filament's length)
@@ -637,14 +678,15 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         fun coolingDwell(ls: LayerStart) {
             val shortS = dwellOf[ls] ?: return
             if (shortS < 0.05) return
+            val by = dwellBy.getValue(ls)
             // lift (plan.mechanism.cooling.dwell.style: kept clear of the model, so ooze is not
             // trailed over it): retracted, straight up
             // where the layer ended, within the machine's height, then the wait; the next layer comes back down on its own
-            if (s.coolingDwellStyle == "lift") {
+            if (by.coolingDwellStyle == "lift") {
                 flushLift()
                 if (!retracted) retract()
                 val top = s.maxPrintHeightMm
-                val up = minOf((if (z.isNaN()) lz else z) + s.coolingDwellLiftUm / 1000.0, top)
+                val up = minOf((if (z.isNaN()) lz else z) + by.coolingDwellLiftUm / 1000.0, top)
                 out.write("; cooling dwell: the layer ${"%.1f".format(java.util.Locale.ROOT, shortS)} s short of its minimum time at the minimum speed, the head lifted\n")
                 if (z.isNaN() || up > z + 1e-9) { out.write("G1 Z${n(up)} F${f(moveF(s.travelSpeed))}\n"); z = up }
                 out.write("G4 P${whole(shortS * 1000, "a wait (ms)")}\n")
@@ -680,22 +722,25 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 is Extrude -> {
                     if (st.exact != null) return false
                     val d = Math.hypot(st.xy[0] / 1000.0 - ex, st.xy[1] / 1000.0 - ey)
-                    return (d > minTravelMm || st.via != null) && st.retractBefore && !st.hops(d)
+                    return (d > laid(st).retractMinTravelMm || st.via != null) && st.retractBefore && !st.hops(d)
                 }
                 is LayerStart, is plymeld.program.ToolChange, is plymeld.program.Park -> return true
                 else -> return false
             }
             return false
         }
+        // each layer start's first line (by the layer start's step index): its filament opens the layer's part fan
+        val layerFirst = HashMap<Int, Extrude>()
+        run { var at = -1; for ((i, st) in program.steps.withIndex()) { if (st is LayerStart) at = i else if (st is Extrude && at >= 0) { layerFirst[at] = st; at = -1 } } }
         var lastLayerStart: LayerStart? = null
         var combNow: Lazy<TravelRouter.CombLayer>? = null; var combBelow: Lazy<TravelRouter.CombLayer>? = null; var firstInLayer = false
         for ((stepIndex, step) in program.steps.withIndex()) { reheatBefore[stepIndex]?.forEach { out.write(it.line); setTemp[it.tool] = it.tempC }
             if (step !is Extrude) { widthWritten = null; accelWritten = null }
-            if (step is LayerStart) { lastLayerStart?.let { if (s.coolingDwell) coolingDwell(it) }; lastLayerStart = step; combBelow = combNow; combNow = combOf[stepIndex]; firstInLayer = true }
+            if (step is LayerStart) { lastLayerStart?.let { coolingDwell(it) }; lastLayerStart = step; combBelow = combNow; combNow = combOf[stepIndex]; firstInLayer = true }
             when (step) {
             // every object's block is marked by a comment whatever the firmware (objects printed together have their layers
             // merged by height, each at its own heights, so the pre-print check reads each object's lines by these: PlateCheck)
-            is ObjectEnd -> { flushLift(); if (exclude) out.write("EXCLUDE_OBJECT_END NAME=${step.name}\n"); out.write(OBJECT_END + step.name + "\n"); s = plate }
+            is ObjectEnd -> { flushLift(); if (exclude) out.write("EXCLUDE_OBJECT_END NAME=${step.name}\n"); out.write(OBJECT_END + step.name + "\n"); s = laidWith }
             // the feature is forgotten at each object's start so its first extrusion names its own (PlateCheck reads each
             // block alone: a quad tube after an elephant ending on an outer wall had its first ring's wall unnamed)
             is ObjectStart -> { out.write(OBJECT_START + step.name + "\n"); if (exclude) out.write("EXCLUDE_OBJECT_START NAME=${step.name}\n"); s = perObject[step.name] ?: plate; objectNow = step.name; feature = "" }
@@ -786,11 +831,13 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 }
                 s.layerChangeGcode.takeIf { it.isNotBlank() }?.let { out.write(Template.render(it, layerVars) + "\n") }
                 // part fan: off for an object's first layers (a new object after one with the fan on
-                // turns it off again), on from layer fanFrom of each object
+                // turns it off again), on from each line's filament's fan-off layers (hardware.filament.cooling.fan_off_layers)
                 // (an exact program sets its fan with SetFan only)
                 if (!exact && step.objectLayer == 0 && fanOn) { out.write("M106 S0\n"); fanOn = false; fanNow = 0.0 }
-                // past the fan-off layers: the plate's fan here, each object's own from its first line (layerFan)
-                if (!exact && step.objectLayer == fanFrom) { out.write("M106 S${whole(255 * fanPct / 100, "a part fan speed")}\n"); fanOn = true; fanNow = fanPct }
+                objectLayer = step.objectLayer
+                // past the fan-off layers of the layer's first line: its fan here; each line's own from its first (layerFan)
+                val opens = layerFirst[stepIndex]?.let(::laid) ?: plate
+                if (!exact && step.objectLayer == opens.fanOffFirstLayers) { out.write("M106 S${whole(255 * opens.fanMinPct / 100, "a part fan speed")}\n"); fanOn = true; fanNow = opens.fanMinPct }
                 first = step.objectLayer == 0
                 // Minimum layer time (slowOf, worked out above, per object; 1 = not slowed)
                 slowLayer = slowOf[step]
@@ -842,7 +889,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 var wiped: List<Double>? = null
                 // a speck's hop (Extrude.hops): lifted over the wall it crosses below, not retracted
                 val speckHop = p.hops(d)
-                val retracts = (d > minTravelMm || p.via != null) && !hiddenTravel && !speckHop
+                val retracts = (d > s.retractMinTravelMm || p.via != null) && !hiddenTravel && !speckHop
                 // a short hop (hardware.filament.retract.short.travel.max): a travel that retracts here, no longer than that
                 // along its route from where the path just laid ended; not where the head is already retracted (a layer's
                 // first travel, after a lift or a wait), nor into a path printed exactly as given
@@ -866,7 +913,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // region's (Extrude.accelMax; the rest per segment, below)
                 val accelBase = listOfNotNull(accelFor(p.feature), (pathSettings[p] ?: s).accelMax).min()
                 whole(p.exact?.accel ?: minOf(accelBase, p.accelMax?.get(0)?.takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY), "an acceleration").let { a -> if (a != accelWritten) { out.write(dialect.accel(a)); accelWritten = a } }
-                val inside = travelTo(p, via, (d > minTravelMm || p.via != null || speckHop) && !hiddenTravel,
+                val inside = travelTo(p, via, (d > s.retractMinTravelMm || p.via != null || speckHop) && !hiddenTravel,
                     if (shortHop) s.shortZHopUm / 1000.0 else s.zHopUm / 1000.0) { insideFor(p) }
                 // the drop to the path's start: at the travel's speed, or, on a lifted bridge's layer with its own, at that
                 val dropF = if (bridgeLayer && s.bridgeMoveSpeed != null) " F${f(moveF(s.travelSpeed))}" else ""
@@ -978,8 +1025,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     if (z != startZ) { out.write("G1 Z${n(startZ)}\n"); z = startZ }
                 }
                 // the part fan back to the layer's after a raised overhang fan (a path with overhangs sets its own per segment):
-                // the object's own (plan.mechanism.cooling.fan over its filament's), not the plate's
-                val layerFan = if (fanOn) s.fanMinPct else 0.0
+                // the object's own (plan.mechanism.cooling.fan over its filament's), from its filament's fan-off layers, not the plate's
+                val fanOnHere = fanOnFor(s)
+                val layerFan = if (fanOnHere) s.fanMinPct else 0.0
                 if (p.overhangShare == null) fanTo(layerFan)
                 // a region's caps per segment (MotionRegions): laid segment by segment, not fitted to arcs
                 val segCaps = (p.speedMax != null && uniformCap == null) || p.accelMax != null
@@ -1013,7 +1061,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     val fk = (ownSpeed(k) ?: fixedSpeed)?.let { f(it) } ?: f(Math.min(cap, if (over && ps.overhangSpeed != null) Math.min(graded, scaled(ps, ps.overhangSpeed!!)) else graded))
                     // the overhang fan over air, on the first layer too, where the fan is otherwise off: a first layer
                     // has over-air shares only where layers follow an arch's underside (its first layer over the hollow)
-                    return fk to (if (over && (fanOn || first)) Math.max(layerFan, ps.overhangFanPct) else layerFan)
+                    return fk to (if (over && (fanOnHere || first)) Math.max(layerFan, ps.overhangFanPct) else layerFan)
                 }
                 if (s.arcFitting && !ownEnds && !segCaps && p.overhangShare != null && segE == null && !p.curved && count >= 3) {
                     // Arc fitting on a wall with overhang shares (every outer wall above the first layer has them,
@@ -1055,7 +1103,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                         val graded = OverhangSpeed.graded(share / 1000.0, baseSpeed, scaled(ps, s.bridgeSpeed), from)
                         // the overhang fan over air, on the first layer too, where the fan is otherwise off: a first layer
                         // has over-air shares only where layers follow an arch's underside (its first layer over the hollow)
-                        fanTo(if (over && (fanOn || first)) Math.max(layerFan, ps.overhangFanPct) else layerFan)
+                        fanTo(if (over && (fanOnHere || first)) Math.max(layerFan, ps.overhangFanPct) else layerFan)
                         own ?: fixedSpeed ?: Math.min(cap, if (over && ps.overhangSpeed != null) Math.min(graded, scaled(ps, ps.overhangSpeed!!)) else graded)
                     } else if (segFixed != null) own ?: baseSpeed
                     else if (p.speedMax != null) baseSpeed else null
@@ -1212,7 +1260,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
      * so that, with [gapS] of other printing before the object's next layer (travel, other layers), the layer below has
      * the minimum layer time to cool.
      */
-    private fun slowFactor(extrudeS: Double, gapS: Double, target: Double = s.slowDownLayerTimeS): Double {
+    private fun slowFactor(extrudeS: Double, gapS: Double, target: Double): Double {
         if (extrudeS + gapS >= target || extrudeS <= 0.0) return 1.0
         return (extrudeS / (target - gapS).coerceAtLeast(extrudeS)).coerceIn(0.0, 1.0)
     }
@@ -1220,12 +1268,11 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
     /**
      * The factors [hidden, visible] (plan.mechanism.cooling.slowdown.style = "hidden_first") that bring [currentS] (the time until
      * the object's next layer, as now) up to [target]: the [hidden] paths (length mm, speed mm/s each) slowed first, each to
-     * no less than the minimum speed (as the writer applies a factor: max(min(floor, v), v f)); the [visible] paths only for
+     * no less than the minimum speed [floor] (as the writer applies a factor: max(min(floor, v), v f)); the [visible] paths only for
      * what the hidden ones cannot give. A factor of 0 = every such path at its floor.
      */
-    private fun hiddenFirst(currentS: Double, target: Double, hidden: List<Pair<Double, Double>>, visible: List<Pair<Double, Double>>): DoubleArray {
+    private fun hiddenFirst(currentS: Double, target: Double, floor: Double, hidden: List<Pair<Double, Double>>, visible: List<Pair<Double, Double>>): DoubleArray {
         if (currentS >= target) return doubleArrayOf(1.0, 1.0)
-        val floor = s.slowDownMinSpeed
         fun time(ps: List<Pair<Double, Double>>, f: Double) = ps.sumOf { (len, v) -> len / Math.max(Math.min(floor, v), v * f) }
         /** The factor adding [extra] seconds to [ps] (bisection: the time falls as the factor rises); 0 when even that is short. */
         fun factorFor(ps: List<Pair<Double, Double>>, extra: Double): Double {

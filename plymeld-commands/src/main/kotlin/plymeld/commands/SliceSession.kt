@@ -101,6 +101,8 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         var strings: plymeld.gcode.StringRisk.Result? = null
         // how the parked tools were set and reheated (ToolHeat), echoed after the prediction
         var heat: plymeld.gcode.ToolHeat.Report? = null
+        // the bed temperatures the templates were given (the first printed line's filament's)
+        var bedC: Pair<Int, Int>? = null
         if (pr.plate.size > 1) {
             val job = kept?.takeIf { reused }?.job?.also { it.update(setup) } ?: plymeld.core.Job(plan.layout, setup, PlymeldVersion.value)
             kept = Kept(sig, null, job)
@@ -109,7 +111,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             sink(output, tap).use { w -> job.write(w) }
             job.pausesLanded.forEach { echo("pause $it") }
             job.swapsLanded.forEach { echo("swap $it") }
-            seamScar = job.seamScar(); strings = job.strings; heat = job.heat
+            seamScar = job.seamScar(); strings = job.strings; heat = job.heat; bedC = job.bedC
             job.retractionDecisions.forEach { echo("decided ${it.step}: ${if (it.overridden) "(locked) " else ""}${it.why}") }
         } else {
             val (o, input) = pr.plate.single()
@@ -123,12 +125,14 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             sink(output, tap).use { w -> inc.slice(setup, w) }
             inc.pausesLanded.forEach { echo("pause $it") }
             inc.swapsLanded.forEach { echo("swap $it") }
-            seamScar = inc.seamScar(); strings = inc.lastStrings; heat = inc.lastHeat
+            seamScar = inc.seamScar(); strings = inc.lastStrings; heat = inc.lastHeat; bedC = inc.lastBedC
             inc.retractionDecision?.let { echo("decided ${it.step}: ${if (it.overridden) "(locked) " else ""}${it.why}") }
         }
         echo("${pr.plate.size} object(s): ${(System.nanoTime() - t0) / 1_000_000} ms -> $output" + (if (reused) " (the slicer kept from the last run: unchanged stages skipped)" else ""))
         if (!keepSlicers) kept = null
         unreadPartValues(pr).forEach { echo("warning: $it") }
+        // one bed for the whole file: the plate's filaments disagreeing on its temperature is warned about
+        bedC?.let { plymeld.core.check.TemperatureLimits.bedWarning(setup, it) }?.let { echo("warning: $it") }
         progress.check()
         progress.at("prediction", 0, 0)
         val changeS = (plymeld.model.Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
