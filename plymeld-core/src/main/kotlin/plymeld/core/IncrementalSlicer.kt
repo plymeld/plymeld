@@ -1815,6 +1815,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     var lastStrings: plymeld.gcode.StringRisk.Result? = null; private set
     /** How the last [slice]'s parked tools were set and reheated (ToolHeat); null before one, or for an object of one filament. */
     var lastHeat: plymeld.gcode.ToolHeat.Report? = null; private set
+    /** The bed temperatures (C: first layer, rest) the last [slice]'s templates were given (KlipperWriter.bedC); null for an object of one filament. */
+    var lastBedC: Pair<Int, Int>? = null; private set
 
     /**
      * The seam measure of [lastPlanned] (SeamScar): seam_scar as seen, with the config's visibility map and scarf
@@ -1870,10 +1872,10 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             val program = withPauses(multiProgram(setup))
             val heat = ToolHeats.of(setup)
             timed("gcode") { val w = KlipperWriter(s!!, setup.foreignTemplateVars, version, toolHeat = heat, pressureAdvance = setup.pressureAdvanceByTool(), progress = progress,
-                perObjectTool = toolSettings(setup, objectId, printObject.name), perObjectPart = partSettings(setup, printObject.name)); w.write(program, out); out.flush(); lastStrings = w.strings; lastHeat = w.heat }
+                perObjectTool = toolSettings(setup, objectId, printObject.name), perObjectPart = partSettings(setup, printObject.name)); w.write(program, out); out.flush(); lastStrings = w.strings; lastHeat = w.heat; lastBedC = w.bedC }
             return ran.toList()
         }
-        lastHeat = null
+        lastHeat = null; lastBedC = null
         val planned = decideRetraction(plannedLayers(), setup)
         lastPlanned = planned
         timed("gcode") { val w = KlipperWriter(s!!, setup.foreignTemplateVars, version, pressureAdvance = setup.pressureAdvanceByTool(), progress = progress); w.write(withPauses(program(planned, setup)), out); out.flush(); lastStrings = w.strings }

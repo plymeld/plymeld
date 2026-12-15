@@ -3846,3 +3846,63 @@ lattice point in its overhang inside the wall on the tip layer: branches under i
 straight wall the lattice's tip, without the ledge nothing. SupportSpecksTest's one-layer speck is 0.6 mm wide, wide
 enough for a tip, so the speck filter still decides it; a 0.3 mm one gets no support with the filter off too. The
 regression cases and the catalog are unchanged: their supported faces all stand on a tip somewhere.
+
+## 97. The writer takes each value from the line it applies to, or from the plate, never from the first object for all (2026-12-15)
+
+**Context.** The writer of a plate of several objects gets the plate's settings resolved for the first object
+(`SliceSettings.of(setup)`, object 0), beside each object's own, and each part's on another filament or with settings
+of its own. Where it read a value from those plate settings, the first object's value applied to every object, and a
+part in another filament had its lines judged by the first object's filament. That covered the part fan turned on at a
+layer start and the layers it stays off, the shortest travel that retracts, the short hop and the restart lag in the
+string measure (`string_risk`, `restart_starved`), the slow-down's on/off, style and minimum speed in the minimum layer
+time pass, and the cooling dwell. It also covered the start template's temperatures, the retraction between objects and
+at the end of the file, the bore the travel clearance used, and the prime line, its switches and its width. Decision 94
+dealt with the travel's route the same way. A plate's objects share one spool (Job refuses objects on different spools),
+so a filament value differs between lines only by a part on another filament, or by an object's own value that sets a
+filament's (`plan.mechanism.cooling.fan`, `.temperature.*`).
+
+**Decision.** Each value is taken from what it applies to:
+- **Per line** (the settings the line is laid with: its part group's, its tool's in the object, its object's; a line
+  outside any object the last object's, as the writer lays it): the part fan and its fan-off layers (on for a line once
+  its own filament's `fan_off_layers` are past; the layer start's command by the layer's first line), the shortest
+  travel that retracts, in the g-code and in coasting's look-ahead, and, in the string measure, each travel's minimum
+  travel and short hop and each restart's lag (`StringRisk.measure` takes them per path; one lag still gives restarts x
+  lag exactly).
+- **Per object**: the minimum layer time pass reads each object's filament's slow-down switch and minimum speed and its
+  own style and dwell. The dwell after a layer start is the style and lift of the object that falls short.
+- **The first line's**: the templates' values (the nozzle and bed temperatures the start template heats to, the
+  filament's diameter, maximum flow and hop), the line the start template prepares, in the tool it selects. The bed is
+  one per file; its temperature is the first line's filament's, and when the filaments of the print's objects and parts
+  disagree on it, the slice warns, naming each filament, its values, and the ones used (`TemperatureLimits.bedWarning`).
+- **The last line's**: between objects and at the end of the file the head retracts and lifts by the settings of the
+  line just laid (the filament in the nozzle), not the plate's.
+- **The plate's, all tools together**: the travel clearance takes the widest bore of the plate's tools, as it already
+  took the narrowest cone and the furthest reach.
+- **The plate's alone, refused elsewhere**: the prime line (`plan.mechanism.adhesion.prime.*`, `Schema.PLATE_PRIME`).
+  It is laid once per file, beside whichever object prints first, so whether and how it is laid is the plate's; set on
+  an object or a part it is refused with that reason. Its width on the first layer and the brim gap its tab keeps are
+  the first-printed object's, whose edge it follows.
+- **Unchanged**: the machine's values (its dialect and description, `exclude_object`, the start, end, layer-change and
+  pause templates, the bed and build height, the travel speed) are set only for the plate, so object 0's are the
+  plate's.
+
+**Rejected.** Resolving the writer's plate settings through `Resolver.resolvePlate` throughout: it gives the plate's own
+`plan.*` values, but a filament's value has no plate value, and the plate's lines are laid in several filaments. Refusing
+an object's own `plan.mechanism.cooling.dwell.*` or `.slowdown.style`: each object's layers are slowed and waited for on
+their own, so an object's own value has a clear meaning. Choosing the bed temperature by a rule when the filaments
+disagree (the highest, the lowest): no one value suits every pair of filaments, so the file keeps the first line's and
+the warning leaves the choice to the user.
+
+**Consequences.** On a plate whose objects and parts share one filament and set none of these on an object, the g-code
+is byte for byte the same (the regression cases are). A part on another filament on a plate of several objects (and an
+object of several filaments alone) now gets its own filament's fan-off layers and minimum travel, and the string
+measure counts it by its filament. A config that set the prime line on an object is refused with the reason. Still the
+first object's: the purge tower's lines (outside any object) in the minimum layer time pass take the plate's slow-down
+and style, and a part in another filament is slowed by its object's filament's slow-down switch and minimum speed.
+Neither is a value set on an object. Tests: PlateFirstObjectTest, written through Job: two objects of two filaments
+each, where tool 2's lines keep their own fan-off layers and fan, retract by their own minimum travel and, laid last, end the file by their own retraction, and are counted
+by their own short hop and restart lag; two objects in one filament, where the second object's own dwell and style
+apply, and, printed one at a time with the setup's second object printed first, the start template heats to its
+temperature and the prime line takes its first-layer width; the travel clearance by the widest bore; and the bed temperature warning, naming each filament and the values used (control: agreeing filaments, no warning). Each control
+gives the other filament or object the first one's value. ScopesTest: an object's or a part's prime line refused with
+the reason; controls: the plate's accepted, an object's first-layer width accepted.

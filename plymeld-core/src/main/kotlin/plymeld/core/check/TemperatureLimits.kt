@@ -25,6 +25,31 @@ object TemperatureLimits {
         return out
     }
 
+    /**
+     * A warning when the filaments the print's objects and parts are laid in disagree on the bed's temperature: the bed is one
+     * per file, heated to [usedC] (the first layer's, then the rest's: the first printed line's filament's, KlipperWriter.bedC).
+     * It names each filament, its values, and the ones used; null when they agree.
+     */
+    fun bedWarning(setup: Setup, usedC: Pair<Int, Int>): String? {
+        // each spool the print uses, read where it is used (a part of its own, else an object on it)
+        val where = LinkedHashMap<String, plymeld.model.Context>()
+        setup.objects.forEachIndexed { oi, o ->
+            o.parts.forEachIndexed { pi, p -> where.putIfAbsent(p.spool, plymeld.model.Context(oi, pi)) }
+            if (o.parts.isEmpty()) where.putIfAbsent(o.spool, plymeld.model.Context(oi))
+        }
+        fun bed(id: String, ctx: plymeld.model.Context) =
+            (plymeld.model.Resolver.resolveOrNull(setup, "hardware.filament.bed.temperature.$id", ctx)?.value as Number?)?.toInt()
+        val byFilament = where.entries.map { (sp, ctx) ->
+            val s = setup.spool(sp)
+            "${s.material} in tool ${s.tool + 1}" to (bed("first_layer", ctx) to bed("print", ctx))
+        }.distinct()
+        if (byFilament.map { it.second }.distinct().size < 2) return null
+        fun c(v: Pair<Int?, Int?>) = "${v.first ?: "?"} C on the first layer, ${v.second ?: "?"} C after"
+        return "the plate's filaments disagree on the bed temperature (hardware.filament.<key>.bed.temperature.first_layer, .print): " +
+            byFilament.joinToString("; ") { (f, v) -> "$f ${c(v)}" } +
+            "; the bed is one per file, heated to ${c(usedC.first to usedC.second)}, the first printed line's filament's: check the others print on it"
+    }
+
     /** Warnings for every spool the print uses (its objects' and parts'), at its own print and first-layer temperatures. */
     fun warnings(setup: Setup): List<String> {
         val used = setup.objects.flatMap { o -> listOf(o.spool) + o.parts.map { it.spool } }.toSet()

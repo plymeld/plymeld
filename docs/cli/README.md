@@ -120,8 +120,11 @@ time) apply to its own lines, the rest of the object keeping the object's; a par
 object's whole layer to it where the part has lines in it. A travel's route (`mechanism.motion.avoid_crossing`,
 `.detour.*`) is the plate's alone, since a layer's travels are routed together from one object or part to another, so
 plymeld refuses it on an object or a part; whether a travel retracts inside an island (`.no_retract_in_island`) is
-decided per object, so plymeld refuses it on a part. `plymeld slice` warns about any value set for a part that nothing
-in the slice read.
+decided per object, so plymeld refuses it on a part. The prime line (`mechanism.adhesion.prime.*`) is laid once per file,
+beside whichever object prints first, so it is the plate's alone too. On a plate of several objects each line takes its own
+filament's values (the part fan and the layers it stays off, the shortest travel that retracts), and each object its
+own slow-down for cooling and cooling dwell. The bed is one per file, heated to the temperature of the first printed
+line's filament; `plymeld slice` warns when the plate's filaments disagree on it. `plymeld slice` warns about any value set for a part that nothing in the slice read.
 
 A region is part of an object chosen by its geometry: a box in the model's own coordinates, a height range as printed,
 the faces its lines lay, or several of these together. Its values apply to the lines in it, and the object stays one:

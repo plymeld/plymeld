@@ -49,7 +49,15 @@ object StringRisk {
      * after those the head is already retracted).
      */
     fun measure(program: PrintProgram, minTravelMm: Double, lagMm: Double, marginUm: Long = TravelRouter.MARGIN_UM, respectHidden: Boolean = true,
-                shortMaxMm: Double? = null): Result {
+                shortMaxMm: Double? = null): Result =
+        measure(program, { minTravelMm }, { lagMm }, marginUm, respectHidden, { shortMaxMm })
+
+    /**
+     * As above, each travel by the path it leads into ([minTravelMm], [lagMm], [shortMaxMm] of that path): a plate whose objects
+     * print in different filaments retracts each travel, and starves each restart, by the filament laid next, as the writer does.
+     */
+    fun measure(program: PrintProgram, minTravelMm: (Extrude) -> Double, lagMm: (Extrude) -> Double, marginUm: Long = TravelRouter.MARGIN_UM,
+                respectHidden: Boolean = true, shortMaxMm: (Extrude) -> Double?): Result {
         val steps = program.steps
         // the layers' steps, for their islands
         val starts = steps.indices.filter { steps[it] is LayerStart }
@@ -65,6 +73,8 @@ object StringRisk {
         var x = Double.NaN; var y = Double.NaN
         var lastFeature = ""
         var open = 0.0; var top = 0.0; var unretracted = 0; var restarts = 0; var retractions = 0; var travel = 0.0; var shorts = 0
+        // the visible restarts by their filament's restart lag (sorted, each lag times its count: one lag gives restarts x lag)
+        val restartsByLag = java.util.TreeMap<Double, Int>()
         // the head already retracted when the next path's travel starts (no short hop then)
         var retractedBefore = true
         for ((i, st) in steps.withIndex()) {
@@ -84,12 +94,13 @@ object StringRisk {
             val d = if (x.isNaN()) Double.POSITIVE_INFINITY else Math.hypot(sx - x, sy - y)
             val hidden = respectHidden && !st.retractBefore
             // a speck's hop (Extrude.hops) is lifted but not retracted: an unretracted travel, no restart
-            val retracts = (d > minTravelMm || st.via != null) && !hidden && !st.hops(d)
+            val retracts = (d > minTravelMm(st) || st.via != null) && !hidden && !st.hops(d)
             if (!x.isNaN()) {
                 travel += d
                 if (retracts) {
-                    retractions++; if (st.feature in VISIBLE) restarts++
-                    if (shortMaxMm != null && !retractedBefore && st.travelMm(x, y) <= shortMaxMm) shorts++
+                    retractions++; if (st.feature in VISIBLE) { restarts++; restartsByLag.merge(lagMm(st), 1, Int::plus) }
+                    val shortMax = shortMaxMm(st)
+                    if (shortMax != null && !retractedBefore && st.travelMm(x, y) <= shortMax) shorts++
                 }
                 else if (d > 0) {
                     if (hullsOf != i) {
@@ -124,7 +135,7 @@ object StringRisk {
             lastFeature = st.feature
             retractedBefore = false
         }
-        return Result(open + top, open, top, unretracted, restarts, restarts * lagMm, retractions, travel, shorts)
+        return Result(open + top, open, top, unretracted, restarts, restartsByLag.entries.sumOf { (lag, n) -> n * lag }, retractions, travel, shorts)
     }
 
     /** The share of the segment a -> b (µm) that lies inside any of [hulls] (their intervals merged). */

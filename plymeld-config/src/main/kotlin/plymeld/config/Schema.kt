@@ -54,8 +54,8 @@ object Schema {
      * The scopes a declared path may be set at. `plan.*` values are read per object and
      * per part (the resolver's context) unless the code reads them once for the plate: the pauses, the object order,
      * the placement and the pose switch, the purge tower, a parked tool's heat, the plan's fingerprints; a locked support spot, an insert, and the
-     * support's filaments belong to an object, not a part, and so does the in-island retraction ([OBJECT_TRAVEL]); a travel's route is
-     * the plate's alone ([PLATE_TRAVEL]; [scopeReason] says why for both); `job.*` values are
+     * support's filaments belong to an object, not a part, and so does the in-island retraction ([OBJECT_TRAVEL]); a travel's route
+     * ([PLATE_TRAVEL]) and the prime line ([PLATE_PRIME]) are the plate's alone ([scopeReason] says why for each); `job.*` values are
      * read per object at most (the weights, the techniques allowed).
      * Everything else (`hardware.*`, `model.*`, `method.*`) is the plate's. A region's values are only [REGION_VALUES].
      */
@@ -65,7 +65,7 @@ object Schema {
         return when {
             under("plan.pause", "plan.objects.printing", "plan.objects.order", "plan.objects.gap", "plan.bridge_order", "plan.placement", "plan.pose", "plan.source_fingerprint", "plan.mechanism.purge.tower", "plan.mechanism.tool_change") -> setOf(Scope.PLATE)
             under("plan.insert") -> setOf(Scope.PLATE, Scope.OBJECT)
-            under(*PLATE_TRAVEL.toTypedArray()) -> setOf(Scope.PLATE)
+            under(*PLATE_TRAVEL.toTypedArray(), *PLATE_PRIME.toTypedArray()) -> setOf(Scope.PLATE)
             under(*OBJECT_TRAVEL.toTypedArray()) -> setOf(Scope.PLATE, Scope.OBJECT)
             // the support's filaments are the object's: one column of support holds up several parts
             under("plan.support.filament", "plan.support.interface.filament") -> setOf(Scope.PLATE, Scope.OBJECT)
@@ -91,6 +91,12 @@ object Schema {
      */
     val OBJECT_TRAVEL = listOf("plan.mechanism.motion.no_retract_in_island")
 
+    /**
+     * The prime line: laid once per file, before the first layer, beside the first object printed (PrimeLine), so whether and
+     * how it is laid is the plate's alone: set on an object or a part, it is refused ([scopeReason]).
+     */
+    val PLATE_PRIME = listOf("plan.mechanism.adhesion.prime")
+
     /** Why [path] cannot be set at a scope [scopesOf] leaves out, where there is more to say than the scopes it can be set at; null = nothing more. */
     fun scopeReason(path: List<String>): String? {
         val p = path.joinToString(".")
@@ -98,6 +104,7 @@ object Schema {
         return when {
             under(PLATE_TRAVEL) -> "the travels of a layer are routed together, around every island on it, from one object or part to another"
             under(OBJECT_TRAVEL) -> "a travel runs between lines, often from one part to another, and its retraction is decided for the object's whole layer"
+            under(PLATE_PRIME) -> "the prime line is laid once per file, before the first layer, beside whichever object prints first"
             else -> null
         }
     }
@@ -233,7 +240,7 @@ object Schema {
         q("$m.pressure_advance", Dimension.TIME, "pressure advance every tool prints with, in seconds (how far the plastic leaving the nozzle lags the extruder, which runs that far ahead; Klipper's millimeters per millimeter/second), e.g. \"0.035 s\", written with its model's command (hardware.model.<key>.pressure_advance.command) when a tool starts, unless the tool or the filament sets its own; none set = the firmware's own, and plymeld writes none; not written at all where the machine sets its own (firmware.own_pressure_advance)", feeds = true)
         q("$m.room.temperature", Dimension.TEMPERATURE, "the temperature of the air around the machine, the room it stands in: what a parked nozzle cools toward (hardware.tool.<key>.heat.loss), and what `plymeld printer heat` reads a nozzle's cooling against; unset = 23 C (plymeld's default for a room)", feeds = true)
         q("$m.heater.<key>.temperature.max", Dimension.TEMPERATURE, "a heater's (by its name in the firmware: extruder, heater_bed, ...) highest temperature, as its firmware sets it, what formulas read (machine.heater.heater_bed.temperature.max); nothing else reads it yet")
-        d("$m.gcode.start", Type.Text, "g-code before the print (plymeld's template variables: nozzle_temperature, first_layer_nozzle_temperature, bed_temperature, first_layer_bed_temperature, layers, max_z, max_layer_z, initial_tool (the tool the print starts with, as T<n>), max_filament_flow (mm3/s), filament_diameter (mm), z_hop (mm, the travel lift: the first filament's retract.z_hop), max_print_height (mm, the machine's build.z))", feeds = true)
+        d("$m.gcode.start", Type.Text, "g-code before the print (plymeld's template variables, a filament's values those of the first printed line's filament: nozzle_temperature, first_layer_nozzle_temperature, bed_temperature, first_layer_bed_temperature, layers, max_z, max_layer_z, initial_tool (the tool the print starts with, as T<n>), max_filament_flow (mm3/s), filament_diameter (mm), z_hop (mm, the travel lift: the first filament's retract.z_hop), max_print_height (mm, the machine's build.z))", feeds = true)
         d("$m.gcode.end", Type.Text, "g-code after the print (the same variables as the start)", feeds = true)
         d("$m.gcode.pause", Type.Text, "g-code that pauses for the user", feeds = true)
         d("$m.gcode.level", Type.Text, "g-code that levels the bed (e.g. a bed mesh), run after the start template when a print asks for levelling (a calibration plate does unless --no-level); empty = none known for the machine", feeds = true)
@@ -634,9 +641,9 @@ object Schema {
         q("$ad.small_footprint.height_ratio", Dimension.RATIO, "INHERITED: a footprint is small for its height, too, when the object is taller than this many times the footprint's narrower side (of the box round its first layer): noted as under small_footprint.area", feeds = true)
         // the prime line: plymeld's own, near the print, so it is easy to remember to peel off
         d("$ad.prime.enabled", Type.Bool,
-            "a separate prime line before the first layer. Unset: on when prime.line is set, else off with a prime tower and on otherwise")
+            "a separate prime line before the first layer. Unset: on when prime.line is set, else off with a prime tower and on otherwise. The plate's alone, as are prime.line, prime.length and prime.gap: the prime line is laid once per file, beside whichever object prints first, so an object's or a part's own is refused")
         d("$ad.prime.line", Type.Choice(listOf("near", "tab")),
-            "where the prime line lies: near = alongside the first object, prime.gap from it; tab = the same on a peel tab, a partial brim joining it to the print (alongside the brim's outer edge when there is a brim). Unset: tab (near the model, with a brim, by default)")
+            "where the prime line lies: near = alongside the first object printed, prime.gap from it, at that object's first-layer line width; tab = the same on a peel tab, a partial brim joining it to the print (alongside the brim's outer edge when there is a brim). Unset: tab (near the model, with a brim, by default)")
         q("$ad.prime.length", Dimension.LENGTH, "the prime line's length", feeds = true)
         q("$ad.prime.gap", Dimension.LENGTH, "how far the prime line lies from the print (from the brim's outer edge on a tab)", feeds = true)
         // the lifted bridge, a technique (band technique "bridge"): its own values under plan.technique.bridge (they
