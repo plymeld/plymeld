@@ -884,6 +884,33 @@ object CurvedCheck {
     /** The step the island check reads its layer surface's slope over (mm): finer than the island's grid (0.25 mm). plymeld's choice. */
     const val SLOPE_STEP_MM = 0.05
 
+    /**
+     * The head's rule ([HeadGrid]) over g-code [lines] in the order printed: each printed line [judged] says yes to (by its line
+     * index in [lines]) judged against everything printed before it, its own run's lines in blocks of [HEAD_BLOCK]; the rest
+     * only counted as printed. The worst: the nozzle's point (x, y, z), how much higher the plastic under the head [reach] is,
+     * and the line's index; null when nothing is judged. What a spiral skin's stages are held to (SkinCheck).
+     */
+    fun headWorst(lines: List<String>, reach: plymeld.core.decide.Arrange.Reach, judged: (Int) -> Boolean): DoubleArray? {
+        val printed = printedLines(lines)
+        if (printed.isEmpty()) return null
+        val hg = HeadGrid(printed, reach)
+        var worst: Worst? = null
+        var i = 0
+        while (i < printed.size) {
+            val on = judged(printed[i].idx)
+            var j = i
+            while (j < printed.size && judged(printed[j].idx) == on) j++
+            val run = printed.subList(i, j)
+            if (!on) hg.add(run)
+            else for (b in run.chunked(HEAD_BLOCK)) hg.judge(b)?.let { w -> val o = worst; if (o == null || w.overMm > o.overMm) worst = w }
+            i = j
+        }
+        return worst?.let { doubleArrayOf(it.x, it.y, it.z, it.overMm, it.line.idx.toDouble()) }
+    }
+
+    /** The slack a surface's slope may pass the nozzle's angle by (degrees): rounding only. */
+    const val CONE_SLACK_DEG = SLACK_DEG
+
     /** The lines printed in [lines], by layer (counted from its layer markers). */
     private fun printedLines(lines: List<String>): List<Line> {
         val printed = ArrayList<Line>()
@@ -895,19 +922,30 @@ object CurvedCheck {
             if (l.startsWith(";WIDTH:") || l.startsWith("; LINE_WIDTH:")) { w = l.substringAfter(':').trim().toDoubleOrNull() ?: w; continue }
             val m = move(l) ?: continue
             val nx = m.x ?: x; val ny = m.y ?: y; val nz = m.z ?: z
-            if (layer >= 0 && (m.e ?: 0.0) > 0 && !x.isNaN() && (nx != x || ny != y)) printed += Line(i, layer, x, y, z, nx, ny, nz, feat, w)
+            if (layer >= 0 && (m.e ?: 0.0) > 0 && !x.isNaN() && (nx != x || ny != y)) {
+                // an arc as its chords, its Z shared out along them (one straight line would cut inside its curve)
+                if (m.cw != null) {
+                    val pts = ArrayList<Double>()
+                    ModelCheck.arcChords(x, y, nx, ny, x + (m.i ?: 0.0), y + (m.j ?: 0.0), m.cw) { _, _, bx, by -> pts += bx; pts += by }
+                    val n = pts.size / 2
+                    var ax = x; var ay = y; var az = z
+                    for (k in 0 until n) { val bz = z + (nz - z) * (k + 1) / n; printed += Line(i, layer, ax, ay, az, pts[2 * k], pts[2 * k + 1], bz, feat, w); ax = pts[2 * k]; ay = pts[2 * k + 1]; az = bz }
+                } else printed += Line(i, layer, x, y, z, nx, ny, nz, feat, w)
+            }
             x = nx; y = ny; z = nz
         }
         return printed
     }
 
-    private class Move(val x: Double?, val y: Double?, val z: Double?, val e: Double?)
+    /** A move read back; [cw]: null for a straight one, else whether the arc (G2, G3) about (x + [i], y + [j]) runs clockwise. */
+    private class Move(val x: Double?, val y: Double?, val z: Double?, val e: Double?, val cw: Boolean?, val i: Double?, val j: Double?)
     private fun move(l: String): Move? {
         val c = l.substringBefore(';').trim()
         if (!(c.startsWith("G0 ") || c.startsWith("G1 ") || c.startsWith("G2 ") || c.startsWith("G3 "))) return null
         val w = c.split(Regex("\\s+"))
         fun num(ch: Char) = w.drop(1).firstOrNull { it.isNotEmpty() && it[0] == ch }?.substring(1)?.toDoubleOrNull()
-        return Move(num('X'), num('Y'), num('Z'), num('E'))
+        val cw = when (w[0]) { "G2" -> true; "G3" -> false; else -> null }
+        return Move(num('X'), num('Y'), num('Z'), num('E'), cw, num('I'), num('J'))
     }
     /** [raw] with its Z word set to [z] (added after the command's other words when it has none), its comment kept. */
     private fun withZ(raw: String, z: Double): String {

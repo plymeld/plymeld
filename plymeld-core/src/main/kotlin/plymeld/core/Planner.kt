@@ -83,6 +83,10 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
         return ToolPath(feature, r, false, widthUm, heightUm, null, ePerMmOverride, retractBefore, widths?.reversedArray(), raiseUm = raiseUm, waveFill = waveFill, climbFrom = climbFrom, afterLayer = afterLayer, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall)
     }
 
+    /** The same path as feature [f] (a spiral skin's stepped body under the skin: solid, not a top surface). */
+    fun withFeature(f: Feature): ToolPath = ToolPath(f, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, retractBefore, widths, scarfUm, scarfStart,
+        raiseUm, waveFill, climbFrom, afterLayer, islandHidden, sequence, speck, hopOnly, wall, scarfStepUm)
+
     /**
      * The same path reached by a retracted travel (itself when it is already): what it followed is no longer where it was
      * planned from. Its speck and hop-only marks go too: both leave the travel unretracted (a speck's wherever it crosses

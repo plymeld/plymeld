@@ -51,7 +51,9 @@ object PlateCheck {
               /** Its slicing tolerance ([ModelCheck.check]'s slicingTolMm). */
               val slicingTolMm: Double = 0.0,
               /** How far its interior lines reach into the walls, a share of their width ([ModelCheck.check]'s endOverlap). */
-              val endOverlap: Double = 0.0)
+              val endOverlap: Double = 0.0,
+              /** Its spiral skin's rules (null: none): its flat layers read without the skin's lines, the cup held back ([SkinCheck.clip]). */
+              val skin: SkinCheck? = null)
     /**
      * [surfaces]: each run's (each frame's) model surface, for GcodeCheck's travel rule ([ModelCheck.Surfaces]); [laidTwice]:
      * the laid-twice rule's measure over every object, each layer named by its object (and frame); [said]: what the check
@@ -203,8 +205,8 @@ object PlateCheck {
         // several lifted bridges: each frame (what stands on the bed, each bridge) against its own parts
         for (fr in frames ?: listOf(CurvedCheck.Frame("", runText, checkParts[k].indices.toList(), checkParts[k], thickness = thickness))) {
             val z = if (fr.flat) zaa else null
-            val planar = pre + (if (headText == null) fr.text else withoutEmptyLayers(fr.text))
-            val sf = ModelCheck.Surface(fr.parts, zBase, planar, zaaMinMm = z?.minMm, cut = o.cut, thickness = fr.thickness).also { surfaces += it }
+            val planar = (pre + (if (headText == null) fr.text else withoutEmptyLayers(fr.text))).let { if (o.skin == null) it else SkinCheck.withoutSkin(it) }
+            val sf = ModelCheck.Surface(fr.parts, zBase, planar, zaaMinMm = z?.minMm, cut = o.cut, thickness = fr.thickness, clip = o.skin?.let { it::clip }).also { surfaces += it }
             val where = if (fr.name.isEmpty()) "'${o.name}'" else "'${o.name}' ${fr.name}"
             val r = ModelCheck.checkAll(planar, fr.parts, zBase, imagesDir = if (fr.name.isEmpty()) dir else dir?.resolve(fr.name.replace(' ', '_'))?.also { java.nio.file.Files.createDirectories(it) },
                 surface = sf, partTools = o.partTools?.let { t -> fr.partIndex.map { t[it] } }, zaa = z, handOverMm = o.handOverMm, featureMinMm = o.featureMinMm, firstLayerInsetMm = o.firstLayerInsetMm, surfaceHandOverMm = o.surfaceHandOverMm, fuzzMm = o.fuzzMm, infillMinMm = o.infillMinMm,
