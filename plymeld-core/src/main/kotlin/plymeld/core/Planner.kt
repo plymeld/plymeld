@@ -1202,20 +1202,33 @@ object Planner {
                         val loopsN = Math.max(1, Math.round(bandUm / spacing).toInt())
                         val share = bandUm / loopsN                              // spacing each loop fills
                         // a narrow region too thin for a loop of at least half a line (testplate slot
-                        // strip, 0.24 mm: a 0.16 mm "bead", thinner than the layer) is left to the hatch
-                        if (narrow && share < spacing / 2) { leftovers.add(outer); continue }
+                        // strip, 0.24 mm: a 0.16 mm "bead", thinner than the layer) is left to the hatch, which crosses it
+                        // with lines as long as it is wide. Internal solid (hidden) is left out there, as a hairline is: such
+                        // a strip (the shell's band beside a steep face, a fraction of a line wide) was laid as a zigzag of
+                        // line ends a fraction of a millimeter each, often a restart of its own; the walls beside it and
+                        // the layer over it close it
+                        if (narrow && share < spacing / 2) { if (feature == Feature.SOLID) droppedHere += area else leftovers.add(outer); continue }
                         val widthK = Math.round(share + h * (1 - Math.PI / 4))   // extrusion width with that spacing
                         var placed = false
                         for (k in 0 until loopsN) {
                             val d = Math.round(share * (k + 0.5))
                             val loops = Offset.offset(listOf(outer), -d).filter { lp -> lp.isCcw() && lp.signedAreaMm2() > 0.01 }
-                            if (holes.isEmpty()) for (lp in loops) { paths.add(ToolPath(feature, seamAtBack(lp).xy, true, widthK, h)); placed = true }
+                            // an internal solid loop or piece shorter than two line widths is a dab, as a stub of the hatch is
+                            // (below): left out
+                            fun dab(lengthUm: Double) = feature == Feature.SOLID && lengthUm < 2 * width
+                            if (holes.isEmpty()) for (lp in loops) {
+                                placed = true
+                                if (dab(lp.perimeterMm() * 1000)) { droppedHere += lp.perimeterMm() * widthK / 1000; continue }
+                                paths.add(ToolPath(feature, seamAtBack(lp).xy, true, widthK, h))
+                            }
                             // a band's loops follow its outer edge; where the band is narrower than its mean width they would
                             // run on over its hole (the walls round it, or the fill inside it: a Benchy's deck ring would lay two
                             // loops on its cabin's inner wall), so each is cut where its middle leaves the band
                             else for (pc in SurfaceFill.outOfHoles(loops, holes, 0L, 2 * widthK)) {
-                                paths.add(if (pc.closed) ToolPath(feature, seamAtBack(Polygon(pc.xy)).xy, true, widthK, h) else ToolPath(feature, pc.xy, false, widthK, h))
                                 placed = true
+                                val lenUm = if (pc.closed) Polygon(pc.xy).perimeterMm() * 1000 else polylineLength(pc.xy)
+                                if (dab(lenUm)) { droppedHere += lenUm * widthK / 1e6; continue }
+                                paths.add(if (pc.closed) ToolPath(feature, seamAtBack(Polygon(pc.xy)).xy, true, widthK, h) else ToolPath(feature, pc.xy, false, widthK, h))
                             }
                         }
                         if (!placed) { leftovers.add(outer); leftovers.addAll(holes) }
@@ -1316,9 +1329,10 @@ object Planner {
                         }
                     }
                     for (chain in plymeld.geom.Linker.link(segs, lineIdx, grown, limit, breakAtSplits = feature in monotonic)) {
-                        // a sparse stub shorter than two line widths is a blob, not infill: it carries
-                        // nothing and costs a travel (grid lines clipped at a region's corner)
-                        if (feature == Feature.SPARSE && polylineLength(chain) < 2 * width) { droppedHere += polylineLength(chain) * width / 1e6; continue }
+                        // a sparse or internal solid stub shorter than two line widths is a blob, not infill: it carries
+                        // nothing and costs a travel, often a retraction and its restart (grid lines clipped at a region's
+                        // corner, a solid line across a sliver's tip); a visible surface keeps every line
+                        if ((feature == Feature.SPARSE || feature == Feature.SOLID) && polylineLength(chain) < 2 * width) { droppedHere += polylineLength(chain) * width / 1e6; continue }
                         paths.add(ToolPath(feature, chain, false, width, height))
                     }
                 }

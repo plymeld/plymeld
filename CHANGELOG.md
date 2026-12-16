@@ -150,6 +150,11 @@ section the release's version and date.
 
 ### Fixed
 
+- Internal solid infill is no longer laid as scraps. A strip of it narrower than a line's spacing (the shell beside a
+  steep face, a fraction of a line wide) was crossed by its lines as a zigzag of line ends a fraction of a millimeter
+  each; it is now left out, as a hairline is, the walls beside it and the layer over it closing it. A path of internal
+  solid shorter than two of its line widths (a stub at a corner, a loop round a corner's speck) is left out as a sparse
+  stub is: each was a travel, often a retraction and its restart, for a dab of plastic.
 - A part's sharp tip set in another part: its outer wall, mitred into the tip, stops short of it, round, as a line does,
   and the pocket it leaves there (up to about a quarter of a millimeter across at 30 degrees) is now given a line as the
   inner walls' pockets are. It was left bare, closed in by the other part's walls, and the pre-print check refused it as
