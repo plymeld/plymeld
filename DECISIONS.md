@@ -4036,8 +4036,13 @@ filament's part of the spot may be that wide alone, and what is left of the pock
 taken off is narrower than the spot); the pocket is handed to the thin areas and its short line kept (Walls.wideBeside).
 Where the tips of two filaments meet at one hole, only the filament whose own ground is the larger share of it is built
 again for it (on an exact tie, both): two lines there would lie over each other. Every filament reads the others' first
-build alone, so none depends on which is planned first; every other layer keeps its first build. The layer's polygons
-are cut to the spots' box before the Booleans, and each bead is taken off the ground as a quad along its segment, with a
+build alone, so none depends on which is planned first; every other layer keeps its first build. Before any Boolean, a
+search by distances alone (MultiFilament.spotPatches) finds where round each tip such a spot could still be joined:
+centers where a disc that wide lies clear of every bead (the other filament's as Walls.bare takes them off), with each
+point read round its rim in the tip's own area or within the tolerance of the other's, reaching into both; every measure
+a little easier than exact, for the Booleans' rounding of arcs. Where none could be, nothing is read. Elsewhere the ground
+is read first in those patches alone, and in full only where the patches join a spot, so the line is built from the same
+ground as before. The layer's polygons are cut to the spots' box before the Booleans, and each bead is taken off the ground as a quad along its segment, with a
 disc only where the quads alone fall short of it by more than the discs' own sag: at a line's ends, where its width
 steps, and at a corner turning enough to open a notch between the quads. Each layer's reading is kept in the layer cache
 by what it reads (the walls and outlines of the group and of those beside it, their widths), so a slice again with the
@@ -4049,7 +4054,10 @@ across every junction, kept for later. Building the filaments one after another,
 result would depend on the order. Every filament with a tip at the hole laying a line into it: the lines lie over each
 other, by less than the laid-twice rule's floor but far past neighboring lines' planned overlap. Beveling a tip another
 filament's part closes in: decision 95's open tip line again. Reading such a hole as one per filament in the check: the
-void is there either way.
+void is there either way. A bound that settles every tip before the Booleans: the pockets the thin areas leave at a tip
+are those just narrower than the floor, and most lie within about 0.02 mm of it, the same order as the
+Booleans' own rounding (arcs within 5 µm, the slicing tolerance); a bound that never wrongly says no cannot decide inside
+that band, so those tips are read.
 
 **Consequences.** BarePocketsTest (a 53 deg wedge pointing at a slab of its own filament, 0.02 mm short, a block of a
 second filament round them), the wedge upright and tilted 10 deg: nothing refused, and nothing more laid twice than
@@ -4057,6 +4065,8 @@ with each filament's pockets alone; control, each filament's pockets judged alon
 (tilted) wide refused on two layers. Tilted, both filaments have a tip at the hole: only the block's filament, holding
 more of it, lays a line there; control, every filament with a tip there laying one, both do. With the two filaments'
 groups in either order, each filament's paths the same; control, each group reading those before it as built again, the
-two orders' paths differ. On the two-color Benchy the g-code is the same with the reading and without it, which adds
-between a tenth and a third to the walls stage's time there (measured on a loaded machine); a slice again with the
-walls unchanged reads none of it again. The catalog's measures are unchanged.
+two orders' paths differ. On the two-color Benchy the g-code is the same with the reading and without it. The search
+leaves about three of four tips next to another filament to be read, for the reason above, and a few of those join; the
+reading then adds about a sixth to a quarter of the walls stage's time there (measured on a loaded machine, from about a
+third with the Booleans on every such tip). A slice again with the walls unchanged reads none of it again. The catalog's
+measures are unchanged.
