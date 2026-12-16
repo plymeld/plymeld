@@ -579,8 +579,9 @@ object ModelCheck {
             // or two wide, whose walls on either side reach in (a ridge 0.78 mm wide with no line along 0.9 mm of it, a
             // loop's turn on one side and the band's end on the other) passed. Here each outline point is probed where its
             // outer bead's middle belongs (half the walls' usual width in from the outline), where the model holds a line
-            // there (a disc as wide as the narrowest place the walls lay a line in, [featureMinMm], fits touching the point):
-            // bare when no line of the model, of any kind, has its bead within the tolerance of that point. An acute
+            // there (a disc as wide as the narrowest place the walls lay a line in, [featureMinMm], set against the point,
+            // lies inside the model and clear of every line's bead): bare when no line of the model, of any kind, has its
+            // bead within the tolerance of that point, each line read by its own width ([bareOf]). An acute
             // corner's tip and a place narrower than that floor hold no line: no line is laid there, by design. Refused over
             // a stretch longer than the walls' usual width: a seam, a line's round end, a coasted end (its bead reaches the
             // tolerance further), the squish compensation's inset all stay under it. A layer laid with wave beads is left
@@ -592,10 +593,10 @@ object ModelCheck {
             val wb = walls.sortedBy { it.w }.let { ws -> val total = ws.sumOf { Math.hypot(it.x1 - it.x0, it.y1 - it.y0) }; var acc = 0.0
                 ws.firstOrNull { acc += Math.hypot(it.x1 - it.x0, it.y1 - it.y0); acc >= total / 2 }?.w ?: w }
             val floor = if (featureMinMm > 0) featureMinMm else wb / 2
-            val bare = if (model.any { it.wave }) Bare(0.0, 0.0, 0.0, emptyList()) else bareOf(loops, model, edges, wb, floor, insetMm, tol, sf).let { raw ->
+            val bare = if (model.any { it.wave }) Bare(0.0, 0.0, 0.0, emptyList()) else bareOf(loops, model, edges, wb, floor, insetMm, tol, sf, slicingTolMm).let { raw ->
                 if (raw.pts.isEmpty()) raw else {
                     val r = Math.round(tol * 500)
-                    bareOf(plymeld.geom.Offset.offset(plymeld.geom.Offset.offset(loops, r, plymeld.geom.Offset.Join.ROUND), -r, plymeld.geom.Offset.Join.ROUND), model, edges, wb, floor, insetMm, tol, sf)
+                    bareOf(plymeld.geom.Offset.offset(plymeld.geom.Offset.offset(loops, r, plymeld.geom.Offset.Join.ROUND), -r, plymeld.geom.Offset.Join.ROUND), model, edges, wb, floor, insetMm, tol, sf, slicingTolMm)
                 }
             }
             uncPts += bare.pts
@@ -647,10 +648,20 @@ object ModelCheck {
      * quarter of [w], probed half of [w] in: bare when the model there holds a line (a disc as wide as the narrowest place
      * a line is laid in, [floor], fits in the cross-section touching the outline point within [tol]: an acute corner's
      * tip, a place narrower than [floor], holds none; on the first layer the disc fits the outline drawn in by [inset]),
-     * and no line of [model] has its center within half of [w] and [tol] of the probe. Stretches run on round a loop's start.
+     * and no line of [model] has its center within half of [w] and [tol] of the probe, a line wider than [w] within half
+     * its own width and [tol] (its bead reaches that much further), and that disc, set against the point, lies clear of
+     * every line's bead: the ground left beside the point holds a line too. Where the lines leave less than [floor] beside
+     * the outline (a band narrowing past a loop's round end toward a neck narrower than [floor]), no line belongs there,
+     * as the hole rule has it. Stretches run on round a loop's start.
      */
-    private fun bareOf(loops: List<Polygon>, model: List<Seg>, edges: Grid, w: Double, floor: Double, inset: Double, tol: Double, sf: Surface): Bare {
+    private fun bareOf(loops: List<Polygon>, model: List<Seg>, edges: Grid, w: Double, floor: Double, inset: Double, tol: Double, sf: Surface, fitTol: Double): Bare {
         val lines = Grid(model.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) })
+        // each line's bead past the usual one's, a side: a thin area's line as wide as its band covers the probes beside it
+        val wider = DoubleArray(model.size) { maxOf(0.0, (model[it].w - w) / 2) }
+        val more = wider.maxOrNull() ?: 0.0
+        // each line's half-width: how far its bead reaches from its middle
+        val half = DoubleArray(model.size) { model[it].w / 2 }
+        val halfMost = half.maxOrNull() ?: 0.0
         // where a disc of [floor] can have its center: the cross-section (drawn in by [inset]) shrunk by half of it
         val centers by lazy {
             val c = plymeld.geom.Offset.offset(loops, -Math.round((floor / 2 + inset) * 1000))
@@ -708,7 +719,9 @@ object ModelCheck {
                 for (j in 0 until n) {
                     val px = ax + (bx - ax) * (j + 0.5) / n; val py = ay + (by - ay) * (j + 0.5) / n
                     val qx = px + nxl * w / 2; val qy = py + nyl * w / 2
-                    val e = !sf.onCut(px, py, tol) && edges.inside(px + nxl * (floor / 2 + inset), py + nyl * (floor / 2 + inset)) && lines.nearest(qx, qy, reach) > reach &&
+                    val dx = px + nxl * (floor / 2 + inset); val dy = py + nyl * (floor / 2 + inset)
+                    val e = !sf.onCut(px, py, tol) && edges.inside(dx, dy) && lines.nearest(qx, qy, reach + more, wider) > reach &&
+                        edges.nearest(dx, dy, floor / 2 + inset) >= floor / 2 + inset - fitTol - 1e-6 && lines.nearest(dx, dy, floor / 2 + halfMost, half) >= floor / 2 &&
                         centers.nearest(px, py, floor + inset) <= floor / 2 + inset + tol
                     lens += len / n; xs += px; ys += py
                     state += if (!e) 0 else if (nearCorner(at[i] + len * (j + 0.5) / n)) -1 else 1
@@ -747,7 +760,7 @@ object ModelCheck {
                 for (gx in cx - 1..cx + 1) for (gy in cy - 1..cy + 1) for (j in cells[key(gx, gy)] ?: continue)
                     if (j > i && Math.hypot(judged[j][0] - p[0], judged[j][1] - p[1]) <= link &&
                         // not across a line lying between them: two small bare places either side of a line are two
-                        lines.nearest((judged[j][0] + p[0]) / 2, (judged[j][1] + p[1]) / 2, reach) > reach) parent[root(j)] = root(i)
+                        lines.nearest((judged[j][0] + p[0]) / 2, (judged[j][1] + p[1]) / 2, reach + more, wider) > reach) parent[root(j)] = root(i)
             }
             for (group in judged.indices.groupBy { root(it) }.values) {
                 if (group.size < 2) continue
@@ -1124,7 +1137,12 @@ object ModelCheck {
         private fun cellOf(v: Double) = Math.floor(v / cell).toInt()
         /** The first index of [ids] whose value is at least [v]. */
         private fun lowerBound(ids: IntArray, v: Int): Int { var a = 0; var b = ids.size; while (a < b) { val m = (a + b) ushr 1; if (ids[m] < v) a = m + 1 else b = m }; return a }
-        fun nearest(px: Double, py: Double, r: Double): Double {
+        fun nearest(px: Double, py: Double, r: Double): Double = nearest(px, py, r, null)
+        /**
+         * The nearest segment's distance less its own [less] (one number a segment; null: none), searched within [r]: with
+         * a line's extra half-width as [less], how far the point lies past the line's own bead edge less the usual one's.
+         */
+        fun nearest(px: Double, py: Double, r: Double, less: DoubleArray?): Double {
             var best = Double.MAX_VALUE
             val rc = Math.ceil(r / cell).toInt(); val cx = cellOf(px); val cy = cellOf(py)
             val gx0 = maxOf(cx - rc, lx); val gx1 = minOf(cx + rc, lx + w - 1)
@@ -1134,7 +1152,8 @@ object ModelCheck {
                 var k = lowerBound(cellIds, base + gx0 - lx)
                 val last = base + gx1 - lx
                 while (k < cellIds.size && cellIds[k] <= last) {
-                    for (j in cellAt[k] until cellAt[k + 1]) { val q = 4 * cellSegs[j]; best = minOf(best, pointSeg(px, py, s[q], s[q + 1], s[q + 2], s[q + 3])) }
+                    for (j in cellAt[k] until cellAt[k + 1]) { val i = cellSegs[j]; val q = 4 * i
+                        best = minOf(best, pointSeg(px, py, s[q], s[q + 1], s[q + 2], s[q + 3]) - (less?.get(i) ?: 0.0)) }
                     k++
                 }
             }

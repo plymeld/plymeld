@@ -304,18 +304,24 @@ object Planner {
      * the hollow it is in the air, nothing spreads it, so the squish compensation shrinks only the edge on the bed.
      * [whole]: for one filament's areas of a multi-color object, per layer the WHOLE object's cut: where these areas' edge is
      * not the object's surface but another part beside them (a thin area's spot left bare there is a hole between walls).
+     * [bareBeside]: per layer, the ground the other filaments' walls leave bare beside these areas (Walls.bare), a pocket of
+     * these areas' thin areas judged with it (Walls.arachne's bareBeside); a layer with none is [prior]'s, when given.
      */
     fun walls(s: SliceSettings, outlines: List<List<Polygon>>, layerTopsUm: LongArray, wholeFirst: List<Polygon>? = null, reference: Boolean = false,
               onBed: List<Polygon>? = null, progress: Progress = Progress.NONE,
               /** The settings this stage reads, as text (IncrementalSlicer's WALL_KEYS): the layer cache's settings part; every setting read so far by default. */
-              settingsKey: String = s.key(), whole: List<List<Polygon>>? = null): WallsOut {
+              settingsKey: String = s.key(), whole: List<List<Polygon>>? = null,
+              bareBeside: List<List<Polygon>>? = null, prior: WallsOut? = null): WallsOut {
         val hs = heights(layerTopsUm)
         val sk = settingsKey
         // layers are independent here: all cores, results in layer order; each layer's walls kept (LayerCache) by what they read
         val per = Parallel.map(outlines.size, progress.Counter("walls", outlines.size)) { i ->
             val first = i == 0
+            val beside = bareBeside?.get(i).orEmpty()
+            if (prior != null && beside.isEmpty()) return@map prior.effOutlines[i] to prior.walls[i]
             val kb = LayerCache.Builder("walls").text(sk).text(first).text(reference).text(hs[i]).polys(outlines[i])
             if (whole != null) kb.text("whole").polys(whole[i])
+            if (beside.isNotEmpty()) kb.text("bare beside").polys(beside)
             if (first) kb.text(wholeFirst != null).polys(wholeFirst ?: emptyList()).text(onBed != null).polys(onBed ?: emptyList())
             LayerCache.get(kb.build(), { r: Pair<List<Polygon>, LayerWalls> -> LayerCache.bytesOfPolys(r.first) + r.second.walls.sumOf { LayerCache.bytesOfPolys(it) } + LayerCache.bytesOfPolys(r.second.inner) + r.second.center.sumOf { it.xy.size * 16L } }, s) {
             val o = if (first && s.elephantFootUm > 0) {
@@ -331,7 +337,7 @@ object Planner {
                 "arachne" -> Walls.arachne(o, s.wallLoops, wo, wi, h, s.minBeadUm, s.minFeatureUm, s.minLengthFactor, s.transitionLengthUm,
                     s.wallCornerMinDeg, s.wallCornerTurnDeg,
                     toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(wi),
-                    surface = whole?.get(i)?.let { if (first && s.elephantFootUm > 0) Offset.offset(it, -s.elephantFootUm) else it })
+                    surface = whole?.get(i)?.let { if (first && s.elephantFootUm > 0) Offset.offset(it, -s.elephantFootUm) else it }, bareBeside = beside)
                 else -> error("wall style '${s.wallGenerator}' is not known (fixed_width or variable_width; classic or arachne in another slicer's file)")
             }
             }

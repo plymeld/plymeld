@@ -23,6 +23,12 @@ import plymeld.model.SliceSettings
  * The g-code itself is the writer's (plymeld-gcode).
  */
 object MultiFilament {
+    /** False: each filament's walls judge their pockets alone, not with the ground the others leave bare beside them ([wallsBeside]; a test's control). */
+    @Volatile var pocketsBeside: Boolean = true
+    /** True: each filament's walls read the filaments planned before it as built again ([wallsBeside]'s inSequence; a test's control). */
+    @Volatile var pocketsInSequence: Boolean = false
+    /** False: every filament with a tip at a hole lays a line into it, not only the one holding more of it ([wallsBeside]; a test's control). */
+    @Volatile var oneLinePerHole: Boolean = true
     /** plan.mechanism.purge.into: where the purge after a change goes ([steps]). */
     val PURGE_INTO = listOf("tower", "infill", "infill_and_object")
     /** What a filament lays first after a change on a layer: its infill, hidden inside the model (sparse and internal solid). */
@@ -129,10 +135,20 @@ object MultiFilament {
         // the object-wide unit plans brim and supports even when no part is in it
         val order = (units.distinct() + objectSpool).distinct()
         class Mid(val u: String, val st: SliceSettings, val areas: List<List<Polygon>>, val w: Planner.WallsOut, val r: List<LayerRegions>)
-        val mids = order.map { u ->
-            val st = unitSettings[u] ?: s
-            val areas = splits.map { it.bySpool[u] ?: emptyList() }
-            val w = timed("walls") { Planner.walls(st, areas, layerTopsUm, wholeFirst = union[0], progress = progress, whole = union) }
+        val unitAreas = order.map { u -> splits.map { it.bySpool[u] ?: emptyList() } }
+        val unitSt = order.map { u -> unitSettings[u] ?: s }
+        val first = order.indices.map { k -> timed("walls") { Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], progress = progress, whole = union) } }
+        // A pocket each filament's walls leave at a junction between parts (a tip pointing at a third part's edge, the corners
+        // beside it) may each be narrower than a line's floor, and together one hole wider. Each filament's thin areas judge
+        // their pockets again with the ground the OTHER filaments' walls left bare beside them, as first built: every
+        // filament reads the others' first build only, so none depends on which filament goes first; where two filaments' tips
+        // meet at one hole, only the one holding more of it lays a line there (BarePocketsTest)
+        val walled = if (!pocketsBeside) first else timed("walls beside") { wallsBeside(order.indices.toList(), unitSt, unitAreas, first, pocketsInSequence) { k, beside ->
+            Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], whole = union, bareBeside = beside, prior = first[k]) } }
+        val mids = order.mapIndexed { k, u ->
+            val st = unitSt[k]
+            val areas = unitAreas[k]
+            val w = walled[k]
             // where this group's own parts carry on to the next layer: what stands on them there is not another part
             val mine = units.indices.filter { units[it] == u }
             val selfCover = if (!st.topUnderParts) null else timed("self cover") { Parallel.map(n) { i ->
@@ -164,6 +180,139 @@ object MultiFilament {
         }
         return Result(plans, DoubleArray(n) { splits[it].overlapUm2 }, whole, ms, support, supportInterface)
     }
+
+    /**
+     * Each group's walls with its tips' pockets judged beside the other groups' walls ([plan]). Per layer, where a group's
+     * outer loop as [first] built turns sharper than 60 deg (mitred into a part's tip, past the usual bevel: its round bead
+     * stops short of the tip, Walls.outerAsLaid), the ground round that corner (as far as the tip lies past the loop's
+     * corner, and the narrowest place a line is laid in and a line's width more) that the OTHER groups' walls, as first
+     * built, leave bare there (Walls.bare); a group with variable-width walls built again ([rebuild]) on the layers with
+     * such ground beside it, the others kept as first built. Every group reads the others' first build alone: the result
+     * does not depend on the groups' order. Where two groups would be built again for one hole (each with a tip there, the
+     * ground each leaves bare and the ground beside it overlapping), only the one whose own ground is the larger share of
+     * the hole lays a line into it: two would lie over each other (on an exact tie, both). [inSequence]: each group reads
+     * the groups before it as built again, those after it as first built (a test's control: the result then depends on
+     * the order).
+     */
+    internal fun wallsBeside(groups: List<Int>, st: List<SliceSettings>, areas: List<List<List<Polygon>>>, first: List<Planner.WallsOut>,
+                             inSequence: Boolean = false, rebuild: (Int, List<List<Polygon>>) -> Planner.WallsOut): List<Planner.WallsOut> {
+        val n = areas.firstOrNull()?.size ?: 0
+        if (groups.size < 2 || n == 0) return first
+        fun widths(v: Int, i: Int) = if (i == 0) st[v].firstLayerWidthUm to st[v].firstLayerWidthUm else st[v].outerWallWidthUm to st[v].innerWallWidthUm
+        /**
+         * Per layer, what the other groups' walls, as [read] holds them, leave bare round [u]'s tips (its first build's), with
+         * the ground [u]'s own walls leave bare there; null where none is to be read.
+         */
+        fun sidesOf(u: Int, read: List<Planner.WallsOut>): List<Side?> = Parallel.map(n) { i ->
+            val present = groups.filter { areas[it][i].isNotEmpty() }
+            if (u !in present || present.size < 2 || st[u].wallGenerator != "arachne") null
+            else {
+                val spots = tipSpots(first[u].walls[i].walls.firstOrNull().orEmpty(), widths(u, i).first, st[u].minFeatureUm + 2 * st[u].resolutionUm)
+                // each other group's ground read only round the tips its outline comes near (a tip at the object's surface, or
+                // inside this group's own part, has none of theirs beside it)
+                val nearBy = if (spots.isEmpty()) emptyList() else present.filter { it != u }.map { v -> v to spotsNear(spots, read[v].effOutlines[i]) }
+                    .filter { it.second.isNotEmpty() }
+                if (nearBy.isEmpty()) null
+                else {
+                    // each layer's reading kept (LayerCache) by what it reads: the walls and outlines of this group and of those
+                    // beside it, their widths, and the spots (a slice again with the walls unchanged reads none of it again)
+                    val kb = LayerCache.Builder("walls beside").text(st[u].minFeatureUm).text(st[u].resolutionUm)
+                    fun walled(w: Planner.WallsOut, v: Int) {
+                        val lw = w.walls[i]
+                        kb.text(widths(v, i)).text(st[v].resolutionUm).polys(w.effOutlines[i]).text(lw.walls.size)
+                        lw.walls.forEach { kb.polys(it) }
+                        kb.polys(lw.inner).text(lw.center.size)
+                        lw.center.forEach { kb.longs(it.xy).longs(it.widths) }
+                        kb.text(lw.loopWidths.size)
+                        lw.loopWidths.forEach { l -> kb.text(l.size); l.forEach { a -> if (a == null) kb.text("-") else kb.longs(a) } }
+                    }
+                    walled(first[u], u)
+                    nearBy.forEach { (v, discs) -> walled(read[v], v); kb.polys(discs) }
+                    LayerCache.get(kb.build(), { r: List<Side> -> r.sumOf { LayerCache.bytesOfPolys(it.own) + LayerCache.bytesOfPolys(it.theirs) } }, st[u]) {
+                        val theirs = Booleans.normalize(nearBy.flatMap { (v, discs) ->
+                            Walls.bare(read[v].effOutlines[i], read[v].walls[i], widths(v, i).first, widths(v, i).second, discs, st[v].resolutionUm) })
+                        // only where this group's own ground left bare at its tip and theirs together hold a spot wider than a line's
+                        // floor that neither holds alone (Walls.joinsWider): elsewhere building it again changes nothing
+                        val own = if (theirs.isEmpty()) theirs else Walls.bare(first[u].effOutlines[i], first[u].walls[i], widths(u, i).first, widths(u, i).second,
+                            Booleans.unionPositive(nearBy.flatMap { it.second }), st[u].resolutionUm)
+                        if (!Walls.joinsWider(own, theirs, st[u].minFeatureUm + 2 * st[u].resolutionUm, st[u].resolutionUm)) emptyList() else listOf(Side(own, theirs))
+                    }.firstOrNull()
+                }
+            }
+        }
+        fun built(u: Int, by: List<List<Polygon>>) = if (by.all { it.isEmpty() }) first[u] else rebuild(u, by)
+        if (inSequence) {
+            val now = first.toMutableList()
+            for (u in groups) now[u] = built(u, sidesOf(u, now).map { it?.theirs.orEmpty() })
+            return now
+        }
+        val sides = groups.associateWith { u -> sidesOf(u, first) }
+        // one hole, one line: a group gives up the ground beside it that lies in a hole another group holds more of
+        val beside = groups.associateWith { u -> List(n) { i ->
+            val a = sides[u]!![i] ?: return@List emptyList<Polygon>()
+            val lost = if (!oneLinePerHole) emptyList() else groups.filter { v -> v != u }.mapNotNull { v -> sides[v]!![i] }.filter { b -> b.share > a.share && b.meets(a) }
+            if (lost.isEmpty()) a.theirs else a.theirs.filter { p -> lost.none { b -> b.meets(listOf(p)) } }
+        } }
+        return groups.map { u -> built(u, beside[u]!!) }
+    }
+
+    /**
+     * What a group's tips leave bare on a layer ([own]) and what the other groups' walls leave bare beside them ([theirs]):
+     * [share], the part of the two that is the group's own; [meets], whether a hole of another group's overlaps it.
+     */
+    internal class Side(val own: List<Polygon>, val theirs: List<Polygon>) {
+        private fun area(p: List<Polygon>) = p.sumOf { it.signedArea2().toDouble() }
+        val share: Double = area(own).let { o -> if (o <= 0) 0.0 else o / (o + maxOf(0.0, area(theirs))) }
+        private val hole: List<Polygon> = Booleans.unionPositive(own + theirs)
+        fun meets(o: Side): Boolean = meets(o.own + o.theirs)
+        fun meets(p: List<Polygon>): Boolean = p.isNotEmpty() && hole.isNotEmpty() && Booleans.intersection(hole, Booleans.unionPositive(p)).isNotEmpty()
+    }
+
+    /**
+     * Discs round the tips past the corners of [loops] (a group's outer loops) sharper than 60 deg, where the loop is mitred
+     * into a tip (the tip half the bead [widthUm] over the sine of half its angle past the corner), each as (x, y, radius):
+     * reaching back to the bead's round end, and two [floorUm] more.
+     */
+    private fun tipSpots(loops: List<Polygon>, widthUm: Long, floorUm: Long): List<LongArray> {
+        val out = ArrayList<LongArray>()
+        for (p in loops) {
+            val m = p.size
+            if (m < 3) continue
+            for (k in 0 until m) {
+                val a = (k + m - 1) % m; val b = (k + 1) % m
+                val ux = (p.x(k) - p.x(a)).toDouble(); val uy = (p.y(k) - p.y(a)).toDouble()
+                val vx = (p.x(b) - p.x(k)).toDouble(); val vy = (p.y(b) - p.y(k)).toDouble()
+                val lu = Math.hypot(ux, uy); val lv = Math.hypot(vx, vy)
+                if (lu < 1.0 || lv < 1.0) continue
+                // a left turn is a convex corner of the area the loop bounds (outlines counter-clockwise, holes clockwise)
+                if (ux * vy - uy * vx <= 0) continue
+                val inner = Math.PI - Math.acos(((ux * vx + uy * vy) / (lu * lv)).coerceIn(-1.0, 1.0))
+                if (inner >= TIP_RAD) continue
+                // the tip: past the corner along its outward bisector, as far as the outline lies from a loop mitred half a bead in
+                val d = widthUm / 2.0 / Math.sin(inner / 2)
+                val bx = ux / lu - vx / lv; val by = uy / lu - vy / lv; val bl = Math.hypot(bx, by)
+                val tx = p.x(k) + Math.round(bx / bl * d); val ty = p.y(k) + Math.round(by / bl * d)
+                // from it back past the bead's round end (half a bead short of the corner), and two floors more: the pocket and what
+                // lies beside it
+                val r = Math.round(d - widthUm / 2.0) + 2 * floorUm
+                out += longArrayOf(tx, ty, r)
+            }
+        }
+        return out
+    }
+
+    /** The discs of [spots] (x, y, radius) that come within their radius of an edge of [area], as polygons; empty: none. */
+    private fun spotsNear(spots: List<LongArray>, area: List<Polygon>): List<Polygon> {
+        val near = spots.filter { s -> area.any { p -> val q = p.bounds()
+            s[0] + s[2] >= q[0] && s[0] - s[2] <= q[2] && s[1] + s[2] >= q[1] && s[1] - s[2] <= q[3] && (0 until p.size).any { e -> val f = (e + 1) % p.size
+                val ax = p.x(e).toDouble(); val ay = p.y(e).toDouble(); val dx = p.x(f) - ax; val dy = p.y(f) - ay; val l2 = dx * dx + dy * dy
+                val t = if (l2 == 0.0) 0.0 else (((s[0] - ax) * dx + (s[1] - ay) * dy) / l2).coerceIn(0.0, 1.0)
+                Math.hypot(s[0] - ax - t * dx, s[1] - ay - t * dy) <= s[2] } } }
+        return if (near.isEmpty()) emptyList() else Booleans.unionPositive(near.map { s -> plymeld.geom.Offset.disc(s[0], s[1], s[2], maxOf(1L, s[2] / 50)) })
+    }
+
+    /** The sharpest corner the walls bevel as usual, from the offsets' miter limit (60 deg), in radians: a loop's corner sharper is mitred into a tip. */
+    private val TIP_RAD = 2 * Math.asin(1 / plymeld.geom.Offset.MITER_LIMIT)
 
     /**
      * Step 3 — the order of filaments within each layer ([present]: the spools with paths on each

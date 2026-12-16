@@ -3984,3 +3984,79 @@ ends elsewhere start their walls elsewhere, eight more retractions in all (three
 paths (59 mm less, one retraction fewer); the coupon with support one strip's zigzag less on each layer from 0.9 to
 9.2 mm (625 mm). The catalog: the overhang ladder lays 11 fewer internal solid paths (44 mm less),
 65 mm less travel, 11 fewer unretracted travels, 0.7 s less; the stand with a spherical cup one path less.
+## 100. The bare-outline rule reads each line by its own width, and judges a point only where a line's disc fits against it inside the model, clear of the lines (2026-12-15)
+
+**Context.** The pre-print check's bare-outline rule probes each outline point half the walls' usual width in, and calls
+it bare when no line's middle lies within that half-width and the check's tolerance of the probe, where the model holds
+a line there: a disc as wide as the narrowest place a line is laid in fits touching the point, within the check's
+tolerance (0.1 mm). Two readings refused outline the planner lays rightly. A line wider than the usual one (a band laid
+as one line as wide as it) was read at the usual width, so the outline beside it, inside its bead, read as bare, and two
+such places either side of its round end as one stretch with no line between them. And within 0.1 mm of where the disc
+fits, a neck narrower than the disc (one the planner lays no line in, narrower than `plan.layer.walls.feature.min` and the
+slicing tolerance a side) read as holding a line near its ends, its two faces one bare stretch.
+
+**Decision.** A line covers a probe within half its own width and the tolerance, where it is wider than the usual line;
+the test whether a line lies between two bare places reads it the same way. A point holds a line only where the disc,
+set against it straight in (on the first layer, against the outline drawn in), lies inside the model, to within the
+slicing tolerance, and clear of every line's bead: the ground beside the point holds a line that is not laid. The rule
+adds no number: the disc is the planner's own floor, the tolerance the slicing tolerance.
+
+**Rejected.** Narrowing the check's 0.1 mm tolerance in the old fit test: the tolerance also allows for fuzzy skin and
+rounding elsewhere in the rule, and a disc fitting somewhere near the point still says nothing of the point itself.
+Judging a point by the hole rule's uncovered ground: the hole rule reads closed pieces on its own grid, and a bare
+stretch of outline is open to the outside by nature.
+
+**Consequences.** BareOutlineReachTest (a notch's edge with a 0.73 mm line ending on it between two 0.44 mm lines):
+nothing refused; read at the usual width, a bare stretch of 0.76 mm refused; control, the middle line left out, refused.
+NeckBareTest (a notch reaching to 0.10 mm short of the front, its sides' loops kept a line's width from its corners):
+nothing refused; with the old fit test a bare stretch of 0.88 mm; control, a neck 0.30 mm thick with no line in it:
+refused. The rule writes no g-code; the catalog's models are refused for nothing new.
+
+## 101. A pocket at a junction between parts is measured with the ground the other filaments' walls leave bare beside it (2026-12-15)
+
+**Context.** Decision 31 keeps a short line where its area is wider than the narrowest place a line is laid in, and
+drops the narrower ones as corner voids; decision 98 leaves a mitred tip's pocket inside the object to the thin areas.
+Each filament's walls are built alone. Where one part's sharp tip points at a third part's edge with another filament
+round both, three pockets meet: the tip's, short of its round bead, and the other filament's two corners either side of
+it. At a 53 deg tip with 0.44 mm lines each is under that width alone (about 0.17 mm and 0.13 mm), so none gets a line,
+and together they are one hole about 0.25 mm wide, closed in by walls, which the pre-print check refuses. With the tip
+tilted 10 deg the hole is 0.30 mm wide, one of the other filament's corners is a tip of its own (53.5 deg), and that
+corner's pocket alone is about as wide as a line's floor.
+
+**Decision.** After every filament's walls are built, each outer loop's corner sharper than 60 deg (mitred into a tip)
+marks a spot round the tip, as far back as the bead's round end and twice that width more (MultiFilament.tipSpots). Where
+another filament's outline comes into such a spot, the ground there that the other filament's walls leave bare, as
+their beads lay it (Walls.bare: the loops' and center lines' beads, round, each read the slicing tolerance wider; the
+infill region with its lines' reach into its corners), is read with the ground the tip's own walls leave bare. Where the
+two together hold a spot wider than decision 31's width that neither holds alone (Walls.joinsWider), the tip's filament
+is built again on that layer with the other's ground beside it (MultiFilament.wallsBeside), closed across the boundary
+between parts by the slicing tolerance. In its thin areas a pocket is then where a spot that wide fits as the beads lay
+it with the ground beside, and does not as the bands read it, judged by where the spot's centers lie (the other
+filament's part of the spot may be that wide alone, and what is left of the pocket once the spots fitting without it are
+taken off is narrower than the spot); the pocket is handed to the thin areas and its short line kept (Walls.wideBeside).
+Where the tips of two filaments meet at one hole, only the filament whose own ground is the larger share of it is built
+again for it (on an exact tie, both): two lines there would lie over each other. Every filament reads the others' first
+build alone, so none depends on which is planned first; every other layer keeps its first build. The layer's polygons
+are cut to the spots' box before the Booleans, and each bead is taken off the ground as a quad along its segment, with a
+disc only where the quads alone fall short of it by more than the discs' own sag: at a line's ends, where its width
+steps, and at a corner turning enough to open a notch between the quads. Each layer's reading is kept in the layer cache
+by what it reads (the walls and outlines of the group and of those beside it, their widths), so a slice again with the
+walls unchanged reads none of it again.
+
+**Rejected.** One pass after every filament's walls that lays a line into ground left bare between parts by the filament
+holding most of it: the general rule, also for pockets no thin area offers (two plain corners meeting), a larger change
+across every junction, kept for later. Building the filaments one after another, each reading those built before: the
+result would depend on the order. Every filament with a tip at the hole laying a line into it: the lines lie over each
+other, by less than the laid-twice rule's floor but far past neighboring lines' planned overlap. Beveling a tip another
+filament's part closes in: decision 95's open tip line again. Reading such a hole as one per filament in the check: the
+void is there either way.
+
+**Consequences.** BarePocketsTest (a 53 deg wedge pointing at a slab of its own filament, 0.02 mm short, a block of a
+second filament round them), the wedge upright and tilted 10 deg: nothing refused, and nothing more laid twice than
+with each filament's pockets alone; control, each filament's pockets judged alone, a hole 0.25 mm (upright) or 0.30 mm
+(tilted) wide refused on two layers. Tilted, both filaments have a tip at the hole: only the block's filament, holding
+more of it, lays a line there; control, every filament with a tip there laying one, both do. With the two filaments'
+groups in either order, each filament's paths the same; control, each group reading those before it as built again, the
+two orders' paths differ. On the two-color Benchy the g-code is the same with the reading and without it, which adds
+between a tenth and a third to the walls stage's time there (measured on a loaded machine); a slice again with the
+walls unchanged reads none of it again. The catalog's measures are unchanged.
