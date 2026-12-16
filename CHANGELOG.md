@@ -150,6 +150,10 @@ section the release's version and date.
 
 ### Fixed
 
+- A wall loop is laid into an acute corner of the outline whose side curves near the corner, as it is into a straight
+  one. There the loop's tip could stop a few hundredths of a millimeter short of the corner, which was then not read as
+  a corner: the loop was cut across it and the corner's tip laid as a short line of its own, an outer wall with its two
+  ends at the corner, on some layers and not others along a curving edge.
 - Internal solid infill is no longer laid as scraps. A strip of it narrower than a line's spacing (the shell beside a
   steep face, a fraction of a line wide) was crossed by its lines as a zigzag of line ends a fraction of a millimeter
   each; it is now left out, as a hairline is, the walls beside it and the layer over it closing it. A path of internal

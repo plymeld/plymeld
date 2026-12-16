@@ -47,6 +47,12 @@ class LayerWalls(val walls: List<List<Polygon>>, val inner: List<Polygon>, val c
 }
 
 object Walls {
+    /**
+     * False: a mitred tip of a loop is read as reaching a corner only where the corner lies in the tip itself, not where it
+     * lies within the loop's half spacing past it ([grown]; a test's control).
+     */
+    @Volatile var tipReachesCorner: Boolean = true
+
     fun spacing(widthUm: Long, heightUm: Long): Long = Math.round(widthUm - heightUm * (1 - Math.PI / 4))
 
     /**
@@ -226,12 +232,13 @@ object Walls {
                 // (its corners mitred into the outline's however sharp the fit turns there: [grown]; [tipped], some were)
                 var tipped = false
                 val strict = if (high.isEmpty()) high
-                    else grown(high, f.sk / 2, f.sk, cornerMinDeg, cornerTurnDeg, { tipped = true }) { Offset.offset(outline, -f.inset, Offset.Join.MITER) }
+                    else grown(high, f.sk / 2, f.sk, cornerMinDeg, cornerTurnDeg, { tipped = true }, { outline }, f.inset) { Offset.offset(outline, -f.inset, Offset.Join.MITER) }
                 // (kept within the inset less the tolerance exactly, round, where a neck was joined into the fit: a mitred
                 // clip, deeper at the turn beside the neck, cut it again)
                 val loose = if (joined.isEmpty()) emptyList() else {
                     val clip = Offset.offset(outline, -(f.inset - toleranceUm), if (f.necks) Offset.Join.ROUND else Offset.Join.MITER)
-                    Booleans.intersection(grown(joined.flatMap { f.pieces[it] }, f.sk / 2 - toleranceUm, f.sk, cornerMinDeg, cornerTurnDeg, { tipped = true }) { clip }, clip)
+                    Booleans.intersection(grown(joined.flatMap { f.pieces[it] }, f.sk / 2 - toleranceUm, f.sk, cornerMinDeg, cornerTurnDeg, { tipped = true }, { outline },
+                        f.inset - toleranceUm) { clip }, clip)
                 }
                 // a loop round any piece of fit region is at least a circle of the bead's spacing round (pi x spacing); one
                 // shorter is a degenerate scrap of the offset (on small discs, closed loops 0.08 mm round: a dot each, a
@@ -445,13 +452,17 @@ object Walls {
      * So past each such bevel, the tip a mitre adds, cut to [clip] (the outline shrunk by the loop's inset: a mitre past a
      * blunted corner can reach beyond the line's distance from the outline), is added where it reaches into a corner of
      * the outline: [clip]'s boundary within the tip turns by at least [cornerTurnDeg] in all (plan.layer.walls.corner.turn.min:
-     * a corner, not the side of a band narrowing past the fit's end, which a line along the band lays); and only where
+     * a corner, not the side of a band narrowing past the fit's end, which a line along the band lays). Where a side curves
+     * near the corner, the fit's corner, deeper in, can be blunter than [clip]'s, and the tip grown from it stops short of
+     * [clip]'s corner; the bead laid along the tip reaches [r] past it. So a corner of [clip] past the tip's end, within [r]
+     * of it, counts too where the [outline] has that corner ([outlineCorner], [insetUm] the clip's inset): the shrink of a
+     * band narrowing between two sides that never meet ends in a point as sharp, where the outline turns nowhere. And only where
      * the tip comes within the loop's spacing [sk] of no other piece of the loop (two pieces of a fit pointing at each
      * other across a pinch keep their bevels, the loops kept apart as before). Every other stretch is the usual offset's.
      * [tipped] is called when a tip is added. [cornerMinDeg] 60 or more: beveled throughout (a test's control).
      */
     private fun grown(fit: List<Polygon>, r: Long, sk: Long, cornerMinDeg: Double, cornerTurnDeg: Double, tipped: () -> Unit,
-                      clip: () -> List<Polygon>): List<Polygon> {
+                      outline: () -> List<Polygon>, insetUm: Long, clip: () -> List<Polygon>): List<Polygon> {
         val mitred = Offset.offset(fit, r, Offset.Join.MITER)
         val limit = loopMiterLimit(cornerMinDeg)
         if (limit <= Offset.MITER_LIMIT) return mitred
@@ -467,10 +478,12 @@ object Walls {
         fun boxOf(ps: List<Polygon>) = ps[0].bounds().copyOf().also { for (p in ps) { val q = p.bounds()
             it[0] = minOf(it[0], q[0]); it[1] = minOf(it[1], q[1]); it[2] = maxOf(it[2], q[2]); it[3] = maxOf(it[3], q[3]) } }
         val kept = plymeld.geom.Polygons.group(tips).map { (o, hs) -> listOf(o) + hs }.filter { tip ->
-            // the clip's turns at its points within the tip (or on its edge, within the grid's rounding; its material on the
-            // left of every ring, so a left turn is a corner of it)
-            val tb = boxOf(tip); val t = NECK_TOUCH_UM
-            var turned = 0.0
+            // the clip's turns at its points within the tip (or on its edge, within the grid's rounding), and at those past
+            // its end within half a spacing of it (its material on the left of every ring, so a left turn is a corner of it)
+            val tb = boxOf(tip); val t = if (tipReachesCorner) r else NECK_TOUCH_UM
+            var turned = 0.0; var past = 0.0
+            // the point past the tip turning most: (ring, index, turn)
+            var corner: Triple<Polygon, Int, Double>? = null
             for (p in cl) {
                 val pb = p.bounds()
                 if (pb[0] > tb[2] + t || pb[2] < tb[0] - t || pb[1] > tb[3] + t || pb[3] < tb[1] - t) continue
@@ -478,16 +491,23 @@ object Walls {
                 for (i in 0 until n) {
                     val x = p.x(i); val y = p.y(i)
                     if (x < tb[0] - t || x > tb[2] + t || y < tb[1] - t || y > tb[3] + t) continue
-                    val inTip = tip.count { plymeld.geom.Polygons.contains(it, x, y) } % 2 == 1 ||
-                        tip.any { q -> (0 until q.size).any { e -> val f = (e + 1) % q.size
-                            pointSegUm(x.toDouble(), y.toDouble(), longArrayOf(q.x(e), q.y(e), q.x(f), q.y(f))) <= t } }
-                    if (!inTip) continue
-                    val a = (i + n - 1) % n; val c = (i + 1) % n
-                    val e1x = (x - p.x(a)).toDouble(); val e1y = (y - p.y(a)).toDouble(); val e2x = (p.x(c) - x).toDouble(); val e2y = (p.y(c) - y).toDouble()
-                    turned += Math.atan2(e1x * e2y - e1y * e2x, e1x * e2x + e1y * e2y)
+                    val d = if (tip.count { plymeld.geom.Polygons.contains(it, x, y) } % 2 == 1) 0.0
+                        else tip.minOf { q -> (0 until q.size).minOf { e -> val f = (e + 1) % q.size
+                            pointSegUm(x.toDouble(), y.toDouble(), longArrayOf(q.x(e), q.y(e), q.x(f), q.y(f))) } }
+                    if (d > t) continue
+                    val turn = turnAt(p, i)
+                    if (d <= NECK_TOUCH_UM) turned += turn
+                    else { past += turn; if (corner == null || turn > corner.third) corner = Triple(p, i, turn) }
                 }
             }
-            if (turned < minTurn) return@filter false
+            if (turned < minTurn) {
+                // a corner of the clip past the tip's end: grown from a fit corner blunter than the clip's (a side curving
+                // near the corner), the tip stops short of it, and the bead laid along the tip reaches half a spacing past
+                // it, into the corner. Only where the outline has that corner too: the clip of a band narrowing past the
+                // fit's end and on (a hole beside an edge) ends in a point as sharp, where the outline has none
+                val c = corner ?: return@filter false
+                if (turned + past < minTurn || !outlineCorner(outline(), c.first, c.second, insetUm, minTurn)) return@filter false
+            }
             // no other piece of the loop within a spacing
             val reach = Offset.offset(tip, sk, Offset.Join.ROUND)
             if (reach.isEmpty()) return@filter false
@@ -505,6 +525,55 @@ object Walls {
      * [cornerMinDeg]: 1 / sin(angle / 2); 60 deg is the offset's usual [Offset.MITER_LIMIT], 2.
      */
     private fun loopMiterLimit(cornerMinDeg: Double) = 1 / Math.sin(Math.toRadians(cornerMinDeg / 2))
+
+    /** How far [p] turns at its point [i] (rad; a left turn positive). */
+    private fun turnAt(p: Polygon, i: Int): Double {
+        val n = p.size; val a = (i + n - 1) % n; val c = (i + 1) % n
+        val e1x = (p.x(i) - p.x(a)).toDouble(); val e1y = (p.y(i) - p.y(a)).toDouble()
+        val e2x = (p.x(c) - p.x(i)).toDouble(); val e2y = (p.y(c) - p.y(i)).toDouble()
+        return Math.atan2(e1x * e2y - e1y * e2x, e1x * e2x + e1y * e2y)
+    }
+
+    /**
+     * Whether the [outline] has the corner that [ring]'s point [i] turns at ([ring] a ring of the outline shrunk by
+     * [insetUm], its material on the left): where that corner's two sides, moved back out by the inset, meet, the outline
+     * turns by at least [minTurn] (rad) within the inset. Each side is read from the corner to its first point the inset
+     * away (a blunted corner's short edges say little of its sides). At a corner of the outline its sides meet there; the
+     * shrink of a band narrowing between two sides that never meet (a hole beside an edge) ends in a point as sharp, its
+     * sides moved back out meeting on one side of the band or inside it, where the outline does not turn.
+     */
+    private fun outlineCorner(outline: List<Polygon>, ring: Polygon, i: Int, insetUm: Long, minTurn: Double): Boolean {
+        val n = ring.size
+        val cx = ring.x(i).toDouble(); val cy = ring.y(i).toDouble()
+        /** The direction from the corner to the ring's first point the inset away, stepping by [step]. */
+        fun side(step: Int): DoubleArray? {
+            var k = i
+            for (m in 1 until n) {
+                k = ((k + step) % n + n) % n
+                val dx = ring.x(k) - cx; val dy = ring.y(k) - cy; val l = Math.hypot(dx, dy)
+                if (l >= insetUm) return doubleArrayOf(dx / l, dy / l)
+            }
+            return null
+        }
+        val back = side(-1) ?: return false
+        val ahead = side(1) ?: return false
+        // the sides along the ring: into the corner, out of it
+        val d1x = -back[0]; val d1y = -back[1]; val d2x = ahead[0]; val d2y = ahead[1]
+        val cross = d1x * d2y - d1y * d2x
+        if (cross <= 1e-9) return false
+        // each moved out by the inset, to its right, and where they meet
+        val ax = cx + d1y * insetUm; val ay = cy - d1x * insetUm
+        val bx = cx + d2y * insetUm; val by = cy - d2x * insetUm
+        val t = ((bx - ax) * d2y - (by - ay) * d2x) / cross
+        val qx = ax + t * d1x; val qy = ay + t * d1y
+        var turned = 0.0
+        for (p in outline) {
+            val b = p.bounds()
+            if (qx < b[0] - insetUm || qx > b[2] + insetUm || qy < b[1] - insetUm || qy > b[3] + insetUm) continue
+            for (k in 0 until p.size) if (Math.hypot(p.x(k) - qx, p.y(k) - qy) <= insetUm) turned += turnAt(p, k)
+        }
+        return turned >= minTurn
+    }
 
     /**
      * An outer loop's [band] (mitred into the outline's corners, [grown]) as its bead lays it where a corner lies inside the

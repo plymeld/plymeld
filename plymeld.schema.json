@@ -4722,7 +4722,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "min": {
-                          "description": "variable-width walls: how far the outline must turn in all, within the tip a loop is laid out into past a 60 deg corner (plan.layer.walls.corner.angle.min), for the tip to be a corner of the outline and laid as part of the loop; a band narrowing past the loop's end turns less, and the line along the band lays it. Bundled: 60 deg, a placeholder — a angle (deg); or a formula (= ...)",
+                          "description": "variable-width walls: how far the outline must turn in all, within the tip a loop is laid out into past a 60 deg corner (plan.layer.walls.corner.angle.min), for the tip to be a corner of the outline and laid as part of the loop; where a side curving near the corner stops the tip short of it, a corner within half the loop's spacing past the tip's end counts too where the outline itself turns that far there; a band narrowing past the loop's end turns less, and the line along the band lays it. Bundled: 60 deg, a placeholder — a angle (deg); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
@@ -6977,7 +6977,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "min": {
-                          "description": "variable-width walls: how far the outline must turn in all, within the tip a loop is laid out into past a 60 deg corner (plan.layer.walls.corner.angle.min), for the tip to be a corner of the outline and laid as part of the loop; a band narrowing past the loop's end turns less, and the line along the band lays it. Bundled: 60 deg, a placeholder — a angle (deg); or a formula (= ...)",
+                          "description": "variable-width walls: how far the outline must turn in all, within the tip a loop is laid out into past a 60 deg corner (plan.layer.walls.corner.angle.min), for the tip to be a corner of the outline and laid as part of the loop; where a side curving near the corner stops the tip short of it, a corner within half the loop's spacing past the tip's end counts too where the outline itself turns that far there; a band narrowing past the loop's end turns less, and the line along the band lays it. Bundled: 60 deg, a placeholder — a angle (deg); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
@@ -9184,7 +9184,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "min": {
-                          "description": "variable-width walls: how far the outline must turn in all, within the tip a loop is laid out into past a 60 deg corner (plan.layer.walls.corner.angle.min), for the tip to be a corner of the outline and laid as part of the loop; a band narrowing past the loop's end turns less, and the line along the band lays it. Bundled: 60 deg, a placeholder — a angle (deg); or a formula (= ...)",
+                          "description": "variable-width walls: how far the outline must turn in all, within the tip a loop is laid out into past a 60 deg corner (plan.layer.walls.corner.angle.min), for the tip to be a corner of the outline and laid as part of the loop; where a side curving near the corner stops the tip short of it, a corner within half the loop's spacing past the tip's end counts too where the outline itself turns that far there; a band narrowing past the loop's end turns less, and the line along the band lays it. Bundled: 60 deg, a placeholder — a angle (deg); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
