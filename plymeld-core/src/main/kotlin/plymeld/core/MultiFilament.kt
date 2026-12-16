@@ -190,7 +190,10 @@ object MultiFilament {
      * such ground beside it, the others kept as first built. Every group reads the others' first build alone: the result
      * does not depend on the groups' order. Where two groups would be built again for one hole (each with a tip there, the
      * ground each leaves bare and the ground beside it overlapping), only the one whose own ground is the larger share of
-     * the hole lays a line into it: two would lie over each other (on an exact tie, both). [inSequence]: each group reads
+     * the hole lays a line into it: two would lie over each other (on an exact tie, both). Before any Boolean, a search by
+     * distances ([spotPatches]) finds where round the tips such ground may join a spot wider than a line's floor; where
+     * nowhere, nothing is read, and elsewhere the ground is read in those patches first and in full only where they join
+     * one, so a group is built again from the same ground as without the search. [inSequence]: each group reads
      * the groups before it as built again, those after it as first built (a test's control: the result then depends on
      * the order).
      */
@@ -210,9 +213,9 @@ object MultiFilament {
                 val spots = tipSpots(first[u].walls[i].walls.firstOrNull().orEmpty(), widths(u, i).first, st[u].minFeatureUm + 2 * st[u].resolutionUm)
                 // each other group's ground read only round the tips its outline comes near (a tip at the object's surface, or
                 // inside this group's own part, has none of theirs beside it)
-                val nearBy = if (spots.isEmpty()) emptyList() else present.filter { it != u }.map { v -> v to spotsNear(spots, read[v].effOutlines[i]) }
+                val nearSpots = if (spots.isEmpty()) emptyList() else present.filter { it != u }.map { v -> v to spotsNear(spots, read[v].effOutlines[i]) }
                     .filter { it.second.isNotEmpty() }
-                if (nearBy.isEmpty()) null
+                if (nearSpots.isEmpty()) null
                 else {
                     // each layer's reading kept (LayerCache) by what it reads: the walls and outlines of this group and of those
                     // beside it, their widths, and the spots (a slice again with the walls unchanged reads none of it again)
@@ -227,15 +230,33 @@ object MultiFilament {
                         lw.loopWidths.forEach { l -> kb.text(l.size); l.forEach { a -> if (a == null) kb.text("-") else kb.longs(a) } }
                     }
                     walled(first[u], u)
-                    nearBy.forEach { (v, discs) -> walled(read[v], v); kb.polys(discs) }
+                    nearSpots.forEach { (v, ss) -> walled(read[v], v); kb.text(ss.size); ss.forEach { kb.longs(it) } }
+                    val keepWider = st[u].minFeatureUm + 2 * st[u].resolutionUm
                     LayerCache.get(kb.build(), { r: List<Side> -> r.sumOf { LayerCache.bytesOfPolys(it.own) + LayerCache.bytesOfPolys(it.theirs) } }, st[u]) {
-                        val theirs = Booleans.normalize(nearBy.flatMap { (v, discs) ->
-                            Walls.bare(read[v].effOutlines[i], read[v].walls[i], widths(v, i).first, widths(v, i).second, discs, st[v].resolutionUm) })
+                        fun reach(w: Planner.WallsOut, v: Int) = Reach(w.effOutlines[i], w.walls[i], widths(v, i).first, widths(v, i).second)
+                        // where round those tips a spot that wide may be joined (spotPatches, a bound with no Boolean in it): nowhere,
+                        // nothing to read
+                        val patches = spotPatches(nearSpots.flatMap { it.second }.distinct(), reach(first[u], u), nearSpots.map { (v, _) -> reach(read[v], v) },
+                            keepWider / 2 + 1, st[u].resolutionUm)
+                        if (patches.isEmpty()) return@get emptyList()
+                        val nearBy = nearSpots.map { (v, ss) -> v to discsOf(ss) }
+                        val discs = Booleans.unionPositive(nearBy.flatMap { it.second })
+                        /** The ground the others' walls leave bare round the tips and this group's own there, each cut by [cut]. */
+                        fun ground(cut: (List<Polygon>) -> List<Polygon>): Pair<List<Polygon>, List<Polygon>> {
+                            val theirs = Booleans.normalize(nearBy.flatMap { (v, d) ->
+                                Walls.bare(read[v].effOutlines[i], read[v].walls[i], widths(v, i).first, widths(v, i).second, cut(d), st[v].resolutionUm) })
+                            val own = if (theirs.isEmpty()) theirs else Walls.bare(first[u].effOutlines[i], first[u].walls[i], widths(u, i).first, widths(u, i).second,
+                                cut(discs), st[u].resolutionUm)
+                            return own to theirs
+                        }
                         // only where this group's own ground left bare at its tip and theirs together hold a spot wider than a line's
-                        // floor that neither holds alone (Walls.joinsWider): elsewhere building it again changes nothing
-                        val own = if (theirs.isEmpty()) theirs else Walls.bare(first[u].effOutlines[i], first[u].walls[i], widths(u, i).first, widths(u, i).second,
-                            Booleans.unionPositive(nearBy.flatMap { it.second }), st[u].resolutionUm)
-                        if (!Walls.joinsWider(own, theirs, st[u].minFeatureUm + 2 * st[u].resolutionUm, st[u].resolutionUm)) emptyList() else listOf(Side(own, theirs))
+                        // floor that neither holds alone (Walls.joinsWider): elsewhere building it again changes nothing. Read first in
+                        // the patches alone (any such spot lies in them, and less ground holds no more of it alone), then, where they
+                        // hold one, all of it, as the line is built from
+                        val near = ground { d -> Booleans.unionPositive(patches.flatMap { b -> Walls.clipToBox(d, b) }) }
+                        if (!Walls.joinsWider(near.first, near.second, keepWider, st[u].resolutionUm)) return@get emptyList()
+                        val (own, theirs) = ground { it }
+                        if (!Walls.joinsWider(own, theirs, keepWider, st[u].resolutionUm)) emptyList() else listOf(Side(own, theirs))
                     }.firstOrNull()
                 }
             }
@@ -301,18 +322,220 @@ object MultiFilament {
         return out
     }
 
-    /** The discs of [spots] (x, y, radius) that come within their radius of an edge of [area], as polygons; empty: none. */
-    private fun spotsNear(spots: List<LongArray>, area: List<Polygon>): List<Polygon> {
-        val near = spots.filter { s -> area.any { p -> val q = p.bounds()
+    /** The [spots] (x, y, radius) that come within their radius of an edge of [area]. */
+    private fun spotsNear(spots: List<LongArray>, area: List<Polygon>): List<LongArray> =
+        spots.filter { s -> area.any { p -> val q = p.bounds()
             s[0] + s[2] >= q[0] && s[0] - s[2] <= q[2] && s[1] + s[2] >= q[1] && s[1] - s[2] <= q[3] && (0 until p.size).any { e -> val f = (e + 1) % p.size
                 val ax = p.x(e).toDouble(); val ay = p.y(e).toDouble(); val dx = p.x(f) - ax; val dy = p.y(f) - ay; val l2 = dx * dx + dy * dy
                 val t = if (l2 == 0.0) 0.0 else (((s[0] - ax) * dx + (s[1] - ay) * dy) / l2).coerceIn(0.0, 1.0)
                 Math.hypot(s[0] - ax - t * dx, s[1] - ay - t * dy) <= s[2] } } }
-        return if (near.isEmpty()) emptyList() else Booleans.unionPositive(near.map { s -> plymeld.geom.Offset.disc(s[0], s[1], s[2], maxOf(1L, s[2] / 50)) })
+
+    /** The discs of [spots] (x, y, radius) as polygons, united. */
+    private fun discsOf(spots: List<LongArray>): List<Polygon> =
+        Booleans.unionPositive(spots.map { s -> plymeld.geom.Offset.disc(s[0], s[1], s[2], maxOf(1L, s[2] / 50)) })
+
+    /** A group's area on a layer ([area], its effective outlines), its walls, and their outer and inner widths: what [spotPatches] reads of it. */
+    internal class Reach(val area: List<Polygon>, val walls: LayerWalls, val outerUm: Long, val innerUm: Long)
+
+    /**
+     * Where [own] (the group with the tips) and [beside] (the groups whose outlines come near them) may together hold a
+     * spot [halfUm] in radius that neither holds alone (Walls.joinsWider, on the ground Walls.bare reads), round each of
+     * [spots] (x, y, radius): a box (x0, y0, x1, y1) per spot, of the ground such a spot reads; none where none may be.
+     * Found with distances alone, no Boolean. A disc of that radius centered within the spot (its radius and the
+     * tolerance [toleranceUm]) may be such a spot only where:
+     * - the disc reaches into [own]'s area, and to within the tolerance of a [beside] group's (a disc all in one group's
+     *   ground is held by that alone);
+     * - it lies clear of every bead: the other groups' as Walls.bare takes them off (a quad along each segment, with a disc
+     *   at each point that may leave a notch the tolerance deep), less the tolerance the ground beside is closed by;
+     *   [own]'s as wide as laid, less the tolerance (the ground beside may reach that far into them);
+     * - each of [RIM_POINTS] points round its rim lies in [own]'s area or within the tolerance of a [beside] group's (the
+     *   ground of each lies in its area).
+     * Each measure is a distance (it changes no faster than the center moves), so the search drops a square whose center
+     * misses one by more than half the square's diagonal, takes whole one that meets them all by that much, and splits
+     * the rest down to [BOUND_CELL_UM]. Every measure is [SPARE_UM] easier than exact, for the Booleans' rounding: a box
+     * says only that a spot may be joined there; no box, that none is.
+     */
+    internal fun spotPatches(spots: List<LongArray>, own: Reach, beside: List<Reach>, halfUm: Long, toleranceUm: Long): List<LongArray> {
+        val out = ArrayList<LongArray>()
+        val rim = Array(RIM_POINTS) { k -> val a = 2 * Math.PI * k / RIM_POINTS; doubleArrayOf(halfUm * Math.cos(a), halfUm * Math.sin(a)) }
+        val h = halfUm.toDouble(); val t = toleranceUm.toDouble(); val sp = SPARE_UM
+        for (spot in spots) {
+            val cx = spot[0].toDouble(); val cy = spot[1].toDouble(); val rad = spot[2] + t + sp
+            // what lies farther than [far] from the spot changes no measure inside its square
+            val far = 2 * rad + h + maxOf(own.outerUm, own.innerUm, beside.maxOf { maxOf(it.outerUm, it.innerUm) }).toDouble()
+            val box = doubleArrayOf(cx - far, cy - far, cx + far, cy + far)
+            // the beads (ax, ay, bx, by, the clearance a center needs, half): [own]'s each a capsule round its center line,
+            // half a bead wide less the tolerance (the ground beside may reach that far into it; half < 0); the others' as
+            // Walls.bare takes them off, a quad along each segment half a bead and the tolerance wide, the ground beside the
+            // tolerance past what they leave bare: the quad half a bead wide with its ends the tolerance in (half, the quad's
+            // half-width), and a disc at each point, half the narrower of its segments' widths less the tolerance in radius
+            // (the quads may leave a notch there the tolerance deep, and the ground beside reaches the tolerance past it; half
+            // < 0)
+            val beads = ArrayList<DoubleArray>()
+            // a bead counts where it comes within its clearance of a point read: a center in the spot's square, or the rim round it
+            val reads = rad + h + maxOf(own.outerUm, own.innerUm, beside.maxOf { maxOf(it.outerUm, it.innerUm) }) / 2.0 + h
+            fun near(ax: Double, ay: Double, bx: Double, by: Double) = !(maxOf(ax, bx) < cx - reads || minOf(ax, bx) > cx + reads || maxOf(ay, by) < cy - reads || minOf(ay, by) > cy + reads)
+            for (g in listOf(own) + beside) {
+                val mine = g === own
+                /** One line: [n] points, closed or open, segment s from point s to the next [w] (s) wide. */
+                fun line(n: Int, closed: Boolean, x: (Int) -> Long, y: (Int) -> Long, w: (Int) -> Long) {
+                    val segs = if (closed) n else n - 1
+                    for (k in 0 until segs) {
+                        val e = (k + 1) % n
+                        val ax = x(k).toDouble(); val ay = y(k).toDouble(); val bx = x(e).toDouble(); val by = y(e).toDouble()
+                        if (!near(ax, ay, bx, by)) continue
+                        val half = w(k) / 2.0
+                        if (mine) { beads += doubleArrayOf(ax, ay, bx, by, half - t + h - sp, -1.0); continue }
+                        val l = Math.hypot(bx - ax, by - ay)
+                        if (l > 2 * t) { val ux = (bx - ax) / l * t; val uy = (by - ay) / l * t
+                            beads += doubleArrayOf(ax + ux, ay + uy, bx - ux, by - uy, h - sp, half) }
+                    }
+                    if (mine) return
+                    for (k in 0 until n) {
+                        val inS = if (k > 0) k - 1 else if (closed) n - 1 else -1
+                        val outS = if (k < segs) k else -1
+                        val px = x(k).toDouble(); val py = y(k).toDouble()
+                        if ((inS < 0 && outS < 0) || !near(px, py, px, py)) continue
+                        val wk = minOf(if (inS >= 0) w(inS) else Long.MAX_VALUE, if (outS >= 0) w(outS) else Long.MAX_VALUE)
+                        beads += doubleArrayOf(px, py, px, py, wk / 2.0 - t + h - sp, -1.0)
+                    }
+                }
+                val lw = g.walls
+                for ((k, lv) in lw.walls.withIndex()) for ((li, p) in lv.withIndex()) {
+                    val ws = lw.widthsOf(k, li); val w0 = if (k == 0) g.outerUm else g.innerUm
+                    if (p.size >= 2) line(p.size, true, p::x, p::y) { a -> if (ws == null) w0 else maxOf(ws[a], ws[(a + 1) % p.size]) }
+                }
+                for (c in lw.center) if (c.xy.size >= 4)
+                    line(c.xy.size / 2, false, { c.xy[2 * it] }, { c.xy[2 * it + 1] }) { a -> maxOf(c.widths[a], c.widths[a + 1]) }
+            }
+            // the nearest beads first: they are the ones that drop a square
+            beads.sortBy { e -> Math.hypot((e[0] + e[2]) / 2 - cx, (e[1] + e[3]) / 2 - cy) }
+            val inOwn = Shape(own.area, box, far); val inBeside = beside.map { Shape(it.area, box, far) }
+            /** The least of the measures at (x, y), each a distance less what it needs; below [stop], that one at once. */
+            fun least(x: Double, y: Double, stop: Double): Double {
+                var m = h + sp - inOwn.outside(x, y)
+                if (m < stop) return m
+                m = minOf(m, h + t + sp - inBeside.minOf { it.outside(x, y) })
+                if (m < stop) return m
+                for (e in beads) {
+                    m = minOf(m, (if (e[5] < 0) segDist(x, y, e) else quadDist(x, y, e)) - e[4])
+                    if (m < stop) return m
+                }
+                for (r in rim) {
+                    val px = x + r[0]; val py = y + r[1]
+                    val inside = inOwn.depth(px, py) + sp
+                    m = minOf(m, if (inside >= m) inside else maxOf(inside, t + sp - inBeside.minOf { it.outside(px, py) }))
+                    if (m < stop) return m
+                }
+                return m
+            }
+            // the box of the squares taken
+            val got = doubleArrayOf(Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE)
+            val cells = ArrayDeque<DoubleArray>()
+            cells.addLast(doubleArrayOf(cx, cy, rad))
+            while (cells.isNotEmpty()) {
+                val (x, y, half) = cells.removeLast()
+                val reach = half * Math.sqrt(2.0)
+                // a square already inside the box takes nothing new
+                if (Math.hypot(x - cx, y - cy) > rad + reach || x - half >= got[0] && y - half >= got[1] && x + half <= got[2] && y + half <= got[3]) continue
+                val m = least(x, y, -reach)
+                if (m < -reach) continue
+                if (m >= reach || reach <= BOUND_CELL_UM) {
+                    got[0] = minOf(got[0], x - half); got[1] = minOf(got[1], y - half); got[2] = maxOf(got[2], x + half); got[3] = maxOf(got[3], y + half)
+                    continue
+                }
+                val q = half / 2
+                cells.addLast(doubleArrayOf(x - q, y - q, q)); cells.addLast(doubleArrayOf(x + q, y - q, q))
+                cells.addLast(doubleArrayOf(x - q, y + q, q)); cells.addLast(doubleArrayOf(x + q, y + q, q))
+            }
+            // the ground a spot centered there reads: the disc, the tolerance the ground beside reaches past its own, the spare
+            val g = h + t + sp + 1
+            if (got[0] <= got[2]) out += longArrayOf(Math.floor(got[0] - g).toLong(), Math.floor(got[1] - g).toLong(), Math.ceil(got[2] + g).toLong(), Math.ceil(got[3] + g).toLong())
+        }
+        return out
+    }
+
+    /** The distance from (x, y) to the segment [e] (ax, ay, bx, by, ...). */
+    private fun segDist(x: Double, y: Double, e: DoubleArray): Double {
+        val dx = e[2] - e[0]; val dy = e[3] - e[1]; val l2 = dx * dx + dy * dy
+        val u = if (l2 == 0.0) 0.0 else (((x - e[0]) * dx + (y - e[1]) * dy) / l2).coerceIn(0.0, 1.0)
+        return Math.hypot(x - e[0] - u * dx, y - e[1] - u * dy)
+    }
+
+    /** The distance from (x, y) to the quad [e] (ax, ay, bx, by, _, half): the segment, [e] [5] a side, its ends flat. */
+    private fun quadDist(x: Double, y: Double, e: DoubleArray): Double {
+        val dx = e[2] - e[0]; val dy = e[3] - e[1]; val l = Math.hypot(dx, dy)
+        val along = ((x - e[0]) * dx + (y - e[1]) * dy) / l; val across = Math.abs((x - e[0]) * dy - (y - e[1]) * dx) / l
+        return Math.hypot(maxOf(0.0, -along, along - l), maxOf(0.0, across - e[5]))
+    }
+
+    /**
+     * [polys] (outlines counter-clockwise, holes clockwise) as [spotPatches] reads them inside [box] (x0, y0, x1, y1): the
+     * edges within [far] of it, each with the points before and after it, the distance to the nearest and its side; where
+     * none is within [far], the distance [far] and the side by the edges a row through the box crosses (inside: an odd
+     * number of them to the left).
+     */
+    private class Shape(polys: List<Polygon>, box: DoubleArray, private val far: Double) {
+        private val rows = ArrayList<DoubleArray>()
+        /** ax, ay, bx, by, and the point before a and the point after b. */
+        private val near = ArrayList<DoubleArray>()
+        init {
+            for (p in polys) { val n = p.size
+                for (a in 0 until n) { val b = (a + 1) % n
+                    val ax = p.x(a).toDouble(); val ay = p.y(a).toDouble(); val bx = p.x(b).toDouble(); val by = p.y(b).toDouble()
+                    if (maxOf(ay, by) >= box[1] && minOf(ay, by) <= box[3]) rows += doubleArrayOf(ax, ay, bx, by)
+                    if (n >= 3 && maxOf(ax, bx) >= box[0] - far && minOf(ax, bx) <= box[2] + far && maxOf(ay, by) >= box[1] - far && minOf(ay, by) <= box[3] + far)
+                        near += doubleArrayOf(ax, ay, bx, by, p.x((a + n - 1) % n).toDouble(), p.y((a + n - 1) % n).toDouble(), p.x((b + 1) % n).toDouble(), p.y((b + 1) % n).toDouble())
+                }
+            }
+        }
+        private fun crossed(x: Double, y: Double): Boolean {
+            var odd = false
+            for (e in rows) if ((e[1] <= y) != (e[3] <= y) && e[0] + (y - e[1]) / (e[3] - e[1]) * (e[2] - e[0]) < x) odd = !odd
+            return odd
+        }
+        /** How far (x, y) lies inside; less than 0 outside, by as far; at most [far] either way. */
+        fun depth(x: Double, y: Double): Double {
+            var best = Double.MAX_VALUE; var e: DoubleArray? = null; var at = 0.0
+            for (f in near) {
+                val dx = f[2] - f[0]; val dy = f[3] - f[1]; val l2 = dx * dx + dy * dy
+                val u = if (l2 == 0.0) 0.0 else (((x - f[0]) * dx + (y - f[1]) * dy) / l2).coerceIn(0.0, 1.0)
+                val d = Math.hypot(x - f[0] - u * dx, y - f[1] - u * dy)
+                if (d < best) { best = d; e = f; at = u }
+            }
+            if (e == null || best >= far) return if (crossed(x, y)) far else -far
+            fun left(ax: Double, ay: Double, bx: Double, by: Double) = (bx - ax) * (y - ay) - (by - ay) * (x - ax) > 0
+            val inside = when {
+                at > 0.0 && at < 1.0 -> left(e[0], e[1], e[2], e[3])
+                // nearest a corner: inside both edges' sides at a convex one, either at a reflex one
+                else -> {
+                    val px: Double; val py: Double; val vx: Double; val vy: Double; val qx: Double; val qy: Double
+                    if (at <= 0.0) { px = e[4]; py = e[5]; vx = e[0]; vy = e[1]; qx = e[2]; qy = e[3] } else { px = e[0]; py = e[1]; vx = e[2]; vy = e[3]; qx = e[6]; qy = e[7] }
+                    val l1 = left(px, py, vx, vy); val l2 = left(vx, vy, qx, qy)
+                    if ((vx - px) * (qy - vy) - (vy - py) * (qx - vx) > 0) l1 && l2 else l1 || l2
+                }
+            }
+            return if (inside) best else -best
+        }
+        /** How far (x, y) lies outside; 0 inside; at most [far]. */
+        fun outside(x: Double, y: Double) = maxOf(0.0, -depth(x, y))
     }
 
     /** The sharpest corner the walls bevel as usual, from the offsets' miter limit (60 deg), in radians: a loop's corner sharper is mitred into a tip. */
     private val TIP_RAD = 2 * Math.asin(1 / plymeld.geom.Offset.MITER_LIMIT)
+
+    /**
+     * How much easier than exact [spotPatches] makes each measure (µm): the Booleans' round joins and discs are polygons
+     * (each arc's chord within 5 µm of it, Offset's arcs, read twice by an opening); a bound's margin, not a dimension of the
+     * print.
+     */
+    private const val SPARE_UM = 12.0
+
+    /** How many points round a disc's rim [spotPatches] reads: a bound's step, not a dimension of the print. */
+    private const val RIM_POINTS = 16
+
+    /** The smallest square [spotPatches] splits, by half its diagonal (µm): one that small it takes whole. A bound's step, not a dimension of the print. */
+    private const val BOUND_CELL_UM = 16.0
 
     /**
      * Step 3 — the order of filaments within each layer ([present]: the spools with paths on each
