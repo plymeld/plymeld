@@ -3799,6 +3799,9 @@ cases: the 3DBenchy (both its cases) on 12 layers (the first two at the hull's c
 transom's rear corners) 21 outer-wall tips and 24 inner-wall pieces laid as part of their loops, 3.4 mm more outer wall
 and 2.5 mm more inner wall; the pre-print check unchanged.
 
+Amended by 102: a corner of the clip past the tip's end, within half the loop's spacing of it, counts too where the
+outline itself has that corner.
+
 ## 96. A tree support's roof is laid under a face only where something holds the face up (2026-12-15)
 
 **Context.** A tree support's roof (its top interface, `plan.support.interface.top_layers` layers under an overhang)
@@ -4070,3 +4073,41 @@ leaves about three of four tips next to another filament to be read, for the rea
 reading then adds about a sixth to a quarter of the walls stage's time there (measured on a loaded machine, from about a
 third with the Booleans on every such tip). A slice again with the walls unchanged reads none of it again. The catalog's
 measures are unchanged.
+
+## 102. A loop is mitred into a corner its tip stops short of, where the outline has that corner (2026-12-15)
+
+Amends 95 on which tips are corners.
+
+**Context.** Decision 95 adds a loop's mitred tip where the outline shrunk by the loop's inset (its clip) turns by
+`plan.layer.walls.corner.turn.min` within the tip, reading the clip's points in the tip or within the grid's rounding
+(3 µm) of it. The tip is the fit's corner grown back by half a spacing. Where a side curves near the corner, so that
+the corner's angle opens away from it, the fit, shrunk deeper, meets the side where it is steeper: its corner is blunter
+than the clip's, and the tip grown from it stops short of the clip's corner (by 25 µm at a 40 deg corner whose side is
+an arc of 5 mm radius). The clip's corner then lies outside the tip, the clip turns a few degrees within it, and the loop
+keeps its bevel: the tip is laid as a line of its own along the outline, an outer wall's two ends at the corner, on the
+layers where the tip falls short by more than the rounding and not on the others.
+
+**Decision.** A corner of the clip past the tip's end, within half the loop's spacing of it (as far as the bead laid
+along the tip reaches past it), counts as well where the outline itself has that corner: where the corner's two sides
+(each read from the corner to its first point the inset away), moved back out by the inset, meet, the outline turns by
+at least `corner.turn.min` within the inset (Walls.outlineCorner). The clip of a band narrowing between two sides that
+never meet (a hole beside an edge; a V notch whose tip stops short of the edge across from it) ends in a point as sharp
+as a corner's, as near the tip; there the sides moved back out meet on a side of the band or inside it, the outline does
+not turn, and the line along the band lays it as before. A tip whose corner lies in it is read as before.
+
+**Rejected.** Counting the clip's points within half a spacing of the tip with no reading of the outline: the clip's end
+in the band between a round hole and the edge beside it (the catalog's 1.0 and 1.6 mm webs, 40 to 170 µm past the tip)
+counted as a corner, and the inner loop was mitred into the band, cutting short the line along it (the 1.0 mm web's walls
+in 43 paths, not 36, its shortest 0.87 mm, not 1.55 mm, with more ground bare and more laid twice). A limit on the
+distance past the tip alone: those band ends lie as near the tip as a curving side's corner. Growing the tip from the
+clip's corner instead of the fit's: it would reach every band's clip end, whatever the fit's limit.
+
+**Consequences.** CurvedCornerTipTest (a block whose bottom edge meets, at 40 deg, a side curving away from it, an arc
+of 5 mm radius; 0.44 mm walls, three loops): one outer loop and no line along the outline, the clip's corner 25 µm from
+the outer loop; control (Walls.tipReachesCorner false: the corner read only in the tip), beveled, a line along the
+outline and the clip's corner 419 µm from the loop. The catalog: the outer wall in fewer pieces with fewer seams on the
+leaning letters (366 to 362 paths, 387 to 379 seams), the dipped ridge (85 to 73, 118 to 94) and the ridge beside a
+second part (130 to 118, 167 to 143), with fewer visible restarts and less travel; the speck beside a part and the
+tip inside a second part within 0.4 mm of inner wall; the webs and the walls' bare and doubled ground unchanged. The
+regression cases: the 3DBenchy (both its cases) on 8 layers, the outer wall in 4 fewer pieces and the inner wall in 4
+fewer, each layer's wall length within 0.8 mm; the pre-print check unchanged.
