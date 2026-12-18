@@ -4146,3 +4146,33 @@ file holds the gap and three positions, and a slice from the file alone lays the
 the file without its gap line, as written before, is refused by the slice naming the positions; without its gap and
 position lines it slices at the default gap. Every plan file and every g-code's recorded plan gains the position lines
 (the regression cases' source blocks).
+
+## 104. A plan file records the inserts it planned with, and a slice with another insert is refused (2026-12-17)
+
+Amends 103 on what a plan file carries.
+
+**Context.** A planned insert (`plan.insert.<key>`, or an object's `plan.object.<key>.insert.<key>`) is a requirement
+the plan is made with: its socket's faces are covered (no support proposed there), and the slice pauses above its top
+and lays the layer over it onto the insert. The plan file wrote the decisions made with it (the bands, the support
+spots) but not the insert. An insert given to `plan` alone, on its command line, was missing from a slice of the plan
+file: the print had no pause, and the socket's roof was bridged over an empty pocket, with nothing said.
+
+**Decision.** `plan -o` writes each insert it planned an object with under the object (`insert.<key>.min`, `.max`, and
+`.top`, in the model's own coordinates, `top` written even where it was the box's top), so the slice reads it back as an
+insert of the object. A slice given a plan file that records the object's inserts (one recording its position, 103)
+compares each insert set outside the plan file (the user's config files, `-cv`) with the plan's: one the plan does not
+hold, or one whose box or top differs from the plan's insert of that key, is refused, saying both and the inserts the
+plan holds. The bands and the support spots are locks read from the plan file and cannot differ from the plan's; the
+insert is what changes the print beside them (a pause, a covered socket), so it is what is compared. A re-plan decides
+again with the inserts the config gives; the plan file's insert lines are dropped with its other unkept lines.
+
+**Rejected.** Comparing the slice's posed inserts with a record of the plan's: the recorded insert is the plan's own
+value, read back, so a record beside it says nothing more. Letting the plan file's insert win silently over the user's
+of the same key (the object's own wins over the plate's): an edited insert would not print as edited and nothing would
+say so.
+
+**Consequences.** PlannedInsertCliTest: the pocket block planned with the insert on `plan`'s command line; the plan file
+holds the insert, a slice from it alone pauses above z 5 and lays no bridge, and the same insert given again in the
+user's file slices. Controls: an insert of another key is refused by name; the plan's insert with a lower top is
+refused, both tops said; the plan file without its insert lines (as written before) slices with no pause and the roof
+bridged. Plan files of objects with inserts gain the insert lines; the regression cases have none.

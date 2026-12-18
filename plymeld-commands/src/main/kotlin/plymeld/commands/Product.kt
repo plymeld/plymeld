@@ -342,21 +342,59 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
      * "as-given" or the object's pose.turn): the socket must keep opening upward, and the search would turn the model.
      */
     private fun inserts(o: plymeld.config.PlateObject): List<plymeld.core.decide.Insert> {
-        val heads = listOf(o.key, o.base).distinct().map { listOf("plan", "object", it, "insert") } + listOf(listOf("plan", "insert"))
-        val found = heads.flatMap { head ->
-            config.values.values.filter { it.path.size == head.size + 2 && it.path.subList(0, head.size) == head }.groupBy { it.path[head.size] }.map { (k, es) ->
-                val b = box(head + k, es.filter { it.path.last() != "top" })
-                val top = es.firstOrNull { it.path.last() == "top" }?.let { config.quantity(it, Dimension.LENGTH, Site(obj = o)) } ?: b[5]
-                try { plymeld.core.decide.Insert(k, b[0], b[1], b[2], b[3], b[4], b[5], top, ConfigFiles.pathText(head + k) + " (${es.first().source})") }
-                catch (e: IllegalArgumentException) { throw UsageError(e.message ?: "bad insert") }
-            }
-        }.distinctBy { it.key }
+        val found = insertsIn(o, config.values.values)
         if (found.isNotEmpty()) {
             val poseLocked = listOf(o.key, o.base).distinct().any { k -> config.entry(listOf("plan", "object", k, "pose", "turn")) != null } || config.entry(listOf("plan", "pose"))?.value == "as-given"
             if (!poseLocked) throw UsageError("planned insert '${found.first().key}' (${found.first().source}): its socket must keep opening upward, so the pose cannot be decided; " +
                 "set plan.pose = \"as-given\" or lock plan.object.${o.key}.pose.turn (a turn about z only)")
         }
         return found
+    }
+
+    /** The inserts [entries] define for [o]: the object's own (`plan.object.<key>.insert.<key>`) first, then the plate's (`plan.insert.<key>`), once per key. */
+    private fun insertsIn(o: plymeld.config.PlateObject, entries: Collection<ConfigFiles.Entry>): List<plymeld.core.decide.Insert> {
+        val heads = listOf(o.key, o.base).distinct().map { listOf("plan", "object", it, "insert") } + listOf(listOf("plan", "insert"))
+        return heads.flatMap { head ->
+            entries.filter { it.path.size == head.size + 2 && it.path.subList(0, head.size) == head }.groupBy { it.path[head.size] }.map { (k, es) ->
+                val b = box(head + k, es.filter { it.path.last() != "top" })
+                val top = es.firstOrNull { it.path.last() == "top" }?.let { config.quantity(it, Dimension.LENGTH, Site(obj = o)) } ?: b[5]
+                try { plymeld.core.decide.Insert(k, b[0], b[1], b[2], b[3], b[4], b[5], top, ConfigFiles.pathText(head + k) + " (${es.first().source})") }
+                catch (e: IllegalArgumentException) { throw UsageError(e.message ?: "bad insert") }
+            }
+        }.distinctBy { it.key }
+    }
+
+    /** An insert as a plan file writes it and the slice compares it: its corners and top in the model's own coordinates. */
+    private fun insertText(i: plymeld.core.decide.Insert): String =
+        "${lengthText(i.minX)} ${lengthText(i.minY)} ${lengthText(i.minZ)} .. ${lengthText(i.maxX)} ${lengthText(i.maxY)} ${lengthText(i.maxZ)} mm, top ${lengthText(i.topMm)} mm"
+
+    /**
+     * The inserts given for [o] that its plan file was not made with, said with the reason; null when none (or no plan file
+     * that records the object's inserts is given). A plan file written by `plymeld plan -o` holds every insert the plan was
+     * made with ([planText]); each insert set elsewhere (the user's own config, a value on the command line) must be one of
+     * them, the same: one the plan did not have would pause the print and cover a socket the plan's bands and support were
+     * not decided with. A plan file records the object's inserts where it records its position (a file from before holds
+     * neither, and is not checked).
+     */
+    private fun insertsNotPlanned(o: plymeld.config.PlateObject): String? {
+        val planFiles = planFilesOf(stack)
+        if (planFiles.isEmpty()) return null
+        fun inPlan(e: ConfigFiles.Entry) = fileOf(e.source) in planFiles
+        if (stack.all.none { inPlan(it) && it.path == listOf("plan", "object", o.key, "position") }) return null
+        val planned = insertsIn(o, stack.all.filter(::inPlan).associateBy { it.key }.values).associateBy { it.key }
+        val given = insertsIn(o, stack.all.filterNot(::inPlan).associateBy { it.key }.values)
+        val off = given.mapNotNull { i ->
+            val p = planned[i.key]
+            when {
+                p == null -> "'${i.key}' (${i.source}) is not one the plan was made with"
+                insertText(p) != insertText(i) -> "'${i.key}' (${i.source}) is ${insertText(i)}, the plan's ${insertText(p)} (${p.source})"
+                else -> null
+            }
+        }
+        if (off.isEmpty()) return null
+        return "'${o.key}': an insert differs from the plan's: ${off.joinToString("; ")}. The plan file holds " +
+            (if (planned.isEmpty()) "none" else planned.keys.joinToString { "'$it'" }) + " for it; an insert sets a pause and covers its socket, and the plan's " +
+            "bands and support were decided with the plan's inserts. Re-run `plymeld plan -o` with the insert, or remove it to print as planned"
     }
 
     /** The support spots a plan locks for [o] (`plan.object.<key>.support.spot.<key>`, what `plan -o` wrote), or null when none. */
@@ -481,6 +519,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
     private var decidedPlan: Plan? = null
 
     private fun decideNow(locks: Plan.Companion.Overrides): Plan {
+        plate.mapNotNull { (o, _) -> insertsNotPlanned(o) }.takeIf { it.isNotEmpty() }?.let { throw UsageError(it.joinToString("\n")) }
         // what the planner reads to weigh its candidates is not what the print uses: the slice that writes the file counts
         result.setup.counting.set(false)
         val p = try { Plan.makeFor(plate.map { (o, i) -> o.key to i.parts }, result.setup, locks) } finally { result.setup.counting.set(true) }
@@ -620,6 +659,16 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
                 append(comment("where the layout put it (the center of its box): `slice` lays the plate out again from this plan and refuses a layout that puts it elsewhere") + "\n")
                 append("position = \"${positionText(pl.cx, pl.cy)} 0 mm\"\n")
             }
+            // the inserts the plan was made with, as the object's own: a slice from this file pauses and covers each socket as
+            // planned, and refuses an insert set elsewhere that is not one of them (insertsNotPlanned)
+            val ins = inserts(o)
+            if (ins.isNotEmpty()) append(comment("the inserts the plan was made with (in the model's own coordinates): `slice` refuses an insert that is not one of them") + "\n")
+            for (i in ins) {
+                fun at(field: String) = ConfigFiles.pathText(listOf("insert", i.key, field))
+                append("${at("min")} = \"${lengthText(i.minX)} ${lengthText(i.minY)} ${lengthText(i.minZ)} mm\"\n")
+                append("${at("max")} = \"${lengthText(i.maxX)} ${lengthText(i.maxY)} ${lengthText(i.maxZ)} mm\"\n")
+                append("${at("top")} = \"${lengthText(i.topMm)} mm\"\n")
+            }
             append(comment(st.why) + "\n")
             st.value.layerHeightMm?.let { append("technique.flat.layer.height = ${mm(it)}\n") }
             // the first layer as this slice lays it: its height was worked out before the layer height was decided, and slicing
@@ -724,8 +773,10 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
 
     companion object {
         /** An object's position on the bed (mm) as a plan file writes it and the slice compares it: x and y, up to six decimals. */
-        fun positionText(x: Double, y: Double): String = listOf(x, y).joinToString(" ") { v ->
-            String.format(Locale.ROOT, "%.6f", v).trimEnd('0').trimEnd('.').let { if (it == "-0") "0" else it } }
+        fun positionText(x: Double, y: Double): String = "${lengthText(x)} ${lengthText(y)}"
+
+        /** A length (mm) as a plan file writes it: up to six decimals, no trailing zeros. */
+        fun lengthText(v: Double): String = String.format(Locale.ROOT, "%.6f", v).trimEnd('0').trimEnd('.').let { if (it == "-0") "0" else it }
 
         /**
          * The stack for a re-plan, and the keys kept: a plan file's lines (every file carrying `plan.source_fingerprint`) left out unless

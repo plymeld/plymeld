@@ -94,6 +94,37 @@ class PlannedInsertCliTest : StringSpec({
         c.statusCode shouldBe 0
         (features(gcode("plain.gcode"), "Bridge") > 0) shouldBe true
     }
+    "plan -o writes the insert it planned with and a slice from the plan file alone pauses as planned; controls: an insert the plan was not made with, or changed, is refused; the file without its insert lines slices with no pause" {
+        val ballCv = listOf("-cv", "plan.insert.ball.min=-5 -5 2 mm", "-cv", "plan.insert.ball.max=5 5 5 mm", "-cv", "plan.insert.ball.top=5 mm")
+        val pr = PlanCommand().test(listOf("-cf", p("m.toml"), "-cf", p("pose.toml")) + ballCv + listOf("-m", p("pocket.stl"), "-o", p("plan.toml")))
+        pr.statusCode shouldBe 0
+        val plan = Files.readString(d.resolve("plan.toml"))
+        plan shouldContain "insert.ball.min = \"-5 -5 2 mm\""
+        plan shouldContain "insert.ball.top = \"5 mm\""
+        // the slice from the plan file alone: the insert's pause, no bridge
+        val r = slice("planned.gcode", "m.toml", "plan.toml")
+        r.statusCode shouldBe 0
+        (r.stderr + r.stdout) shouldContain "pause above z 5.000 mm"
+        features(gcode("planned.gcode"), "Bridge") shouldBe 0
+        // the same insert given again (the user's own file) is the plan's: sliced
+        slice("again.gcode", "m.toml", "plan.toml", "ball.toml").statusCode shouldBe 0
+        // control: an insert the plan was not made with is refused, by name
+        Files.writeString(d.resolve("nut.toml"), "[plan.insert.nut]\nmin = \"-5 -5 2 mm\"\nmax = \"5 5 5 mm\"\ntop = \"4 mm\"\n")
+        val n = slice("nut.gcode", "m.toml", "plan.toml", "nut.toml")
+        (n.statusCode != 0) shouldBe true
+        (n.stderr + n.stdout) shouldContain "an insert differs from the plan's: 'nut'"
+        Files.exists(d.resolve("nut.gcode")) shouldBe false
+        // control: the plan's insert changed (its top lower) is refused, both tops said
+        Files.writeString(d.resolve("low.toml"), "[plan.insert.ball]\nmin = \"-5 -5 2 mm\"\nmax = \"5 5 5 mm\"\ntop = \"4 mm\"\n")
+        val l = slice("low.gcode", "m.toml", "plan.toml", "low.toml")
+        (l.statusCode != 0) shouldBe true
+        (l.stderr + l.stdout) shouldContain "top 4 mm, the plan's"
+        // control: the plan file without its insert lines (as written before) slices with no pause: the roof bridged
+        Files.writeString(d.resolve("bare.toml"), plan.lines().filterNot { it.startsWith("insert.") }.joinToString("\n"))
+        val b = slice("bare.gcode", "m.toml", "bare.toml")
+        b.statusCode shouldBe 0
+        (features(gcode("bare.gcode"), "Bridge") > 0) shouldBe true
+    }
     "without a locked pose the insert is refused by name" {
         val r = slice("free.gcode", "m.toml", "ball.toml")
         (r.statusCode != 0) shouldBe true
