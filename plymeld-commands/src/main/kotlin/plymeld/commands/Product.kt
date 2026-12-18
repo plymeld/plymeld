@@ -484,6 +484,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
         // what the planner reads to weigh its candidates is not what the print uses: the slice that writes the file counts
         result.setup.counting.set(false)
         val p = try { Plan.makeFor(plate.map { (o, i) -> o.key to i.parts }, result.setup, locks) } finally { result.setup.counting.set(true) }
+        layoutMoved(p)?.let { throw UsageError(it) }
         val techniques = p.decisions.filter { it.value is TechniquePlan }
         for ((k, ob) in plate.withIndex()) {
             val h = (techniques.getOrNull(k)?.value as TechniquePlan?)?.layerHeightMm ?: continue
@@ -524,6 +525,28 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
             result.setup.intents.getValue(plate[k].first.key)["plan.mechanism.motion.no_retract_in_island"] = plymeld.model.Sourced(d.value,
                 "decided: the in-island retraction, weighed by the job's weights on the object's own program (string_risk, restart_starved; plan.mechanism.motion.no_retract_in_island unset)")
         return p
+    }
+
+    /**
+     * Where the layout of [p] puts an object other than where a plan file laid it out (`plan.object.<key>.position`), said
+     * with the reason; null when every recorded position holds (or none is recorded). The layout is worked out again from
+     * the plan's values and the config, so an object that lands elsewhere was laid out from other values than the plan's
+     * (a gap or an order the plan was given and this run is not, another model or machine): it is refused, not printed
+     * where the plan did not say. Positions are compared as the plan file writes them.
+     */
+    private fun layoutMoved(p: Plan): String? {
+        val moved = p.layout.placed.withIndex().mapNotNull { (j, pl) ->
+            val o = plate[p.layout.objectIndex[j]].first
+            val e = config.entry(listOf("plan", "object", o.key, "position")) ?: return@mapNotNull null
+            val at = plymeld.config.Units.point(e.value, Dimension.LENGTH, e.key).first
+            val was = positionText(at[0], at[1]); val now = positionText(pl.cx, pl.cy)
+            if (was == now) null else "'${o.key}' at x y $now mm, not $was mm (${e.key}, ${e.source})"
+        }
+        if (moved.isEmpty()) return null
+        val gap = config.entry(listOf("plan", "objects", "gap"))?.let { "${it.value} (${it.source})" } ?: "unset (one outer-wall width)"
+        return "the layout differs from the plan's: ${moved.joinToString("; ")}. The objects are laid out again from the plan's values and the config " +
+            "(plan.objects.gap: $gap; plan.objects.order, plan.placement, each object's pose and size, the bed), and one of them is not what the plan was made with. " +
+            "Give the values the plan was made with, re-run `plymeld plan -o` to lay the plate out again, or remove the position lines to accept this layout"
     }
 
     /**
@@ -576,6 +599,12 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
         append("objects.printing = \"${if (p.layout.order == ObjectOrder.TOGETHER) "together" else "one_at_a_time"}\"\n")
         config.entry("plan.pose".split('.'))?.takeIf { it.value == "as-given" }?.let { append("pose = \"as-given\"\n") }
         config.entry("plan.placement".split('.'))?.let { append("placement = \"${it.value}\"\n") }
+        // what the layout was worked out from besides the poses, where the config sets it: the gap between objects and the
+        // order one at a time. A slice lays the plate out again from the plan's values, so a value given to `plan` alone (on
+        // its command line) would otherwise be missing there, and the slice would lay the objects out without it
+        config.entry("plan.objects.gap".split('.'))?.let { append("objects.gap = ${mm(config.quantity(it, Dimension.LENGTH, Site()))}\n") }
+        config.entry("plan.objects.order".split('.'))?.let { append("objects.order = \"${it.value}\"\n") }
+        val placedAt = p.layout.placed.withIndex().associate { (j, pl) -> p.layout.objectIndex[j] to pl }
         val poses = p.decisions.filter { it.value is Pose }
         val techniques = p.decisions.filter { it.value is TechniquePlan }
         val angles = infillAngles(p)
@@ -587,6 +616,10 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
             append(comment(pose.why) + "\n")
             append("pose.label = \"${pose.value.label.replace("\"", "'")}\"\n")
             append("pose.turn = \"${pose.value.r.joinToString(" ") { num(it) }}\"\n")
+            placedAt[k]?.let { pl ->
+                append(comment("where the layout put it (the center of its box): `slice` lays the plate out again from this plan and refuses a layout that puts it elsewhere") + "\n")
+                append("position = \"${positionText(pl.cx, pl.cy)} 0 mm\"\n")
+            }
             append(comment(st.why) + "\n")
             st.value.layerHeightMm?.let { append("technique.flat.layer.height = ${mm(it)}\n") }
             // the first layer as this slice lays it: its height was worked out before the layer height was decided, and slicing
@@ -690,6 +723,10 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
     }
 
     companion object {
+        /** An object's position on the bed (mm) as a plan file writes it and the slice compares it: x and y, up to six decimals. */
+        fun positionText(x: Double, y: Double): String = listOf(x, y).joinToString(" ") { v ->
+            String.format(Locale.ROOT, "%.6f", v).trimEnd('0').trimEnd('.').let { if (it == "-0") "0" else it } }
+
         /**
          * The stack for a re-plan, and the keys kept: a plan file's lines (every file carrying `plan.source_fingerprint`) left out unless
          * kept with `!`; a band (`band.<n>.*`), an island (`island.<n>.*`), and a support spot (`support.spot.<n>.*`) are one unit each, kept whole when any

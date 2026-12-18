@@ -8022,6 +8022,22 @@
             }
           }
         },
+        "position": {
+          "description": "where the plan laid the object out on the bed: the center of the bottom of its box (z 0), as `plymeld plan -o` writes it; not a lock: the layout is worked out again from the plan's other values (plan.objects.gap, plan.objects.order, plan.placement, the poses) and the config, and a slice that lays the object elsewhere is refused, saying where — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          ]
+        },
         "band": {
           "type": "object",
           "additionalProperties": {

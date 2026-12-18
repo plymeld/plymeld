@@ -150,6 +150,12 @@ section the release's version and date.
 
 ### Fixed
 
+- A plan file keeps the plate's layout. `plymeld plan -o` writes the gap between objects and the order one at a time
+  where the config sets them (`plan.objects.gap`, `plan.objects.order`), and where it laid out each object
+  (`plan.object.<key>.position`, the center of its box). A gap given only on `plan`'s command line was not written, and a
+  slice from the plan file laid the objects out again at the default gap without saying so. A slice that would lay an
+  object out somewhere other than where its plan file put it is now refused. The message says where each object lands
+  against where the plan put it, and what the layout is worked out from.
 - A wall loop is laid into an acute corner of the outline whose side curves near the corner, as it is into a straight
   one. There the loop's tip could stop a few hundredths of a millimeter short of the corner, which was then not read as
   a corner: the loop was cut across it and the corner's tip laid as a short line of its own, an outer wall with its two
