@@ -4111,3 +4111,38 @@ second part (130 to 118, 167 to 143), with fewer visible restarts and less trave
 tip inside a second part within 0.4 mm of inner wall; the webs and the walls' bare and doubled ground unchanged. The
 regression cases: the 3DBenchy (both its cases) on 8 layers, the outer wall in 4 fewer pieces and the inner wall in 4
 fewer, each layer's wall length within 0.8 mm; the pre-print check unchanged.
+
+## 103. A plan file records the plate's layout, and a slice that lays it out elsewhere is refused (2026-12-17)
+
+**Context.** `plymeld plan -o` writes each decision as a lock, but the layout is not one decision a value can lock: the
+slice lays the plate out again from the poses, the objects' order and placement, and the gap between objects. The plan
+file wrote the order (`objects.printing`), the pose switch, and the placement, but not `plan.objects.gap` or
+`plan.objects.order`. A gap given to `plan` on its command line was in the plan's layout and not in the slice's, and a
+slice given the plan file alone laid the objects out again at the default gap, one outer-wall width apart. Nothing said
+so, and the pre-print check passed, as it reads the g-code against the objects where they were placed.
+
+**Decision.** The plan file writes, under `[plan]`, `objects.gap` and `objects.order` where the config sets them, beside
+`pose` and `placement`. Each object's table writes `position`, the center of its box's bottom on the bed (x y, z 0),
+where the layout put it (`plan.object.<key>.position`). The position is a record, not a lock: the slice lays the plate
+out from the plan's values as before, and compares each object's center, written as the plan file writes it (six
+decimals of a millimeter), with its recorded position. Where any object lands elsewhere, the slice (and the window's,
+which lays the plate out the same way) is refused, naming each object's two positions and what the layout is worked out from, the
+gap in force among them. A re-plan decides the layout again: a position line is dropped with the other unkept plan
+lines.
+
+The other plate-scope values the plan reads are the order (written), the pose switch and the placement (written), and
+now the gap and the order one at a time. Pauses, the bridge order, the purge tower, and tool changes are settings the
+slice reads, not decisions of the plan, and a plan file does not carry them.
+
+**Rejected.** The position as a lock, each object placed at its recorded point: it needs a third way of laying out
+(beside rows and as-given), with the bed and the head's reach checked for points a user may edit, while the cause here
+was a value the plan file left out. Writing the gap always, the default too: unset, the gap is the outer-wall width,
+which the slice works out from the same config, and a written number would hide a later change to that width behind a
+lock. A warning in place of the refusal: the objects would print where the plan did not say, and on a plate laid out
+for removal or one at a time that is the failure the gap was set against.
+
+**Consequences.** PlanLayoutTest: three copies of a block planned with a 5 mm gap on `plan`'s command line; the plan
+file holds the gap and three positions, and a slice from the file alone lays the copies where the plan did. Controls:
+the file without its gap line, as written before, is refused by the slice naming the positions; without its gap and
+position lines it slices at the default gap. Every plan file and every g-code's recorded plan gains the position lines
+(the regression cases' source blocks).
