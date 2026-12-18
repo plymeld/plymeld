@@ -80,6 +80,8 @@ among your config files. `plymeld slice --explain` prints how each object's tech
 The file also records the plate's layout: where each object was laid out (`plan.object.<key>.position`), and the gap
 between objects and their order one at a time, where your config sets them. The slice lays the plate out again from the
 file and refuses a layout that puts an object anywhere else, saying where it lands and what the layout is worked out from.
+The file records the planned inserts too (`plan.object.<key>.insert.<key>`): a slice given an insert the plan was not made
+with, or one changed since, is refused.
 
 A g-code file that `plymeld slice` wrote records the config and plan it was made from: `plymeld slice --from
 OLD.gcode -m bracket.stl -o NEW.gcode` slices again from them, with any `-cf` and `-cv` added.

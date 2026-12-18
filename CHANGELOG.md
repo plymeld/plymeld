@@ -150,6 +150,10 @@ section the release's version and date.
 
 ### Fixed
 
+- A plan file keeps its planned inserts. `plymeld plan -o` writes each insert it planned an object with under the object
+  (`plan.object.<key>.insert.<key>`: its box and top). An insert given only on `plan`'s command line was not written, and
+  a slice from the plan file printed with no pause and no cover over the socket. A slice given an insert the plan was not
+  made with, or one changed since, is now refused, naming the insert, its values beside the plan's, and the plan's inserts.
 - A plan file keeps the plate's layout. `plymeld plan -o` writes the gap between objects and the order one at a time
   where the config sets them (`plan.objects.gap`, `plan.objects.order`), and where it laid out each object
   (`plan.object.<key>.position`, the center of its box). A gap given only on `plan`'s command line was not written, and a

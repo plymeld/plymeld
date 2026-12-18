@@ -3643,7 +3643,7 @@
             "additionalProperties": false,
             "properties": {
               "min": {
-                "description": "a planned insert: a socket the print pauses at so an object is placed in it, the layer over it printed onto the object's top (no bridge, no support in the socket); the box's least corner, in the model's own coordinates; the pose must be locked (plan.pose = \"as-given\" or plan.object.<key>.pose.turn) and keep the socket opening upward — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
+                "description": "a planned insert: a socket the print pauses at so an object is placed in it, the layer over it printed onto the object's top (no bridge, no support in the socket); the box's least corner, in the model's own coordinates; the pose must be locked (plan.pose = \"as-given\" or plan.object.<key>.pose.turn) and keep the socket opening upward; `plymeld plan -o` writes the inserts it planned with under each object, and a slice with that plan file refuses an insert set elsewhere that is not one of them — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
                 "anyOf": [
                   {
                     "type": "string"
@@ -5969,7 +5969,7 @@
             "additionalProperties": false,
             "properties": {
               "min": {
-                "description": "a planned insert: a socket the print pauses at so an object is placed in it, the layer over it printed onto the object's top (no bridge, no support in the socket); the box's least corner, in the model's own coordinates; the pose must be locked (plan.pose = \"as-given\" or plan.object.<key>.pose.turn) and keep the socket opening upward — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
+                "description": "a planned insert: a socket the print pauses at so an object is placed in it, the layer over it printed onto the object's top (no bridge, no support in the socket); the box's least corner, in the model's own coordinates; the pose must be locked (plan.pose = \"as-given\" or plan.object.<key>.pose.turn) and keep the socket opening upward; `plymeld plan -o` writes the inserts it planned with under each object, and a slice with that plan file refuses an insert set elsewhere that is not one of them — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
                 "anyOf": [
                   {
                     "type": "string"
