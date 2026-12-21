@@ -3,6 +3,7 @@ package plymeld.core
 import plymeld.geom.Booleans
 import plymeld.geom.Offset
 import plymeld.geom.Polygon
+import plymeld.geom.Polygons
 
 /**
  * What support stands under, shared by tree support ([TreeSupports]):
@@ -18,6 +19,10 @@ import plymeld.geom.Polygon
  *     interface and the columns under small faces. What this drops: specks (a narrow engraved groove's
  *     ceiling a fraction of a line wide) and faces narrower than a column, which get no support at all. A locked spot (a region's support = "always") is never filtered; a blocked box (support = "never") gets none.
  *  2. Support standing on the model kept clear of it ([clearAboveModel]).
+ *  3. The faces support is judged by ([Faces]): the overhang's pieces joined across the layers as the speck filter
+ *     stacks them, so a sloped face's per-layer strips are one face.
+ *
+ * Whether what is generated stands and holds is read by [SupportStanding].
  */
 /** [walls]: outlines printed as support loops before the lines (the tree's branches). */
 class LayerSupport(val base: List<Polygon>, val interfaceTop: List<Polygon>, val interfaceBottom: List<Polygon>, val walls: List<Polygon> = emptyList())
@@ -165,6 +170,59 @@ object Supports {
             out[k] = Offset.offset(Offset.offset(stack, -half), half)
         }
         return out.map { it!! }
+    }
+
+    /**
+     * The faces support is judged by: each layer's overhang pieces ([overhang]), joined across the layers as the speck
+     * filter stacks them ([stackOf]: the downward faces within [stackUm] of height, together, opened by half that
+     * width): pieces of the layers within that height that lie in one piece of a layer's stack are one face. A sloped
+     * face's per-layer slivers are one face; a piece outside every stack (a locked spot's speck) is its own. Tree support
+     * lays a face's roof by it (TreeSupports, step 6); [SupportStanding.holding] reads how much of each face is held.
+     */
+    class Faces(overhang: List<List<Polygon>>, stacks: List<List<Polygon>>, tops: LongArray, stackUm: Long) {
+        private val pieces = overhang.map { set -> Polygons.group(set).map { (o, hs) -> listOf(o) + hs } }
+        private val boxes = pieces.map { ps -> ps.map { it[0].bounds() } }
+        private val first = IntArray(overhang.size + 1).also { f -> for (k in overhang.indices) f[k + 1] = f[k] + pieces[k].size }
+        private val parent = IntArray(first[overhang.size]) { it }
+        /** How many pieces there are, over every layer (a face is one or more of them). */
+        val size get() = parent.size
+
+        /** The face of piece [a] (its id: [id]): the lowest id of the pieces joined with it. */
+        fun find(a: Int): Int {
+            var x = a
+            while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }
+            return x
+        }
+        private fun join(a: Int, b: Int) { val ra = find(a); val rb = find(b); if (ra != rb) parent[maxOf(ra, rb)] = minOf(ra, rb) }
+        private fun overlap(a: LongArray, b: LongArray) = a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+
+        /** Layer [k]'s overhang pieces, each an outer and its holes. */
+        fun pieces(k: Int): List<List<Polygon>> = pieces[k]
+        /** The id of layer [k]'s piece [i] (of [pieces]), as [find] takes it. */
+        fun id(k: Int, i: Int): Int = first[k] + i
+
+        /** The pieces of layers [from]..[to] that meet [set] (bounds [box]), joined; the face of the first, or -1. */
+        private fun meet(set: List<Polygon>, box: LongArray, from: Int, to: Int): Int {
+            var face = -1
+            for (k in maxOf(0, from)..to) for ((i, pc) in pieces[k].withIndex()) {
+                if (!overlap(boxes[k][i], box) || Booleans.intersection(pc, set).isEmpty()) continue
+                val id = first[k] + i
+                if (face < 0) face = id else join(face, id)
+            }
+            return face
+        }
+
+        init {
+            val n = overhang.size
+            for (k in 0 until n) {
+                if (pieces[k].isEmpty() || stacks[k].isEmpty()) continue
+                var hi = k; while (hi + 1 < n && tops[hi + 1] - tops[k] <= stackUm) hi++
+                for ((o, hs) in Polygons.group(stacks[k])) meet(listOf(o) + hs, o.bounds(), k, hi)
+            }
+        }
+
+        /** The face of a roof [piece] laid under the overhang of layers [from]..[to]: the faces it meets, joined; -1: none. */
+        fun of(piece: List<Polygon>, from: Int, to: Int): Int = meet(piece, piece[0].bounds(), from, to)
     }
 
     /**

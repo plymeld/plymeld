@@ -40,13 +40,17 @@ import java.util.Locale
  *    ([bridgeProblems]): it is laid in the air with nothing to start or end on. Reported ([Result.said]), not refused,
  *    while the planner still lays such lines where the plan accepts them (support locked off or kept off a region, a
  *    sliver the wave overhangs leave to bridges, locked support spots that leave an overhang out);
+ *  - support standing (when what a support line may rest on is given, [SupportStandingCheck]): the length of support
+ *    and interface line with nothing laid under it, read from the bed up (a line on unheld support is unheld), a short
+ *    stretch held at both ends counting as a bridge; one line for the file, its total and the layer with the most.
+ *    Reported ([Result.said]), not refused, while the planner lays support whose interface spans air between a tree's tips;
  *  - tool (when the config's part tools are given): the model's lines printed by the tool (the T command in force) the
  *    config's loadout assigns the part whose own cross-section holds them; and on the object's outer surface, no line's
  *    bead covering a stretch of the outline that belongs to another tool's part alone (a filament showing outside its own
  *    part).
  *
- * Support, brim, purge tower, and the start template's lines are not the model's and are not judged; support is read for
- * what it holds up (the held-bridge rule).
+ * Support, brim, purge tower, and the start template's lines are not the model's and are not judged as the model's; support
+ * is read for what it holds up (the held-bridge rule) and for what it stands on (the support-standing rule).
  */
 object ModelCheck {
     private val TOOL = Regex("T\\d+")
@@ -127,18 +131,25 @@ object ModelCheck {
     /**
      * The check's outcome: its [problems] (the file is refused on any), and the laid-twice rule's measure over every layer
      * ([DoubledCheck.Summary]: reported, and among the problems only when [DoubledCheck.REFUSES]), and what it [said]
-     * without refusing: the held-bridge rule's findings ([bridgeProblems]), reported until the planner lays no such line.
+     * without refusing: the held-bridge rule's findings ([bridgeProblems]), reported until the planner lays no such line,
+     * and the support-standing rule's line ([SupportStandingCheck]), reported while the planner lays support on nothing.
      * [unlisted]: the problems found past the first maxProblems, counted but not listed (problems.size + unlisted is all
-     * of them).
+     * of them). [support]: the support-standing rule's reading ([SupportStandingCheck]), null when it was not asked for or
+     * the file lays no support.
      */
-    class Result(val problems: List<String>, val laidTwice: DoubledCheck.Summary, val said: List<String> = emptyList(), val unlisted: Int = 0)
+    class Result(val problems: List<String>, val laidTwice: DoubledCheck.Summary, val said: List<String> = emptyList(), val unlisted: Int = 0,
+                 val support: SupportStandingCheck.Reading? = null)
 
-    /** As [check], with the laid-twice rule's measure and the held-bridge rule's findings ([Result]). */
+    /**
+     * As [check], with the laid-twice rule's measure and the held-bridge rule's findings ([Result]); with [supportReach]
+     * (what a support line may rest on: the filament's overhang step, the support's spacing and gaps), the support-standing
+     * rule's too ([SupportStandingCheck]; null: not judged).
+     */
     fun checkAll(text: String, parts: List<TriangleSoup>, zBaseMm: Double, tolUm: Long = 100, maxProblems: Int = LISTED,
                  imagesDir: java.nio.file.Path? = null, surface: Surface? = null, partTools: List<Int>? = null, zaa: ZaaRule? = null,
                  progress: plymeld.program.Progress = plymeld.program.Progress.NONE, handOverMm: Double = 0.0, featureMinMm: Double = 0.0,
                  firstLayerInsetMm: Double = 0.0, surfaceHandOverMm: Double = 0.0, fuzzMm: Double = 0.0, infillMinMm: Double = Double.MAX_VALUE,
-                 slicingTolMm: Double = 0.0, endOverlap: Double = 0.0): Result {
+                 slicingTolMm: Double = 0.0, endOverlap: Double = 0.0, supportReach: SupportStandingCheck.Reach? = null): Result {
         require(partTools == null || partTools.size == parts.size) { "${partTools!!.size} part tools for ${parts.size} parts" }
         val sf = surface ?: Surface(parts, zBaseMm, text, zaaMinMm = zaa?.minMm)
         val layers = sf.layerLines
@@ -165,9 +176,13 @@ object ModelCheck {
             if (p.uncoveredIs == null) ModelCheckPlot.write(file, p.title, sf.wallLoops(k), lines, p.outPts, p.uncPts, p.cx, p.cy)
             else ModelCheckPlot.write(file, p.title, sf.wallLoops(k), lines, p.outPts, p.uncPts, p.cx, p.cy, uncoveredIs = p.uncoveredIs) }
         val all = per.flatMap { it.problems }
+        // the support-standing rule: read over the whole file, bottom up, once every layer's own rules are done
+        val standing = supportReach?.let { SupportStandingCheck.read(sf, it) }
+        val standingSaid = if (standing == null) null else SupportStandingCheck.said(standing, supportReach)
+            ?.also { w -> if (imagesDir != null) SupportStandingCheck.picture(sf, standing, w, imagesDir) }
         return Result(all.take(maxProblems),
             DoubledCheck.Summary(per.indices.mapNotNull { k -> per[k].twice.takeIf { it.spots.isNotEmpty() || it.capped }?.let { DoubledCheck.Layer(layers[k].z, "", it) } }),
-            per.flatMap { it.said }.take(maxProblems), unlisted = maxOf(0, all.size - maxProblems))
+            per.flatMap { it.said }.take(maxProblems) + listOfNotNull(standingSaid), unlisted = maxOf(0, all.size - maxProblems), support = standing)
     }
 
     /**

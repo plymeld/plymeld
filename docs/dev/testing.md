@@ -23,7 +23,8 @@ slicing tolerance (all, and the outer wall's), the outer wall's kinks (a turn of
 shorter than the outer line's width), and of those its zigzags (the line's direction over a line width before the kink
 and after it within 120 degrees: it goes on the way it came, where a tip's run-in goes back where it came from; nor a
 square end's corner, where the loop turns a right angle into the corner and goes back within two widths); and each solid
-fill type's lines laid against their fill's sweep (a line laid after its neighbor ahead of it). Planning
+fill type's lines laid against their fill's sweep (a line laid after its neighbor ahead of it); and for a model that
+lays support, the length of support line resting on nothing (the check's support-standing rule). Planning
 time is not among them (it varies from run
 to run). The measures are compared with the recorded baseline,
 [baseline.tsv](../../plymeld-check/src/test/resources/plymeld/check/catalog/baseline.tsv): one line per model, row

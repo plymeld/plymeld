@@ -14,6 +14,8 @@ import java.util.Locale
  *  - `check.*`: the pre-print check as `slice` runs it (Slicing.sliceCheck): how many problems, and the first three;
  *  - `laid_twice.*`: that check's laid-twice rule as `slice` reports it (DoubledCheck.Summary): the spots, their area,
  *    the layers holding one, the widest spot's width; and the layers whose reading stopped at its cap, when any;
+ *  - `support_unheld_mm` (a file that lays support): that check's support-standing rule (SupportStandingCheck): the length
+ *    of support and interface line resting on nothing, read from the bed up;
  *  - `walls.*` (a walls case, its base row): WallCoverage's reading over the layers [Entry.walls] names: uncovered area,
  *    the widest uncovered spot and the area wider than the floor; plastic outside and how far; plastic laid twice; paths,
  *    the shortest path and move; the largest shift from one layer to the next;
@@ -52,6 +54,7 @@ object CatalogMeasures {
         out["laid_twice.spots"] = twice.spots.toString(); out["laid_twice.area_mm2"] = f(twice.areaMm2, 3)
         out["laid_twice.layers"] = twice.spotLayers.toString(); out["laid_twice.widest_mm"] = f(twice.widest?.second?.widthMm ?: 0.0, 3)
         if (twice.cappedLayers > 0) out["laid_twice.capped_layers"] = twice.cappedLayers.toString()
+        checked.support?.takeIf { it.supportMm > 0 }?.let { out["support_unheld_mm"] = f(it.unheldMm, 2) }
         if (e.walls != null && row === Catalog.BASE) {
             val r = Slicing.wallReading(e.name, w, e.walls)
             out["walls.layers"] = r.layers.size.toString()
