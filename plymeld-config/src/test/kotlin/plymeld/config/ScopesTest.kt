@@ -9,7 +9,7 @@ import io.kotest.matchers.string.shouldContain
  * Where a value may be set: a value under a scope the code never reads is refused by name, not
  * ignored. A pause is the plate's (an object's pause was accepted and ignored before); the weights are the plate's or
  * an object's, never a part's; a travel's route is the plate's alone, its in-island retraction the plate's or an object's; a
- * flat-layer value may be set on a part. Declarations written at the object level
+ * flat-layer value may be set on a part; the support's speeds on the plate or an object. Declarations written at the object level
  * (plan.object.<key>.pose.turn) are accepted as written.
  */
 class ScopesTest : StringSpec({
@@ -71,5 +71,13 @@ class ScopesTest : StringSpec({
         Schema.scopesOf(listOf("plan", "technique", "flat", "layer", "height")) shouldBe setOf(Schema.Scope.PLATE, Schema.Scope.OBJECT, Schema.Scope.PART)
         Schema.scopesOf(listOf("plan", "mechanism", "purge", "tower", "x")) shouldBe setOf(Schema.Scope.PLATE)
         Schema.scopesOf(listOf("plan", "insert", "ball", "top")) shouldBe setOf(Schema.Scope.PLATE, Schema.Scope.OBJECT)
+    }
+    "a part's support speeds are refused (a column of support holds up several parts); controls: an object's are accepted, and a part's support spacing" {
+        shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.part.deck.support.speed" to "40 mm/s", models = listOf(benchy)) }
+            .message!! shouldContain "plan.support.speed cannot be set for a part; it applies to the plate or an object"
+        shouldThrow<ConfigError> { cfg(*base, "plan.object.dual-benchy.part.deck.support.interface.speed" to "20 mm/s", models = listOf(benchy)) }
+            .message!! shouldContain "plan.support.interface.speed cannot be set for a part; it applies to the plate or an object"
+        cfg(*base, "plan.object.dual-benchy.support.speed" to "40 mm/s", "plan.object.dual-benchy.support.interface.speed" to "20 mm/s", models = listOf(benchy))
+        cfg(*base, "plan.object.dual-benchy.part.deck.support.spacing" to "2 mm", models = listOf(benchy))
     }
 })

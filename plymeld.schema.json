@@ -70,7 +70,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "speed": {
-                        "description": "fastest printing move (the maker's print speed; travel has motion.travel.speed): hidden lines (inner walls, infill, solid, support) print at it unless the filament's melt rate caps them first, and no printing move goes faster; unset = its model's (hardware.model.<key>.motion.print.speed) — a speed (mm/s); or a formula (= ...)",
+                        "description": "fastest printing move (the maker's print speed; travel has motion.travel.speed): hidden lines (inner walls, infill, solid, and the support's body unless plan.support.speed sets its own) print at it unless the filament's melt rate caps them first, and no printing move goes faster; unset = its model's (hardware.model.<key>.motion.print.speed) — a speed (mm/s); or a formula (= ...)",
                         "type": [
                           "string",
                           "number"
@@ -5032,7 +5032,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "factor": {
-                      "description": "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Set on an object or a part (plan.object.<key>.part.<part>.mechanism.motion.speed.factor) for its own lines only. Bundled: 100% — a multiplier (0.15 or 15%); or a formula (= ...)",
+                      "description": "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, support and its interface, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Set on an object or a part (plan.object.<key>.part.<part>.mechanism.motion.speed.factor) for its own lines only. Bundled: 100% — a multiplier (0.15 or 15%); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -5699,6 +5699,13 @@
                     "number"
                   ]
                 },
+                "speed": {
+                  "description": "the speed of the support interface's lines (the layers right under the object, and those on the model support stands on), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = the bridge speed (plan.mechanism.motion.bridge.speed): an interface line spans the gaps between the body's lines under it, as a bridge does. For the plate or an object: a column of support holds up several parts — a speed (mm/s); or a formula (= ...)",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
                 "slot": {
                   "description": "the slot that prints support interface (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides) — a count; or a formula (= ...)",
                   "type": [
@@ -5771,6 +5778,13 @@
             },
             "spacing": {
               "description": "INHERITED: gap between support lines — a length (mm); or a formula (= ...)",
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "speed": {
+              "description": "the speed of the support's body (its branches' loops and lines; the interface has interface.speed), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = that print speed, as the other hidden lines. For the plate or an object: a column of support holds up several parts — a speed (mm/s); or a formula (= ...)",
               "type": [
                 "string",
                 "number"
@@ -7287,7 +7301,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "factor": {
-                      "description": "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Set on an object or a part (plan.object.<key>.part.<part>.mechanism.motion.speed.factor) for its own lines only. Bundled: 100% — a multiplier (0.15 or 15%); or a formula (= ...)",
+                      "description": "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, support and its interface, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Set on an object or a part (plan.object.<key>.part.<part>.mechanism.motion.speed.factor) for its own lines only. Bundled: 100% — a multiplier (0.15 or 15%); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -7664,6 +7678,13 @@
                     "number"
                   ]
                 },
+                "speed": {
+                  "description": "the speed of the support interface's lines (the layers right under the object, and those on the model support stands on), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = the bridge speed (plan.mechanism.motion.bridge.speed): an interface line spans the gaps between the body's lines under it, as a bridge does. For the plate or an object: a column of support holds up several parts — a speed (mm/s); or a formula (= ...)",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
                 "slot": {
                   "description": "the slot that prints support interface (0 = whichever is loaded); refused beside plan.support.filament.<key> or interface.filament.<key> for a filament the object prints (one decides) — a count; or a formula (= ...)",
                   "type": [
@@ -7736,6 +7757,13 @@
             },
             "spacing": {
               "description": "INHERITED: gap between support lines — a length (mm); or a formula (= ...)",
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "speed": {
+              "description": "the speed of the support's body (its branches' loops and lines; the interface has interface.speed), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = that print speed, as the other hidden lines. For the plate or an object: a column of support holds up several parts — a speed (mm/s); or a formula (= ...)",
               "type": [
                 "string",
                 "number"
@@ -9510,7 +9538,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "factor": {
-                      "description": "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Set on an object or a part (plan.object.<key>.part.<part>.mechanism.motion.speed.factor) for its own lines only. Bundled: 100% — a multiplier (0.15 or 15%); or a formula (= ...)",
+                      "description": "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, support and its interface, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Set on an object or a part (plan.object.<key>.part.<part>.mechanism.motion.speed.factor) for its own lines only. Bundled: 100% — a multiplier (0.15 or 15%); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"

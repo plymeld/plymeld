@@ -54,7 +54,7 @@ object Schema {
      * The scopes a declared path may be set at. `plan.*` values are read per object and
      * per part (the resolver's context) unless the code reads them once for the plate: the pauses, the object order,
      * the placement and the pose switch, the purge tower, a parked tool's heat, the plan's fingerprints; a locked support spot, an insert, and the
-     * support's filaments belong to an object, not a part, and so does the in-island retraction ([OBJECT_TRAVEL]); a travel's route
+     * support's filaments and speeds belong to an object, not a part, and so does the in-island retraction ([OBJECT_TRAVEL]); a travel's route
      * ([PLATE_TRAVEL]) and the prime line ([PLATE_PRIME]) are the plate's alone ([scopeReason] says why for each); `job.*` values are
      * read per object at most (the weights, the techniques allowed).
      * Everything else (`hardware.*`, `model.*`, `method.*`) is the plate's. A region's values are only [REGION_VALUES].
@@ -67,8 +67,8 @@ object Schema {
             under("plan.insert") -> setOf(Scope.PLATE, Scope.OBJECT)
             under(*PLATE_TRAVEL.toTypedArray(), *PLATE_PRIME.toTypedArray()) -> setOf(Scope.PLATE)
             under(*OBJECT_TRAVEL.toTypedArray()) -> setOf(Scope.PLATE, Scope.OBJECT)
-            // the support's filaments are the object's: one column of support holds up several parts
-            under("plan.support.filament", "plan.support.interface.filament") -> setOf(Scope.PLATE, Scope.OBJECT)
+            // the support's filaments and speeds are the object's: one column of support holds up several parts
+            under("plan.support.filament", "plan.support.interface.filament", "plan.support.speed", "plan.support.interface.speed") -> setOf(Scope.PLATE, Scope.OBJECT)
             p in REGION_VALUES -> setOf(Scope.PLATE, Scope.OBJECT, Scope.PART, Scope.REGION)
             segments[0] == "plan" -> setOf(Scope.PLATE, Scope.OBJECT, Scope.PART)
             under("job.machine") -> setOf(Scope.PLATE)
@@ -214,7 +214,7 @@ object Schema {
         q("$m.build.y", Dimension.LENGTH, "printable depth (Y)")
         q("$m.build.z", Dimension.LENGTH, "printable height (Z)", feeds = true)
         d("$m.build.origin", Type.Choice(listOf("front-left", "center")), "where 0,0 is on the bed")
-        q("$m.motion.print.speed", Dimension.SPEED, "fastest printing move (the maker's print speed; travel has motion.travel.speed): hidden lines (inner walls, infill, solid, support) print at it unless the filament's melt rate caps them first, and no printing move goes faster", feeds = true)
+        q("$m.motion.print.speed", Dimension.SPEED, "fastest printing move (the maker's print speed; travel has motion.travel.speed): hidden lines (inner walls, infill, solid, and the support's body unless plan.support.speed sets its own) print at it unless the filament's melt rate caps them first, and no printing move goes faster", feeds = true)
         q("$m.motion.speed.max", Dimension.SPEED, "the machine's top speed (Klipper's [printer] max_velocity), what formulas read: plymeld's bundled visible speed is a quarter of it (at most the print speed), and the first-use setup writes the travel speed (and, where its model gives no print speed, the print speed) as formulas of it; time predictions take the print and travel speeds instead")
         q("$m.motion.acceleration.max", Dimension.ACCEL, "the machine's highest acceleration (Klipper's [printer] max_accel), what formulas read: plymeld's bundled visible acceleration is a quarter of it (at most the print acceleration), and the first-use setup writes the print and travel accelerations as formulas of it; time predictions take the print and travel accelerations instead")
         q("$m.motion.z.speed.max", Dimension.SPEED, "fastest Z move (Klipper's [printer] max_z_velocity), for time predictions", feeds = true)
@@ -592,7 +592,7 @@ object Schema {
         // first-layer window ([made], ConfigSetup.derived)
         q("$mo.first_layer.speed", Dimension.SPEED, "speed of everything on the first layer (adhesion): a value in a config locks it over the filament's first-layer window (hardware.filament.<key>.first_layer.window.<plate>), its motion.first_layer.speed, and the machine's (hardware.machine.<key>.motion.first_layer.speed); plymeld's bundled value is only the stand-in for a machine and filament that set none")
         q("$mo.bridge.speed", Dimension.SPEED, "bridge speed; a wall line slows toward it as more of it hangs over air", feeds = true)
-        q("$mo.speed.factor", Dimension.RATIO, "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Set on an object or a part (plan.object.<key>.part.<part>.mechanism.motion.speed.factor) for its own lines only. Bundled: 100%", feeds = true)
+        q("$mo.speed.factor", Dimension.RATIO, "every printing speed plymeld decides, times this: visible and hidden lines, the first layer, bridges, overhangs, support and its interface, ironing, the purge tower, the techniques' own speeds (75% for a print where finish matters more than time). Travels and retractions keep their speeds. Above 100% a speed never goes past the machine's printing speed (hardware.machine.<key>.motion.print.speed); the filament's melt cap, the minimum layer time and the time prediction read the speeds scaled. Set on an object or a part (plan.object.<key>.part.<part>.mechanism.motion.speed.factor) for its own lines only. Bundled: 100%", feeds = true)
         q("$mo.speed.max", Dimension.SPEED, "the fastest any line prints, whatever its own speed; set on a region (plan.object.<key>.region.<key>.mechanism.motion.speed.max) for the lines in it only, without laying the object in pieces; unset = no cap", feeds = true)
         q("$mo.acceleration.max", Dimension.ACCEL, "the most any line accelerates, whatever its own acceleration; set on a region for the lines in it only; unset = no cap", feeds = true)
         q("$mo.melt.buffer", Dimension.RATIO, "the share of the filament's maximum flow (melt.flow.max) kept unused: every move's flow is capped at the maximum flow less this share (10 % = capped at 90 % of it); the calibration tests that probe the limit itself (the melt plate's rows) are not; 0 % = no buffer; bundled 10 %", feeds = true)
@@ -743,6 +743,8 @@ object Schema {
         q("$su.column.width", Dimension.LENGTH, "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, a tree tip (two support lines)", feeds = true)
         q("$su.interface.spacing", Dimension.LENGTH, "the gap between interface lines (0 = touching); unset = plymeld's rule, lines at bead contact", feeds = true)
         q("$su.spacing", Dimension.LENGTH, "INHERITED: gap between support lines", feeds = true)
+        q("$su.speed", Dimension.SPEED, "the speed of the support's body (its branches' loops and lines; the interface has interface.speed), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = that print speed, as the other hidden lines. For the plate or an object: a column of support holds up several parts", feeds = true)
+        q("$su.interface.speed", Dimension.SPEED, "the speed of the support interface's lines (the layers right under the object, and those on the model support stands on), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = the bridge speed (plan.mechanism.motion.bridge.speed): an interface line spans the gaps between the body's lines under it, as a bridge does. For the plate or an object: a column of support holds up several parts", feeds = true)
         d("$su.from_bed_only", Type.Bool, "INHERITED: only support standing on the bed", feeds = true)
         q("$su.line.width", Dimension.LENGTH, "INHERITED: support line width", feeds = true)
         q("$su.angle", Dimension.ANGLE, "INHERITED: support line direction", feeds = true)

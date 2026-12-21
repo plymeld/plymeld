@@ -4176,3 +4176,48 @@ holds the insert, a slice from it alone pauses above z 5 and lays no bridge, and
 user's file slices. Controls: an insert of another key is refused by name; the plan's insert with a lower top is
 refused, both tops said; the plan file without its insert lines (as written before) slices with no pause and the roof
 bridged. Plan files of objects with inserts gain the insert lines; the regression cases have none.
+
+## 105. Support has speeds of its own: its interface at the bridge speed unless set, its body at the machine's print speed unless set (2026-12-21)
+
+**Context.** Support and its interface were hidden lines, laid at the machine's print speed (the fastest printing move)
+as the inner walls and the infill are. An interface line lies across the body's lines under it, a few millimeters
+apart, and spans the air between them as a bridge does, and a branch's tip is a loop under a millimeter across: both
+were laid at the machine's fastest speed, where a bridge is laid at the bridge speed so that it holds its line over air.
+No setting could slow them.
+
+**Decision.** Two settings, unset by default: `plan.support.interface.speed`, the interface's lines (the layers under
+the object and those on the model support stands on, both one feature), unset = the bridge speed
+(`plan.mechanism.motion.bridge.speed`), since its lines bridge; and `plan.support.speed`, the body's lines (its branches'
+loops and lines), unset = the machine's print speed, as before. Each is no faster than the machine's print speed
+(`hardware.machine.<key>.motion.print.speed`), which no printing move passes and which the pre-print check holds every
+printing move to; the print-speed factor, the melt cap, the minimum layer time, and the object's speed cap apply to them
+as to every line, and support on the first layer keeps the first layer's speed. They are set for the plate or an object,
+not a part: a column of support holds up several parts, and the writer lays support with its object's settings (as the
+support's filaments, 76). The writer reads them where it gives each feature its speed; the time prediction reads the
+g-code's feeds and the pre-print check its print-speed limit, so both agree with the writer without reading the
+settings themselves. The planner's quick time estimate (for weighing retraction) does not read them: it lays every
+hidden line at the print speed and bridges too, and a speed it read would make a change of support speed plan the
+layers again.
+
+The names follow the schema's rule for a thing's speed (`<thing>.speed`, as `wave_overhang.speed`, `ironing.speed`,
+`scarf_seam.speed`, `motion.bridge.speed`) under the support's own keys (`plan.support.spacing`,
+`plan.support.interface.spacing`); `print.speed` is used only where a thing also has a travel speed (the machine's
+motion, an arched bridge's), which support does not.
+
+**Rejected.** The interface at the print speed unless set (the old behavior kept, a setting added): an interface line
+spans air between the body's lines, and the bridge speed is the one value the job already gives for a line over air.
+Only the interface's lowest layer at the bridge speed (the one over the body's lines; the layers above lie on interface
+lines): the interface's layers are one feature in the program, the bottom interface on the model included, and a split
+is a change to the program's features, larger than this; left for later. A body speed derived from the bridge speed or the visible speed: no reason
+holds for any machine; unset, the body stays at the print speed until a print measures otherwise. `plan.support.print.speed`
+and `plan.support.interface.print.speed`: `print` distinguishes a printing speed from a travel speed, and support has no
+travel of its own. Refusing a value over the machine's print speed: the description says it is capped, and a cap keeps
+the plate's and an object's value usable on a slower machine.
+
+**Consequences.** Every print with support lays its interface slower (at the bundled bridge speed, 30 mm/s, where it
+was at the machine's print speed, capped by the melt rate), and takes longer by that; the body is unchanged.
+SupportSpeedTest slices a T (a 10 mm post under a 30 x 10 x 4 mm bar) with support locked on, the machine at 100 mm/s
+and bridges at 20 mm/s: above the first layer every interface line at 20 mm/s and every body line at 100 mm/s; the
+body's speed set moves only the body, the interface's only the interface; set at 150 mm/s both are laid at 100 mm/s and
+the file is accepted; set for the object, its body moves. Control: the writer's interface rule at the print speed fails
+every case but the one set over the print speed. ScopesTest: a part's support speeds are refused, an object's accepted.
