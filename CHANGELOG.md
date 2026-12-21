@@ -69,8 +69,15 @@ section the release's version and date.
   are not). A short length above `retract.length` is refused. The bundled filaments set none of them: no measurement
   gives their values yet. The pre-print check, the string and restart measures, and the time the retraction decision
   weighs read the shorter retraction.
+- `plan.support.speed` and `plan.support.interface.speed`: support's own speeds, for the plate or an object. Unset, the
+  support's body prints at the machine's print speed, as before, and its interface at the bridge speed (below). Neither
+  prints faster than the machine's print speed.
 
 ### Changed
+
+- Support interface lines print at the bridge speed (`plan.mechanism.motion.bridge.speed`) unless
+  `plan.support.interface.speed` sets their own; they printed at the machine's print speed. An interface line spans the
+  gaps between the support's lines under it, as a bridge spans air. Prints with support take longer by that.
 
 - Internal solid infill is laid monotonically, as top and bottom surfaces are: on each layer all its lines one way
   across the part, each laid beside the one before it. Where holes, or parts of another filament inside the object,

@@ -1405,8 +1405,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
     /**
      * Speeds: the first layer at its own (adhesion), the purge tower at its own (plan.mechanism.purge.tower.speed), its
      * first layer no faster than the first layer's; visible lines
-     * at the visible cap; bridges at the bridge speed (sag); everything else, hidden, at the
-     * machine's fastest move. [ownSpeed] then caps each by the filament's melt rate, and [pathSpeed] by the rest.
+     * at the visible cap; bridges at the bridge speed (sag); support at its own (plan.support.speed; its interface at
+     * plan.support.interface.speed, unset the bridge speed); everything else, hidden, at the machine's fastest move.
+     * [ownSpeed] then caps each by the filament's melt rate, and [pathSpeed] by the rest.
      */
     private fun speedFor(s: SliceSettings, feature: String, first: Boolean): Double = scaled(s, ownFeatureSpeed(s, feature, first))
 
@@ -1436,6 +1437,11 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         feature == "Wave overhang, X layer" -> s.bridgeWaveXLayerSpeed ?: s.waveSpeed
         feature == "Wave overhang, span layer" -> s.bridgeWaveSpanLayerSpeed ?: s.waveSpeed
         first || feature == "Brim" -> s.firstLayerSpeed
+        // support's own speeds (plan.support.speed, interface.speed), no faster than the machine's print speed: the body
+        // unset at that speed, as the other hidden lines; the interface unset at the bridge speed, its lines spanning the
+        // gaps between the body's lines under them as a bridge spans air
+        feature == "Support" -> Math.min(s.supportSpeed ?: s.hiddenSpeed, s.hiddenSpeed)
+        feature == "Support interface" -> Math.min(s.supportInterfaceSpeed ?: s.bridgeSpeed, s.hiddenSpeed)
         feature in VISIBLE -> s.visibleSpeed
         // inner walls held to the visible lines' (plan.mechanism.motion.inner_walls.as_visible): their ripple shows through
         feature == "Inner wall" && s.innerWallsAsVisible -> s.visibleSpeed
@@ -1542,8 +1548,8 @@ private val RELATIVE_E = Regex("(?m)^\\s*M83\\b")
 
 /** Lines seen on the finished part: capped by the visible speed and acceleration. */
 private val VISIBLE = setOf("Outer wall", "Top surface", "Bottom surface")
-/** Lines inside the part or removed after printing: as fast as the machine and the melt rate allow. */
-private val HIDDEN = setOf("Inner wall", "Sparse infill", "Internal solid infill", "Support", "Support interface")
+/** Lines inside the part: as fast as the machine and the melt rate allow (support, removed after printing, has speeds of its own). */
+private val HIDDEN = setOf("Inner wall", "Sparse infill", "Internal solid infill")
 /** Lines the steady share does not cap ([KlipperWriter]'s lengthCap): purges, laid to push filament through at speeds of their own. */
 private val STEADY_EXEMPT = setOf("Prime tower", "Prime line")
 

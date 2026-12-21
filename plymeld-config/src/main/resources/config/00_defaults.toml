@@ -212,6 +212,8 @@ from_bed_only = "false"
 # gap.top.value set = exactly that. The gap under support standing on the model: one layer unless
 # gap.bottom is set
 gap.top.min = "0.2 mm"
+# `speed` and `interface.speed` are NOT set here: unset, the body prints at the machine's print speed and the
+# interface at the bridge speed (an interface line spans the gaps between the body's lines under it)
 
 [plan.support.interface]
 top_layers = "2"
