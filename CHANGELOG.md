@@ -80,6 +80,16 @@ section the release's version and date.
 
 ### Changed
 
+- Support is a roof of interface under each face over a sparse body that goes straight down to the bed or the model,
+  in place of tree support. The body is a loop and lines `plan.support.spacing` apart, each line on the same line of
+  the layer below, and the roof is the face's whole downward area: on a sloped face each layer's interface lies on
+  the body and the interface under it, where a tree's interface leaned across air between its tips. It takes more
+  plastic and time than the trees did. A face no body can stand under (a hole narrower than a column with the side gap
+  on both sides) gets no support; a face that gets support gets all of its roof.
+- `plan.support.tree.tip_spacing`, `tip_diameter`, `branch_diameter`, `widening`, and `branch_angle` are removed: the
+  body has no tips or branches. A config that sets one reads with a note saying so; `plymeld migrate` drops it. An
+  imported profile's `tree_support_*` keys are listed as not read. `plan.support.column.width` unset is now two support
+  lines.
 - Support interface lines print at the bridge speed (`plan.mechanism.motion.bridge.speed`) unless
   `plan.support.interface.speed` sets their own; they printed at the machine's print speed. An interface line spans the
   gaps between the support's lines under it, as a bridge spans air. Prints with support take longer by that.

@@ -34,7 +34,11 @@ object Migrations {
             "a fixed time ahead of each change became a reheat worked out per park from how the nozzle heats (heat.rate and heat.lag: `plymeld printer heat` measures them)"),
         Removed("hardware.model.<key>.toolhead.<key>.heat.time", "0.20261207.0",
             "a fixed time ahead of each change became a reheat worked out per park from how the nozzle heats (toolhead.<key>.heat.rate and heat.lag)"),
-    )
+    ) + listOf("tip_spacing", "tip_diameter", "branch_diameter", "widening", "branch_angle").map {
+        Removed("plan.support.tree.$it", "0.20261207.0",
+            "tree support became a sparse body straight down under each face, which has no tips or branches to shape " +
+                "(its lines' spacing is plan.support.spacing, its narrowest column plan.support.column.width)")
+    }
 
     /** What [e] reads as after the changes: the entry (itself when none applies; null when removed) and the note to show (null: none). */
     class Result(val entry: Entry?, val note: String?)

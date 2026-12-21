@@ -4278,3 +4278,68 @@ the bed say nothing, one layer of them shifted 1 mm is found with the lines over
 layer and stretch said), shifted 0.1 mm nothing; an interface line across columns 2 mm apart is held, 4 mm apart found;
 lines on the model's top across a one-layer gap are held, two layers above it found; without the rule asked for, no
 reading. The catalog gains `support_unheld_mm` on its three cases with support; nothing else moves.
+
+## 107. Support is a roof over a sparse body that goes straight down; a face is laid whole or not at all (2026-12-21)
+
+**Context.** Tree support stood its roof on tips at the points of a lattice, needles a line or two across, and laid the
+roof as the face's per-layer strips beyond the step. On a sloped face the roof was a sheet leaning with the slope, held
+only where a tip stood under it, and its lines between tips spanned air (decision 106's reading found it). Between tips
+on a level face, too, nothing carried the interface. A tip's place was chance: the lattice's points that fell in the
+overhang. Decision 96 left a face out where no piece stood, but kept the tips.
+
+**Decision.** One style of support (`Supports.generate`), each layer's area on the area of the one below:
+
+- The roof: under the overhang of layer k, after the top gap, on the `plan.support.interface.top_layers` layers below,
+  the layer's downward area (its outline beyond the layer below, no step allowed) where its overhang is kept, less the
+  model grown by the side gap. A sloped face's strips then join into one ribbon a layer, with no step-wide slits.
+- The body: all support on layer j is the roof there and everything support covers on layer j + 1, less the model on j
+  grown by the side gap; the body is that less the roof. It goes straight down until it meets the model or the bed. It
+  is laid as a loop half a line in and lines inside it at `plan.support.spacing` and `plan.support.angle`, on one phase
+  for every layer (the first's too), so each line lies on the same line of the layer below. A piece of body too narrow
+  for its loop beside the roof is laid as interface with the roof.
+- Bottom interface and `plan.support.from_bed_only` as before; the latter now keeps on each layer only what lies over
+  what is kept on the layer below, exactly, with no step allowed, so support standing on the model goes with everything
+  over it.
+- Decision 96's intent stands and its mechanism changes: a face (`Supports.Faces`) is laid whole or not at all. Bottom
+  up, a roof piece stands where it reaches within the step of what the layer below lays (the body where its loop is
+  laid, interface that stands, the model's outline), not counting body laid as interface beside the roof (a body
+  narrower than a line all the way down, in a narrow hole, would otherwise hold its roof as interface layer after
+  layer). A face none of whose pieces stands loses its roof and the body under it, and the rest is worked out again
+  until nothing changes.
+- `plan.support.column.width` unset is two support lines (a tip's diameter was the stand-in); the narrowest place the
+  search will put support (`decide.Support.minRegionWidthMm`) is that width with the side gap on both sides.
+
+The tree's five settings (`plan.support.tree.tip_spacing`, `.tip_diameter`, `.branch_diameter`, `.widening`, and
+`.branch_angle`) are removed, each with a migration note naming the body's own settings; an imported profile's
+`tree_support_*` keys are reported as not read. The construction adds no number: the spacing, angle, widths, gaps, the
+step, and the interface layers are settings already. Its tolerances are geometric: 10 µm for a sliver touching the
+roof, 5 µm off the step for the offset's chord.
+
+**Rejected.** Tips along every sliver of a face: many more tips, each still a needle; the interface between them still
+spans air at a fixed angle, and merging collapses neighbors into one circle, not a rib. A crown of ribs on tree trunks:
+on a slope the crown's bottom slopes too and needs the same support one level down. A minimum size for support pieces
+(decision 96 rejected it already: a size says nothing about what a piece stands on). Narrowing the body downward by the
+step a layer, toward a column's width: it would recover a tree's saving with every layer standing, but needs a rule for
+how slender a tall column may stand, a number nobody has measured; listed as next. A body's own lines on alternate
+phases (as infill alternates): a line over the gap between two lines below is held by neither within the step.
+
+**Consequences.** Support takes more plastic and time than the trees did (the body is about a line in every spacing of
+the air under a face) and lands on the model where a tree might have leaned to the bed. The pre-print check's standing
+reading stays a warning. SupportStandingTest holds the generator, on a block whose underside rises 0.3, 0.5, and 0.75 mm
+a layer at 0.08 mm layers and 0.3 mm at 0.2 mm, and on a level underside on a post, to under 2 % of the top interface
+unheld and each face over 95 % held (each 0 % and 100 %); a face's footprint is read there less the model grown by the
+side gap on the roof's top layer, where support is kept off by rule (the first strip of an underside rising from a wall
+lies in the wall's side gap: 6 % of the slowest ramp's footprint). SupportBodyTest (in place of TreeSupportsTest): under
+a T the body goes straight down, the same area on every layer; from the bed only, nothing over the block; a tunnel
+rising through a block keeps its ceiling's roof on the body in the shaft and a piece put in the tunnel's air is found;
+a tunnel 0.9 mm wide gets no support at all, a 2.5 mm one does; a sloped face's roof covers its downward area; each body
+line lies on a line of the layer below, half a pitch off is found; the same input gives the same output. A sample of
+support under a ramp, cut and from above, in `docs/renders/`.
+
+The area reading (decision 106's `SupportStanding`) counts the body's inside as laid. The g-code's lines show where
+that is short: where the body narrows upward faster than the step across its own lines (an underside sloping along the
+lines' direction, the roof taking the body's edge a layer at a time), the body's loop lies over the gap between two
+lines below, held along one edge only. The catalog's overhang ladder (fins at 55 and 65 deg, their fronts along the
+body's lines) reads 33 mm of support unheld where tree support read 7 mm; its two other cases with support read none
+(from 0.2 and 795 mm). Laying that edge so it stands (the edge kept on a line of the body below, what lies beyond it
+laid with the roof) is a next step; the check stays a warning until then.

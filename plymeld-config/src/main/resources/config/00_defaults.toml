@@ -201,8 +201,8 @@ spacing = "1.5 mm"
 
 # ---- support (INHERITED values; the switch is a lock)
 # `enabled` is NOT set here: unset, the search decides per overhang (support's proposals weighed against the droop
-# without them, locked spots always supported); true locks support everywhere it applies, false never. Support is
-# tree support, one style.
+# without them, locked spots always supported); true locks support everywhere it applies, false never. Support is one
+# style: a roof of interface under each face over a sparse body straight down, its lines `spacing` apart.
 [plan.support]
 spacing = "= 5 * tool.bore"
 line.width = "= tool.bore"
@@ -218,11 +218,6 @@ gap.top.min = "0.2 mm"
 [plan.support.interface]
 top_layers = "2"
 bottom_layers = "0"
-
-[plan.support.tree]
-branch_diameter = "= 12 * tool.bore"
-widening = "5 deg"
-tip_spacing = "= 5 * tool.bore"
 
 # ---- purge (INHERITED): only read when a print changes filament
 [plan.mechanism.purge]

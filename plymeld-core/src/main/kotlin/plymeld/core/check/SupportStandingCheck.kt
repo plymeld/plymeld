@@ -25,7 +25,9 @@ import java.util.Locale
  * A layer read in warped space (a curved layer, a lifted bridge's frame) is not judged.
  *
  * Reported ([ModelCheck.Result.said], one line for the file it reads: the total, and the layer with the most), not
- * refused, while the planner lays support whose interface spans air between the tips of a tree.
+ * refused: where support's body narrows upward faster than the step across its own lines (under an underside sloping
+ * that way), its loop lies over the gap between two of the lines below (plymeld.core.Supports.generate), and the reading
+ * under-reads in places (a loop's start, above).
  */
 object SupportStandingCheck {
     /**

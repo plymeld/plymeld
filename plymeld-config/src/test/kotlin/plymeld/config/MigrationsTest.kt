@@ -73,6 +73,22 @@ class MigrationsTest : StringSpec({
         c.warnings.filter { "removed after plymeld" in it }.size shouldBe 1
     }
 
+    "tree support's settings are removed, left out with a note naming the body's own; control: the body's spacing reads as written" {
+        for (k in listOf("tip_spacing", "tip_diameter", "branch_diameter", "widening", "branch_angle")) {
+            for (p in listOf("plan.support.tree.$k", "plan.object.box.support.tree.$k")) {
+                val r = Migrations.migrate(entry(p, "2 mm"))
+                r.entry shouldBe null
+                r.note!! shouldContain "removed after plymeld 0.20261207.0"
+                r.note shouldContain "plan.support.spacing"
+            }
+        }
+        val kept = entry("plan.support.spacing", "2 mm")
+        (Migrations.migrate(kept).entry === kept) shouldBe true
+        val c = Config(ConfigStack(ConfigFiles.bundled() + entry("plan.support.tree.tip_spacing", "3 mm") + entry("plan.support.tree.widening", "5 deg")), emptyList())
+        c.values.keys.none { it.startsWith("plan.support.tree") } shouldBe true
+        c.warnings.filter { "removed after plymeld" in it }.size shouldBe 2
+    }
+
     "the table: every new name a setting plymeld knows, no old name one (a change never shadows a live setting)" {
         for (c in Migrations.CHANGES) {
             (Schema.find(c.oldSegments.map { if (it == "<key>") "k" else it }) == null) shouldBe true

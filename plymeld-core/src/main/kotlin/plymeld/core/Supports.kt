@@ -6,25 +6,26 @@ import plymeld.geom.Polygon
 import plymeld.geom.Polygons
 
 /**
- * What support stands under, shared by tree support ([TreeSupports]):
+ * Support: a sparse body straight down under a roof of interface, plymeld's one style ([generate]).
  *
  *  1. Overhang of layer i: its outline minus the layer below grown by the filament's step: how far a
  *     line may hang past the one below (plymeld.model.Overhang: a share of the outer wall's width), whatever the
  *     layer's height (a thinner layer holds a flatter face). Every overhang it finds is supported
  *     that anything could stand under: a strip is kept only where the overhang stacked over a column's
  *     width of height around it is at least that wide ([dropSpecks]; plan.support.column.width,
- *     unset = a tree tip, two support lines). A sloped face is a stack of thin per-layer strips, so it is
+ *     unset = two support lines). A sloped face is a stack of thin per-layer strips, so it is
  *     judged as its stack, never strip by strip: an opening that judges each layer's strip, which on a slope is one
- *     layer's advance wide, would drop nearly every sloped overhang; a per-line filter would drop every tree tip's
- *     interface and the columns under small faces. What this drops: specks (a narrow engraved groove's
+ *     layer's advance wide, would drop nearly every sloped overhang; a per-line filter would drop the interface under
+ *     small faces and the columns under them. What this drops: specks (a narrow engraved groove's
  *     ceiling a fraction of a line wide) and faces narrower than a column, which get no support at all. A locked spot (a region's support = "always") is never filtered; a blocked box (support = "never") gets none.
- *  2. Support standing on the model kept clear of it ([clearAboveModel]).
- *  3. The faces support is judged by ([Faces]): the overhang's pieces joined across the layers as the speck filter
+ *  2. The faces support is judged by ([Faces]): the overhang's pieces joined across the layers as the speck filter
  *     stacks them, so a sloped face's per-layer strips are one face.
+ *  3. The roof and the body under it ([generate]), and support standing on the model kept clear of it
+ *     ([clearAboveModel]).
  *
  * Whether what is generated stands and holds is read by [SupportStanding].
  */
-/** [walls]: outlines printed as support loops before the lines (the tree's branches). */
+/** [walls]: outlines printed as support loops before the lines (the body's loop, half a line in from its edge). */
 class LayerSupport(val base: List<Polygon>, val interfaceTop: List<Polygon>, val interfaceBottom: List<Polygon>, val walls: List<Polygon> = emptyList())
 
 object Supports {
@@ -176,8 +177,8 @@ object Supports {
      * The faces support is judged by: each layer's overhang pieces ([overhang]), joined across the layers as the speck
      * filter stacks them ([stackOf]: the downward faces within [stackUm] of height, together, opened by half that
      * width): pieces of the layers within that height that lie in one piece of a layer's stack are one face. A sloped
-     * face's per-layer slivers are one face; a piece outside every stack (a locked spot's speck) is its own. Tree support
-     * lays a face's roof by it (TreeSupports, step 6); [SupportStanding.holding] reads how much of each face is held.
+     * face's per-layer slivers are one face; a piece outside every stack (a locked spot's speck) is its own. [generate]
+     * lays a face's roof whole or not at all by it; [SupportStanding.holding] reads how much of each face is held.
      */
     class Faces(overhang: List<List<Polygon>>, stacks: List<List<Polygon>>, tops: LongArray, stackUm: Long) {
         private val pieces = overhang.map { set -> Polygons.group(set).map { (o, hs) -> listOf(o) + hs } }
@@ -223,6 +224,198 @@ object Supports {
 
         /** The face of a roof [piece] laid under the overhang of layers [from]..[to]: the faces it meets, joined; -1: none. */
         fun of(piece: List<Polygon>, from: Int, to: Int): Int = meet(piece, piece[0].bounds(), from, to)
+    }
+
+    /**
+     * Support under every overhang kept (step 1), plymeld's one style: a roof of interface under each face, and under it
+     * a sparse body that goes straight down to the bed or the model.
+     *
+     *  - The roof: under the overhang of layer k, after the top gap ([Params.topGapLayers] whole layers), on the
+     *    [Params.interfaceTopLayers] layers below that, the layer's downward area (its outline beyond the layer below, no
+     *    step allowed) where its overhang is kept (within the step of the kept strip), less the model grown by the side
+     *    gap. A sloped face's per-layer pieces then join into one ribbon per layer, with no step-wide slits between them.
+     *  - The body: S[j], all support on layer j, is the roof on j and everything support covers on layer j + 1, less the
+     *    model on j grown by the side gap: the faces' footprints projected straight down until they meet the model or the
+     *    bed. The body is S[j] less the roof: a loop half a line in from its edge ([LayerSupport.walls]) and the area
+     *    inside the loop ([LayerSupport.base]) the planner lays lines in at plan.support.spacing, on one phase for every
+     *    layer, so each body line lies on the same line of the layer below. Each interface layer rests on the body or the
+     *    interface under it: on a slope the new outer strip of each roof layer lies over the body, which under a face is
+     *    the face's whole footprint.
+     *  - A piece of body too narrow for its loop lays nothing; where such a piece lies beside the roof on its layer, it
+     *    is laid as interface with the roof (a slope's body narrows to nothing toward its top, and the roof layer above
+     *    would hang over a piece nothing lays).
+     *  - Bottom interface: the body's lowest [Params.interfaceBottomLayers] layers on the bed, and on the model.
+     *  - [Params.onPlateOnly]: support read from the bed up, kept only over what is kept on the layer below: what stands
+     *    on the model (or in its side gap) goes, with everything over it.
+     *  - A face's roof is laid whole or not at all ([Faces]): bottom up, a roof piece stands where it reaches within the
+     *    step of what the layer below lays ([holds]: the body where its loop is laid, the interface that stands, the
+     *    model's outline; on the first layer every piece stands). A face one of whose pieces stands is laid whole; a face
+     *    none of whose pieces stands (no body can be put under it: a narrow hole's ceiling, everything under it within
+     *    the side gap of the model) gets no roof, and the body under it goes with it.
+     *
+     * Deterministic: the same input gives the same output.
+     */
+    fun generate(outlines: List<List<Polygon>>, heightsUm: LongArray, p: Params, layerTopsUm: LongArray? = null): List<LayerSupport> {
+        val n = outlines.size
+        if (n < 2) return List(n) { LayerSupport(emptyList(), emptyList(), emptyList()) }
+        val tops = layerTopsUm ?: LongArray(n).also { var z = 0L; for (j in 0 until n) { z += heightsUm[j]; it[j] = z } }
+        // the faces are stacked as the speck filter stacks them: over the column's width of height, else two support lines
+        val stackUm = if (p.minWidthUm > 0) p.minWidthUm else 2 * p.lineWidthUm
+        val oh = overhangsAndStacks(outlines, p, layerTopsUm, tops, stackUm)
+        val overhang = oh.byLayer
+        val faces = Faces(overhang, oh.stacks, tops, stackUm)
+        val grown = arrayOfNulls<List<Polygon>>(n)
+        fun grownAt(j: Int) = grown[j] ?: Offset.offset(outlines[j], p.xyGapUm).also { grown[j] = it }
+        // the area each layer's overhang wants roof under: the kept strip, and the downward area within the step of it
+        // (the step zone beside the layer below), kept to the regions the strip is kept to
+        val wanted = arrayOfNulls<List<Polygon>>(n)
+        for (k in 1 until n) {
+            if (overhang[k].isEmpty()) continue
+            val under = p.covered[k]?.let { Booleans.union(outlines[k - 1], it) } ?: outlines[k - 1]
+            val zone = inRegions(k, Booleans.intersection(Booleans.difference(outlines[k], under), Offset.offset(overhang[k], p.overhangStepUm)), p, layerTopsUm)
+            wanted[k] = if (zone.isEmpty()) overhang[k] else Booleans.union(overhang[k], zone)
+        }
+        // each layer's roof, in pieces, each with its face
+        val pieces = Array<MutableList<RoofPiece>>(n) { ArrayList() }
+        for (j in 0 until n) {
+            val from = j + 1 + p.topGapLayers
+            val to = minOf(n - 1, j + p.topGapLayers + p.interfaceTopLayers)
+            var r: List<Polygon> = emptyList()
+            for (k in from..to) wanted[k]?.let { r = if (r.isEmpty()) it else Booleans.union(r, it) }
+            if (r.isEmpty()) continue
+            for ((o, hs) in Polygons.group(Booleans.difference(r, grownAt(j)))) {
+                val piece = listOf(o) + hs
+                pieces[j].add(RoofPiece(piece, faces.of(piece, from, to)))
+            }
+        }
+        val w = p.lineWidthUm
+        while (true) {
+            val laid = lay(pieces, outlines, p, ::grownAt)
+            // bottom up, which roof pieces stand on what the layer below lays, counting only the pieces that do; a face is
+            // laid whole where one of its pieces stands
+            val held = BooleanArray(faces.size)
+            var below: List<Polygon> = emptyList()
+            for (j in 0 until n) {
+                val standing = ArrayList<Polygon>()
+                if (pieces[j].isNotEmpty()) {
+                    val reach = if (j == 0) null else holds(below + outlines[j - 1], p.overhangStepUm)
+                    for (rp in pieces[j]) {
+                        val here = if (p.onPlateOnly) laid[j].all.let { if (it.isEmpty()) it else Booleans.intersection(rp.piece, it) } else rp.piece
+                        rp.stands = here.isNotEmpty() && (reach == null || (reach.isNotEmpty() && Booleans.intersection(here, reach).isNotEmpty()))
+                        if (rp.stands) { standing.addAll(here); if (rp.face >= 0) held[faces.find(rp.face)] = true }
+                    }
+                }
+                // what this layer lays for the next one's roof: the body where its loop is laid, and the roof that stands
+                // (not the body laid as interface beside it: a body narrower than a line everywhere, in a narrow hole,
+                // would otherwise hold a roof up as interface layer after layer)
+                below = if (j + 1 < n && pieces[j + 1].isNotEmpty()) laid[j].support.let { ls ->
+                    SupportStanding.laid(LayerSupport(ls.base, standing, ls.interfaceBottom, ls.walls), w)
+                } else emptyList()
+            }
+            fun keep(rp: RoofPiece) = if (rp.face >= 0) held[faces.find(rp.face)] else rp.stands
+            if (pieces.all { ps -> ps.all(::keep) }) return laid.map { it.support }
+            // a face nothing holds up: its roof goes, and the body under it with it
+            for (ps in pieces) ps.retainAll(::keep)
+        }
+    }
+
+    /** A piece of a layer's roof, the [face] its overhang belongs to ([Faces.of]), and whether it [stands] by itself. */
+    private class RoofPiece(val piece: List<Polygon>, val face: Int) { var stands = false }
+
+    /** One layer of [lay]: its [support], the [slivers] of body laid as interface in it, and [all] the support on it (S). */
+    private class Laid(val support: LayerSupport, val slivers: List<Polygon>, val all: List<Polygon>)
+
+    /**
+     * How close (µm) a piece of body too narrow for its loop must lie to the roof to be laid with it ([generate]): the
+     * body is the support less the roof, so the two share an edge, to within the integer grid's rounding of the Booleans
+     * that split them. A geometric tolerance, not a print value.
+     */
+    private const val CONTACT_UM = 10L
+    /** Chord tolerance (µm) of the step's round offset: the offset's own default, a geometric tolerance. */
+    private const val ARC_TOL_UM = 5L
+
+    /** [set], a part of layer [k]'s downward area, kept to the boxes support is confined to ([Params.regions]) on that layer. */
+    private fun inRegions(k: Int, set: List<Polygon>, p: Params, layerTopsUm: LongArray?): List<Polygon> {
+        val rg = p.regions ?: return set
+        if (set.isEmpty()) return set
+        val bottom = layerTopsUm!![k - 1]; val top = layerTopsUm[k]
+        val locked = rg.locked.filter { it.spans(bottom, top) }.map { it.polygon() }
+        var s = set
+        rg.chosen?.let { ch ->
+            val here = ch.filter { it.spans(bottom, top) }.map { it.polygon() } + locked
+            s = if (here.isEmpty()) emptyList() else Booleans.intersection(s, here)
+        }
+        val blocked = rg.blocked.filter { it.spans(bottom, top) }.map { it.polygon() }
+        return if (s.isEmpty() || blocked.isEmpty()) s else Booleans.difference(s, blocked)
+    }
+
+    /** The support [generate] lays under the roof [pieces] (each layer's): S top down, then the roof, the body, its loop. */
+    private fun lay(pieces: Array<MutableList<RoofPiece>>, outlines: List<List<Polygon>>, p: Params, grownAt: (Int) -> List<Polygon>): List<Laid> {
+        val n = outlines.size
+        val w = p.lineWidthUm
+        val roof = Array(n) { j -> pieces[j].flatMap { it.piece } }
+        // S top down: the roof on each layer and everything on the layer above, less the model grown by the side gap
+        val s = arrayOfNulls<List<Polygon>>(n)
+        var above: List<Polygon> = emptyList()
+        for (j in n - 1 downTo 0) {
+            val carried = if (above.isEmpty()) above else Booleans.difference(above, grownAt(j))
+            above = if (carried.isEmpty()) roof[j] else if (roof[j].isEmpty()) carried else Booleans.union(carried, roof[j])
+            s[j] = above
+        }
+        // from the bed only: bottom up, kept only over what is kept below (S on a layer reaches past S on the layer under it
+        // only over the model and its side gap there: what rests on the model goes, with everything over it; allowing the
+        // step would let the support creep in over the model a step a layer)
+        if (p.onPlateOnly) for (j in 1 until n) {
+            val sj = s[j]!!
+            if (sj.isEmpty()) continue
+            val under = s[j - 1]!!
+            s[j] = if (under.isEmpty()) emptyList() else Booleans.intersection(sj, under)
+        }
+        return List(n) { j ->
+            val sj = s[j]!!
+            if (sj.isEmpty()) return@List Laid(LayerSupport(emptyList(), emptyList(), emptyList()), emptyList(), sj)
+            val top = if (roof[j].isEmpty() || !p.onPlateOnly) roof[j] else Booleans.intersection(roof[j], sj)
+            var body = if (top.isEmpty()) sj else Booleans.difference(sj, top)
+            // bottom interface: the body's lowest layers on the bed, and over the model's outline on the layers just below
+            var bottom: List<Polygon> = emptyList()
+            val ib = p.interfaceBottomLayers
+            if (ib > 0 && body.isNotEmpty()) {
+                if (j < ib) { bottom = body; body = emptyList() }
+                else {
+                    var on: List<Polygon> = emptyList()
+                    for (k in j - ib until j) if (outlines[k].isNotEmpty()) on = if (on.isEmpty()) outlines[k] else Booleans.union(on, outlines[k])
+                    if (on.isNotEmpty()) {
+                        val b = Booleans.intersection(body, on)
+                        if (b.isNotEmpty()) { bottom = b; body = Booleans.difference(body, on) }
+                    }
+                }
+            }
+            val loops = if (body.isEmpty()) body else Offset.offset(body, -w / 2)
+            // a piece of body too narrow for its loop, beside the roof: laid as interface with it
+            var slivers: List<Polygon> = emptyList()
+            if (top.isNotEmpty() && body.isNotEmpty()) {
+                val laidBody = if (loops.isEmpty()) loops else Offset.offset(loops, w / 2, Offset.Join.ROUND)
+                val rest = if (laidBody.isEmpty()) body else Booleans.difference(body, laidBody)
+                if (rest.isNotEmpty()) {
+                    val touch = Offset.offset(top, CONTACT_UM)
+                    slivers = Polygons.group(rest).map { (o, hs) -> listOf(o) + hs }.filter { Booleans.intersection(it, touch).isNotEmpty() }.flatten()
+                }
+            }
+            val itf = if (slivers.isEmpty()) top else Booleans.union(top, slivers)
+            Laid(LayerSupport(if (body.isEmpty()) body else Offset.offset(body, -w), itf, bottom, loops), slivers, sj)
+        }
+    }
+
+    /**
+     * What holds a roof piece up ([generate]): [under], what the layer below lays (its body where its loop is laid, its
+     * interface, and the model), grown by [stepUm], the filament's overhang step: a piece held as a layer of the model is,
+     * stepping out no further than that beyond what is under it. The step is less the offset's chord tolerance, so a
+     * piece exactly a step beyond the one below does not stand by the rounding of the offset's arcs.
+     */
+    private fun holds(under: List<Polygon>, stepUm: Long): List<Polygon> {
+        if (under.isEmpty()) return under
+        val reach = stepUm - ARC_TOL_UM
+        return if (reach > 0) Offset.offset(under, reach, Offset.Join.ROUND, arcTolerance = ARC_TOL_UM) else Booleans.normalize(under)
     }
 
     /**

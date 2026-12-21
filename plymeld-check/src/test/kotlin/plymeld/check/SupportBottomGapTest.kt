@@ -5,7 +5,6 @@ import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import plymeld.core.LayerSupport
 import plymeld.core.Supports
-import plymeld.core.TreeSupports
 import plymeld.geom.Booleans
 import plymeld.geom.Polygon
 
@@ -73,13 +72,12 @@ class SupportBottomGapTest : StringSpec({
         (supportIn(plan("plan.support.gap.bottom" to "0 mm")[40], inBlock) > 0) shouldBe true
     }
 
-    "tree support: the same clearance over the block; control: branches rest on it without the gap" {
-        val tree = TreeSupports.Params(branchAngleDeg = 45.0, tipDiameterUm = 800, branchDiameterUm = 5000, diameterAngleDeg = 5.0, branchDistanceUm = 5000)
-        val gen = TreeSupports.generate(model, LongArray(n) { h }, p, tree)
+    "the generator: the same clearance over the block; control: the body rests on it without the gap" {
+        val gen = Supports.generate(model, LongArray(n) { h }, p)
         val gap = Supports.clearAboveModel(gen, model, tops, 600, interfaceBottom = 2)
         val restsOn = (40..60).sumOf { over(all(gen[it])) }
-        println("tree over the block, layers 40-60: without %.0f mm2, with %.0f mm2 (layers 40-42 with: %.0f)".format(restsOn, (40..60).sumOf { over(all(gap[it])) }, (40..42).sumOf { over(all(gap[it])) }))
-        (restsOn > 1.0) shouldBe true                                 // control: some branch rests on the block
+        println("support over the block, layers 40-60: without %.0f mm2, with %.0f mm2 (layers 40-42 with: %.0f)".format(restsOn, (40..60).sumOf { over(all(gap[it])) }, (40..42).sumOf { over(all(gap[it])) }))
+        (restsOn > 1.0) shouldBe true                                 // control: the body rests on the block
         for (j in 40..42) over(all(gap[j])) shouldBe 0.0
     }
 })

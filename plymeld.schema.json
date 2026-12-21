@@ -5657,7 +5657,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": {
-              "description": "the support switch, a lock: true = tree support under every face too steep to hold itself up; false = never (and a region's support = \"always\" is then refused); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against the droop without it. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never — true or false; or a formula (= ...)",
+              "description": "the support switch, a lock: true = support (a roof of interface over a sparse body straight down to the bed or the model) under every face too steep to hold itself up; false = never (and a region's support = \"always\" is then refused); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against the droop without it. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never — true or false; or a formula (= ...)",
               "anyOf": [
                 {
                   "type": "boolean"
@@ -5679,7 +5679,7 @@
               "additionalProperties": false,
               "properties": {
                 "top_layers": {
-                  "description": "INHERITED: interface layers under the object; a face nothing under it holds up (no branch, interface below, or model within the filament's overhang step, under any of its parts) gets none — a count; or a formula (= ...)",
+                  "description": "INHERITED: interface layers under the object, the roof the support's body holds up (a face's downward area, after gap.top); a face no body can stand under (no body laid, interface below, or model within the filament's overhang step, under any of its parts: a narrow hole's ceiling) gets none — a count; or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -5768,7 +5768,7 @@
               "additionalProperties": false,
               "properties": {
                 "width": {
-                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, a tree tip (two support lines) — a length (mm); or a formula (= ...)",
+                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, two support lines (the narrowest body its loop can be laid round) — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -5777,14 +5777,14 @@
               }
             },
             "spacing": {
-              "description": "INHERITED: gap between support lines — a length (mm); or a formula (= ...)",
+              "description": "INHERITED: the gap between the lines of the support's body (inside its loop), on one phase on every layer, so each line lies on the line below it; the interface over the body spans this gap — a length (mm); or a formula (= ...)",
               "type": [
                 "string",
                 "number"
               ]
             },
             "speed": {
-              "description": "the speed of the support's body (its branches' loops and lines; the interface has interface.speed), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = that print speed, as the other hidden lines. For the plate or an object: a column of support holds up several parts — a speed (mm/s); or a formula (= ...)",
+              "description": "the speed of the support's body (its loop and lines; the interface has interface.speed), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = that print speed, as the other hidden lines. For the plate or an object: a column of support holds up several parts — a speed (mm/s); or a formula (= ...)",
               "type": [
                 "string",
                 "number"
@@ -5842,33 +5842,6 @@
                 "type": "string"
               },
               "properties": {}
-            },
-            "tree": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "branch_diameter": {
-                  "description": "INHERITED: largest branch diameter — a length (mm); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
-                },
-                "widening": {
-                  "description": "INHERITED: how fast a branch widens going down — a angle (deg); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
-                },
-                "tip_spacing": {
-                  "description": "INHERITED: spacing of the tips under an overhang — a length (mm); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
-                }
-              }
             }
           }
         },
@@ -7636,7 +7609,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": {
-              "description": "the support switch, a lock: true = tree support under every face too steep to hold itself up; false = never (and a region's support = \"always\" is then refused); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against the droop without it. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never — true or false; or a formula (= ...)",
+              "description": "the support switch, a lock: true = support (a roof of interface over a sparse body straight down to the bed or the model) under every face too steep to hold itself up; false = never (and a region's support = \"always\" is then refused); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against the droop without it. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never — true or false; or a formula (= ...)",
               "anyOf": [
                 {
                   "type": "boolean"
@@ -7658,7 +7631,7 @@
               "additionalProperties": false,
               "properties": {
                 "top_layers": {
-                  "description": "INHERITED: interface layers under the object; a face nothing under it holds up (no branch, interface below, or model within the filament's overhang step, under any of its parts) gets none — a count; or a formula (= ...)",
+                  "description": "INHERITED: interface layers under the object, the roof the support's body holds up (a face's downward area, after gap.top); a face no body can stand under (no body laid, interface below, or model within the filament's overhang step, under any of its parts: a narrow hole's ceiling) gets none — a count; or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -7747,7 +7720,7 @@
               "additionalProperties": false,
               "properties": {
                 "width": {
-                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, a tree tip (two support lines) — a length (mm); or a formula (= ...)",
+                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, two support lines (the narrowest body its loop can be laid round) — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -7756,14 +7729,14 @@
               }
             },
             "spacing": {
-              "description": "INHERITED: gap between support lines — a length (mm); or a formula (= ...)",
+              "description": "INHERITED: the gap between the lines of the support's body (inside its loop), on one phase on every layer, so each line lies on the line below it; the interface over the body spans this gap — a length (mm); or a formula (= ...)",
               "type": [
                 "string",
                 "number"
               ]
             },
             "speed": {
-              "description": "the speed of the support's body (its branches' loops and lines; the interface has interface.speed), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = that print speed, as the other hidden lines. For the plate or an object: a column of support holds up several parts — a speed (mm/s); or a formula (= ...)",
+              "description": "the speed of the support's body (its loop and lines; the interface has interface.speed), no faster than the machine's print speed (hardware.machine.<key>.motion.print.speed); unset = that print speed, as the other hidden lines. For the plate or an object: a column of support holds up several parts — a speed (mm/s); or a formula (= ...)",
               "type": [
                 "string",
                 "number"
@@ -7822,33 +7795,6 @@
               },
               "properties": {}
             },
-            "tree": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "branch_diameter": {
-                  "description": "INHERITED: largest branch diameter — a length (mm); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
-                },
-                "widening": {
-                  "description": "INHERITED: how fast a branch widens going down — a angle (deg); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
-                },
-                "tip_spacing": {
-                  "description": "INHERITED: spacing of the tips under an overhang — a length (mm); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
-                }
-              }
-            },
             "spot": {
               "type": "object",
               "additionalProperties": {
@@ -7856,7 +7802,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "min": {
-                    "description": "a support spot the plan locks (what `plymeld plan -o` wrote of the search's choice): the faces too steep to hold themselves up within the box get tree support, nothing else does; the box's least corner: x and y from the posed object's corner (its least x and y), z from the object's bottom as posed — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
+                    "description": "a support spot the plan locks (what `plymeld plan -o` wrote of the search's choice): the faces too steep to hold themselves up within the box get support, nothing else does; the box's least corner: x and y from the posed object's corner (its least x and y), z from the object's bottom as posed — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
                     "anyOf": [
                       {
                         "type": "string"
@@ -9855,7 +9801,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": {
-              "description": "the support switch, a lock: true = tree support under every face too steep to hold itself up; false = never (and a region's support = \"always\" is then refused); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against the droop without it. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never — true or false; or a formula (= ...)",
+              "description": "the support switch, a lock: true = support (a roof of interface over a sparse body straight down to the bed or the model) under every face too steep to hold itself up; false = never (and a region's support = \"always\" is then refused); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against the droop without it. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never — true or false; or a formula (= ...)",
               "anyOf": [
                 {
                   "type": "boolean"
@@ -9877,7 +9823,7 @@
               "additionalProperties": false,
               "properties": {
                 "top_layers": {
-                  "description": "INHERITED: interface layers under the object; a face nothing under it holds up (no branch, interface below, or model within the filament's overhang step, under any of its parts) gets none — a count; or a formula (= ...)",
+                  "description": "INHERITED: interface layers under the object, the roof the support's body holds up (a face's downward area, after gap.top); a face no body can stand under (no body laid, interface below, or model within the filament's overhang step, under any of its parts: a narrow hole's ceiling) gets none — a count; or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -9951,7 +9897,7 @@
               "additionalProperties": false,
               "properties": {
                 "width": {
-                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, a tree tip (two support lines) — a length (mm); or a formula (= ...)",
+                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, two support lines (the narrowest body its loop can be laid round) — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -9960,7 +9906,7 @@
               }
             },
             "spacing": {
-              "description": "INHERITED: gap between support lines — a length (mm); or a formula (= ...)",
+              "description": "INHERITED: the gap between the lines of the support's body (inside its loop), on one phase on every layer, so each line lies on the line below it; the interface over the body spans this gap — a length (mm); or a formula (= ...)",
               "type": [
                 "string",
                 "number"
@@ -10010,33 +9956,6 @@
                 "string",
                 "number"
               ]
-            },
-            "tree": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "branch_diameter": {
-                  "description": "INHERITED: largest branch diameter — a length (mm); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
-                },
-                "widening": {
-                  "description": "INHERITED: how fast a branch widens going down — a angle (deg); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
-                },
-                "tip_spacing": {
-                  "description": "INHERITED: spacing of the tips under an overhang — a length (mm); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
-                }
-              }
             }
           }
         },

@@ -206,12 +206,6 @@ object OrcaImport {
         optional("plan.layer.walls.style", "wall_generator") { it }
         optional("plan.support.slot", "support_filament", ::num)
         optional("plan.support.interface.slot", "support_interface_filament", ::num)
-        // tree support: optional (QIDIStudio has no tree_support_tip_diameter); read only when tree support is on
-        optional("plan.support.tree.branch_angle", "tree_support_branch_angle", ::num)
-        optional("plan.support.tree.tip_diameter", "tree_support_tip_diameter", ::num)
-        optional("plan.support.tree.branch_diameter", "tree_support_branch_diameter", ::num)
-        optional("plan.support.tree.widening", "tree_support_branch_diameter_angle", ::num)
-        optional("plan.support.tree.tip_spacing", "tree_support_branch_distance", ::num)
         // idle nozzle temperature: Orca's ooze_prevention holds idle nozzles standby_temperature_delta
         // (negative) away from printing temperature; without it they stay at printing temperature
         custom("hardware.filament.temperature.idle_drop", listOf("ooze_prevention", "standby_temperature_delta")) { x ->
@@ -237,6 +231,10 @@ object OrcaImport {
             (c["filament_map_mode"] ?: "").startsWith("Auto")
         if (autoOwnNozzle && fmap != null && (0 until nFil).any { fmap.getOrNull(it)?.toInt() != it + 1 })
             notes += "filament_map ${fmap.joinToString(",")} ignored: map mode '${c["filament_map_mode"]}' with a nozzle per filament; filament N is in tool N"
+        // tree support's shape: plymeld lays one style of support, a body straight down under each face, with no branches
+        c.keys.filter { it.startsWith("tree_support_") }.sorted().takeIf { it.isNotEmpty() }?.let {
+            notes += "${it.joinToString(", ")} not read: plymeld's support is a sparse body straight down under each face, with no tree branches to shape"
+        }
         fun toolOf(f: Int): Int = if (nTools == 1) 0 else if (autoOwnNozzle) f else (fmap?.getOrNull(f)?.toInt()?.minus(1)
             ?: error("$nTools tools but no filament_map entry for filament ${f + 1}")).also { require(it in 0 until nTools) { "filament ${f + 1} mapped to tool ${it + 1} of $nTools" } }
         val ids = c.list("filament_settings_id")

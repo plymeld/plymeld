@@ -159,7 +159,7 @@ class LayerPlanOut(val index: Int, val topZUm: Long, val heightUm: Long, val pat
 
 /**
  * Turns per-layer outlines into ordered toolpaths using the imported settings:
- *  - supports (normal or tree: [Supports], [TreeSupports]) and the brim;
+ *  - support (a roof of interface over a sparse body straight down: [Supports]) and the brim;
  *  - walls, seam per plan.seam (corners, in line with the layer below, or the back: Seams; held-up points before ones on
  *    an edge hanging over the layer below), outer walls scarfed per plan.technique.scarf_seam.where (Scarf), fuzzy skin when set; areas too thin for
  *    another pair of loops get a variable-width center line ([Walls]);
@@ -547,7 +547,7 @@ object Planner {
         val out = ArrayList<LayerPlanOut>(n)
         // the support switch is a lock: on = everywhere (and every downward face of a locked
         // box), off = nowhere, unset = the plan's spots: the chosen boxes, and the locked ones; never in a blocked box (a
-        // region's support = "never"); tree support, the one style
+        // region's support = "never"); one style of support (Supports.generate)
         val supportOn = s.enableSupport ?: (support?.any == true)
         val supportRegions: Supports.Regions? = when {
             support == null -> null
@@ -556,7 +556,6 @@ object Planner {
         }
         val supportTopGap = supportTopGapLayers(s)
         val supports: List<LayerSupport>? = if (!supportOn || !objectWide) null else {
-            val tipUm = s.treeTipDiameterUm ?: 2 * s.supportWidthUm
             val sp = Supports.Params(
                 // plymeld's rules: one support line clear of the object to the
                 // side, so a line of support never fuses to the wall it runs along; one layer under the
@@ -564,20 +563,14 @@ object Planner {
                 Math.round(s.overhang.stepMm * 1000), s.supportXyUm ?: s.supportWidthUm,
                 supportTopGap,
                 s.supportInterfaceTop, s.supportInterfaceBottom, s.supportOnPlateOnly, s.supportWidthUm, supportRegions, coverAt,
-                // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, a tree tip wide (two support
-                // lines), is supported; plan.support.column.width when set
-                minWidthUm = s.supportMinWidthUm ?: tipUm)
-            run {
-                // tree support, plymeld's only style. plymeld's rules: a branch leans by
-                // the filament's overhang step per layer (a leaning branch is an overhang); a tip is two support lines
-                // across, the smallest loop
-                // that closes (another slicer's lean and tip when set: investigation)
-                TreeSupports.generate(allPrinted, heights(layerTopsUm), sp, TreeSupports.Params(
-                    s.treeBranchAngleDeg, tipUm, s.treeBranchDiameterUm, s.treeDiameterAngleDeg, s.treeBranchDistanceUm,
-                    leanStepUm = Math.round(s.overhang.stepMm * 1000)), layerTopsUm)
+                // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, two support lines (the narrowest
+                // body whose loop closes with room inside it), is supported; plan.support.column.width when set
+                minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm)
+            // a roof of interface under each face and a sparse body straight down under it, plymeld's one style
+            Supports.generate(allPrinted, heights(layerTopsUm), sp, layerTopsUm)
             // support on the model kept off it: bottom_z_gap, unset = one layer (1 µm leaves out exactly the layer on the
             // model's top, Supports.clearAboveModel); "0 mm" = laid onto it
-            }.let { gen -> (s.supportBottomZUm ?: 1L).takeIf { it > 0 }?.let { gap -> Supports.clearAboveModel(gen, allPrinted, layerTopsUm, gap, s.supportInterfaceBottom) } ?: gen }
+                .let { gen -> (s.supportBottomZUm ?: 1L).takeIf { it > 0 }?.let { gap -> Supports.clearAboveModel(gen, allPrinted, layerTopsUm, gap, s.supportInterfaceBottom) } ?: gen }
         }
         var endX = 0L; var endY = 0L
         val hs = heights(layerTopsUm)
@@ -714,21 +707,23 @@ object Planner {
             supports?.get(i)?.let { sup ->
                 // support lines: base at support_angle, interfaces perpendicular; pitch = gap + width
                 val w = if (first) s.firstLayerWidthUm else s.supportWidthUm
-                fun lines(region: List<Polygon>, feature: Feature, angle: Double, gapUm: Long) {
+                fun lines(region: List<Polygon>, feature: Feature, angle: Double, pitchUm: Long) {
                     if (region.isEmpty()) return
-                    val (segs, idx) = Hatch.indexed(region, angle, gapUm + w)
+                    val (segs, idx) = Hatch.indexed(region, angle, pitchUm)
                     // every line is kept, however short: a filter dropping lines under two widths would also drop the
-                    // interface of every tree tip (0.8 mm across by design) and the columns under small faces, leaving them
-                    // unsupported. Small dabs of support want a filter on the overhang REGIONS, never per line
-                    for (chain in plymeld.geom.Linker.link(segs, idx, region, 3 * (gapUm + w))) paths.add(ToolPath(feature, chain, false, w, h))
+                    // interface under small faces and the body under them, leaving them unsupported. Small dabs of
+                    // support want a filter on the overhang REGIONS, never per line
+                    for (chain in plymeld.geom.Linker.link(segs, idx, region, 3 * pitchUm)) paths.add(ToolPath(feature, chain, false, w, h))
                 }
-                for (loop in sup.walls) paths.add(ToolPath(Feature.SUPPORT, loop.xy, true, w, h))   // tree branches: outline first
-                lines(sup.base, Feature.SUPPORT, s.supportAngleDeg, s.supportBaseSpacingUm)
+                for (loop in sup.walls) paths.add(ToolPath(Feature.SUPPORT, loop.xy, true, w, h))   // the body: its loop first
+                // the body's lines on one phase on every layer (Hatch's lines are fixed in the plate's frame), at the
+                // support line's pitch on the first layer too, so each line lies on the same line of the layer below
+                lines(sup.base, Feature.SUPPORT, s.supportAngleDeg, s.supportBaseSpacingUm + s.supportWidthUm)
                 // interface: a solid layer for the object to rest on, lines at bead contact like any solid
                 // fill; plan.support.interface.spacing when set
                 val itfGap = s.supportInterfaceSpacingUm ?: (Walls.spacing(w, h) - w)
-                lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, itfGap)
-                lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, itfGap)
+                lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, itfGap + w)
+                lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, itfGap + w)
             }
             // Wave overhangs (plan.faces.under.technique = "wave_overhang"): the layer's area over air, the walls' band
             // included, grown from the material under the layer beside it front by front (WaveFronts), each bead leaning on
