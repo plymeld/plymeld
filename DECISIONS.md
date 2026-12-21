@@ -3823,7 +3823,7 @@ model is held: its branches where their loops are laid (a sliver of a branch nar
 roof below that stands, its bottom interface, or the model's outline there; on the first layer every piece stands. The
 step is taken less the offset's chord tolerance, so a sliver exactly a step beyond the one below does not stand by the
 rounding of an arc. A face one of whose pieces stands is laid whole, its slivers between its tips included, as before;
-a face none of whose pieces stands gets no roof. The faces are `TreeSupports.Faces`; the only distances are the step and
+a face none of whose pieces stands gets no roof. The faces are `Supports.Faces`; the only distances are the step and
 the column's width, both settings already, so the rule adds none. A lattice point inside the object on the tip's layer
 is no hit, and the fallback tip of a piece the lattice misses is placed in the part of it clear of the object there.
 
@@ -4221,3 +4221,60 @@ and bridges at 20 mm/s: above the first layer every interface line at 20 mm/s an
 body's speed set moves only the body, the interface's only the interface; set at 150 mm/s both are laid at 100 mm/s and
 the file is accepted; set for the object, its body moves. Control: the writer's interface rule at the print speed fails
 every case but the one set over the print speed. ScopesTest: a part's support speeds are refused, an object's accepted.
+
+## 106. Support is read for whether it stands: each layer's lines on what the layer below holds up, from the bed up (2026-12-21)
+
+**Context.** Support is plastic like any other: a line of it laid over nothing sags and holds nothing up. Nothing read
+whether it stands. The pre-print check asked only that a planned support spot has some support line in it, and the
+tests of the generator held level undersides and specks, never a sloped face. A sloped face reaches the generator as
+one strip per layer, each further out than the one below by more than a layer holds; tree support's roof copies those
+strips, so its interface is a sheet following the slope, held only where a tip stands under it, and its lines between
+tips span air at a fixed angle.
+
+**Decision.** Two readings of one rule. Support stands where each layer of it rests on something laid on the layer
+below within the filament's overhang step (`plymeld.model.Overhang`, the rule a layer of the model is held by): held
+support, the model, or the bed, read from the bed up, so a line resting on support that stands on nothing stands on
+nothing. A stretch unheld between two held places, no longer than the support's spacing (`plan.support.spacing`), is
+a bridge and counts as held, as an interface line spans the body's lines. Beside the model, support within the side gap
+(`plan.support.gap.side`) and the step of the model's layer below is held by it; over the model's top, support no
+further above it than the bottom gap (`plan.support.gap.bottom`) and a layer.
+
+- `SupportStanding` (plymeld-core) reads generated support (`LayerSupport`) on its areas: each layer's laid area (loops
+  grown by half a line, the body, the interfaces), its held part, and the rest. The bridge is a piece of unheld area
+  touching held area in two places, as far apart along the line between them as the piece is long that way, and no
+  longer than the spacing. It also reads holding: for each face chosen for support (`Supports.Faces`, moved from tree
+  support to be shared), the share of its footprint with held top interface under it at the top gap. A test reading
+  for the generator; nothing in the planner reads it yet.
+- The pre-print check reads the g-code's support and interface lines (`SupportStandingCheck`), each layer by its height
+  (a support column laid before the model beside it is read in place), in pieces along each line: a piece is held where
+  both edges of its bead, across the line, lie within the step past a held bead of the layer below (not necessarily the
+  same one: a line in the groove between two lines rests on both); a run's unheld stretch between two held ones, no
+  longer than the spacing, is held. It reports one line per object: the length on nothing, the layer with the most, and its longest
+  stretch, with a picture of that layer. A warning, not a refusal: tree support lays interface across air between its
+  tips, and refusing would refuse every print with support until the generator stands by construction.
+- The catalog records `support_unheld_mm` for every case that lays support.
+
+The distances are the step, the spacing, and the gaps, all settings already; the rule adds none for the print. The
+readings' own tolerances are geometric: the check cuts lines into 0.05 mm pieces and allows 0.005 mm for the file's
+rounding; the area reading takes two places within 10 µm of a piece as touching it.
+
+**Rejected.** A minimum size for support pieces (decision 96 already rejected it: a size says nothing about what a piece
+stands on). Reading the check on areas, as the generator's reading does: the g-code holds lines, and an interface line
+crossing a body line is held where it crosses and bridges between, which only a reading of lines sees. A line's center
+alone over a held bead or within the step of it: a dense interface layer over another, half of it on nothing, read
+almost all held, each line within a line's spacing of a held neighbor; its edges are what hang. Counting the
+model beside support as holding it at any distance: support kept a side gap off a wall is not on the wall. A refusal
+now: every print with tree support would be refused.
+
+**Consequences.** `slice` warns, per object with support that rests on nothing, beside the held-bridge rule's warnings.
+SupportStandingTest: hand-built stacks: a column from the bed is held; one layer shifted 1 mm reads unheld there and on
+the layer above it; shifted by the step it is held, 20 µm past the step a sliver is not; a roof with no body under it
+holds its face 0 %, on a body 100 %; a strip spanning two body strips 1.6 mm apart is held, 3.6 mm apart or held along
+one side only it is not. On tree support as generated, a block whose underside rises 0.3, 0.5, and 0.75 mm a layer at
+0.08 mm layers and 0.3 mm a layer at 0.2 mm, and a level underside on a post, are measured, the reading held to cover
+exactly what was laid; the limits a support that stands meets (under 2 % of the top interface unheld, each face over
+95 % held) wait for a generator that lays a body under every roof. SupportStandingCheckTest: two columns of lines from
+the bed say nothing, one layer of them shifted 1 mm is found with the lines over it (12 mm on two layers, the worst
+layer and stretch said), shifted 0.1 mm nothing; an interface line across columns 2 mm apart is held, 4 mm apart found;
+lines on the model's top across a one-layer gap are held, two layers above it found; without the rule asked for, no
+reading. The catalog gains `support_unheld_mm` on its three cases with support; nothing else moves.

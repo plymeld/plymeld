@@ -51,7 +51,9 @@ object PlateCheck {
               /** Its slicing tolerance ([ModelCheck.check]'s slicingTolMm). */
               val slicingTolMm: Double = 0.0,
               /** How far its interior lines reach into the walls, a share of their width ([ModelCheck.check]'s endOverlap). */
-              val endOverlap: Double = 0.0)
+              val endOverlap: Double = 0.0,
+              /** What its support lines may rest on ([ModelCheck.checkAll]'s supportReach); null: the support-standing rule not judged. */
+              val supportReach: SupportStandingCheck.Reach? = null)
     /**
      * [surfaces]: each run's (each frame's) model surface, for GcodeCheck's travel rule ([ModelCheck.Surfaces]); [laidTwice]:
      * the laid-twice rule's measure over every object, each layer named by its object (and frame); [said]: what the check
@@ -208,7 +210,7 @@ object PlateCheck {
             val where = if (fr.name.isEmpty()) "'${o.name}'" else "'${o.name}' ${fr.name}"
             val r = ModelCheck.checkAll(planar, fr.parts, zBase, imagesDir = if (fr.name.isEmpty()) dir else dir?.resolve(fr.name.replace(' ', '_'))?.also { java.nio.file.Files.createDirectories(it) },
                 surface = sf, partTools = o.partTools?.let { t -> fr.partIndex.map { t[it] } }, zaa = z, handOverMm = o.handOverMm, featureMinMm = o.featureMinMm, firstLayerInsetMm = o.firstLayerInsetMm, surfaceHandOverMm = o.surfaceHandOverMm, fuzzMm = o.fuzzMm, infillMinMm = o.infillMinMm,
-                slicingTolMm = o.slicingTolMm, endOverlap = o.endOverlap)
+                slicingTolMm = o.slicingTolMm, endOverlap = o.endOverlap, supportReach = o.supportReach)
             problems += r.problems.map { "$where: $it" }
             unlisted[0] += r.unlisted
             twice += r.laidTwice.at(where)

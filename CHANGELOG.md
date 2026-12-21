@@ -11,6 +11,11 @@ section the release's version and date.
 
 ### Added
 
+- The pre-print check reads whether support stands: a support or interface line with nothing laid under it within the
+  filament's overhang step (support, the model, or the bed), read from the bed up, so a line on support that stands on
+  nothing stands on nothing too; a stretch held at both ends no longer than `plan.support.spacing` counts as a bridge.
+  `slice` warns, one line per object, with the length on nothing and the layer with the most, and draws that layer in
+  its `.check` folder. A warning, not a refusal.
 - A text size of the window's own, on its settings page (12, 14, 16, or 18 px of body text at 100 % display scaling;
   14 by default), kept like the theme and applied to the whole window on top of the system's display scale, which the
   page also shows.

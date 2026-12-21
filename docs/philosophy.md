@@ -94,7 +94,7 @@ Choices are weighed by what you care about for this print. The order in which pl
 
 - **[Built]** The pre-print check judges the g-code against the model: lines outside it, outlines left without
   walls, the area over air of a layer with wave beads left unlaid, a bridge line over air with nothing under either
-  end.
+  end, support resting on nothing.
 - **[Built]** Examples of plymeld's own rules: overhang speed graded smoothly as more of a line hangs over air,
   rather than in steps; every print ending exactly on the model's top, with no setting needed; vertical shells
   by the least plastic that meets every stated thickness in every direction.

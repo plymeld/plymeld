@@ -7,6 +7,7 @@ import plymeld.core.Job
 import plymeld.core.check.Expectations
 import plymeld.core.check.GcodeCheck
 import plymeld.core.check.ModelCheck
+import plymeld.core.check.SupportStandingCheck
 import plymeld.core.decide.FlatLayers
 import plymeld.core.decide.ObjectOrder
 import plymeld.core.decide.Plan
@@ -107,7 +108,8 @@ object Slicing {
      * The pre-print check as `slice` runs it on a lone flat object, every allowance from the object's settings: GcodeCheck
      * against the setup with each part's tool, and ModelCheck with each part's tool, the hand-over widths, the walls' floor,
      * the first layer's inset, fuzzy skin, the narrowest infill area, the slicing tolerance and the line ends' reach into
-     * the walls (SliceSession.check). Its problems, and the laid-twice rule's measure `slice` reports.
+     * the walls, and what a support line may rest on (SliceSession.check). Its problems, the laid-twice rule's measure
+     * `slice` reports, what it says without refusing, and the support-standing rule's reading.
      */
     fun sliceCheck(w: Written): ModelCheck.Result {
         val s = SliceSettings.of(w.setup)
@@ -119,8 +121,9 @@ object Slicing {
                 handOverMm = (s.sliverWidthUm ?: 0L) / 1000.0, featureMinMm = (s.minFeatureUm + 2 * s.resolutionUm) / 1000.0,
                 firstLayerInsetMm = s.elephantFootUm / 1000.0, surfaceHandOverMm = if (s.sliverAtSurface == "neighbor") s.sliverHandOverUm / 1000.0 else 0.0,
                 fuzzMm = if (s.fuzzySkin == "none") 0.0 else s.fuzzyThicknessUm / 1000.0, infillMinMm = 2 * s.innerWallWidthUm / 1000.0,
-                slicingTolMm = s.resolutionUm / 1000.0, endOverlap = s.infillWallOverlap)
-        return ModelCheck.Result(GcodeCheck.check(w.g, Expectations.forSetup(w.setup, sf::at, tools.toSet(), tools.toSet())) + m.problems, m.laidTwice)
+                slicingTolMm = s.resolutionUm / 1000.0, endOverlap = s.infillWallOverlap, supportReach = SupportStandingCheck.Reach.of(s))
+        return ModelCheck.Result(GcodeCheck.check(w.g, Expectations.forSetup(w.setup, sf::at, tools.toSet(), tools.toSet())) + m.problems, m.laidTwice,
+            m.said, m.unlisted, m.support)
     }
 
     /** One model's wall reading: each read layer's measure (its part 0, tool 0) and the shift from the layer below. */

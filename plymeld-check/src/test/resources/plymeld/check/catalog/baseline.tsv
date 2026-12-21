@@ -926,6 +926,7 @@ inlay on a leaning face	support	strings.unretracted_over_air_mm	0.45
 inlay on a leaning face	support	strings.unretracted_shown_mm	0.45
 inlay on a leaning face	support	strings.unretracted_travels	242
 inlay on a leaning face	support	strings.visible_restarts	73
+inlay on a leaning face	support	support_unheld_mm	0.19
 inlay on a leaning face	support	sweep.Bottom surface.lines	29
 inlay on a leaning face	support	sweep.Bottom surface.reversed_lines	0
 inlay on a leaning face	support	sweep.Internal solid infill.lines	102
@@ -1255,6 +1256,7 @@ overhang ladder	support	strings.unretracted_over_air_mm	9.77
 overhang ladder	support	strings.unretracted_shown_mm	10.04
 overhang ladder	support	strings.unretracted_travels	142
 overhang ladder	support	strings.visible_restarts	12
+overhang ladder	support	support_unheld_mm	6.93
 overhang ladder	support	sweep.Bottom surface.lines	53
 overhang ladder	support	sweep.Bottom surface.reversed_lines	0
 overhang ladder	support	sweep.Internal solid infill.lines	322
@@ -2608,6 +2610,7 @@ two shelves on posts	base	strings.unretracted_over_air_mm	25.71
 two shelves on posts	base	strings.unretracted_shown_mm	25.71
 two shelves on posts	base	strings.unretracted_travels	249
 two shelves on posts	base	strings.visible_restarts	4
+two shelves on posts	base	support_unheld_mm	794.87
 two shelves on posts	base	sweep.Internal solid infill.lines	256
 two shelves on posts	base	sweep.Internal solid infill.reversed_lines	0
 two shelves on posts	base	sweep.Top surface.lines	98
