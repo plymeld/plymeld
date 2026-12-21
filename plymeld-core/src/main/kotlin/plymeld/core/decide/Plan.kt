@@ -452,7 +452,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                         ironSpeed?.let { "speed ${it.value} mm/s, ${it.from}" } ?: "plan.technique.ironing.speed unset").joinToString("; "),
                     lockedSpots = locksK?.lockedSpots ?: emptyList(), supportSpotsLocked = locksK?.supportSpots, supportControls = supportControls,
                     blocked = locksK?.regions.orEmpty().filter { it.support == Region.NEVER },
-                    supportColumnWidthMm = numOrNull("plan.support.column.width", k),
+                    supportColumnWidthMm = numOrNull("plan.support.column.width", k), supportLaying = plymeld.core.Supports.Laying.of(plymeld.model.SliceSettings.of(setup, plymeld.model.Context(k))),
                     nozzleHeightMm = nozzleHeight?.first, nozzleHeightSource = nozzleHeight?.second ?: "hardware.tool.<key>.head.nozzle.height not set, nor its machine model's toolhead's",
                     travelSpeedMmS = numOrNull("hardware.machine.motion.travel.speed", k),
                     poseKeepMargin = numOrNull("method.search.pose.keep_margin", k), poseShortlistMargin = numOrNull("method.search.pose.shortlist_margin", k), bridgeMaxSpanMm = numOrNull("hardware.filament.bridge.span.max", k),

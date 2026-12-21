@@ -172,6 +172,12 @@ section the release's version and date.
 
 ### Fixed
 
+- The search's estimate of support's plastic (`support ~N mm³` beside a decided technique, support.mass or support.volume
+  in the scores, and the support time in the quick time estimate) is the plastic support lays: under each face, the
+  interface layers below the top gap and the body's lines at `plan.support.spacing` and its loop below them, at the
+  layer heights, line width, and interface spacing support is laid with. It was the whole column of air under the
+  faces, several times the plastic support lays, so the weights counted support's plastic as that much dearer than it
+  is, and the estimate shown beside a decision was as far off.
 - A plan file keeps its planned inserts. `plymeld plan -o` writes each insert it planned an object with under the object
   (`plan.object.<key>.insert.<key>`: its box and top). An insert given only on `plan`'s command line was not written, and
   a slice from the plan file printed with no pause and no cover over the socket. A slice given an insert the plan was not

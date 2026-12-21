@@ -66,6 +66,75 @@ object Supports {
     )
 
     /**
+     * How support's lines are laid, from the settings: what the planner lays the body, its loop and the interface by
+     * ([Planner]), and what the search's estimate of support's plastic reads ([columnMm3], [loopMm3]): one definition.
+     * The body's lines are [bodyPitchUm] apart (plan.support.spacing between lines [lineWidthUm] wide), the interface's
+     * [interfacePitchUm] apart (plan.support.interface.spacing, unset = bead contact, a solid layer), [topGapLayers]
+     * layers of air under the object (plan.support.gap.top), [interfaceTopLayers] layers of interface under that, and
+     * the body's lowest [interfaceBottomLayers] layers laid as interface.
+     */
+    class Laying(val lineWidthUm: Long, val bodySpacingUm: Long, val interfaceSpacingUm: Long?, val interfaceTopLayers: Int, val interfaceBottomLayers: Int,
+                 /** plan.support.gap.top.value (µm); null = unset, one layer and never less than [topGapMinUm] (plan.support.gap.top.min). */
+                 val topGapUm: Long?, val topGapMinUm: Long) {
+        /** The body's line pitch (µm): the spacing between its lines and one line. */
+        val bodyPitchUm: Long get() = bodySpacingUm + lineWidthUm
+
+        /** The interface's line pitch (µm) for lines [wUm] wide on a layer [hUm] thick: its spacing, unset bead contact (Walls.spacing), and one line. */
+        fun interfacePitchUm(wUm: Long, hUm: Long): Long = (interfaceSpacingUm ?: (Walls.spacing(wUm, hUm) - wUm)) + wUm
+
+        /**
+         * The layers between support's top and the object at layers [hUm] thick (one, the least that leaves a parting plane,
+         * unless set): unset, one layer, but never less than plan.support.gap.top.min (at 0.08 mm layers one layer is
+         * 0.08 mm, and support fused onto parts at 0.1 mm in another slicer's print; 0.2 mm held).
+         */
+        fun topGapLayers(hUm: Long): Int = topGapUm?.let { Math.round(it.toDouble() / hUm).toInt().coerceAtLeast(0) }
+            ?: maxOf(1, Math.ceil(topGapMinUm.toDouble() / hUm - 1e-9).toInt())
+
+        /** One line's plastic per mm (mm²) at layers [layerMm] thick: the writer's bead, h (w - h (1 - pi/4)) (Walls.spacing x h). */
+        private fun beadMm2(layerMm: Double): Double = layerMm * Walls.spacing(lineWidthUm, um(layerMm)) / 1000.0
+        private fun um(mm: Double) = Math.round(mm * 1000)
+
+        /**
+         * How a column of support [columnMm] tall (from what it stands on to the face it holds up) is laid at layers
+         * [layerMm] thick (mm): the top gap, then the interface ([interfaceMm]), the bottom interface on what it stands on
+         * ([bottomMm]), and the body between them ([bodyMm]). A column shorter than the gap lays nothing.
+         */
+        inner class Column(columnMm: Double, val layerMm: Double) {
+            private val below = columnMm - topGapLayers(um(layerMm)) * layerMm
+            val interfaceMm: Double = below.coerceIn(0.0, interfaceTopLayers * layerMm)
+            val bottomMm: Double = (below - interfaceMm).coerceIn(0.0, interfaceBottomLayers * layerMm)
+            val bodyMm: Double = maxOf(0.0, below - interfaceMm - bottomMm)
+        }
+
+        /**
+         * The plastic (mm³) support lays in the column under [areaMm2] of downward face (its area seen from above), [columnMm]
+         * tall, at layers [layerMm] thick ([Column]): the interface, top and bottom, at its pitch, and the body's lines at
+         * theirs (each layer's plastic per area is one bead over the pitch). The body's loop is [loopMm3]'s.
+         */
+        fun columnMm3(areaMm2: Double, columnMm: Double, layerMm: Double): Double {
+            val c = Column(columnMm, layerMm)
+            val bead = beadMm2(layerMm)
+            val itf = bead / (interfacePitchUm(lineWidthUm, um(layerMm)) / 1000.0)
+            val body = bead / (bodyPitchUm / 1000.0)
+            return areaMm2 * ((c.interfaceMm + c.bottomMm) * itf + c.bodyMm * body) / layerMm
+        }
+
+        /**
+         * The plastic (mm³) of the body's loop over [lateralMm2] of the body's side (its outline's length summed over the
+         * height the body is laid, mm²) at layers [layerMm] thick: the loop, one bead around the body on every layer, less
+         * the lines it takes the place of (the planner lays the lines a line in from the body's edge, [columnMm3] counts
+         * them over the whole area).
+         */
+        fun loopMm3(lateralMm2: Double, layerMm: Double): Double =
+            lateralMm2 / layerMm * beadMm2(layerMm) * (1 - lineWidthUm.toDouble() / bodyPitchUm)
+
+        companion object {
+            fun of(s: plymeld.model.SliceSettings) = Laying(s.supportWidthUm, s.supportBaseSpacingUm, s.supportInterfaceSpacingUm, s.supportInterfaceTop,
+                s.supportInterfaceBottom, s.supportTopZUm, s.supportTopZMinUm)
+        }
+    }
+
+    /**
      * Step 1: the overhang of each layer (empty for layer 0). With [Params.regions]: the overhang within the
      * chosen boxes only, plus every downward face (the layer beyond the one below, no step allowed) within a locked box;
      * [layerTopsUm] places each layer in the boxes' height ranges (needed then).

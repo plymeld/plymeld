@@ -1,6 +1,7 @@
 package plymeld.check
 
 import io.kotest.assertions.throwables.shouldThrow
+import plymeld.core.Supports
 import plymeld.core.decide.Metric
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.doubles.plusOrMinus
@@ -29,16 +30,18 @@ import plymeld.model.Overhang
  *   it, none). A spot with nothing to support in it is refused with the reason.
  * - A support column's print order is searched: finished first where it saves travel and the head clears it, else
  *   interleaved; with no weight on speed, or a column taller than the nozzle's protrusion, interleaved.
+ * - Support's plastic under each region (SupportPlastic) matches a hand-worked figure; the g-code reference is
+ *   plymeld-commands' SupportPlasticTest.
  */
 class SupportTechniqueTest : StringSpec({
     val soup = tShape()
     val range = Control(FlatLayers.LAYER_HEIGHT, "mm", Control.Range.Continuous(0.1, 0.3), "test: the tool's thinnest and thickest layer")
     fun facts(weights: String, locked: List<LockedSpot> = emptyList(), support: Boolean? = null, nozzleHeight: Double? = 20.0, travel: Double? = 300.0,
-              blocked: List<plymeld.core.decide.Region> = emptyList()) =
+              blocked: List<plymeld.core.decide.Region> = emptyList(), laying: Supports.Laying? = null) =
         PoseFacts(0.0, 0.0, 270.0, 270.0, 256.0, Overhang.fromAngle(30.0, 0.2, 0.4), "test", Weights.parse(weights, "test"), support,
             layerHeightMm = 0.2, flowMaxMm3s = 18.0, minLayerTimeS = 8.0, firstLayerMm = 0.2, minLayerMm = 0.1, maxLayerMm = 0.3,
             layerHeightCandidates = FlatLayers.coarse(range, 0.2, 3), layerHeightControl = range, layerHeightBudget = 3, baselineLayerMm = 0.2, baselineWhat = "test",
-            lockedSpots = locked, nozzleHeightMm = nozzleHeight, nozzleHeightSource = "test", travelSpeedMmS = travel, blocked = blocked)
+            lockedSpots = locked, nozzleHeightMm = nozzleHeight, nozzleHeightSource = "test", travelSpeedMmS = travel, blocked = blocked, supportLaying = laying)
     val flat = listOf(PrintTechnique.FLAT_LAYERS to null)
     fun decide(f: PoseFacts) = PoseDecision.decideWithTechnique(listOf(soup), f, flat, Pose.asGiven(), heights = FlatLayers.Heights.ONE)
     // the left overhang's underside: x -15..-5, y -5..5 at z 10 (the model's own coordinates); a box around it
@@ -71,6 +74,26 @@ class SupportTechniqueTest : StringSpec({
         // control: with the switch locked, no survey runs
         PoseDecision.measureAll(soup, Pose.asGiven(), Overhang.fromAngle(30.0, 0.2, 0.4), f = facts("quality=1", support = false), withSections = false,
             plansFor = { _, _ -> listOf(FlatLayers.plan(0.2)) }).single().overhangs shouldBe null
+    }
+
+    // support's plastic under each wing (SupportPlastic), laid with 0.4 mm lines, the body's 2 mm apart, the interface at
+    // bead contact, 2 interface layers, none at the bottom, the top gap unset with a 0.2 mm least (values set here), at
+    // 0.2 mm layers. Worked by hand: a bead is 0.2 x (0.4 - 0.2 (1 - pi/4)) = 0.2 x 0.357 = 0.0714 mm² (the writer's model,
+    // its width rounded to the micron). Under the wing's 100 mm², 10 mm up: the top gap one layer (0.2 mm); the interface
+    // 2 layers, solid: 100 x 0.4 = 40 mm³; the body the 9.4 mm left, one bead per 2.4 mm: 100 x 9.4 / 0.2 x 0.0714 / 2.4 =
+    // 139.825 mm³; its loop around the wing's 40 mm outline, less the lines it stands in for: 40 x 9.4 / 0.2 x 0.0714 x
+    // (1 - 0.4 / 2.4) = 111.86 mm³. 291.685 mm³ a wing.
+    "support's plastic: each wing's worked by hand, the switch on lays both; control: without support's laying, the air column" {
+        val laying = Supports.Laying(400, 2000, null, 2, 0, null, 200)
+        fun measure(f: PoseFacts) = PoseDecision.measureAll(soup, Pose.asGiven(), Overhang.fromAngle(30.0, 0.2, 0.4), f = f, withSections = false,
+            plansFor = { _, _ -> listOf(FlatLayers.plan(0.2)) }).single()
+        val regions = measure(facts("quality=1", laying = laying)).overhangs!!
+        regions.size shouldBe 2
+        for (r in regions) r.plasticMm3 shouldBe (291.685 plusOrMinus 0.01)
+        // the switch on: both wings, each laid as one set (the faces of a wing share their loop)
+        measure(facts("quality=1", support = true, laying = laying)).supportOnMm3 shouldBe (2 * 291.685 plusOrMinus 0.02)
+        // control: no laying known, the air column under each wing (100 mm² x 10 mm), the estimate as it was
+        for (r in measure(facts("quality=1")).overhangs!!) r.plasticMm3 shouldBe (1000.0 plusOrMinus 0.01)
     }
 
     "per overhang: the bar's undersides are cantilevers, so both are supported whatever the weights (a requirement); the explain says so" {

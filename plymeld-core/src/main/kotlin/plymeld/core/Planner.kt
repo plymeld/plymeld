@@ -421,13 +421,8 @@ object Planner {
             coverInners = whole.w.walls.map { it.inner }, topAt = shells?.top, bottomAt = shells?.bottom, topUnderParts = s.topUnderParts, selfCover = selfCover,
             topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey))
 
-    /**
-     * The layers between support's top and the object (one, the least that leaves a parting plane, unless set): unset, one
-     * layer, but never less than plan.support.gap.top.min (at 0.08 mm layers one layer is 0.08 mm, and support fused onto
-     * parts at 0.1 mm in another slicer's print; 0.2 mm held).
-     */
-    fun supportTopGapLayers(s: SliceSettings): Int = s.supportTopZUm?.let { Math.round(it.toDouble() / s.layerHeightUm).toInt().coerceAtLeast(0) }
-        ?: maxOf(1, Math.ceil(s.supportTopZMinUm.toDouble() / s.layerHeightUm - 1e-9).toInt())
+    /** The layers between support's top and the object at the settings' layer height (Supports.Laying.topGapLayers). */
+    fun supportTopGapLayers(s: SliceSettings): Int = Supports.Laying.of(s).topGapLayers(s.layerHeightUm)
 
     fun plan(s: SliceSettings, outlines: List<List<Polygon>>, layerTopsUm: LongArray): List<LayerPlanOut> {
         val w = walls(s, outlines, layerTopsUm)
@@ -718,12 +713,13 @@ object Planner {
                 for (loop in sup.walls) paths.add(ToolPath(Feature.SUPPORT, loop.xy, true, w, h))   // the body: its loop first
                 // the body's lines on one phase on every layer (Hatch's lines are fixed in the plate's frame), at the
                 // support line's pitch on the first layer too, so each line lies on the same line of the layer below
-                lines(sup.base, Feature.SUPPORT, s.supportAngleDeg, s.supportBaseSpacingUm + s.supportWidthUm)
+                // (Supports.Laying: the pitches the search's estimate of support's plastic reads too)
+                val laying = Supports.Laying.of(s)
+                lines(sup.base, Feature.SUPPORT, s.supportAngleDeg, laying.bodyPitchUm)
                 // interface: a solid layer for the object to rest on, lines at bead contact like any solid
                 // fill; plan.support.interface.spacing when set
-                val itfGap = s.supportInterfaceSpacingUm ?: (Walls.spacing(w, h) - w)
-                lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, itfGap + w)
-                lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, itfGap + w)
+                lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, laying.interfacePitchUm(w, h))
+                lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, laying.interfacePitchUm(w, h))
             }
             // Wave overhangs (plan.faces.under.technique = "wave_overhang"): the layer's area over air, the walls' band
             // included, grown from the material under the layer beside it front by front (WaveFronts), each bead leaning on
