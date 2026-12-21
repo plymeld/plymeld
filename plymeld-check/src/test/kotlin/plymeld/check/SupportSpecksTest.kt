@@ -28,7 +28,7 @@ class SupportSpecksTest : StringSpec({
     val tops = LongArray(n) { (it + 1) * h }
     val block = sq(0.0, 0.0, 20.0, 20.0)
     // 0.14 mm step per 0.08 mm layer (about 30 deg); a column two 0.42 mm lines wide
-    fun params(minWidth: Long, regions: Supports.Regions? = null, sideGap: Long = 420) = Supports.Params(140, sideGap, 1, 2, 2, false, 420, regions, minWidthUm = minWidth)
+    fun params(minWidth: Long, regions: Supports.Regions? = null, sideGap: Long = 420) = Supports.Params(140, sideGap, 1, 2, 2, false, 420, regions, minWidthUm = minWidth, grid = Supports.Grid(0.0, 2000 + 420))
     val width = 840L
     fun gen(model: List<List<Polygon>>, p: Supports.Params, t: LongArray) = Supports.generate(model, LongArray(n) { h }, p, t)
 

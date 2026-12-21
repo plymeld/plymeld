@@ -63,7 +63,7 @@ class SupportStandingTest : StringSpec({
     val slab = sq(0.0, 0.0, 6.0, 6.0)
     val floating = List(fn) { j -> if (j >= 20) listOf(slab) else emptyList() }
     val fp = Supports.Params(overhangStepUm = step, xyGapUm = 400, topGapLayers = 1, interfaceTopLayers = 2, interfaceBottomLayers = 0,
-        onPlateOnly = false, lineWidthUm = 400, minWidthUm = 800)
+        onPlateOnly = false, lineWidthUm = 400, minWidthUm = 800, grid = Supports.Grid(0.0, 2000 + 400))
     /** Each face's held share; [beside]: its footprint read less the side gap of the model (where support is kept off). */
     fun holding(model: List<List<Polygon>>, gen: List<LayerSupport>, p: Supports.Params, t: LongArray, beside: Boolean = false): Map<Int, Double> {
         val oh = Supports.overhangsAndStacks(model, p, t, t, p.minWidthUm)
@@ -107,7 +107,7 @@ class SupportStandingTest : StringSpec({
         val t = tops(n, h)
         val gap = maxOf(1, Math.ceil(200.0 / h - 1e-9).toInt())
         val p = Supports.Params(overhangStepUm = step, xyGapUm = 400, topGapLayers = gap, interfaceTopLayers = 2, interfaceBottomLayers = 0,
-            onPlateOnly = false, lineWidthUm = 400, minWidthUm = 800)
+            onPlateOnly = false, lineWidthUm = 400, minWidthUm = 800, grid = Supports.Grid(0.0, 2000 + 400))
         val gen = Supports.generate(model, LongArray(n) { h }, p, t)
         return Triple(Supports.clearAboveModel(gen, model, t, 1, 0), p, t)
     }
