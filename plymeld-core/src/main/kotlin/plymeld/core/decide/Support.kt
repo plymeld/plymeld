@@ -1,5 +1,6 @@
 package plymeld.core.decide
 
+import plymeld.core.Supports
 import plymeld.mesh.TriangleSoup
 import java.util.Locale
 
@@ -133,11 +134,11 @@ class SupportPlan(val spots: List<Spot>) {
 
 /**
  * An overhang region of a posed model under one plan's layers ([Overhangs.survey]): a cluster of the faces needing
- * support, its [region] (box), its downward area [areaMm2] (over air), the column of air under it down to the bed
- * [columnMm3] (the quick estimate's stand-in, as support.volume), and what its column stands on: the model's surface
- * [standsOnMm] above the bottom, or null, the bed.
+ * support, its [region] (box), its downward area [areaMm2] (over air), the plastic support lays under it [plasticMm3]
+ * ([SupportPlastic], as support.mass or support.volume), and what its column stands on: the model's surface [standsOnMm]
+ * above the bottom, or null, the bed.
  */
-class OverhangRegion(val index: Int, val region: Coordination.Volume.Region, val areaMm2: Double, val columnMm3: Double, val standsOnMm: Double?,
+class OverhangRegion(val index: Int, val region: Coordination.Volume.Region, val areaMm2: Double, val plasticMm3: Double, val standsOnMm: Double?,
                      /** The model surface its column stands on (mm², the support interface's bottom; 0 on the bed): [Overhangs.baseArea]. */
                      val baseMm2: Double = 0.0,
                      /** Its droop-equivalent area: [areaMm2] weighted by severity (PoseDecision.severity); what support under it prevents. */
@@ -155,13 +156,82 @@ class OverhangRegion(val index: Int, val region: Coordination.Volume.Region, val
         if (baseMm2 > 0) " (%.1f mm² of it under the column)".format(Locale.ROOT, baseMm2) else "", columnMm)
 }
 
+/**
+ * Support's plastic under a set of a posed model's downward faces (mm³): the search's estimate of what the generator lays
+ * under them (plymeld.core.Supports.generate), at the pitches, gaps and interface layers it lays support by
+ * (plymeld.core.Supports.Laying: one definition, read by the planner too). The body goes straight down from each face to the
+ * bed, so the support under the set is:
+ *
+ * - each face's column (from its center down to the bed), seen from above (its area x how squarely it faces down), laid as
+ *   the column is ([Supports.Laying.columnMm3]: the top gap, the interface, the bottom interface, the body's lines between);
+ * - the body's loop around the support on every layer the body is laid ([Supports.Laying.loopMm3]), over the body's side: the
+ *   edges of the set no other face of the set shares (the set's outline seen from below), each its length seen from above
+ *   x the body's height under it; and where a sloped face meets the layer, the body's edge follows the face's contour, whose
+ *   length summed over the heights is the face's area x the sine of its tilt (a level face has none).
+ *
+ * What it leaves out: the gap kept beside the model (the body less the model grown by plan.support.gap.side), the first
+ * layer's wider lines, the lines' links along the body's edge, the speck filter (Supports.dropSpecks), a face no body can
+ * stand under (a narrow hole's ceiling), and a column standing on the model (every column is counted to the bed: an upper
+ * bound there). Without [Supports.Laying] (no settings), the air column under the faces, an upper bound.
+ */
+object SupportPlastic {
+    /**
+     * The plastic under [faces] (triangle indices of the posed model [p], whose bottom is at [zMin]): each face's area
+     * over air ([area]), at the layer height ([layerMm]) of the layer at its height (absolute z), laid by [laying].
+     */
+    fun mm3(p: TriangleSoup, zMin: Double, faces: IntArray, area: (Int) -> Double, layerMm: (Double) -> Double, laying: Supports.Laying?): Double {
+        val c = p.coords
+        var sum = 0.0
+        fun zc(o: Int) = (c[o + 2].toDouble() + c[o + 5] + c[o + 8]) / 3.0
+        if (laying == null) { for (i in faces) sum += area(i) * (zc(9 * i) - zMin); return sum }
+        val h = DoubleArray(faces.size)
+        for ((j, i) in faces.withIndex()) {
+            val o = 9 * i
+            val ux = (c[o + 3] - c[o]).toDouble(); val uy = (c[o + 4] - c[o + 1]).toDouble(); val uz = (c[o + 5] - c[o + 2]).toDouble()
+            val vx = (c[o + 6] - c[o]).toDouble(); val vy = (c[o + 7] - c[o + 1]).toDouble(); val vz = (c[o + 8] - c[o + 2]).toDouble()
+            val nx = uy * vz - uz * vy; val ny = uz * vx - ux * vz; val nz = ux * vy - uy * vx
+            val len = Math.sqrt(nx * nx + ny * ny + nz * nz)
+            if (len == 0.0) continue
+            val down = maxOf(0.0, -nz / len)
+            val a = area(i); val z = zc(o); h[j] = layerMm(z)
+            sum += laying.columnMm3(a * down, z - zMin, h[j])
+            // the body's edge along the face's contours: over the heights, the face's area x the sine of its tilt
+            if (laying.Column(z - zMin, h[j]).bodyMm > 0) sum += laying.loopMm3(a * Math.sqrt(maxOf(0.0, 1 - down * down)), h[j])
+        }
+        // the set's outline from below: each edge (its two corners, positions within a micron) used by one face of the set only
+        val vid = HashMap<Long, Int>()
+        fun vertex(o: Int): Long {
+            val key = (Math.round(c[o] * 1000.0) and 0x1FFFFF) or ((Math.round(c[o + 1] * 1000.0) and 0x1FFFFF) shl 21) or ((Math.round(c[o + 2] * 1000.0) and 0x1FFFFF) shl 42)
+            return vid.getOrPut(key) { vid.size }.toLong()
+        }
+        val edges = LongArray(3 * faces.size)
+        val uses = HashMap<Long, Int>()
+        for ((j, i) in faces.withIndex()) for (e in 0 until 3) {
+            val a = vertex(9 * i + 3 * e); val b = vertex(9 * i + 3 * ((e + 1) % 3))
+            val key = (minOf(a, b) shl 32) or maxOf(a, b)
+            edges[3 * j + e] = key
+            uses.merge(key, 1, Int::plus)
+        }
+        for ((j, i) in faces.withIndex()) for (e in 0 until 3) {
+            if (uses.getValue(edges[3 * j + e]) != 1) continue
+            val o0 = 9 * i + 3 * e; val o1 = 9 * i + 3 * ((e + 1) % 3)
+            val lengthMm = Math.hypot((c[o1] - c[o0]).toDouble(), (c[o1 + 1] - c[o0 + 1]).toDouble())
+            val bodyMm = laying.Column((c[o0 + 2].toDouble() + c[o1 + 2]) / 2 - zMin, h[j]).bodyMm
+            if (lengthMm > 0 && bodyMm > 0) sum += laying.loopMm3(lengthMm * bodyMm, h[j])
+        }
+        return sum
+    }
+}
+
 /** Support's survey of a posed model: where its overhangs are. */
 object Overhangs {
     /**
      * The overhang regions of the posed model [p] (its bounds [b]): the triangles [needs] marks (facing down, over air,
      * needing support under the plan's layers), clustered where they share a vertex (positions within a micron), each
-     * cluster's box, area ([area]: per triangle, over air), and column; what each stands on by a ray down from the box's
-     * center. [vertexIds] is [vertexIds] of [p], shared across plans. Clusters in order of their lowest point, then x, y.
+     * cluster's box, area ([area]: per triangle, over air), and the plastic support lays under it ([plasticOf], of the
+     * cluster's triangles: [SupportPlastic] at the plan's layers; null = the air column under them, [SupportPlastic]'s
+     * upper bound); what each stands on by a ray down from the box's center. [vertexIds] is [vertexIds] of [p], shared
+     * across plans. Clusters in order of their lowest point, then x, y.
      */
     fun survey(p: TriangleSoup, b: DoubleArray, vertexIds: IntArray, needs: BooleanArray, area: DoubleArray, zc: DoubleArray, poseLabel: String = "",
                /** Regions narrower than this (mm, the box's narrow side) are left out: too narrow for a column of support ([minRegionWidthMm]). */
@@ -169,7 +239,8 @@ object Overhangs {
                /** Each face's droop severity (PoseDecision.severity), for the regions' droop-equivalent area; null = 1 throughout. */
                sev: DoubleArray? = null,
                /** Regions whose faces, seen from below, are not this wide anywhere (mm, [holdsWidth]) are left out: the generator lays no column narrower ([Support.columnWidthMm]); 0 = not asked. */
-               columnWidthMm: Double = 0.0): List<OverhangRegion> {
+               columnWidthMm: Double = 0.0,
+               plasticOf: ((IntArray) -> Double)? = null): List<OverhangRegion> {
         val n = p.count
         val parent = IntArray(n) { it }
         fun find(i: Int): Int { var x = i; while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
@@ -182,9 +253,10 @@ object Overhangs {
                 if (o != null) { val a = find(o); val c = find(i); if (a != c) parent[c] = a }
             }
         }
-        // per cluster: its box, area, column, droop, and the heights of its level faces (in microns: positions within one are one)
+        // per cluster: its box, area, air column, droop, its triangles, and the heights of its level faces (in microns:
+        // positions within one are one)
         class Acc { var x0 = Double.POSITIVE_INFINITY; var x1 = Double.NEGATIVE_INFINITY; var y0 = x0; var y1 = x1; var z0 = x0; var z1 = x1; var a = 0.0; var vol = 0.0; var sevA = 0.0
-            val flatUm = java.util.TreeSet<Long>() }
+            val flatUm = java.util.TreeSet<Long>(); val tris = ArrayList<Int>() }
         val acc = HashMap<Int, Acc>()
         val c = p.coords
         for (i in 0 until n) {
@@ -199,6 +271,7 @@ object Overhangs {
             }
             if (hi - lo < 1e-3) g.flatUm += Math.round((lo - b[2]) * 1000)
             g.a += area[i]; g.vol += area[i] * (zc[i] - b[2]); g.sevA += area[i] * (sev?.get(i) ?: 1.0)
+            if (area[i] > 0) g.tris += i
         }
         val wideBox = acc.filter { (_, g) -> g.a > 0 && minOf(g.x1 - g.x0, g.y1 - g.y0) >= minWidthMm - 1e-9 }
         // the box's narrow side is not the region's width: a sliver lying diagonally across a box wide enough is narrower
@@ -214,7 +287,7 @@ object Overhangs {
             Triple(region, g, standsOn(p, (g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2, g.z0)?.let { it - b[2] })
         }
         val bases = baseAreas(p, b, regions.map { it.first to it.third }, poseLabel)
-        return regions.mapIndexed { i, (region, g, so) -> OverhangRegion(i, region, g.a, g.vol, so, bases[i], g.sevA,
+        return regions.mapIndexed { i, (region, g, so) -> OverhangRegion(i, region, g.a, plasticOf?.invoke(g.tris.toIntArray()) ?: g.vol, so, bases[i], g.sevA,
             g.flatUm.map { it / 1000.0 }.filter { it > region.fromMm + 1e-3 }.toDoubleArray()) }
     }
 

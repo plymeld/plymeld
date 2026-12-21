@@ -4343,3 +4343,54 @@ lines below, held along one edge only. The catalog's overhang ladder (fins at 55
 body's lines) reads 33 mm of support unheld where tree support read 7 mm; its two other cases with support read none
 (from 0.2 and 795 mm). Laying that edge so it stands (the edge kept on a line of the body below, what lies beyond it
 laid with the roof) is a next step; the check stays a warning until then.
+
+## 108. The search weighs support's plastic as the generator lays it, from the settings it lays support by (2026-12-21)
+
+**Context.** The search's support plastic (support.mass or support.volume, the support time in the quick time
+estimate, and `support ~N mm³` beside a decided technique) was the column of air under the faces needing support, each
+face's area times its height. Support is a body of lines a spacing apart under a few layers of interface (decision 107),
+so the plastic is a fraction of the air: on a level underside 10 mm up, laid with the bundled values, the column read
+3.7 times what the slice laid. Every weighed choice counted support as that much dearer, and the number shown was as
+far off.
+
+**Decision.** `SupportPlastic` estimates what the generator lays under a set of faces, from the values it lays support
+by, held in one place (`Supports.Laying`, which the planner reads for the body's and the interface's pitch and the top
+gap too): the line width, `plan.support.spacing`, `plan.support.interface.spacing` (unset: bead contact),
+`plan.support.interface.top_layers` and `.bottom_layers`, and the top gap (`plan.support.gap.top`), at the layer height
+the plan lays at each face's height.
+
+- Each face's column, from its center down to the bed, under its area seen from above: no plastic in the top gap; the
+  interface layers below it, one bead (the writer's bead model) per interface pitch; the bottom interface the same; the
+  body between them, one bead per body pitch.
+- The body's loop, one bead around it on every layer, less the lines a line in from its edge that it takes the place
+  of, along the body's side: the set's outline seen from below (each edge no other face of the set shares, its length
+  seen from above times the body's height under it), and, where a sloped face meets the layer, the face's contour, whose
+  length summed over the heights is the face's area times the sine of its tilt.
+
+A set is the faces one estimate is of: every face needing support (the switch on, less the regions support is kept off,
+plus the locked spots' faces), the faces a plan's spots hold, one overhang region, one locked spot. The loop runs around
+the set, not each face, so the estimate is of the set as one, not a sum of its faces'. Without the settings (a decision
+made from no job), the estimate is the air column, an upper bound. The switch off still adds the plastic under every
+face needing support to the quick time estimate, as the air column was, so a locked switch does not change which
+candidate is faster.
+
+**Rejected.** The body's line share of the air column alone (the plan's first form): the loop around a 10 mm wide
+region is about as much plastic as the lines inside it. The loop from each region's box: a region's box is not its
+outline (a diagonal sliver's box is wide), and with the switch on no regions are surveyed. Generating the support for
+each candidate and measuring it: exact, but a support generation per candidate plan in every pose searched; the
+finalists' full prediction already measures their g-code. Each column from what it stands on rather than the bed: a ray
+down from every face, where the survey casts one per region; left for later, so the estimate is an upper bound under a
+face over the model.
+
+**Consequences.** Support's plastic weighs a fraction of what it did, so the search chooses support where it used to
+leave a face to droop for the plastic's sake; a decision with support locked on or off is weighed with a smaller
+support term, which can change the pose or the layer height chosen. What the estimate leaves out: the gap kept beside
+the model (the body less the model grown by the side gap), the first layer's wider lines, the lines' links along the
+body's edge, the speck filter, a face no body can stand under, and a column standing on the model (counted to the bed).
+SupportPlasticTest (plymeld-commands) slices a T (two 10 x 10 mm undersides 10 mm up), a ramp (an underside rising 15
+degrees from the bed to 4.6 mm), and a shelf (a 10 x 10 mm underside 16 mm up) with support on, and holds the estimate
+within 15 % of the support and interface plastic the g-code lays (the filament's E, its diameter and flow set by the
+test); it reads 576 against 540 mm³, 155 against 158, and 440 against 409. Control: the air column under each (2000, 391,
+1600 mm³) is 2.5 to 3.9 times what is laid, outside the bound, and the test run with the old estimate fails all three.
+SupportTechniqueTest works one region's plastic by hand (291.685 mm³ under a 10 x 10 mm wing 10 mm up at 0.2 mm layers)
+and holds the switch on to the sum of the two wings; control: without the settings, the air column (1000 mm³).

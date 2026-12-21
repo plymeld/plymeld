@@ -119,6 +119,12 @@ class PoseFacts(
     /** plan.support.column.width (mm): the narrowest column of support the generator lays; null = its rule, two support lines ([Support.columnWidthMm]). */
     val supportColumnWidthMm: Double? = null,
     /**
+     * How support is laid (plymeld.core.Supports.Laying, from the settings the planner lays it by): what the estimate of
+     * support's plastic reads (SupportPlastic); null = not known, and the estimate is the air column under the faces, an
+     * upper bound.
+     */
+    val supportLaying: plymeld.core.Supports.Laying? = null,
+    /**
      * How far the nozzle tip sits below the rest of the head (hardware.tool.<key>.head.nozzle.height, mm): a support column no
      * taller than this may be finished before the model's layers beside it (Coordination.Order.FIRST, Support.firstBlocked);
      * null = not known, with [nozzleHeightSource] saying so.
@@ -144,8 +150,8 @@ class PoseFacts(
     val supportSearched: Boolean get() = supportEnabled == null && supportSpotsLocked == null
 }
 
-/** What one locked spot holds in one pose ([PoseDecision.Measure.lockedStats]): its downward area (over air, above the first layer), the air column under it, what it stands on. */
-class LockedStat(val spot: LockedSpot, val region: Coordination.Volume.Region, val areaMm2: Double, val columnMm3: Double, val standsOnMm: Double?,
+/** What one locked spot holds in one pose ([PoseDecision.Measure.lockedStats]): its downward area (over air, above the first layer), the plastic support lays under it ([SupportPlastic]), what it stands on. */
+class LockedStat(val spot: LockedSpot, val region: Coordination.Volume.Region, val areaMm2: Double, val plasticMm3: Double, val standsOnMm: Double?,
                  /** The model surface its column stands on (mm², the support interface's bottom; 0 on the bed). */
                  val baseMm2: Double = 0.0) {
     val standsOn: String get() = standsOnMm?.let { "the model's surface %.2f mm up".format(Locale.ROOT, it) } ?: "the bed"
@@ -211,7 +217,10 @@ object PoseDecision {
     class Measure(val contactMm2: Double, val needsSupportMm2: Double, val heightMm: Double, val sizeX: Double, val sizeY: Double, val tipOffsetMm: Double = 0.0,
                   /** Part of [needsSupportMm2] on a sealed internal cavity (Cavities): bridged, or support trapped inside. */
                   val sealedMm2: Double = 0.0,
-                  /** Quick estimates (null = not measured): see the Metric of the same name. */
+                  /**
+                   * Quick estimates (null = not measured): see the Metric of the same name. [supportVolumeMm3]: the plastic
+                   * support lays under every face needing support ([SupportPlastic]).
+                   */
                   val surfaceStepMm: Double? = null, val weakestBondMm2: Double? = null, val timeEstimateS: Double? = null, val supportVolumeMm3: Double = 0.0,
                   /** The techniques the estimates assume (by height band), and their layer tops in this pose (null = no layer facts). */
                   val plan: TechniquePlan = TechniquePlan.whole(PrintTechnique.FLAT_LAYERS), val layerTops: DoubleArray? = null,
@@ -222,11 +231,14 @@ object PoseDecision {
                   val surfaceTechniques: Set<SurfaceTechnique> = emptySet(),
                   /**
                    * Support decided per spot: of [needsSupportMm2], the area the plan's spots (chosen, locked or locked) hold
-                   * up ([heldMm2]) with its air column ([heldVolumeMm3]); the downward area in locked spots that needs no support but is
-                   * supported anyway ([lockedExtraMm2], its column [lockedExtraVolumeMm3]); the overhang regions support's survey found
-                   * under this plan's layers ([overhangs], where the search decides); each locked spot as found in this pose ([lockedStats]).
+                   * up ([heldMm2]); the downward area in locked spots that needs no support but is supported anyway
+                   * ([lockedExtraMm2]); the plastic support lays under both together ([supportHeldMm3]); with the switch on,
+                   * the plastic under every face needing support outside the regions support is kept off, and the locked
+                   * spots' faces ([supportOnMm3]); the overhang regions support's survey found under this plan's layers
+                   * ([overhangs], where the search decides); each locked spot as found in this pose ([lockedStats]). The
+                   * plastic is [SupportPlastic]'s, of each set of faces as one (a body's loop runs around the set, not each face).
                    */
-                  val heldMm2: Double = 0.0, val heldVolumeMm3: Double = 0.0, val lockedExtraMm2: Double = 0.0, val lockedExtraVolumeMm3: Double = 0.0,
+                  val heldMm2: Double = 0.0, val supportHeldMm3: Double = 0.0, val lockedExtraMm2: Double = 0.0, val supportOnMm3: Double = 0.0,
                   val overhangs: List<OverhangRegion>? = null, val lockedStats: List<LockedStat>? = null,
                   /** The support interface's bottoms: the model surface the held regions' columns stand on ([heldBaseMm2]) and the locked spots' ([lockedBaseMm2]); 0 on the bed. */
                   val heldBaseMm2: Double = 0.0, val lockedBaseMm2: Double = 0.0,
@@ -258,17 +270,17 @@ object PoseDecision {
                   val supportFloorVisibleMm2: Double = 0.0,
                   /** Of [needsSupportMm2], what lies in the regions support is kept off ([PoseFacts.blocked]): it droops, support on or off. */
                   val blocked: Blocked = Blocked.NONE) {
-        /** Faces needing support in a region support is kept off: their area, as seen, their air column, their droop severity. */
-        class Blocked(val mm2: Double, val visibleMm2: Double, val volumeMm3: Double, val severityMm2: Double) {
-            companion object { val NONE = Blocked(0.0, 0.0, 0.0, 0.0) }
+        /** Faces needing support in a region support is kept off: their area, as seen, their droop severity. */
+        class Blocked(val mm2: Double, val visibleMm2: Double, val severityMm2: Double) {
+            companion object { val NONE = Blocked(0.0, 0.0, 0.0) }
         }
         val stable: Boolean get() = tipOffsetMm == 0.0
         fun with(bond: Double?, time: Double?) = Measure(contactMm2, needsSupportMm2, heightMm, sizeX, sizeY, tipOffsetMm, sealedMm2, surfaceStepMm, bond, time, supportVolumeMm3, plan, layerTops, layerLinesMm, flatTopMm2, surfaceTechniques,
-            heldMm2, heldVolumeMm3, lockedExtraMm2, lockedExtraVolumeMm3, overhangs, lockedStats, heldBaseMm2, lockedBaseMm2, droopSeverityMm2, heldSeverityMm2, slenderness, firstLayerIslands, heightErrorMm,
+            heldMm2, supportHeldMm3, lockedExtraMm2, supportOnMm3, overhangs, lockedStats, heldBaseMm2, lockedBaseMm2, droopSeverityMm2, heldSeverityMm2, slenderness, firstLayerIslands, heightErrorMm,
             surfaceMm2, visibleMm2, needsSupportVisibleMm2, heldVisibleMm2, lockedExtraVisibleMm2, curvedBorderMm2, islandFaces, supportFloorVisibleMm2, blocked)
         /** The same candidate laid with [fs]. */
         fun withSurfaceTechniques(fs: Set<SurfaceTechnique>) = Measure(contactMm2, needsSupportMm2, heightMm, sizeX, sizeY, tipOffsetMm, sealedMm2, surfaceStepMm, weakestBondMm2, timeEstimateS, supportVolumeMm3, plan, layerTops, layerLinesMm, flatTopMm2, fs,
-            heldMm2, heldVolumeMm3, lockedExtraMm2, lockedExtraVolumeMm3, overhangs, lockedStats, heldBaseMm2, lockedBaseMm2, droopSeverityMm2, heldSeverityMm2, slenderness, firstLayerIslands, heightErrorMm,
+            heldMm2, supportHeldMm3, lockedExtraMm2, supportOnMm3, overhangs, lockedStats, heldBaseMm2, lockedBaseMm2, droopSeverityMm2, heldSeverityMm2, slenderness, firstLayerIslands, heightErrorMm,
             surfaceMm2, visibleMm2, needsSupportVisibleMm2, heldVisibleMm2, lockedExtraVisibleMm2, curvedBorderMm2, islandFaces, supportFloorVisibleMm2, blocked)
         /** The share of the surface that counts as seen (1 without a map). */
         val seenShare: Double get() = if (surfaceMm2 <= 0) 1.0 else visibleMm2 / surfaceMm2
@@ -428,7 +440,7 @@ object PoseDecision {
         val lineSum = DoubleArray(techniques.size)
         // height error: flat horizontal faces above the bed against each plan's layer tops
         val errSum = DoubleArray(techniques.size); var flatSum = 0.0
-        val support = DoubleArray(techniques.size); val sealed = DoubleArray(techniques.size); val supportVol = DoubleArray(techniques.size)
+        val support = DoubleArray(techniques.size); val sealed = DoubleArray(techniques.size)
         // support decided per spot: what each plan's spots hold up, what the locked spots add, and (where the
         // search decides) the faces needing support under each plan, for support's survey
         val decided = f != null && f.supportEnabled == null
@@ -436,12 +448,12 @@ object PoseDecision {
         val anyLocked = lockedPosed.isNotEmpty()
         // the regions support is kept off (support = "never"): their faces needing support are left to droop
         val blockedPosed = f?.blocked.orEmpty().map { it.posed(pose, b).region }
-        val blockedA = DoubleArray(techniques.size); val blockedVis = DoubleArray(techniques.size); val blockedVol = DoubleArray(techniques.size); val blockedSev = DoubleArray(techniques.size)
+        val blockedA = DoubleArray(techniques.size); val blockedVis = DoubleArray(techniques.size); val blockedSev = DoubleArray(techniques.size)
         // planned inserts: a face in a socket at or above its insert's top is covered by the insert, not over air
         val insertsPosed = f?.inserts.orEmpty().map { it.posed(pose, b) }
-        val held = DoubleArray(techniques.size); val heldVol = DoubleArray(techniques.size)
+        val held = DoubleArray(techniques.size)
         val droopSev = DoubleArray(techniques.size); val heldSev = DoubleArray(techniques.size)
-        val extra = DoubleArray(techniques.size); val extraVol = DoubleArray(techniques.size)
+        val extra = DoubleArray(techniques.size)
         // the visibility map: quality's areas weighted by how much each face is seen; the droop and scar sums by the
         // direction term only (their areas already leave out what another part covers, overAir); null map = every face 1
         // the view is on the model's own side: turned with this candidate's pose
@@ -450,7 +462,12 @@ object PoseDecision {
         val power = f?.stairStepPower ?: 2.0
         var surfaceAll = 0.0; var surfaceSeen = 0.0
         val supportVis = DoubleArray(techniques.size); val heldVis = DoubleArray(techniques.size); val extraVis = DoubleArray(techniques.size)
-        val lockedArea = DoubleArray(lockedPosed.size); val lockedVol = DoubleArray(lockedPosed.size)
+        val lockedArea = DoubleArray(lockedPosed.size)
+        // the faces support may lay plastic under (over air, needing support under some plan or in a locked spot), each with
+        // its area over air and, per plan, what it is there ([SUPPORT_NONE] .. [SUPPORT_EXTRA]); each locked spot's faces.
+        // Support's plastic is read from them after the faces are all seen: a set's body loop runs around the set (SupportPlastic)
+        val supFaces = ArrayList<Int>(); val supCats = ArrayList<ByteArray>(); val supArea = HashMap<Int, Double>()
+        val lockedFaces = Array(lockedPosed.size) { ArrayList<Int>() }
         val survey = f != null && (f.supportSearched || surveyAnyway) && surveyNow
         val needsOf = if (survey) Array(techniques.size) { BooleanArray(p.count) } else null
         val areaOf = if (survey) DoubleArray(p.count) else null
@@ -559,16 +576,16 @@ object PoseDecision {
                 val a = if (insertsPosed.any { it.covers(cx, cy, cz) }) 0.0 else area * overAir(o)
                 val lockedAt = if (!anyLocked || cz <= firstLayer + 1e-6 || a <= 0) -1 else lockedPosed.indexOfFirst { it.second.contains(cx, cy, cz) }
                 val blockedHere = a > 0 && blockedPosed.any { it.contains(cx, cy, cz) }
-                if (lockedAt >= 0) { lockedArea[lockedAt] += a; lockedVol[lockedAt] += a * (zc - zMin) }
+                if (lockedAt >= 0) { lockedArea[lockedAt] += a; lockedFaces[lockedAt] += i }
                 if (areaOf != null) { areaOf[i] = a; zcOf!![i] = zc }
                 // the pose's floor: what needs support even at the thinnest layer (Measure.supportFloorVisibleMm2)
                 if (thinnest != null && overhang.needsSupport(down, thinnest)) supportFloorVis += a * seenDir
+                val cats = if (a > 0) ByteArray(techniques.size) else null
                 for (k in techniques.indices) {
                     val h = layerAt(k, zc)
                     val needs = overhang.needsSupport(down, h)
                     if (needs) {
                         support[k] += a; supportVis[k] += a * seenDir; if (cavity != null && cavity[i]) sealed[k] += a
-                        supportVol[k] += a * (zc - zMin)   // a column down to the bed (stand-in: ignores part below)
                         // droop severity: how far past the allowed hang the face's layers step out, 1 at the limit,
                         // SEVERITY_CAP for a horizontal face over nothing; weighted by how much the face is seen
                         val sev = severity(down, h, overhang)
@@ -576,24 +593,35 @@ object PoseDecision {
                         // the survey's regions: faces no locked spot holds (a locked spot supports its faces already, so a
                         // survey region never claims the same faces as a locked one)
                         // a face in a region support is kept off: never proposed, never held, its droop counted whatever is decided
-                        if (blockedHere) { blockedA[k] += a; blockedVis[k] += a * seenDir; blockedVol[k] += a * (zc - zMin); blockedSev[k] += a * sev * seenDir }
+                        if (blockedHere) { blockedA[k] += a; blockedVis[k] += a * seenDir; blockedSev[k] += a * sev * seenDir; cats?.set(k, SUPPORT_BLOCKED) }
                         else {
                             if (lockedAt < 0) { needsOf?.get(k)?.set(i, true); sevOfK?.get(k)?.set(i, sev) }
-                            if (lockedAt >= 0 || (decided && spotsOf(k).any { it.region.contains(cx, cy, cz) })) { held[k] += a; heldVis[k] += a * seenDir; heldVol[k] += a * (zc - zMin); heldSev[k] += a * sev * seenDir }
+                            if (lockedAt >= 0 || (decided && spotsOf(k).any { it.region.contains(cx, cy, cz) })) { held[k] += a; heldVis[k] += a * seenDir; heldSev[k] += a * sev * seenDir; cats?.set(k, SUPPORT_HELD) }
+                            else cats?.set(k, SUPPORT_UNHELD)
                         }
-                    } else if (lockedAt >= 0) { extra[k] += a; extraVis[k] += a * seenDir; extraVol[k] += a * (zc - zMin) }
+                    } else if (lockedAt >= 0) { extra[k] += a; extraVis[k] += a * seenDir; cats?.set(k, SUPPORT_EXTRA) }
                 }
+                if (cats != null && (lockedAt >= 0 || cats.any { it != SUPPORT_NONE })) { supFaces += i; supCats += cats; supArea[i] = a }
             }
         }
+        // support's plastic under plan k's faces [faces] (SupportPlastic), each face at plan k's layer height there
+        fun plastic(k: Int, faces: IntArray): Double = SupportPlastic.mm3(p, zMin, faces, supArea::getValue, { z -> layerAt(k, z) }, f?.supportLaying)
+        fun facesOf(k: Int, vararg cats: Byte): IntArray = supFaces.indices.filter { supCats[it][k] in cats }.map { supFaces[it] }.toIntArray()
+        // every face needing support; with the switch on, those outside the blocked regions and the locked spots' faces;
+        // decided per spot, those the plan's spots hold and the locked spots' faces
+        val supportAll = DoubleArray(techniques.size) { k -> plastic(k, facesOf(k, SUPPORT_BLOCKED, SUPPORT_HELD, SUPPORT_UNHELD)) }
+        val supportOn = DoubleArray(techniques.size) { k -> plastic(k, facesOf(k, SUPPORT_HELD, SUPPORT_UNHELD, SUPPORT_EXTRA)) }
+        val supportHeld = DoubleArray(techniques.size) { k -> plastic(k, facesOf(k, SUPPORT_HELD, SUPPORT_EXTRA)) }
         // support's survey (where the search decides): the overhang regions under each plan's layers
         val vertexIds = if (survey && needsOf!!.any { n -> n.any { it } }) Overhangs.vertexIds(p) else null
         val regionsOf: List<List<OverhangRegion>?> = inOrder(techniques.size, s.count.toLong() * 36) { k ->
             if (!survey) null else if (vertexIds == null) emptyList() else Overhangs.survey(p, b, vertexIds, needsOf!![k], areaOf!!, zcOf!!, pose.label, Support.minRegionWidthMm(f.supportControls), sevOfK!![k],
-                columnWidthMm = Support.columnWidthMm(f.supportControls, f.supportColumnWidthMm))
+                columnWidthMm = Support.columnWidthMm(f.supportControls, f.supportColumnWidthMm), plasticOf = { faces -> plastic(k, faces) })
         }
+        // a locked spot is one plan's as much as another's: its plastic at the first plan's layers
         val lockedStats: List<LockedStat>? = if (!anyLocked) null else lockedPosed.mapIndexed { j, (spot, region) ->
             val so = if (lockedArea[j] <= 0) null else Overhangs.standsOn(p, b[0] + (region.x0 + region.x1) / 2, b[1] + (region.y0 + region.y1) / 2, zMin + region.fromMm)?.let { it - zMin }
-            LockedStat(spot, region, lockedArea[j], lockedVol[j], so, Overhangs.baseArea(p, b, region, so, pose.label))
+            LockedStat(spot, region, lockedArea[j], plastic(0, lockedFaces[j].toIntArray()), so, Overhangs.baseArea(p, b, region, so, pose.label))
         }
         // the support interface's bottoms: the model surface the held regions' columns stand on, and the locked spots'
         val heldBase = DoubleArray(techniques.size) { k -> regionsOf[k]?.filter { r -> spotsOf(k).any { it.region == r.region } }?.sumOf { it.baseMm2 } ?: 0.0 }
@@ -607,8 +635,8 @@ object PoseDecision {
         val geometry = techniques.indices.map { k ->
             val step = if (tops[k] == null) null else if (slopedArea > 0) stepSum[k] / slopedArea else 0.0
             val lines = if (tops[k] == null || slopedArea <= 0) null else lineSum[k] / slopedArea
-            Measure(contact, support[k], b[5] - b[2], b[3] - b[0], b[4] - b[1], tip, sealed[k], step, null, null, supportVol[k], techniques[k], tops[k], lines, flatTop,
-                heldMm2 = held[k], heldVolumeMm3 = heldVol[k], lockedExtraMm2 = extra[k], lockedExtraVolumeMm3 = extraVol[k], overhangs = regionsOf[k], lockedStats = lockedStats,
+            Measure(contact, support[k], b[5] - b[2], b[3] - b[0], b[4] - b[1], tip, sealed[k], step, null, null, supportAll[k], techniques[k], tops[k], lines, flatTop,
+                heldMm2 = held[k], supportHeldMm3 = supportHeld[k], lockedExtraMm2 = extra[k], supportOnMm3 = supportOn[k], overhangs = regionsOf[k], lockedStats = lockedStats,
                 heldBaseMm2 = heldBase[k], lockedBaseMm2 = lockedBase, droopSeverityMm2 = droopSev[k], heldSeverityMm2 = heldSev[k],
                 slenderness = slender, firstLayerIslands = islands, heightErrorMm = if (tops[k] == null) null else if (flatSum <= 0) 0.0 else errSum[k] / flatSum,
                 surfaceMm2 = surfaceAll, visibleMm2 = surfaceSeen, needsSupportVisibleMm2 = supportVis[k], heldVisibleMm2 = heldVis[k], lockedExtraVisibleMm2 = extraVis[k], curvedBorderMm2 = border?.get(k),
@@ -616,22 +644,30 @@ object PoseDecision {
                     fun mean(sum: Double, a: Double) = if (a > 0) sum / a else 0.0
                     probe[q].key to IslandFaces(probeArea[q], if (slopedArea > 0) probeArea[q] / slopedArea else 0.0, probeAlong[q], probeUp[q], probeStep[k][q] / probeArea[q],
                         mean(probeStepAlong[k][q], probeAlong[q]), mean(probeStepUp[k][q], probeUp[q]), mean(probeStepRest[k][q], probeRest[q]), probeRest[q], probeAlongAll[q]) },
-                supportFloorVisibleMm2 = supportFloorVis, blocked = Measure.Blocked(blockedA[k], blockedVis[k], blockedVol[k], blockedSev[k]))
+                supportFloorVisibleMm2 = supportFloorVis, blocked = Measure.Blocked(blockedA[k], blockedVis[k], blockedSev[k]))
         }
         return if (f == null || !withSections) geometry else posedWithSections(p, geometry, f, partTriangles)
     }
 
     /**
-     * The air column support fills in candidate [m] (mm³), what the quick time estimate prints at the maximum flow: with
-     * the switch on, every face needing support (and what the locked spots add); off, the same column as before
-     * (the estimate always added it, support on or off: unchanged, so a locked decision is as before); decided per spot,
-     * what the plan's spots hold up and the locked spots add.
+     * The plastic support lays in candidate [m] (mm³, [SupportPlastic]), what the quick time estimate prints at the maximum
+     * flow and support.mass / support.volume weigh: with the switch on, under every face needing support outside the
+     * regions support is kept off, and the locked spots' faces; off, under every face needing support (the time estimate
+     * always added it, support on or off, so a locked decision does not turn on it); decided per spot, under what the
+     * plan's spots hold up and the locked spots' faces.
      */
     fun supportVolumeFor(m: Measure, f: PoseFacts): Double = when (f.supportEnabled) {
-        true -> m.supportVolumeMm3 - m.blocked.volumeMm3 + m.lockedExtraVolumeMm3
+        true -> m.supportOnMm3
         false -> m.supportVolumeMm3
-        null -> m.heldVolumeMm3 + m.lockedExtraVolumeMm3
+        null -> m.supportHeldMm3
     }
+
+    /** What a face is to support under one plan ([measureAll]'s sets of faces): nothing, needing support in a blocked region, held by a spot, needing but unheld, in a locked spot without needing it. */
+    private const val SUPPORT_NONE: Byte = 0
+    private const val SUPPORT_BLOCKED: Byte = 1
+    private const val SUPPORT_HELD: Byte = 2
+    private const val SUPPORT_UNHELD: Byte = 3
+    private const val SUPPORT_EXTRA: Byte = 4
 
     /**
      * What finishing support columns first saves candidate [m] (s, Support.firstSavingS): for each spot of its plan in
@@ -863,9 +899,9 @@ object PoseDecision {
         val (droop, scar, vol) = when (f.supportEnabled) {
             // the switch on: everything needing support gets it but the regions support is kept off, which droop
             true -> Triple(r(m.blocked.severityMm2), r(m.needsSupportVisibleMm2 - m.blocked.visibleMm2 + m.lockedExtraVisibleMm2 + (m.overhangs?.sumOf { it.baseMm2 } ?: 0.0) + m.lockedBaseMm2),
-                r(m.supportVolumeMm3 - m.blocked.volumeMm3 + m.lockedExtraVolumeMm3))
+                r(m.supportOnMm3))
             false -> Triple(r(m.droopSeverityMm2), 0.0, 0.0)
-            null -> Triple(r(m.droopSeverityMm2 - m.heldSeverityMm2), r(m.heldVisibleMm2 + m.lockedExtraVisibleMm2 + m.heldBaseMm2 + m.lockedBaseMm2), r(m.heldVolumeMm3 + m.lockedExtraVolumeMm3))
+            null -> Triple(r(m.droopSeverityMm2 - m.heldSeverityMm2), r(m.heldVisibleMm2 + m.lockedExtraVisibleMm2 + m.heldBaseMm2 + m.lockedBaseMm2), r(m.supportHeldMm3))
         }
         return linkedMapOf(Metric.UNSUPPORTED_AREA to droop, Metric.SUPPORT_INTERFACE to scar) +
             if (f.supportDensity != null) mapOf(Metric.SUPPORT_MASS to vol * f.supportDensity / 1000)
@@ -1239,7 +1275,7 @@ object PoseDecision {
                 "nothing searched (the pose and the plan are locked): the safe order") } ?: s }
             val withSupport = plan.withSupport(SupportPlan(spots))
             return withSupport to Measure(m.contactMm2, m.needsSupportMm2, m.heightMm, m.sizeX, m.sizeY, m.tipOffsetMm, m.sealedMm2, m.surfaceStepMm, null, null, m.supportVolumeMm3, withSupport, m.layerTops,
-                m.layerLinesMm, m.flatTopMm2, emptySet(), m.heldMm2, m.heldVolumeMm3, m.lockedExtraMm2, m.lockedExtraVolumeMm3, m.overhangs, m.lockedStats, m.heldBaseMm2, m.lockedBaseMm2, m.droopSeverityMm2, m.heldSeverityMm2, m.slenderness, m.firstLayerIslands, m.heightErrorMm,
+                m.layerLinesMm, m.flatTopMm2, emptySet(), m.heldMm2, m.supportHeldMm3, m.lockedExtraMm2, m.supportOnMm3, m.overhangs, m.lockedStats, m.heldBaseMm2, m.lockedBaseMm2, m.droopSeverityMm2, m.heldSeverityMm2, m.slenderness, m.firstLayerIslands, m.heightErrorMm,
                 m.surfaceMm2, m.visibleMm2, m.needsSupportVisibleMm2, m.heldVisibleMm2, m.lockedExtraVisibleMm2, blocked = m.blocked)
         }
         fun lockedExplain(plan: TechniquePlan, proposals: List<TechniqueExplain.ProposalOut>, why: String, m: Measure?) = TechniqueExplain("", override!!.label,
@@ -1406,7 +1442,7 @@ object PoseDecision {
                     out += Coordination.Use(p, p.volume)
                 }
             }
-            for (st in sample.lockedStats.orEmpty()) if (st.areaMm2 > 0) add("locked spot '${st.spot.key}'", st.region, true, st.standsOn, st.standsOnMm, st.columnMm, st.areaMm2, st.columnMm3, st.baseMm2, 0.0,
+            for (st in sample.lockedStats.orEmpty()) if (st.areaMm2 > 0) add("locked spot '${st.spot.key}'", st.region, true, st.standsOn, st.standsOnMm, st.columnMm, st.areaMm2, st.plasticMm3, st.baseMm2, 0.0,
                 "locked by the user (${st.spot.source}): every downward face in it gets support, %.1f mm² here".format(Locale.ROOT, st.areaMm2), "the user's requirement (a region's support = \"always\")", "locked:${st.spot.key}")
             val hReach = hh ?: f.layerHeightMm ?: f.firstLayerMm ?: 0.0
             if (f.supportSearched) reachAll(pose, sample.overhangs.orEmpty(), hReach)
@@ -1414,7 +1450,7 @@ object PoseDecision {
                 // a cantilever: nothing but support can lay it, so its support is a requirement, whatever the weights
                 val reach = cantileverReach(pose, r, hReach)
                 val cant = isCantilever(reach)
-                add("${r.id} at ${hh?.let { Control.fmt(it) } ?: "the settings'"} mm", r.region, false, r.standsOn, r.standsOnMm, r.columnMm, r.areaMm2, r.columnMm3, r.baseMm2, r.severityMm2,
+                add("${r.id} at ${hh?.let { Control.fmt(it) } ?: "the settings'"} mm", r.region, false, r.standsOn, r.standsOnMm, r.columnMm, r.areaMm2, r.plasticMm3, r.baseMm2, r.severityMm2,
                     r.words + (if (cant) "; " + cantileverWords(reach!!, r) + ": required" else ""),
                     "support's survey: the faces needing support under flat layers of ${hh?.let { Control.fmt(it) + " mm" } ?: "the settings' height"}, clustered where they share a vertex",
                     if (cant) "cantilever:${r.id}" else null)
@@ -1894,7 +1930,7 @@ object PoseDecision {
             m.weakestBondMm2?.let { "weakest bond %.1f mm²".format(Locale.ROOT, it) },
             m.timeEstimateS?.let { "time ~%.0f min (quick estimate)".format(Locale.ROOT, it / 60) },
             when (f.supportEnabled) {
-                true -> "support ~%.0f mm³".format(Locale.ROOT, m.supportVolumeMm3) + (f.supportDensity?.let { " (~%.2f g)".format(Locale.ROOT, m.supportVolumeMm3 * it / 1000) } ?: "")
+                true -> "support ~%.0f mm³".format(Locale.ROOT, supportVolumeFor(m, f)) + (f.supportDensity?.let { " (~%.2f g)".format(Locale.ROOT, supportVolumeFor(m, f) * it / 1000) } ?: "")
                 false -> null
                 null -> "support under ${m.plan.support?.spots?.size ?: 0} spot(s), ~%.0f mm³ (%.1f of %.1f mm² held up)".format(Locale.ROOT, supportVolumeFor(m, f), m.heldMm2 + m.lockedExtraMm2, m.needsSupportMm2 + m.lockedExtraMm2) +
                     (f.supportDensity?.let { " (~%.2f g)".format(Locale.ROOT, supportVolumeFor(m, f) * it / 1000) } ?: "")
