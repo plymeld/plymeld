@@ -6,7 +6,6 @@ import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import plymeld.core.LayerSupport
 import plymeld.core.Supports
-import plymeld.core.TreeSupports
 import plymeld.geom.Booleans
 import plymeld.geom.Polygon
 
@@ -15,7 +14,9 @@ import plymeld.geom.Polygon
  * overhang is kept only where the overhang stacked over a column's width of height around it is at least that wide.
  * Judged as a stack, a sloped face (thin strips, one per layer) keeps all its support; a one-layer speck narrower than
  * a column gets none; a flat fin narrower than a column gets none, a wider one
- * is supported; a locked spot keeps its speck. Controls: without the filter, each speck has its column.
+ * is supported; a locked spot keeps its speck. Controls: without the filter, each speck has its column (the fin's with a
+ * side gap that leaves its body room for a loop: with a gap of one line, a body under a fin narrower than two lines is
+ * narrower than a line, lays nothing, and the face gets no support with the filter off too).
  */
 class SupportSpecksTest : StringSpec({
     fun u(v: Double) = Math.round(v * 1000)
@@ -27,10 +28,9 @@ class SupportSpecksTest : StringSpec({
     val tops = LongArray(n) { (it + 1) * h }
     val block = sq(0.0, 0.0, 20.0, 20.0)
     // 0.14 mm step per 0.08 mm layer (about 30 deg); a column two 0.42 mm lines wide
-    fun params(minWidth: Long, regions: Supports.Regions? = null) = Supports.Params(140, 420, 1, 2, 2, false, 420, regions, minWidthUm = minWidth)
+    fun params(minWidth: Long, regions: Supports.Regions? = null, sideGap: Long = 420) = Supports.Params(140, sideGap, 1, 2, 2, false, 420, regions, minWidthUm = minWidth)
     val width = 840L
-    val tree = TreeSupports.Params(null, 840, 3000, 5.0, 2000, leanStepUm = 140)
-    fun gen(model: List<List<Polygon>>, p: Supports.Params, t: LongArray) = TreeSupports.generate(model, LongArray(n) { h }, p, tree, t)
+    fun gen(model: List<List<Polygon>>, p: Supports.Params, t: LongArray) = Supports.generate(model, LongArray(n) { h }, p, t)
 
     "a sloped face, one thin strip per layer, keeps all its support: the strips are judged as their stack" {
         val model = List(n) { j -> listOf(sq(0.0, 0.0, 20.0 + 0.25 * (j - 19).coerceIn(0, 20), 20.0)) }
@@ -45,8 +45,8 @@ class SupportSpecksTest : StringSpec({
 
     "a one-layer speck 0.6 mm wide gets no support; control: a column without the filter" {
         // a nub 0.9 mm out from the wall (clear of the side gap) and 0.6 mm wide: its overhang 0.76 x 0.6 mm, narrower than
-        // a column but wide enough for a tip (a narrower one gets none without the filter either: no tip fits in it, and a
-        // face nothing holds up gets no roof)
+        // a column but with room for a body's loop beside the side gap (a narrower one gets none without the filter
+        // either: no body is laid under it, and a face nothing holds up gets no roof)
         val nub = sq(20.0, 10.4, 20.9, 11.0)
         val model = List(n) { j -> if (j == 30) Booleans.union(listOf(block), listOf(nub)) else listOf(block) }
         val plain = gen(model, params(0), tops)
@@ -59,8 +59,11 @@ class SupportSpecksTest : StringSpec({
 
     "a flat fin narrower than a column gets no support; a wider one is supported" {
         fun fin(w: Double) = List(n) { j -> if (j >= 30) Booleans.union(listOf(block), listOf(sq(20.0, 5.0, 20.0 + w, 15.0))) else listOf(block) }
-        total(gen(fin(0.8), params(0), tops)) shouldBeGreaterThan 0.0
-        total(gen(fin(0.8), params(width), tops)) shouldBe 0.0
+        // TEST VALUE: a side gap of 0.1 mm leaves the 0.8 mm fin's body 0.7 mm, room for its loop
+        total(gen(fin(0.8), params(0, sideGap = 100), tops)) shouldBeGreaterThan 0.0
+        total(gen(fin(0.8), params(width, sideGap = 100), tops)) shouldBe 0.0
+        // with a gap of one line, its body is narrower than a line and lays nothing: no support with the filter off too
+        total(gen(fin(0.8), params(0), tops)) shouldBe 0.0
         val wide = gen(fin(1.5), params(width), tops)
         total(wide) shouldBe (total(gen(fin(1.5), params(0), tops)) plusOrMinus 0.5)
         total(wide) shouldBeGreaterThan 0.0

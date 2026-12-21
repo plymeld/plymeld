@@ -14,8 +14,8 @@ import plymeld.model.Setup
  * The rule: support holding up material of one filament is laid in the support filament named for that filament's key
  * (hardware.filament.<key>, not the model's filament number); a filament with no pair keeps its support where it is laid
  * without the setting (plan.support.slot, else whichever filament is loaded), and with an interface pair alone only its
- * interface moves. A column of support (support lines that meet on a layer or between neighboring layers: a tree and its
- * branches, a column under a face) that holds up material of several filaments takes the mapping of the one it holds up
+ * interface moves. A column of support (support lines that meet on a layer or between neighboring layers: the body under a face and
+ * its roof) that holds up material of several filaments takes the mapping of the one it holds up
  * most, by area, so a column is laid in one material: support of two materials in one column would bond to neither, and
  * one filament's support standing on another's could part mid-column.
  */

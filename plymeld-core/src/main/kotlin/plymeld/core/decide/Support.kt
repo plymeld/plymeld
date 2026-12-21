@@ -4,7 +4,7 @@ import plymeld.mesh.TriangleSoup
 import java.util.Locale
 
 /**
- * Support as a volume technique: tree support under an overhang region too steep to hold itself up, over a volume
+ * Support as a volume technique: a sparse body under an overhang region too steep to hold itself up, over a volume
  * OUTSIDE the model (the air between the overhang and what is below it). It never competes for the model's plastic: the
  * overhang's entry need ("something under me") is met by support or by whatever lays the overhang over air (today flat
  * layers' bridging, or a locked lifted bridge / layers following the underside), and the weights choose. Its outcomes
@@ -21,44 +21,43 @@ import java.util.Locale
 object Support {
     /**
      * Support's controls, each the setting it is locked at (its id, named as the config key) with its unit; the
-     * values are read from the settings, never from here. Support's "density, gap, interface, angle" are these: the
-     * tips' spacing (how dense the trees stand), the line width, the interface layers, the branches' widening angle.
+     * values are read from the settings, never from here. Support's "density, gap, interface, width" are these: the
+     * body's line spacing (how dense the body is), the line width, the interface layers, the gap to the model's side,
+     * and the narrowest column laid.
      */
-    val CONTROL_KEYS = listOf("plan.support.tree.tip_spacing" to "mm", "plan.support.line.width" to "mm",
-        "plan.support.interface.top_layers" to "layers", "plan.support.tree.widening" to "deg",
-        "plan.support.tree.tip_diameter" to "mm", "plan.support.gap.side" to "mm")
+    val CONTROL_KEYS = listOf("plan.support.spacing" to "mm", "plan.support.line.width" to "mm",
+        "plan.support.interface.top_layers" to "layers", "plan.support.gap.side" to "mm", "plan.support.column.width" to "mm")
+
+    /** A control's single value from [controls], or null when it is not among them (unset). */
+    private fun value(controls: List<Control>, id: String) = controls.firstOrNull { it.id == id }?.let { (it.range as? Control.Range.Steps)?.values?.singleOrNull() }
 
     /**
-     * The narrowest overhang region a tree can hold up (mm): a tip's diameter with the XY gap on both sides, from
-     * [controls] (the settings' values); 0 when either is not set. A region narrower than this is left out of the survey
-     * (TreeSupports removes the gap around the object from every branch, so nothing of a tip survives in a sliver), and
-     * its faces droop: a plan promising support under a sliver narrower than that (on the two-color Benchy, two under a
-     * millimeter wide) promises what the slice cannot build, which SupportCheck refuses. Measured on the region's box; the faces'
-     * own footprint is held to [columnWidthMm].
+     * The narrowest overhang region support can hold up (mm): the narrowest column ([columnWidthMm]) with the side gap on
+     * both sides, from [controls] (the settings' values); 0 when the line width is not known. A region narrower than this
+     * is left out of the survey (Supports.generate removes the gap around the object from the body, so nothing of a column
+     * survives in a sliver), and its faces droop: a plan promising support under a sliver narrower than that (on the
+     * two-color Benchy, two under a millimeter wide) promises what the slice cannot build, which SupportCheck refuses.
+     * Measured on the region's box; the faces' own footprint is held to [columnWidthMm].
      */
     fun minRegionWidthMm(controls: List<Control>): Double {
-        fun v(id: String) = controls.firstOrNull { it.id == id }?.let { (it.range as? Control.Range.Steps)?.values?.singleOrNull() }
-        // the generator's own fallbacks (Planner): a tip twice the support line wide, the gap one line (bundled: 0.8 + 2 x 0.4)
-        val line = v("plan.support.line.width") ?: return 0.0
-        val tip = v("plan.support.tree.tip_diameter") ?: 2 * line
-        val gap = v("plan.support.gap.side") ?: line
-        return tip + 2 * gap
+        // the generator's own fallbacks (Planner): a column two support lines wide, the gap one line (bundled: 0.8 + 2 x 0.4)
+        val line = value(controls, "plan.support.line.width") ?: return 0.0
+        val column = value(controls, "plan.support.column.width") ?: 2 * line
+        val gap = value(controls, "plan.support.gap.side") ?: line
+        return column + 2 * gap
     }
 
     /**
      * The narrowest column of support the generator lays (mm): [columnWidthSetting] (plan.support.column.width)
-     * when set, else its rule for tree support, a tip's diameter ([controls]: tip_diameter, else twice the support line,
-     * as Planner falls back); 0 when neither is known. The generator drops every overhang whose downward faces are not this
+     * when set, else its rule, two support lines ([controls]: the line width, as Planner falls back); 0 when neither is
+     * known. The generator drops every overhang whose downward faces are not this
      * wide anywhere (Supports.dropSpecks), so the survey leaves out a region whose faces, seen from below, are not either
      * ([Overhangs.holdsWidth]): a cluster of faces of almost no area lying diagonally across a box wide enough passes the
      * box's test (on the two-color Benchy, one filament on both parts, a 1.67 x 1.62 mm box), yet the slice prints no
      * support in it, which SupportCheck refuses.
      */
-    fun columnWidthMm(controls: List<Control>, columnWidthSetting: Double?): Double {
-        if (columnWidthSetting != null) return columnWidthSetting
-        fun v(id: String) = controls.firstOrNull { it.id == id }?.let { (it.range as? Control.Range.Steps)?.values?.singleOrNull() }
-        return v("plan.support.tree.tip_diameter") ?: v("plan.support.line.width")?.let { 2 * it } ?: 0.0
-    }
+    fun columnWidthMm(controls: List<Control>, columnWidthSetting: Double?): Double =
+        columnWidthSetting ?: value(controls, "plan.support.line.width")?.let { 2 * it } ?: 0.0
 
     /**
      * Whether a support column may be finished before the model's layers beside it ([Coordination.Order.FIRST]): the head
@@ -165,7 +164,7 @@ object Overhangs {
      * center. [vertexIds] is [vertexIds] of [p], shared across plans. Clusters in order of their lowest point, then x, y.
      */
     fun survey(p: TriangleSoup, b: DoubleArray, vertexIds: IntArray, needs: BooleanArray, area: DoubleArray, zc: DoubleArray, poseLabel: String = "",
-               /** Regions narrower than this (mm, the box's narrow side) are left out: too narrow for a tree tip ([minRegionWidthMm]). */
+               /** Regions narrower than this (mm, the box's narrow side) are left out: too narrow for a column of support ([minRegionWidthMm]). */
                minWidthMm: Double = 0.0,
                /** Each face's droop severity (PoseDecision.severity), for the regions' droop-equivalent area; null = 1 throughout. */
                sev: DoubleArray? = null,
@@ -371,7 +370,7 @@ object Overhangs {
 
     /**
      * Where a ray straight down from (x, y) below [zTop] first meets the model's upward-facing surface: that height, or
-     * null when it reaches the bed. A branch of tree support leans, so this is the column's base to within its lean.
+     * null when it reaches the bed. Support's body goes straight down, so this is the column's base.
      */
     fun standsOn(p: TriangleSoup, x: Double, y: Double, zTop: Double): Double? {
         val c = p.coords

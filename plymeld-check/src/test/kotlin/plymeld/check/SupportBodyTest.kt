@@ -1,0 +1,229 @@
+package plymeld.check
+
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.doubles.plusOrMinus
+import io.kotest.matchers.doubles.shouldBeGreaterThan
+import io.kotest.matchers.doubles.shouldBeLessThan
+import io.kotest.matchers.shouldBe
+import plymeld.core.LayerSupport
+import plymeld.core.SupportStanding
+import plymeld.core.Supports
+import plymeld.geom.Booleans
+import plymeld.geom.Hatch
+import plymeld.geom.Offset
+import plymeld.geom.Polygon
+import plymeld.geom.Polygons
+
+/** Axis-aligned square, mm -> µm, counter-clockwise. */
+private fun sq(x0: Double, y0: Double, x1: Double, y1: Double): Polygon {
+    fun u(v: Double) = Math.round(v * 1000)
+    return Polygon(longArrayOf(u(x0), u(y0), u(x1), u(y0), u(x1), u(y1), u(x0), u(y1)))
+}
+
+private fun areaMm2(set: List<Polygon>) = if (set.isEmpty()) 0.0 else Booleans.unionPositive(set).sumOf { it.signedAreaMm2() }
+
+/**
+ * Supports.generate: a roof of interface under each face and a sparse body straight down under it (its loop half a line
+ * in, the area inside it for the planner's lines).
+ *
+ *  - A T (a slab on a pillar): the body stands on the plate, never cuts into the pillar grown by the side gap, the gap
+ *    layer is empty, the roof is on the two layers under it, and the body under the slab is the same on every layer from
+ *    the bed to the roof (straight down); control: the roof's own layers have no body.
+ *  - The same slab over a block: the body over the block rests on it; from the bed only, none does; control: from the
+ *    bed only, the slab's outer ring is still supported from the plate.
+ *  - A rising tunnel open to the bed (its ceiling a stack of slivers a fraction of a line wide each): the ceiling and
+ *    the cap keep their roof, a body standing in the tunnel's air under it, and no roof piece rests on nothing; control:
+ *    a piece of roof put over nothing is found. A tunnel too narrow for a body's loop beside the
+ *    side gap (a narrow hole's rising ceiling) gets no roof and no body; control: the wide tunnel's has both.
+ *  - A sloped face: the roof under it is the face's downward area, every sliver's step zone included (one ribbon a
+ *    layer, no step-wide slits), and SupportStanding reads none of its interface unheld; control: the strips beyond the
+ *    step alone leave out area the roof covers.
+ *  - A ledge out from a straight wall gets a body from the bed; control: the wall without the ledge gets none. Over an
+ *    undercut, the ledge's roof stands on the undercut's top.
+ *  - Each body line lies on a body line of the layer below (the lines the planner lays: on one phase, at the support's
+ *    pitch); control: one layer's lines shifted half the pitch are found.
+ *  - The same input twice gives the same support. A straight column needs none.
+ */
+class SupportBodyTest : StringSpec({
+    val h = 200L                                        // 0.2 mm layers
+    val n = 100                                         // 20 mm tall
+    val heights = LongArray(n) { h }
+    // 45° at 0.2 mm layers: each layer may step out one layer height
+    fun params(plateOnly: Boolean, lineUm: Long = 420) = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapLayers = 1, interfaceTopLayers = 2,
+        interfaceBottomLayers = 0, onPlateOnly = plateOnly, lineWidthUm = lineUm)
+    fun all(ls: LayerSupport) = ls.walls + ls.base + ls.interfaceTop + ls.interfaceBottom
+    /** What layer [ls] lays: its loops grown by half a line, its interfaces. */
+    fun laid(ls: LayerSupport) = SupportStanding.laid(ls, 420)
+
+    // a 4 x 4 pillar carrying a 30 x 30 slab from layer 80 up
+    val pillar = sq(-2.0, -2.0, 2.0, 2.0)
+    val slab = sq(-15.0, -15.0, 15.0, 15.0)
+    val tShape = List(n) { j -> if (j < 80) listOf(pillar) else listOf(slab) }
+
+    "T shape: the body stands on the plate straight down, never cuts into the pillar, and a roof sits under the slab" {
+        val s = Supports.generate(tShape, heights, params(plateOnly = true))
+        areaMm2(s[0].walls) shouldBeGreaterThan 1.0
+        // never inside the pillar grown by the XY gap, on any layer
+        for (j in 0 until 80) areaMm2(Booleans.intersection(Booleans.unionPositive(all(s[j])), Offset.offset(listOf(pillar), 300))) shouldBe 0.0
+        // gap layer 79 is empty; the roof covers the overhang on 77..78
+        all(s[79]).isEmpty() shouldBe true
+        areaMm2(s[78].interfaceTop) shouldBeGreaterThan 800.0            // slab 900 minus the pillar and its gap
+        areaMm2(s[77].interfaceTop) shouldBeGreaterThan 800.0
+        s[76].interfaceTop.isEmpty() shouldBe true
+        // straight down: every layer's body lays what the one under the roof does, from the bed up
+        val under = areaMm2(laid(s[76]))
+        under shouldBeGreaterThan 800.0
+        for (j in 0..76) areaMm2(laid(s[j])) shouldBe (under plusOrMinus 1e-6)
+        // control: the roof's own layers have no body (the roof is all that is under the slab there)
+        (s[77].walls + s[78].walls).isEmpty() shouldBe true
+    }
+
+    // the same slab over a 20 x 20 block up to layer 40
+    val onBlock = List(n) { j -> if (j < 40) listOf(sq(-10.0, -10.0, 10.0, 10.0)) else if (j < 80) listOf(pillar) else listOf(slab) }
+
+    "the body over the block rests on it; from the bed only, none does" {
+        val rest = Supports.generate(onBlock, heights, params(plateOnly = false))
+        val only = Supports.generate(onBlock, heights, params(plateOnly = true))
+        val overBlock = listOf(Offset.offset(listOf(sq(-10.0, -10.0, 10.0, 10.0)), -1000).first())
+        areaMm2(Booleans.intersection(Booleans.unionPositive(rest[40].walls), overBlock)) shouldBeGreaterThan 1.0
+        for (j in 40 until 80) if (all(only[j]).isNotEmpty()) areaMm2(Booleans.intersection(Booleans.unionPositive(all(only[j])), overBlock)) shouldBe 0.0
+        // control: from the bed only, the slab's outer ring is still supported from the plate, its roof included
+        areaMm2(only[0].walls) shouldBeGreaterThan 1.0
+        areaMm2(only[78].interfaceTop) shouldBeGreaterThan 400.0
+    }
+
+    /**
+     * The layers of [s]' top-interface pieces above the first layer that reach nothing on the layer below within the
+     * overhang step (h): no support line's loop or interface there, and no model.
+     */
+    fun freeRoofs(s: List<LayerSupport>, outlines: List<List<Polygon>>): List<Int> = (1 until s.size).flatMap { j ->
+        val laidBelow = laid(s[j - 1]) + outlines[j - 1]
+        val under = if (laidBelow.isEmpty()) laidBelow else Offset.offset(laidBelow, h, Offset.Join.ROUND)
+        Polygons.group(s[j].interfaceTop).filter { (o, hs) -> under.isEmpty() || Booleans.intersection(listOf(o) + hs, under).isEmpty() }.map { j }
+    }
+
+    // a block with a tunnel open to the bed: a hole [width] x 3 mm straight up to layer 30, then to layer 49 moving 0.3 mm
+    // in y per layer, a step beyond what a layer holds (0.2 mm), so its ceiling is a stack of slivers 0.1 mm wide, each over
+    // the tunnel's air and further from its wall than a step; then straight up to layer 59, closed at layer 60
+    val block = sq(1.0, 1.0, 19.0, 19.0)
+    fun tunnelAt(j: Int, width: Double): Polygon {
+        val y0 = 2.0 + 0.3 * (j.coerceIn(30, 50) - 30)
+        return sq(6.5, y0, 6.5 + width, y0 + 3.0).let { q -> Polygon(LongArray(q.size * 2) { i -> val k = q.size - 1 - i / 2; if (i % 2 == 0) q.x(k) else q.y(k) }) }
+    }
+    fun tunnel(width: Double) = List(n) { j -> if (j < 60) listOf(block, tunnelAt(j, width)) else listOf(block) }
+    // inside the tunnel's shaft, any layer
+    val shaft = listOf(sq(6.5, 2.0, 9.0, 11.0))
+
+    "a rising tunnel's ceiling and cap keep their roof on a body in the tunnel's air; control: a roof piece over air is found" {
+        val wide = tunnel(2.5)
+        tunnelAt(40, 2.5).isCcw() shouldBe false
+        val s = Supports.generate(wide, heights, params(plateOnly = false))
+        freeRoofs(s, wide) shouldBe emptyList()
+        // the ceiling's roof under its slivers, and a body under it, in the shaft
+        (30..48).sumOf { areaMm2(Booleans.intersection(s[it].interfaceTop, shaft)) } shouldBeGreaterThan 2.0
+        (0..48).sumOf { areaMm2(Booleans.intersection(s[it].walls.let { w -> if (w.isEmpty()) w else Offset.offset(w, 210) }, shaft)) } shouldBeGreaterThan 2.0
+        // the cap (layer 60, over the tunnel's last opening) keeps its roof on layers 57 and 58, under the gap layer 59
+        areaMm2(s[58].interfaceTop) shouldBeGreaterThan 2.0
+        areaMm2(s[57].interfaceTop) shouldBeGreaterThan 2.0
+        // control: a piece of roof put beside the block on layer 45, over nothing, is found
+        val air = sq(25.0, 7.0, 25.5, 7.5)
+        Booleans.intersection(Offset.offset(listOf(air), h), laid(s[44]) + wide[44]).isEmpty() shouldBe true
+        val back = s.mapIndexed { j, l -> if (j == 45) LayerSupport(l.base, l.interfaceTop + air, l.interfaceBottom, l.walls) else l }
+        freeRoofs(back, wide) shouldBe listOf(45)
+    }
+
+    "a tunnel too narrow for a body's loop beside the side gap gets no roof and no body; control: the wide one gets both" {
+        // 0.9 mm wide: less the 0.3 mm gap on both sides, 0.3 mm, narrower than a 0.42 mm line
+        val narrow = Supports.generate(tunnel(0.9), heights, params(plateOnly = false))
+        narrow.all { all(it).isEmpty() } shouldBe true
+        val wide = Supports.generate(tunnel(2.5), heights, params(plateOnly = false))
+        (0 until n).sumOf { areaMm2(Booleans.intersection(wide[it].interfaceTop, shaft)) } shouldBeGreaterThan 2.0
+    }
+
+    // 0.08 mm layers, a 0.14 mm step (about 30 deg), 0.42 mm lines, a column two lines wide
+    val fh = 80L
+    val fn = 60
+    val fineTops = LongArray(fn) { (it + 1) * fh }
+    val fine = Supports.Params(overhangStepUm = 140, xyGapUm = 420, topGapLayers = 1, interfaceTopLayers = 2, interfaceBottomLayers = 2,
+        onPlateOnly = false, lineWidthUm = 420, minWidthUm = 840)
+    fun fineGen(model: List<List<Polygon>>) = Supports.generate(model, LongArray(fn) { fh }, fine, fineTops)
+    // a face advancing 0.23 mm a layer from layer 20 to 39: strips beyond the step 0.09 mm wide
+    fun edge(j: Int) = 20.0 + 0.23 * (j - 19).coerceIn(0, 20)
+    val wide = List(fn) { j -> listOf(sq(0.0, 0.0, edge(j), 20.0)) }
+
+    "a sloped face's roof is its downward area, one ribbon a layer, and stands; control: the strips beyond the step leave slits" {
+        val s = fineGen(wide)
+        val strips = Supports.overhangs(wide, fine, fineTops)
+        var slits = 0.0
+        for (j in 17..37) {
+            // the downward areas of the two layers over the gap layer, less the wall grown by the side gap
+            val down = (j + 2..j + 3).map { Booleans.difference(wide[it], wide[it - 1]) }.flatten()
+            val roof = Booleans.difference(Booleans.unionPositive(down), Offset.offset(wide[j], 420))
+            areaMm2(Booleans.intersection(s[j].interfaceTop, roof)) shouldBe (areaMm2(roof) plusOrMinus 0.01 * areaMm2(roof))
+            val stripsOnly = Booleans.difference(Booleans.unionPositive((j + 2..j + 3).flatMap { strips[it] }), Offset.offset(wide[j], 420))
+            slits += areaMm2(roof) - areaMm2(stripsOnly)
+        }
+        // control: the strips alone cover less, by a step-wide slit each
+        slits shouldBeGreaterThan 21 * 0.1 * 20.0
+        val reading = SupportStanding.read(s, wide, fineTops, SupportStanding.Params(140, 420, 420, 2000))
+        SupportStanding.interfaceUnheldShare(s, reading) shouldBeLessThan 1e-3
+    }
+
+    "a ledge from a straight wall gets a body from the bed; over an undercut its roof stands on the undercut's top; control: no ledge, no support" {
+        // a ledge 1.2 x 2 mm out from a wall, from layer 30 to 34; the wall is undercut to 20.4 up to layer 26, 19.8 above
+        val nub = sq(19.8, 9.0, 21.0, 11.0)
+        fun model(low: Double, withNub: Boolean) = List(fn) { j ->
+            val wall = sq(0.0, 0.0, if (j <= 26) low else 19.8, 20.0)
+            if (withNub && j in 30..34) Booleans.union(listOf(wall), listOf(nub)) else listOf(wall)
+        }
+        val under = listOf(sq(20.2, 7.0, 24.0, 13.0))
+        fun body(gen: List<LayerSupport>) = gen.subList(0, 27).sumOf { l -> if (l.walls.isEmpty()) 0.0 else areaMm2(Booleans.intersection(laid(l), under)) }
+        body(fineGen(model(19.8, true))) shouldBeGreaterThan 1.0
+        val undercut = model(20.4, true)
+        val s = fineGen(undercut)
+        areaMm2(s[28].interfaceTop) shouldBeGreaterThan 0.2
+        freeRoofs(s, undercut).filter { it < 30 } shouldBe emptyList()
+        fineGen(model(19.8, false)).all { all(it).isEmpty() } shouldBe true
+    }
+
+    "each body line lies on a body line of the layer below; control: one layer's lines half a pitch off are found" {
+        val s = fineGen(wide)
+        val pitch = 2000L + 420L
+        // the planner's body lines: inside the loop, at support_angle, the support's pitch, on Hatch's global phase
+        fun linesOf(j: Int, offsetUm: Double = 0.0) = Hatch.indexed(s[j].base, 0.0, pitch, offsetUm).first
+        /** The body lines of layer [j] whose middle lies over layer j - 1's body but on none of its lines. */
+        fun offLine(j: Int, mine: LongArray, below: LongArray): Int {
+            var off = 0
+            for (i in 0 until mine.size / 4) {
+                val mx = (mine[4 * i] + mine[4 * i + 2]) / 2; val my = (mine[4 * i + 1] + mine[4 * i + 3]) / 2
+                if (s[j - 1].base.none { Polygons.contains(it, mx, my) }) continue
+                val on = (0 until below.size / 4).any { k ->
+                    Math.abs(below[4 * k + 1] - my) <= 1 && Math.abs(below[4 * k + 3] - my) <= 1 &&
+                        mx in minOf(below[4 * k], below[4 * k + 2])..maxOf(below[4 * k], below[4 * k + 2])
+                }
+                if (!on) off++
+            }
+            return off
+        }
+        var checked = 0
+        for (j in 1 until 20) {
+            val mine = linesOf(j); val below = linesOf(j - 1)
+            offLine(j, mine, below) shouldBe 0
+            checked += mine.size / 4
+        }
+        (checked > 50) shouldBe true
+        // control: layer 10's lines half a pitch off
+        (offLine(10, linesOf(10, pitch / 2.0), linesOf(9)) > 0) shouldBe true
+    }
+
+    "the same input twice gives the same support" {
+        fun key(gen: List<LayerSupport>) = gen.map { l -> listOf(l.walls, l.base, l.interfaceTop, l.interfaceBottom).map { ps -> ps.map { it.xy.toList() } } }
+        key(fineGen(wide)) shouldBe key(fineGen(wide))
+        key(Supports.generate(onBlock, heights, params(plateOnly = true))) shouldBe key(Supports.generate(onBlock, heights, params(plateOnly = true)))
+    }
+
+    "control: a straight column needs no support" {
+        val column = List(n) { listOf(pillar) }
+        Supports.generate(column, heights, params(plateOnly = false)).all { all(it).isEmpty() } shouldBe true
+    }
+})

@@ -43,7 +43,7 @@ import java.util.Locale
  *  - support standing (when what a support line may rest on is given, [SupportStandingCheck]): the length of support
  *    and interface line with nothing laid under it, read from the bed up (a line on unheld support is unheld), a short
  *    stretch held at both ends counting as a bridge; one line for the file, its total and the layer with the most.
- *    Reported ([Result.said]), not refused, while the planner lays support whose interface spans air between a tree's tips;
+ *    Reported ([Result.said]), not refused (a body narrowing across its lines lays its loop over a gap; the reading under-reads in places);
  *  - tool (when the config's part tools are given): the model's lines printed by the tool (the T command in force) the
  *    config's loadout assigns the part whose own cross-section holds them; and on the object's outer surface, no line's
  *    bead covering a stretch of the outline that belongs to another tool's part alone (a filament showing outside its own

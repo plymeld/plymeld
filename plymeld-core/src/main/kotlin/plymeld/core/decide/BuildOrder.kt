@@ -43,12 +43,12 @@ enum class PrintTechnique(val label: String, val implemented: Boolean, val needs
     LIFTED_BRIDGE("a bridge printed after what holds it up, its layers following its underside between anchors at different heights", true,
         listOf(Toolhead.Tier.TIP_CONE), "bridge"),
     /**
-     * Support ([Support]): tree support (the one style) under
+     * Support ([Support]): a sparse body straight down, under a roof of interface (the one style), under
      * an overhang region too steep to hold itself up, over the air outside the model. It never lays the model: it
      * competes through the overhang's entry need with whatever lays the overhang over air, so it is never a plan's own
      * technique (a band), only a side-by-side portion of one ([SupportPlan]).
      */
-    SUPPORT("tree support under an overhang, outside the model, standing on the bed or the model, printed before what it holds up", true,
+    SUPPORT("support under an overhang, a sparse body straight down outside the model, standing on the bed or the model, printed before what it holds up", true,
         emptyList(), "support"),
     /**
      * A curve technique: declared, not built (it comes when strands are built). Its curve is

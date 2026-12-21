@@ -245,7 +245,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     var progress: Progress = Progress.NONE
     private inline fun <T> timed(name: String, body: () -> T): T { val t = System.nanoTime(); val r = body(); stageMs[name] = (System.nanoTime() - t) / 1_000_000; ran.add(name); return r }
 
-    // an optional setting with no value (e.g. tree support keys from a QIDIStudio config) keys as unset;
+    // an optional setting with no value (e.g. support's gaps from a QIDIStudio config) keys as unset;
     // a required one still fails where it is read
     // a stage's key reads every setting it may depend on; reading for the key is not the print using them (record = false)
     private fun key(vararg ids: String) = ids.joinToString(";") { "$it=${Resolver.resolveOrNull(setup!!, it, plymeld.model.Context(ctx.obj, ctx.part, record = false))?.value ?: "(unset)"}" }
@@ -545,13 +545,14 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
 
     /**
      * The support columns the plan finishes before the model's layers beside them (Coordination.Order.FIRST):
-     * each as its box in the placed frame grown by the widest branch and the gap to the object (a tree leans out from the
-     * overhang), with its height range; Job prints their support paths first.
+     * each as its box in the placed frame grown by the filament's overhang step (the body goes straight down under the
+     * faces' downward area, which reaches up to a step past the faces that need support), with its height range; Job
+     * prints their support paths first.
      */
     fun firstColumns(): List<Supports.Box> {
         val sp = technique.support ?: return emptyList()
         val st = s ?: return emptyList()
-        val grow = st.treeBranchDiameterUm / 2 + (st.supportXyUm ?: st.supportWidthUm)
+        val grow = Math.round(st.overhang.stepMm * 1000)
         val b = soup.bounds()
         return sp.spots.filter { it.order == plymeld.core.decide.Coordination.Order.FIRST }.map { sp1 ->
             val r = sp1.region
@@ -2062,7 +2063,6 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             "plan.support.enabled", "hardware.filament.overhang.share", "plan.support.gap.side", "plan.support.gap.top.value", "plan.support.gap.top.min", "plan.support.gap.bottom", "plan.support.column.width",
             "plan.support.interface.top_layers", "plan.support.interface.bottom_layers", "plan.support.spacing",
             "plan.support.interface.spacing", "plan.support.from_bed_only", "plan.support.line.width", "plan.support.angle",
-            "plan.support.tree.branch_angle", "plan.support.tree.tip_diameter", "plan.support.tree.branch_diameter", "plan.support.tree.widening", "plan.support.tree.tip_spacing",
             "plan.technique.fuzzy_skin.where", "plan.technique.fuzzy_skin.thickness", "plan.technique.fuzzy_skin.point_distance", "plan.technique.fuzzy_skin.first_layer", "plan.technique.fuzzy_skin.mode", "plan.technique.fuzzy_skin.noise",
             "plan.technique.ironing.type", "plan.technique.ironing.spacing", "plan.technique.ironing.flow", "plan.technique.ironing.inset", "plan.technique.ironing.angle", "hardware.filament.diameter", "hardware.filament.flow",
             "plan.mechanism.motion.no_retract_in_island",

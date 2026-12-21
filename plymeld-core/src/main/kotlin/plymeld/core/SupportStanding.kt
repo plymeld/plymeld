@@ -26,7 +26,8 @@ import plymeld.geom.Polygons
  * stands for its lines: the body counts as laid over its whole area, not only where its lines run. The pre-print check
  * reads the g-code's lines instead (plymeld.core.check.SupportStandingCheck).
  *
- * [holding]: per face chosen for support (Supports.Faces), the share of its footprint with held interface under it.
+ * [holding]: per face chosen for support (Supports.Faces), the share of its footprint with held interface under it (read
+ * less the side gap of the model, where support is kept off by rule, when the outlines are given).
  */
 object SupportStanding {
     /**
@@ -173,15 +174,20 @@ object SupportStanding {
      * How much of each face is held: for each face of [faces] (by its id, Supports.Faces.find), the share of its footprint
      * (its overhang pieces, every layer's) with held top interface under it at the top gap: under a piece of layer k's
      * overhang, on layer k - 1 - [topGapLayers], the roof's top layer, the part of [support]'s top interface [reading]
-     * finds held.
+     * finds held. With the model's [outlines] given, the footprint is read less the model on the roof's top layer grown
+     * by [sideGapUm] (plan.support.gap.side), where support is kept off by rule: the first strip of an underside rising
+     * from a wall lies within the side gap of the wall under it, and no support may be laid there (without the outlines,
+     * that strip reads unheld).
      */
-    fun holding(faces: Supports.Faces, layers: Int, support: List<LayerSupport>, reading: List<Layer>, topGapLayers: Int): Map<Int, Double> {
+    fun holding(faces: Supports.Faces, layers: Int, support: List<LayerSupport>, reading: List<Layer>, topGapLayers: Int,
+                outlines: List<List<Polygon>>? = null, sideGapUm: Long = 0): Map<Int, Double> {
         val area = HashMap<Int, Double>(); val held = HashMap<Int, Double>()
-        for (k in 0 until layers) for ((i, pc) in faces.pieces(k).withIndex()) {
+        for (k in 0 until layers) for ((i, piece) in faces.pieces(k).withIndex()) {
             val face = faces.find(faces.id(k, i))
-            area.merge(face, areaMm2(pc), Double::plus)
             val t = k - 1 - topGapLayers
-            val under = if (t < 0 || support[t].interfaceTop.isEmpty() || reading[t].held.isEmpty()) 0.0
+            val pc = if (outlines == null || t < 0 || outlines[t].isEmpty()) piece else Booleans.difference(piece, Offset.offset(outlines[t], sideGapUm))
+            area.merge(face, if (pc.isEmpty()) 0.0 else areaMm2(pc), Double::plus)
+            val under = if (t < 0 || pc.isEmpty() || support[t].interfaceTop.isEmpty() || reading[t].held.isEmpty()) 0.0
                 else areaMm2(Booleans.intersection(Booleans.intersection(pc, support[t].interfaceTop), reading[t].held))
             held.merge(face, under, Double::plus)
         }

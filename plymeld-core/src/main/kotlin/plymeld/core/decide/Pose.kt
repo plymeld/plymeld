@@ -116,7 +116,7 @@ class PoseFacts(
     val supportSpotsLocked: List<SupportPlan.Spot>? = null,
     /** Support's controls, each locked at the setting (density, gap, interface, angle: the bundled values are stand-ins until measured), for the record. */
     val supportControls: List<Control> = emptyList(),
-    /** plan.support.column.width (mm): the narrowest column of support the generator lays; null = its rule, a tree tip ([Support.columnWidthMm]). */
+    /** plan.support.column.width (mm): the narrowest column of support the generator lays; null = its rule, two support lines ([Support.columnWidthMm]). */
     val supportColumnWidthMm: Double? = null,
     /**
      * How far the nozzle tip sits below the rest of the head (hardware.tool.<key>.head.nozzle.height, mm): a support column no
@@ -849,8 +849,8 @@ object PoseDecision {
     /**
      * What support counts in one candidate (support costs under material AND quality, through two
      * different measures). With support on, the area that needs it gets support: its interface with the model
-     * (support.interface, quality: the whole patch under each overhang held, the tops of the trees, plus the model surface
-     * their columns stand on, the bottoms) and plastic (support.mass or support.volume, material); nothing prints
+     * (support.interface, quality: the whole patch under each overhang held, the top of the body, plus the model surface
+     * its columns stand on, the bottoms) and plastic (support.mass or support.volume, material); nothing prints
      * over air (unsupported_area 0). With support off, that area droops (unsupported_area, quality) and support counts
      * nothing. So the overhang area is counted under quality once, either way. Values rounded (0.01 in their unit; mass
      * from the rounded volume) so symmetric poses tie exactly.
@@ -1104,7 +1104,7 @@ object PoseDecision {
                         "the weights choose between its scars and plastic (support.interface, support.mass) and the droop without it (unsupported_area); locked spots (a region's support = \"always\") are always supported, and a region's support = \"never\" never"
             } + (if (f.lockedSpots.isEmpty()) "" else "; locked spots: " + f.lockedSpots.joinToString("; ") { "'${it.key}' (${it.words}; ${it.source})" }) +
                 (if (f.supportControls.isEmpty()) "" else "; support's controls, locked at the settings: " + f.supportControls.joinToString("; ") { it.describe() }) +
-                Support.minRegionWidthMm(f.supportControls).let { if (it > 0) "; an overhang region narrower than %.2f mm (a tip's diameter with the XY gap on both sides) is left to droop: no tree can stand in it".format(Locale.ROOT, it) else "" },
+                Support.minRegionWidthMm(f.supportControls).let { if (it > 0) "; an overhang region narrower than %.2f mm (the narrowest column with the side gap on both sides) is left to droop: no column of support can stand in it".format(Locale.ROOT, it) else "" },
             "weights: ${f.weights}",
             "metrics: " + poseMetrics(f).joinToString { "${it.id} -> ${it.goal?.id ?: "(reported only)"}" },
             "weights in effect (each measure's share of its goal, job.priorities.measure.<measure>): " + f.weights.effective(poseMetrics(f)).filterValues { it > 0 }.entries.joinToString { (m, w) -> "%s %.3g".format(Locale.ROOT, m.id, w) },
@@ -2095,8 +2095,8 @@ object PoseDecision {
         }
         val b = soup.bounds()
         val derived = LinkedHashMap<Metric, Double>()
-        // support's units: one tree pad (the tip spacing squared) for the areas, one pad's column PAD_COLUMN_MM tall
-        // for the plastic; the tip spacing from support's controls, else a stand-in
+        // support's units: one pad (the body's line spacing squared) for the areas, one pad's column PAD_COLUMN_MM tall
+        // for the plastic; the spacing from support's controls, else a stand-in
         val pad = padMm2(f)
         derived[Metric.UNSUPPORTED_AREA] = pad; derived[Metric.SUPPORT_INTERFACE] = pad; derived[Metric.ROUGH_TOP_AREA] = area
         if (f.supportDensity != null) derived[Metric.SUPPORT_MASS] = pad * PAD_COLUMN_MM * f.supportDensity / 1000 else derived[Metric.SUPPORT_VOLUME] = pad * PAD_COLUMN_MM
@@ -2123,13 +2123,13 @@ object PoseDecision {
         val step = layerMm * down / sin
         return minOf(SEVERITY_CAP, maxOf(1.0, step / overhang.stepMm))
     }
-    /** One tree pad (mm²): the tip spacing squared (plan.support.tree.tip_spacing, from support's controls); a stand-in of 4 mm² without it. */
-    fun padMm2(f: PoseFacts): Double = f.supportControls.firstOrNull { it.id == "plan.support.tree.tip_spacing" }
+    /** One pad (mm²): the body's line spacing squared (plan.support.spacing, from support's controls); a stand-in of 4 mm² without it. */
+    fun padMm2(f: PoseFacts): Double = f.supportControls.firstOrNull { it.id == "plan.support.spacing" }
         ?.let { (it.range as? Control.Range.Steps)?.values?.singleOrNull() }?.let { it * it } ?: 4.0
 
     /** How each derived zero scale is made from the model or the settings (what [zeroScales] does), for the decision's log. */
     private val ZERO_SCALE_HOW = mapOf(
-        Metric.UNSUPPORTED_AREA to "one tree pad, the tip spacing squared (the unit of ln(1 + area / unit))", Metric.SUPPORT_INTERFACE to "one tree pad, the tip spacing squared (the unit of ln(1 + area / unit))", Metric.ROUGH_TOP_AREA to "the model's surface area",
+        Metric.UNSUPPORTED_AREA to "one pad, support's line spacing squared (the unit of ln(1 + area / unit))", Metric.SUPPORT_INTERFACE to "one pad, support's line spacing squared (the unit of ln(1 + area / unit))", Metric.ROUGH_TOP_AREA to "the model's surface area",
         Metric.SUPPORT_MASS to "one pad's column %.0f mm tall in the support filament (the unit of ln(1 + mass / unit))".format(Locale.ROOT, PAD_COLUMN_MM), Metric.SUPPORT_VOLUME to "one pad's column %.0f mm tall (the unit of ln(1 + volume / unit))".format(Locale.ROOT, PAD_COLUMN_MM),
         Metric.TIP_OFFSET to "the model's largest dimension", Metric.SURFACE_STEP to "the layer height, plan.technique.flat.layer.height, to method.quality.stair_step.depth_power less one", Metric.HEIGHT_ERROR to "the layer height, plan.technique.flat.layer.height",
         Metric.BED_CONTACT to "the model's largest flat face: its triangles grouped by plane, unit normals agreeing to 0.001 in each " +

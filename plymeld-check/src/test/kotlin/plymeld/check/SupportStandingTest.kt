@@ -8,7 +8,6 @@ import io.kotest.matchers.shouldBe
 import plymeld.core.LayerSupport
 import plymeld.core.SupportStanding
 import plymeld.core.Supports
-import plymeld.core.TreeSupports
 import plymeld.geom.Polygon
 import java.util.Locale
 
@@ -22,11 +21,11 @@ import java.util.Locale
  * A roof with no body under it reads 0 % held, the same roof on a body 100 %. A strip spanning two body strips 1.6 mm
  * apart is a bridge, held; 3.6 mm apart (more than the spacing) it is not; a strip held along one side only is not.
  *
- * Measured, not yet held to a limit: a block whose underside rises 0.3, 0.5, and 0.75 mm a layer at 0.08 mm layers and
- * 0.3 mm a layer at 0.2 mm layers, and a level underside on a post (a T), under the tree support plymeld generates
- * today: the unheld share of the top interface and the least held share of a face are printed; the test holds the
- * reading to covering exactly what was laid. The limits a support that stands meets (under 2 % unheld, each face over
- * 95 % held) are for the generator that lays a body under every roof.
+ * The generator (Supports.generate, the body under every roof) held to what a support that stands meets: a block whose
+ * underside rises 0.3, 0.5, and 0.75 mm a layer at 0.08 mm layers and 0.3 mm a layer at 0.2 mm layers, and a level
+ * underside on a post (a T): under 2 % of the top interface unheld, and every face over 95 % held; the reading covers
+ * exactly what was laid. The controls above are what makes each of these able to fail (a roof with no body reads 0 %
+ * held and all of its interface unheld).
  */
 class SupportStandingTest : StringSpec({
     fun u(v: Double) = Math.round(v * 1000)
@@ -65,10 +64,12 @@ class SupportStandingTest : StringSpec({
     val floating = List(fn) { j -> if (j >= 20) listOf(slab) else emptyList() }
     val fp = Supports.Params(overhangStepUm = step, xyGapUm = 400, topGapLayers = 1, interfaceTopLayers = 2, interfaceBottomLayers = 0,
         onPlateOnly = false, lineWidthUm = 400, minWidthUm = 800)
-    fun holding(model: List<List<Polygon>>, gen: List<LayerSupport>, p: Supports.Params, t: LongArray): Map<Int, Double> {
+    /** Each face's held share; [beside]: its footprint read less the side gap of the model (where support is kept off). */
+    fun holding(model: List<List<Polygon>>, gen: List<LayerSupport>, p: Supports.Params, t: LongArray, beside: Boolean = false): Map<Int, Double> {
         val oh = Supports.overhangsAndStacks(model, p, t, t, p.minWidthUm)
         val faces = Supports.Faces(oh.byLayer, oh.stacks, t, p.minWidthUm)
-        return SupportStanding.holding(faces, model.size, gen, SupportStanding.read(gen, model, t, standing), p.topGapLayers)
+        return SupportStanding.holding(faces, model.size, gen, SupportStanding.read(gen, model, t, standing), p.topGapLayers,
+            if (beside) model else null, p.xyGapUm)
     }
 
     "a roof with no body under it holds 0 %; control: the same roof on a body from the bed holds 100 %" {
@@ -99,20 +100,19 @@ class SupportStandingTest : StringSpec({
         SupportStanding.read(side, none, tops(n, 200), standing)[2].unheldMm2 shouldBe ((1.0 - 0.14) * 5.0 plusOrMinus 0.01)
     }
 
-    // today's generator: tree support with the bundled values for a 0.4 mm bore (tips two lines across on a 2 mm
-    // lattice, branches up to 4.8 mm, widening 5 deg, leaning the step a layer), the top gap 0.2 mm in whole layers,
-    // two interface layers; support kept a layer off the model's top
-    fun treeOf(model: List<List<Polygon>>, h: Long): Triple<List<LayerSupport>, Supports.Params, LongArray> {
+    // the generator with the bundled values for a 0.4 mm bore (a column two lines wide), the top gap 0.2 mm in whole
+    // layers, two interface layers; support kept a layer off the model's top
+    fun bodyOf(model: List<List<Polygon>>, h: Long): Triple<List<LayerSupport>, Supports.Params, LongArray> {
         val n = model.size
         val t = tops(n, h)
         val gap = maxOf(1, Math.ceil(200.0 / h - 1e-9).toInt())
         val p = Supports.Params(overhangStepUm = step, xyGapUm = 400, topGapLayers = gap, interfaceTopLayers = 2, interfaceBottomLayers = 0,
             onPlateOnly = false, lineWidthUm = 400, minWidthUm = 800)
-        val gen = TreeSupports.generate(model, LongArray(n) { h }, p, TreeSupports.Params(null, 800, 4800, 5.0, 2000, leanStepUm = step), t)
+        val gen = Supports.generate(model, LongArray(n) { h }, p, t)
         return Triple(Supports.clearAboveModel(gen, model, t, 1, 0), p, t)
     }
     fun measure(name: String, model: List<List<Polygon>>, h: Long) {
-        val (gen, p, t) = treeOf(model, h)
+        val (gen, p, t) = bodyOf(model, h)
         val reading = SupportStanding.read(gen, model, t, standing)
         // the reading covers exactly what was laid, held and unheld together
         for (j in gen.indices) {
@@ -122,23 +122,26 @@ class SupportStandingTest : StringSpec({
         val itf = gen.sumOf { area(it.interfaceTop) }
         itf shouldBeGreaterThan 1.0
         val unheld = SupportStanding.interfaceUnheldShare(gen, reading)
-        val faces = holding(model, gen, p, t)
+        val whole = holding(model, gen, p, t)
+        val faces = holding(model, gen, p, t, beside = true)
         faces.isEmpty() shouldBe false
-        println(String.format(Locale.ROOT, "SupportStandingTest %s: top interface %.1f mm2, %.1f %% of it unheld; %d face(s), the least held %.1f %%",
-            name, itf, 100 * unheld, faces.size, 100 * faces.values.min()))
+        println(String.format(Locale.ROOT, "SupportStandingTest %s: top interface %.1f mm2, %.1f %% of it unheld; %d face(s), the least held %.1f %% (%.1f %% of its whole footprint, the side gap of the model included)",
+            name, itf, 100 * unheld, faces.size, 100 * faces.values.min(), 100 * whole.values.min()))
+        unheld shouldBeLessThan 0.02
+        for (f in faces.values) f shouldBeGreaterThan 0.95
     }
     // a 10 x 10 mm block whose side at x = 10 steps out [advance] mm a layer from layer [from] for 16 layers: an underside
     // rising from 2 mm over the bed
     fun ramp(advanceMm: Double, from: Int, n: Int) = List(n) { j -> listOf(sq(0.0, 0.0, 10.0 + advanceMm * (j - from + 1).coerceIn(0, 16), 10.0)) }
 
-    "measured: a ramp's underside under today's tree support, 0.3, 0.5, and 0.75 mm a layer at 0.08 mm layers, 0.3 at 0.2 mm" {
+    "a ramp's underside stands and is held: 0.3, 0.5, and 0.75 mm a layer at 0.08 mm layers, 0.3 at 0.2 mm" {
         measure("ramp 0.3 mm a layer at 0.08 mm layers", ramp(0.3, 25, 47), 80)
         measure("ramp 0.5 mm a layer at 0.08 mm layers", ramp(0.5, 25, 47), 80)
         measure("ramp 0.75 mm a layer at 0.08 mm layers", ramp(0.75, 25, 47), 80)
         measure("ramp 0.3 mm a layer at 0.2 mm layers", ramp(0.3, 10, 32), 200)
     }
 
-    "measured: a level underside on a post (a T) under today's tree support" {
+    "a level underside on a post (a T) stands and is held" {
         // a 4 x 4 mm post to 3.2 mm, a 16 x 16 mm slab over it to 4 mm, at 0.08 mm layers
         val t = List(50) { j -> if (j < 40) listOf(sq(3.0, 3.0, 7.0, 7.0)) else listOf(sq(-3.0, -3.0, 13.0, 13.0)) }
         measure("T", t, 80)

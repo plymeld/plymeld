@@ -45,7 +45,7 @@ replace them with yours.
 - Classic and variable-width walls; sparse infill in rectilinear, grid, cubic, and gyroid; top and bottom
   surfaces monotonic, rectilinear, concentric, or Archimedean chords; adaptive layers; every print ending
   exactly on the model's top.
-- Bridges with a graded overhang slow-down; tree support, decided overhang by overhang; **wave overhangs**,
+- Bridges with a graded overhang slow-down; support, a roof over a sparse body straight down, decided overhang by overhang; **wave overhangs**,
   undersides over air grown outward from what is printed beside them, without support.
 - Corner, back, and scarf seams; ironing; fuzzy skin; Z anti-aliasing of sloped tops (opt-in); arc fitting;
   exclude-object markers; one object at a time.

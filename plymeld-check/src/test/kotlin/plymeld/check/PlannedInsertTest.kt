@@ -22,7 +22,7 @@ import plymeld.model.SliceSettings
  * A planned insert: a 30 x 30 x 8 mm block with a 10 x 10 mm socket from z 2 to z 5 (a sealed pocket), the
  * insert's top at z 5. With the insert's cover the layer over the socket (bottom at 5.0) lays its bottom there as a bottom
  * surface onto the insert, no bridge, and no support is generated in the socket; control: without the cover the roof is
- * bridged and tree support stands in the socket. Also: an insert posed with a tilt is refused, a turn about z is not.
+ * bridged and support stands in the socket. Also: an insert posed with a tilt is refused, a turn about z is not.
  */
 class PlannedInsertTest : StringSpec({
     val machine = listOf(

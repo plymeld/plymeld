@@ -86,7 +86,7 @@ class TechniquePlan(val bands: List<Banded>,
     } + support?.spots.orEmpty().map { s ->
         Coordination.Portion(Coordination.Volume.Under(s.region, s.standsOn), Coordination.Step.DEPOSIT, PrintTechnique.SUPPORT, null,
             (if (s.locked) "locked spot '${s.id}': every downward face in it supported" else "the faces too steep to hold themselves up in it supported") +
-                ", a tree column %.2f mm tall".format(Locale.ROOT, s.columnMm), s.order)
+                ", a column %.2f mm tall".format(Locale.ROOT, s.columnMm), s.order)
     }
 
     /** The bands in absolute height for a model from [zMin] to [zMax], as the layer planner takes them. */
