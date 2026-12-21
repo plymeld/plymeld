@@ -4208,10 +4208,10 @@ motion, an arched bridge's), which support does not.
 spans air between the body's lines, and the bridge speed is the one value the job already gives for a line over air.
 Only the interface's lowest layer at the bridge speed (the one over the body's lines; the layers above lie on interface
 lines): the interface's layers are one feature in the program, the bottom interface on the model included, and a split
-is a change to the program's features, larger than this; left for later. A body speed derived from the bridge speed or the visible speed: no reason
-holds for any machine; unset, the body stays at the print speed until a print measures otherwise. `plan.support.print.speed`
-and `plan.support.interface.print.speed`: `print` distinguishes a printing speed from a travel speed, and support has no
-travel of its own. Refusing a value over the machine's print speed: the description says it is capped, and a cap keeps
+is a change to the program's features, larger than this; left for later. A body speed derived from the bridge speed or
+the visible speed: no reason holds for any machine; unset, the body stays at the print speed until a print measures
+otherwise. Keys ending in `print.speed` under the support's (support's print speed, the interface's print speed):
+`print` distinguishes a printing speed from a travel speed, and support has no travel of its own. Refusing a value over the machine's print speed: the description says it is capped, and a cap keeps
 the plate's and an object's value usable on a slower machine.
 
 **Consequences.** Every print with support lays its interface slower (at the bundled bridge speed, 30 mm/s, where it

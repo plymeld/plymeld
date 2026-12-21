@@ -932,7 +932,7 @@ inlay on a leaning face	support	sweep.Internal solid infill.lines	102
 inlay on a leaning face	support	sweep.Internal solid infill.reversed_lines	0
 inlay on a leaning face	support	sweep.Top surface.lines	47
 inlay on a leaning face	support	sweep.Top surface.reversed_lines	0
-inlay on a leaning face	support	time_s	442.6
+inlay on a leaning face	support	time_s	442.3
 leaning letters	base	check.problems	0
 leaning letters	base	feature.Brim.length_mm	300.00
 leaning letters	base	feature.Brim.paths	10
@@ -1261,7 +1261,7 @@ overhang ladder	support	sweep.Internal solid infill.lines	322
 overhang ladder	support	sweep.Internal solid infill.reversed_lines	0
 overhang ladder	support	sweep.Top surface.lines	240
 overhang ladder	support	sweep.Top surface.reversed_lines	0
-overhang ladder	support	time_s	217.0
+overhang ladder	support	time_s	215.5
 plate behind a leaning face	base	check.problems	0
 plate behind a leaning face	base	feature.Bottom surface.length_mm	65.14
 plate behind a leaning face	base	feature.Bottom surface.paths	1
@@ -2612,7 +2612,7 @@ two shelves on posts	base	sweep.Internal solid infill.lines	256
 two shelves on posts	base	sweep.Internal solid infill.reversed_lines	0
 two shelves on posts	base	sweep.Top surface.lines	98
 two shelves on posts	base	sweep.Top surface.reversed_lines	0
-two shelves on posts	base	time_s	407.8
+two shelves on posts	base	time_s	420.7
 two-color piece	base	check.problems	0
 two-color piece	base	feature.Bottom surface.length_mm	152.97
 two-color piece	base	feature.Bottom surface.paths	2
