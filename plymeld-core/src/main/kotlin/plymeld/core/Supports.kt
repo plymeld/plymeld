@@ -133,9 +133,17 @@ object Supports {
             val c = Column(columnMm, layerMm)
             val bead = beadMm2(layerMm)
             val itf = bead / (interfacePitchUm(lineWidthUm, um(layerMm)) / 1000.0)
-            val body = bead / (bodyPitchUm / 1000.0)
-            return areaMm2 * ((c.interfaceMm + c.bottomMm) * itf + c.bodyMm * body) / layerMm
+            return areaMm2 * ((c.interfaceMm + c.bottomMm) * itf + c.bodyMm * bodyLayerMm(layerMm)) / layerMm
         }
+
+        /** One layer [layerMm] thick of the body's lines, per mm² of the body's area (mm³/mm²): one bead per body pitch. */
+        private fun bodyLayerMm(layerMm: Double): Double = beadMm2(layerMm) / (bodyPitchUm / 1000.0)
+
+        /**
+         * The plastic (mm³) of the body's lines alone under [areaMm2], [heightMm] of body at layers [layerMm] thick: no top
+         * gap, interface or loop. [columnMm3] lays its body by the same lines.
+         */
+        fun bodyMm3(areaMm2: Double, heightMm: Double, layerMm: Double): Double = areaMm2 * heightMm * bodyLayerMm(layerMm) / layerMm
 
         /**
          * The plastic (mm³) of the body's loop over [lateralMm2] of the body's side (its outline's length summed over the

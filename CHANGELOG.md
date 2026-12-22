@@ -178,8 +178,10 @@ section the release's version and date.
   in the scores, and the support time in the quick time estimate) is the plastic support lays: under each face, the
   interface layers below the top gap and the body's lines at `plan.support.spacing` and its loop below them, at the
   layer heights, line width, and interface spacing support is laid with. It was the whole column of air under the
-  faces, several times the plastic support lays, so the weights counted support's plastic as that much dearer than it
-  is, and the estimate shown beside a decision was as far off.
+  faces, several times the plastic support lays, and the estimate shown beside a decision was as far off. The scores
+  weigh it against a unit of the same plastic: what support's body lays in one pad's column 10 mm tall (the pad
+  `plan.support.spacing` squared), 5.95 mm³ with the bundled values for a 0.4 mm nozzle, where the unit was that
+  column's air, 40 mm³. The plan's facts say how the unit is made.
 - A plan file keeps its planned inserts. `plymeld plan -o` writes each insert it planned an object with under the object
   (`plan.object.<key>.insert.<key>`: its box and top). An insert given only on `plan`'s command line was not written, and
   a slice from the plan file printed with no pause and no cover over the socket. A slice given an insert the plan was not

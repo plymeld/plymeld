@@ -176,6 +176,14 @@ class OverhangRegion(val index: Int, val region: Coordination.Volume.Region, val
  */
 object SupportPlastic {
     /**
+     * The plastic (mm³) of a column of support's body [heightMm] tall under [areaMm2], at layers [layerMm] thick: the body's
+     * lines alone, as [mm3] lays the body ([Supports.Laying.bodyMm3]: no top gap, interface or loop). Without [laying], the
+     * air column, as [mm3] is then; without a layer height ([layerMm] null) to lay it at, the air column too.
+     */
+    fun bodyColumnMm3(areaMm2: Double, heightMm: Double, layerMm: Double?, laying: Supports.Laying?): Double =
+        layerMm?.let { laying?.bodyMm3(areaMm2, heightMm, it) } ?: (areaMm2 * heightMm)
+
+    /**
      * The plastic under [faces] (triangle indices of the posed model [p], whose bottom is at [zMin]): each face's area
      * over air ([area]), at the layer height ([layerMm]) of the layer at its height (absolute z), laid by [laying].
      */
