@@ -78,6 +78,13 @@ object Cantilever {
     }
     private val areaCache = plymeld.mesh.SoupCache<Area>(plymeld.mesh.SoupCache.heapShare()) { it.bytes }
 
+    /**
+     * The layer height a region is read at, in 0.05 mm buckets (at least 0.05 mm): the search tries up to nine heights per
+     * pose, and a region's lowest layer reaches the same over air to within a fraction of a layer, so one cut per bucket,
+     * shared by the cantilever check and wave overhangs' reach ([WaveReach]), not one per height.
+     */
+    fun layerBucket(layerMm: Double): Double = Math.max(0.05, Math.round(layerMm / 0.05) * 0.05)
+
     /** The height the region's lowest layer is cut at, and the height just below it (the posed model's frame). */
     fun layerZ(b: DoubleArray, r: Coordination.Volume.Region, layerMm: Double) = b[2] + r.fromMm + layerMm / 2
     fun belowZ(b: DoubleArray, r: Coordination.Volume.Region, layerMm: Double) = b[2] + r.fromMm - layerMm / 2

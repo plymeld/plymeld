@@ -14,8 +14,9 @@ import java.nio.file.Path
  * weights. Before the check the search laid them on a side face, the small cube's underside 5 mm over
  * nothing, because the face in the air cost 0.007 and the thicker layer bond gained 1.39. Now every candidate leaving
  * that face unheld is rejected as a cantilever: the chosen candidate holds up everything that needs it (upright, or on a
- * side with support under the small cube), and every pose but upright has rejected candidates. The geometry's own
- * controls are CantileverTest.
+ * side with support under the small cube), and every pose but upright has rejected candidates. The undersides are laid
+ * as laid here: wave overhangs (the bundled underside technique) reach the small cube's 10 mm side whole, so with them
+ * no pose leaves it a cantilever (WaveOverhangReachTest). The geometry's own controls are CantileverTest.
  */
 class CantileverCheckTest : StringSpec({
     val hardware = """
@@ -48,6 +49,8 @@ class CantileverCheckTest : StringSpec({
         head.size.y = "50 mm"
         [plan.technique.flat]
         heights = "one"
+        [plan.faces]
+        under.technique = "as_laid"
     """.trimIndent()
     fun box(x0: Double, x1: Double, y0: Double, y1: Double, z0: Double, z1: Double): String {
         val v = listOf(doubleArrayOf(x0, y0, z0), doubleArrayOf(x1, y0, z0), doubleArrayOf(x1, y1, z0), doubleArrayOf(x0, y1, z0),
@@ -98,10 +101,17 @@ class CantileverCheckTest : StringSpec({
         side.warnings.size shouldBe 1
         side.warnings.single() shouldContain "'cubes.stl': support is off (plan.support.enabled = false)"
         side.warnings.single() shouldContain "a cantilever, its lowest layer reaching"
-        // wave overhangs by default lay it from its supported side; control: as_laid, over air
-        side.warnings.single() shouldContain "it will be laid as wave overhangs grown from its supported side"
-        Files.writeString(d.resolve("laid.toml"), "[plan.faces]\nunder.technique = \"as_laid\"\n")
-        plan("side.toml", "off.toml", "laid.toml").warnings.single() shouldContain "it will print over air (only support lays it)"
+        // as laid (this test's underside technique), it prints over air
+        side.warnings.single() shouldContain "it will print over air (only support lays it)"
+        // with wave overhangs, the bundled underside technique: the 10 mm side within their reach (bundled 12 mm) is held up by
+        // them, nothing said; past it (the reach set to 5 mm, the control), said, the fronts grown but not holding it whole
+        Files.writeString(d.resolve("waves.toml"), "[plan.faces]\nunder.technique = \"wave_overhang\"\n")
+        plan("side.toml", "off.toml", "waves.toml").warnings shouldBe emptyList()
+        Files.writeString(d.resolve("short.toml"), "[plan.technique.wave_overhang]\nreach = \"5 mm\"\n")
+        plan("side.toml", "off.toml", "waves.toml", "short.toml").warnings.single().let {
+            it shouldContain "its fronts will be grown from its supported side"
+            it shouldContain "plan.technique.wave_overhang.reach"
+        }
         side.describe() shouldContain "warning: 'cubes.stl': support is off"
         // the plan stands: the pose is the locked one, nothing refused
         side.decisions.first { it.step.startsWith("pose") }.why shouldContain "-Y down"

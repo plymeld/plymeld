@@ -14,7 +14,8 @@ import java.nio.file.Path
 
 /**
  * A value kept across re-plans with `!`: `plymeld plan` with a plan file decides every line of
- * it again except the kept ones; `plymeld slice` takes every line as a lock. The stacked cubes of CantileverCheckTest.
+ * it again except the kept ones; `plymeld slice` takes every line as a lock. The stacked cubes of CantileverCheckTest,
+ * their undersides as laid as there.
  */
 class KeepTest : StringSpec({
     val hardware = """
@@ -47,6 +48,8 @@ class KeepTest : StringSpec({
         head.size.y = "50 mm"
         [plan.technique.flat]
         heights = "one"
+        [plan.faces]
+        under.technique = "as_laid"
     """.trimIndent()
     fun box(x0: Double, x1: Double, y0: Double, y1: Double, z0: Double, z1: Double): String {
         val v = listOf(doubleArrayOf(x0, y0, z0), doubleArrayOf(x1, y0, z0), doubleArrayOf(x1, y1, z0), doubleArrayOf(x0, y1, z0),

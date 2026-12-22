@@ -365,6 +365,17 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             val limitS = (Resolver.resolveOrNull(setup, "method.search.time.max")?.value as Number?)?.toDouble()
             val deadline = limitS?.let { System.nanoTime() + (it * 1e9).toLong() }
             fun numOrNull(id: String, k: Int) = (Resolver.resolveOrNull(setup, id, plymeld.model.Context(k))?.value as Number?)?.toDouble()
+            // wave overhangs as a way of laying an overhang region, beside support and as laid (WaveWay): where the undersides are
+            // laid with them and their reach, droop share, spacing, speed, and narrowest area are all set; else null (not weighed)
+            fun waveWay(k: Int): WaveWay? {
+                if (Resolver.resolveOrNull(setup, "plan.faces.under.wave_overhang", plymeld.model.Context(k))?.value != true) return null
+                fun v(id: String) = Resolver.resolveOrNull(setup, "plan.technique.wave_overhang.$id", plymeld.model.Context(k))
+                val reach = v("reach"); val share = v("droop_share"); val spacing = v("spacing"); val speed = v("speed"); val neck = v("neck.min")
+                if (reach == null || share == null || spacing == null || speed == null || neck == null) return null
+                fun d(x: plymeld.model.Resolved) = (x.value as Number).toDouble()
+                return WaveWay(d(reach), d(share), d(spacing), d(speed), d(neck), numOrNull("plan.faces.under.from", k), numOrNull("plan.faces.under.to", k),
+                    "reach: ${reach.from}; droop share: ${share.from}")
+            }
             // method.search.zero_scale: the user's reference scales; the rest are derived per decision
             val zs = Resolver.resolveOrNull(setup, "method.search.zero_scale")
             val zeroScale = Scoring.parseZeroScale(zs?.value as String?, zs?.from ?: "")
@@ -457,7 +468,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     travelSpeedMmS = numOrNull("hardware.machine.motion.travel.speed", k),
                     poseKeepMargin = numOrNull("method.search.pose.keep_margin", k), poseShortlistMargin = numOrNull("method.search.pose.shortlist_margin", k), bridgeMaxSpanMm = numOrNull("hardware.filament.bridge.span.max", k),
                     visibility = visibility, outerLineWidthMm = numOrNull("plan.layer.walls.outer.line.width", k),
-                    stairStepPower = (stepPower?.value as Number?)?.toDouble() ?: 2.0, stairStepPowerSource = stepPower?.from ?: "unset: 2")
+                    stairStepPower = (stepPower?.value as Number?)?.toDouble() ?: 2.0, stairStepPowerSource = stepPower?.from ?: "unset: 2",
+                    waves = waveWay(k))
                 // every tool printing the object, each head read for the part it prints (the object's first part's
                 // tool alone was screened, so a bridge part on a tool with no head shape passed)
                 val toolsK = toolsOf(setup, k)
@@ -537,7 +549,14 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 val technique = if (islandD == null || islandD.value.islands.isEmpty()) d.technique else
                     Decision(d.technique.step, islandD.value, d.technique.why + "; curved islands decided: " + islandD.value.islands.joinToString("; "),
                         d.technique.facts, d.technique.alternatives, d.technique.standIns, d.technique.overridden)
-                named(d.pose, name) to named(technique, name)
+                // the switch on beside wave overhangs: the overhang regions they lay whole get no support (support only where
+                // nothing else lays the face), carried on the plan to the slice, which keeps support out of their boxes
+                val waved = PoseDecision.wavesWithSupportOn(parts, d.pose.value, technique.value, pfk)
+                val techniqueW = if (waved.isEmpty()) technique else Decision(technique.step, technique.value.withWaves(waved.map { it.region }),
+                    technique.why + "; wave overhangs, not support, under ${waved.size} overhang region(s)",
+                    technique.facts + waved.map { "${it.id} (${it.region.words}): ${it.wavesWords}; no support under it (plan.support.enabled = true: support only where nothing else lays the face)" },
+                    technique.alternatives, technique.standIns, technique.overridden)
+                named(d.pose, name) to named(techniqueW, name)
             }
             val poses = chosen.map { it.first }
             val posed = objects.zip(poses).map { (ob, d) -> ob.first to ob.second.map(d.value::apply) }

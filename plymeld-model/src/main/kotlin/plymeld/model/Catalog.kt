@@ -414,7 +414,7 @@ object Catalog {
         s("plan.technique.bridge.tack.length", INTENT, LENGTH, "how long a tack runs at its low height")
         s("plan.technique.bridge.tack.rise", INTENT, LENGTH, "how far along the line a tack rises back to the layer")
         s("plan.technique.bridge.tack.spacing", INTENT, LENGTH, "how far apart tacked lines lie across the bridge (its outermost lines first)")
-        s("plan.support.enabled", INTENT, BOOL, "generate support")
+        s("plan.support.enabled", INTENT, BOOL, "support: true = only where nothing else lays a face too steep to hold itself up (an overhang wave overhangs reach gets them instead), false = never, unset = decided per overhang")
         s("plan.support.gap.side", INTENT, LENGTH, "horizontal gap between support and object; unset = plymeld's rule, one support line")
         s("plan.support.gap.top.value", INTENT, LENGTH, "vertical gap between support top and object, rounded to whole layers; unset = one layer, at least gap.top.min")
         s("plan.support.gap.top.min", INTENT, LENGTH, "the least gap between support's top and the object when gap.top.value is unset (one layer, at least this)",
@@ -480,6 +480,8 @@ object Catalog {
         s("plan.technique.wave_overhang.area.min", INTENT, Kind.AREA, "wave overhangs: growth stops when a front adds less than this")
         s("plan.technique.wave_overhang.line.area", INTENT, Kind.AREA, "wave overhangs: the plastic per mm of a bead, as its cross-section (laid in the air, the layer height does not set it)")
         s("plan.technique.wave_overhang.speed", INTENT, SPEED, "wave overhangs: every bead at this speed")
+        s("plan.technique.wave_overhang.reach", INTENT, LENGTH, "wave overhangs: how far they hold out over air from the material they grow from; an overhang region within it (anchored on one side, at least neck.min across) is laid with them, not supported, with the support switch on as well as unset")
+        s("plan.technique.wave_overhang.droop_share", INTENT, FRACTION, "wave overhangs: the share of as laid's droop left where they lay an overhang (0 = held up as support would hold it, 1 = no better than as laid), what the search weighs them by")
         s("plan.technique.ironing.spacing", INTENT, LENGTH, "gap between ironing lines")
         s("plan.technique.ironing.flow", INTENT, FRACTION, "ironing flow, as a share of a full line")
         // bond-first cooling: what an object gets when the search (or plan.bond_cooling = on) chooses the bond between

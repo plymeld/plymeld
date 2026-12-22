@@ -201,7 +201,8 @@ spacing = "1.5 mm"
 
 # ---- support (INHERITED values; the switch is a lock)
 # `enabled` is NOT set here: unset, the search decides per overhang (support's proposals weighed against the droop
-# without them, locked spots always supported); true locks support everywhere it applies, false never. Support is one
+# without them, as laid or under wave overhangs, locked spots always supported); true locks support on wherever nothing
+# else lays the face (an overhang wave overhangs reach gets them, not support), false never. Support is one
 # style: a roof of interface under each face over a sparse body straight down, its lines `spacing` apart.
 [plan.support]
 spacing = "= 5 * tool.bore"
@@ -283,6 +284,11 @@ neck.min = "= tool.bore * 1.75"
 area.min = "0.01 mm2"
 line.area = "0.16 mm2"
 speed = "2 mm/s"
+# how far the fronts hold out over air, and the share of as laid's droop they leave: what the search weighs an overhang
+# region laid with waves by, against support (a region within reach gets waves, not support, with the support switch on
+# too). Placeholders, not measured: a calibration plate is to measure both
+reach = "12 mm"
+droop_share = "0"
 
 [plan.technique.ironing]
 spacing = "= tool.bore / 4"

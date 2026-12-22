@@ -136,7 +136,9 @@ class LockedSupportTest : StringSpec({
     }
 
     "a region support is kept off gets none, even with the switch on; control: without it, support under both overhangs" {
-        val on = listOf("-cv", "plan.support.enabled=true", "-cv", "plan.pose=as-given", "-cv", "plan.placement=center")
+        // the undersides as laid: wave overhangs (the bundled underside technique) reach the T's arms whole, and with the
+        // switch on would lay them with no support (WaveOverhangReachTest)
+        val on = listOf("-cv", "plan.support.enabled=true", "-cv", "plan.pose=as-given", "-cv", "plan.placement=center", "-cv", "plan.faces.under.technique=as_laid")
         slice("both_sides.gcode", "q2.toml", more = on)
         val (l0, r0) = supportSides(gcode("both_sides.gcode"))
         (l0 > 0 && r0 > 0) shouldBe true

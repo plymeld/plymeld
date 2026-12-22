@@ -4437,3 +4437,65 @@ and holds the switch on to the sum of the two wings; control: without the settin
 works the unit by hand too (5.95 mm³ for a 4 mm² pad at those values) and holds it to the estimate's own column 10 mm
 taller less the column (`Supports.Laying.columnMm3`: 10 mm more body and nothing else); control: the air column's
 40 mm³ fails both.
+
+
+## 109. Wave overhangs are weighed against support per overhang region; the switch on means support only where nothing else lays the face (2026-12-22)
+
+**Context.** Wave overhangs (`plan.faces.under.technique = "wave_overhang"`, bundled) grow an underside's area over air
+from the material beside it. They were laid only where support was not: with `plan.support.enabled = true` every face
+too steep to hold itself up got support (decision 12), so nothing was left to the waves; unset, the search weighed each
+overhang region's support against its droop as laid, and an overhang hanging off one side further than a line width was
+a cantilever whose support was required (decision 69), even where the waves would have laid it. The waves were never
+counted as a way of laying a region.
+
+**Decision.** Each overhang region of support's survey (the faces too steep to hold themselves up, clustered) is laid one
+of three ways: as laid, with support, or with wave overhangs.
+
+- The waves reach a region whole (`WaveReach`) when: it lies within `plan.faces.under.from` and `.to`; its box is at
+  least `plan.technique.wave_overhang.neck.min` across both ways; each sloped face's area over air on a layer (the layer's
+  height over the face's slope) is at least `neck.min` across and within `plan.technique.wave_overhang.reach`; each
+  reading of its layer over air (its lowest layer, and each level face higher up, as the cantilever check reads them,
+  decision 69) is anchored on one side only (a span between two supports stays a bridge), and reaches at least `neck.min`
+  and at most `reach` from the section below. A region whose box overlaps one they do not reach is not theirs (support's
+  boxes cannot tell the two apart). Flat layers only.
+- A region they reach and the plan leaves without support droops by `plan.technique.wave_overhang.droop_share` of as
+  laid's droop (unsupported_area), is not scarred, and adds its beads' time (its area over `spacing`, at `speed`) to the
+  quick time estimate.
+- `plan.support.enabled = true` means support only where nothing else lays the face: every face too steep to hold itself
+  up gets support but those of a region the waves reach, which get the waves (the slice keeps support out of the region's
+  box: `TechniquePlan.waves`). This supersedes decision 12's "`true` = every face that needs support".
+- Unset, support's proposal for a region the waves reach is weighed against the waves (it removes only the droop they
+  leave, and saves their beads' time), and is never required; a region past their reach is weighed against as laid, and
+  a cantilever there is still required.
+- `false` lays no support; a region the waves reach is weighed with their droop, and the warning that a region has
+  nothing under it is said only past their reach.
+- `reach` (bundled 12 mm) and `droop_share` (bundled 0) are settings, placeholders until a calibration plate measures
+  them. Without them, or with `plan.faces.under.technique = "as_laid"`, nothing changes from before: no region is the
+  waves'.
+
+The under technique stays a lock, so the choice between as laid and waves within reach is the lock's (a region within
+reach and unsupported is waved); past reach, the planner still grows what fronts it can, weighed as laid.
+
+**Rejected.** Waves everywhere they could grow, with the switch on, and support only where the planner grew none: the
+switch would turn on the planner's result, not a rule the search can weigh, and a region the waves cover in part (past
+their reach) would get neither. Partial credit for a region the waves reach in part: the reach is read as one number per
+region; left for later, with the plate that measures the reach. A new switch value ("support only where needed") beside
+`true`: the user-facing meaning of `true` is "support where it is needed", and a region the waves lay does not need it.
+The waves' reach as the cantilever check's line width (one line out): it is the waves' whole point to reach further.
+
+**Consequences.** A shelf, a T's bar, or a ramp stepping out wide enough per layer, within 12 mm of its anchor, is laid
+with waves and no support, with the switch on or unset; a print that wants support there sets
+`plan.faces.under.technique = "as_laid"`, a smaller `reach`, or a region's `support = "always"`. A ramp whose layers step
+out less than `neck.min` (a 20 degree slope at 0.2 mm layers steps 0.55 mm, under 0.7 mm for a 0.4 mm bore) is still
+supported: the planner grows no wave in it. With the switch on and the bundled under technique, support's survey now runs
+(lazily, as unset: when a pose is detailed), so the search reads the regions there too. The decision's facts name each
+region given to the waves and why, and each region they do not reach and why. WaveOverhangReachTest (plymeld-commands)
+slices a 6 mm shelf off a post with the switch on, unset, and off, and a 20 degree ramp with the switch on: waves and no
+support under the shelf (the switch on or unset), no warning (off), support under the ramp; controls: the reach set to
+3 mm, under the shelf's depth, gives support and no waves (on, unset) and the warning (off), and the cases on, unset and
+off fail before this change (on and unset: support under the shelf, no waves; off: the warning). Its sample toolpath, the
+shelf past the reach beside within it, is `docs/renders/technique_wave_overhang_over_support.png`. The tests of support
+itself (its speeds, plastic, locks, the cantilever rule and the kept decisions) lay their undersides as laid, since their
+small overhangs are now within the waves' reach. A wave overhang's layer reads the support of the layers below it, so the
+layer cache's key for a layer's paths holds that support too. The regression cases write the same g-code (their source
+blocks gain the two bundled values) and no measure of the catalog moves.

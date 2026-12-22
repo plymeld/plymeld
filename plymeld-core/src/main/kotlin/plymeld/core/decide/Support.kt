@@ -147,7 +147,20 @@ class OverhangRegion(val index: Int, val region: Coordination.Volume.Region, val
                       * The heights (mm above the posed model's bottom, ascending) of its level faces above its lowest point: where
                       * a level underside starts over air higher up than the region's bottom ([Cantilever.readings]).
                       */
-                     val flatFromMm: DoubleArray = DoubleArray(0)) {
+                     val flatFromMm: DoubleArray = DoubleArray(0),
+                     /** Its faces (triangle indices of the posed model) with area over air: what support's plastic and the waves' share of the droop are read from. */
+                     val faces: IntArray = IntArray(0),
+                     /**
+                      * Its sloped faces' area over air on one layer (mm): the layer's height there over the face's slope (how far each
+                      * layer steps out past the one below), the least and the most of them; NaN where it has no sloped face (only
+                      * level ones, read by [Cantilever.readings]). What [WaveReach] holds to the waves' narrowest area and reach.
+                      */
+                     val advanceMinMm: Double = Double.NaN, val advanceMaxMm: Double = Double.NaN,
+                     /** Whether wave overhangs lay it ([WaveReach.of]; false where they are not on, or not read), why or why not, and their beads' time (s). */
+                     val waves: Boolean = false, val wavesWords: String = "", val waveTimeS: Double = 0.0) {
+    /** The same region with what wave overhangs do with it ([WaveReach.of]). */
+    fun withWaves(on: Boolean, words: String, timeS: Double) = OverhangRegion(index, region, areaMm2, plasticMm3, standsOnMm, baseMm2, severityMm2, flatFromMm, faces,
+        advanceMinMm, advanceMaxMm, on, words, timeS)
     val id: String get() = "overhang #${index + 1}"
     val standsOn: String get() = standsOnMm?.let { "the model's surface %.2f mm up".format(Locale.ROOT, it) } ?: "the bed"
     /** The column's height: from what it stands on to the lowest point of the overhang. */
@@ -248,7 +261,9 @@ object Overhangs {
                sev: DoubleArray? = null,
                /** Regions whose faces, seen from below, are not this wide anywhere (mm, [holdsWidth]) are left out: the generator lays no column narrower ([Support.columnWidthMm]); 0 = not asked. */
                columnWidthMm: Double = 0.0,
-               plasticOf: ((IntArray) -> Double)? = null): List<OverhangRegion> {
+               plasticOf: ((IntArray) -> Double)? = null,
+               /** Each sloped face's area over air on one layer (mm, [OverhangRegion.advanceMinMm]); null = not read (NaN in every region). */
+               advance: DoubleArray? = null): List<OverhangRegion> {
         val n = p.count
         val parent = IntArray(n) { it }
         fun find(i: Int): Int { var x = i; while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
@@ -264,6 +279,7 @@ object Overhangs {
         // per cluster: its box, area, air column, droop, its triangles, and the heights of its level faces (in microns:
         // positions within one are one)
         class Acc { var x0 = Double.POSITIVE_INFINITY; var x1 = Double.NEGATIVE_INFINITY; var y0 = x0; var y1 = x1; var z0 = x0; var z1 = x1; var a = 0.0; var vol = 0.0; var sevA = 0.0
+            var advMin = Double.NaN; var advMax = Double.NaN
             val flatUm = java.util.TreeSet<Long>(); val tris = ArrayList<Int>() }
         val acc = HashMap<Int, Acc>()
         val c = p.coords
@@ -278,6 +294,7 @@ object Overhangs {
                 lo = minOf(lo, z); hi = maxOf(hi, z)
             }
             if (hi - lo < 1e-3) g.flatUm += Math.round((lo - b[2]) * 1000)
+            else if (advance != null && area[i] > 0) advance[i].let { v -> if (g.advMin.isNaN() || v < g.advMin) g.advMin = v; if (g.advMax.isNaN() || v > g.advMax) g.advMax = v }
             g.a += area[i]; g.vol += area[i] * (zc[i] - b[2]); g.sevA += area[i] * (sev?.get(i) ?: 1.0)
             if (area[i] > 0) g.tris += i
         }
@@ -296,7 +313,7 @@ object Overhangs {
         }
         val bases = baseAreas(p, b, regions.map { it.first to it.third }, poseLabel)
         return regions.mapIndexed { i, (region, g, so) -> OverhangRegion(i, region, g.a, plasticOf?.invoke(g.tris.toIntArray()) ?: g.vol, so, bases[i], g.sevA,
-            g.flatUm.map { it / 1000.0 }.filter { it > region.fromMm + 1e-3 }.toDoubleArray()) }
+            g.flatUm.map { it / 1000.0 }.filter { it > region.fromMm + 1e-3 }.toDoubleArray(), g.tris.toIntArray(), g.advMin, g.advMax) }
     }
 
     /** One region's faces for [holdsWidthCached]: the pose, the width, and the faces themselves (compared whole). */

@@ -24,7 +24,8 @@ import java.util.Locale
  * Sample toolpaths of support, planned inserts, and bond-first cooling, drawn into docs/renders/technique_*.png, each cut
  * through the model's middle. Each test first asserts from the g-code what its picture shows:
  *  - support under a T (SupportTechniqueTest's: a 10 x 10 x 10 mm post under a 30 x 10 x 4 mm bar): locked off, no support
- *    line; locked on, support lines under the bar's two undersides;
+ *    line; locked on with the undersides as laid (wave overhangs, the bundled underside technique, would lay the bar's
+ *    10 mm sides, within their reach, and support would go under neither), support lines under the bar's two undersides;
  *  - support under a ramp (a 10 x 10 mm block whose side steps out over 10 mm as its underside rises from 2 to 8 mm, about
  *    31 deg from level): locked on, a body straight down from the underside to the bed, its lines on the same lines layer
  *    after layer (the body's lines on every layer above the first on lines of the layer below, the first layer's on the
@@ -50,7 +51,7 @@ class SupportInsertCoolingSampleTest : StringSpec({
         Files.writeString(d.resolve("tee.stl"), stl(box(-5.0, -5.0, 0.0, 5.0, 5.0, 10.0) + box(-15.0, -5.0, 10.0, 15.0, 5.0, 14.0)))
         fun sup(on: Boolean) = "[plan.support]\nenabled = \"$on\"\n"
         val off = slice(d, listOf("tee.stl"), SOLID + sup(false), "tee_off.gcode")
-        val tree = slice(d, listOf("tee.stl"), SOLID + sup(true), "tee_tree.gcode")
+        val tree = slice(d, listOf("tee.stl"), SOLID + sup(true) + "[plan.faces]\nunder.technique = \"as_laid\"\n", "tee_tree.gcode")
         fun support(p: TechniqueRender.Toolpath) = p.moves.filter { it.feature.startsWith("Support") }.sumOf { it.length }
         /** Support under each half of the bar (left of the post, right of it). */
         fun under(p: TechniqueRender.Toolpath): Pair<Double, Double> { val c = mid(p, true)
@@ -60,7 +61,7 @@ class SupportInsertCoolingSampleTest : StringSpec({
         val (l, r) = under(tree); l shouldBeGreaterThan 10.0; r shouldBeGreaterThan 10.0
         TechniqueRender.render("Support: a T, a 30 x 10 x 4 mm bar on a 10 mm post, cut through its middle", View.SIDE, listOf(
             Panel(listOf("no support", "plan.support.enabled = \"false\"; interior solid", "the undersides as their surface technique lays them (wave overhang)"), off, all, slab = slab(off)),
-            Panel(listOf("support", "plan.support.enabled = \"true\"", "support lines ${f(support(tree))} mm"), tree, all, slab = slab(tree)),
+            Panel(listOf("support", "plan.support.enabled = \"true\", plan.faces.under.technique = \"as_laid\"", "support lines ${f(support(tree))} mm"), tree, all, slab = slab(tree)),
         ), reviewRender("technique_support.png"))
     }
 

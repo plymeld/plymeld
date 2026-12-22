@@ -29,7 +29,9 @@ class SupportSpeedTest : StringSpec({
     val cfs = Files.newDirectoryStream(root.resolve("test-models/config"), "0*.toml").use { it.map { p -> p.toString() }.sorted() }
     val d = Files.createTempDirectory("plymeld-support-speed")
     val tee = d.resolve("tee.stl").also { Files.writeString(it, stl(box(-5.0, -5.0, 0.0, 5.0, 5.0, 10.0) + box(-15.0, -5.0, 10.0, 15.0, 5.0, 14.0))) }
-    val fixed = arrayOf("plan.pose=as-given", "plan.placement=center", "plan.support.enabled=true",
+    // the undersides as laid: wave overhangs (the bundled underside technique) reach the T's bar whole, and with the switch
+    // on would lay it with no support (WaveOverhangReachTest)
+    val fixed = arrayOf("plan.pose=as-given", "plan.placement=center", "plan.support.enabled=true", "plan.faces.under.technique=as_laid",
         "hardware.machine.example-corexy.motion.print.speed=100 mm/s", "plan.mechanism.motion.bridge.speed=20 mm/s",
         "hardware.machine.example-corexy.firmware.arcs=false", "hardware.filament.pla-white.cooling.slowdown.enabled=false")
 
