@@ -1,5 +1,6 @@
 package plymeld.check
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.doubles.shouldBeGreaterThan
@@ -42,6 +43,10 @@ private fun areaMm2(set: List<Polygon>) = if (set.isEmpty()) 0.0 else Booleans.u
  *    undercut, the ledge's roof stands on the undercut's top.
  *  - Each body line lies on a body line of the layer below (the lines the planner lays: on one phase, at the support's
  *    pitch); control: one layer's lines shifted half the pitch are found.
+ *  - A face sloping along the lines faster than the step (the roof taking the body's edge a layer at a time): on every
+ *    layer the loop beside the roof lies within the step of a line, the loop, or interface of the layer below, and the
+ *    roof's interface stands; control: the loop at the body's edge, over a body laid to its edge below, is found on most
+ *    layers.
  *  - The same input twice gives the same support. A straight column needs none.
  */
 class SupportBodyTest : StringSpec({
@@ -50,7 +55,7 @@ class SupportBodyTest : StringSpec({
     val heights = LongArray(n) { h }
     // 45° at 0.2 mm layers: each layer may step out one layer height
     fun params(plateOnly: Boolean, lineUm: Long = 420) = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapLayers = 1, interfaceTopLayers = 2,
-        interfaceBottomLayers = 0, onPlateOnly = plateOnly, lineWidthUm = lineUm)
+        interfaceBottomLayers = 0, onPlateOnly = plateOnly, lineWidthUm = lineUm, grid = Supports.Grid(0.0, 2000 + lineUm))
     fun all(ls: LayerSupport) = ls.walls + ls.base + ls.interfaceTop + ls.interfaceBottom
     /** What layer [ls] lays: its loops grown by half a line, its interfaces. */
     fun laid(ls: LayerSupport) = SupportStanding.laid(ls, 420)
@@ -145,7 +150,7 @@ class SupportBodyTest : StringSpec({
     val fn = 60
     val fineTops = LongArray(fn) { (it + 1) * fh }
     val fine = Supports.Params(overhangStepUm = 140, xyGapUm = 420, topGapLayers = 1, interfaceTopLayers = 2, interfaceBottomLayers = 2,
-        onPlateOnly = false, lineWidthUm = 420, minWidthUm = 840)
+        onPlateOnly = false, lineWidthUm = 420, minWidthUm = 840, grid = Supports.Grid(0.0, 2000 + 420))
     fun fineGen(model: List<List<Polygon>>) = Supports.generate(model, LongArray(fn) { fh }, fine, fineTops)
     // a face advancing 0.23 mm a layer from layer 20 to 39: strips beyond the step 0.09 mm wide
     fun edge(j: Int) = 20.0 + 0.23 * (j - 19).coerceIn(0, 20)
@@ -220,6 +225,50 @@ class SupportBodyTest : StringSpec({
         fun key(gen: List<LayerSupport>) = gen.map { l -> listOf(l.walls, l.base, l.interfaceTop, l.interfaceBottom).map { ps -> ps.map { it.xy.toList() } } }
         key(fineGen(wide)) shouldBe key(fineGen(wide))
         key(Supports.generate(onBlock, heights, params(plateOnly = true))) shouldBe key(Supports.generate(onBlock, heights, params(plateOnly = true)))
+    }
+
+    "a face sloping along the body's lines, faster than the step: the loop beside the roof lies on a line or loop below; control: at the body's edge it would not" {
+        // a fin whose front runs along the lines (x) and moves out in -y 0.23 mm a layer from layer 10 to 49, more than the
+        // 0.14 mm step: the roof takes the body's edge 0.23 mm a layer, and the body narrows upward faster than the step
+        fun front(j: Int) = 12.0 - 0.23 * (j - 9).coerceIn(0, 40)
+        val fin = List(fn) { j -> listOf(sq(0.0, front(j), 10.0, 20.0)) }
+        val s = fineGen(fin)
+        val pitch = 2000L + 420L
+        val w = 420L; val step = 140L
+        /** Whether a support bead along x through [xs] at y [yc] lies within the step of a body line, loop, or interface of [below]. */
+        fun heldBy(below: LayerSupport, yc: Long, xs: List<Long>): Boolean {
+            val lines = Hatch.indexed(below.base, 0.0, pitch).first
+            val itf = (below.interfaceTop + below.interfaceBottom).let { if (it.isEmpty()) it else Offset.offset(it, step) }
+            return xs.all { x ->
+                val onLine = (0 until lines.size / 4).any { k -> Math.abs(lines[4 * k + 1] - yc) <= step && x in minOf(lines[4 * k], lines[4 * k + 2])..maxOf(lines[4 * k], lines[4 * k + 2]) }
+                val onLoop = below.walls.any { pg -> (0 until pg.size).any { i ->
+                    val i2 = (i + 1) % pg.size
+                    pg.y(i) == pg.y(i2) && Math.abs(pg.y(i) - yc) <= step && x in minOf(pg.x(i), pg.x(i2))..maxOf(pg.x(i), pg.x(i2))
+                } }
+                val onItf = itf.any { Polygons.contains(it, x, yc - w / 2) } && itf.any { Polygons.contains(it, x, yc + w / 2) }
+                onLine || onLoop || onItf
+            }
+        }
+        /** Layer [j] as the body would be laid with its edge where the roof meets it: the body up to the edge, its loop half a line in. */
+        fun atEdge(j: Int): LayerSupport {
+            val body = listOf(sq(0.0, front(fn - 1), 10.0, front(j + 3)))
+            return LayerSupport(Offset.offset(body, -w), listOf(sq(0.0, front(j + 3), 10.0, front(j) - 0.42)), emptyList(), Offset.offset(body, -w / 2))
+        }
+        val xs = (1..9).map { it * 1000L }
+        var read = 0; var hang = 0
+        for (j in 1 until fn) {
+            if (s[j].walls.isEmpty() || s[j].interfaceTop.isEmpty()) continue
+            // the loop's edge beside the roof: its highest y
+            val edge = s[j].walls.maxOf { pg -> (0 until pg.size).maxOf { pg.y(it) } }
+            withClue("layer $j: the loop beside the roof at y ${edge / 1000.0}") { heldBy(s[j - 1], edge, xs) shouldBe true }
+            read++
+            // control: with the loop half a line inside the body's edge on this layer and the one below, it lies the face's
+            // advance out from the loop below and, mostly, further than the step from every line
+            if (!heldBy(atEdge(j - 1), Math.round(front(j + 3) * 1000) - w / 2, xs)) hang++
+        }
+        withClue("$read layers read, $hang hanging with the loop at the body's edge") { (read >= 20) shouldBe true; (hang > read / 2) shouldBe true }
+        // and the roof's interface stands, as the area reading reads it
+        SupportStanding.interfaceUnheldShare(s, SupportStanding.read(s, fin, fineTops, SupportStanding.Params(step, 420, 420, 2000))) shouldBeLessThan 1e-3
     }
 
     "control: a straight column needs no support" {

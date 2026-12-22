@@ -1,6 +1,7 @@
 package plymeld.core
 
 import plymeld.geom.Booleans
+import plymeld.geom.Hatch
 import plymeld.geom.Offset
 import plymeld.geom.Polygon
 import plymeld.geom.Polygons
@@ -53,6 +54,18 @@ object Supports {
         val any: Boolean get() = chosen == null || chosen.isNotEmpty() || locked.isNotEmpty()
     }
 
+    /**
+     * The body's lines: at [angleDeg] (plan.support.angle), [pitchUm] apart ([Laying.bodyPitchUm]: plan.support.spacing plus
+     * the support line's width; [Laying.grid] makes one), on Hatch's global phase, so every layer's lines lie on the same
+     * lines. The planner lays the body's lines by it
+     * ([lines]), and [generate] keeps the body's edge beside its roof on one of them: one definition for both.
+     */
+    class Grid(val angleDeg: Double, val pitchUm: Long) {
+        init { require(pitchUm > 0) { "the support's line pitch must be positive (was $pitchUm µm)" } }
+        /** The body's lines in [region], as Hatch.indexed gives them. */
+        fun lines(region: List<Polygon>): Pair<LongArray, IntArray> = Hatch.indexed(region, angleDeg, pitchUm)
+    }
+
     class Params(
         /** How far a layer may step out beyond the one below and hold (the filament's plymeld.model.Overhang.stepMm), µm. */
         val overhangStepUm: Long, val xyGapUm: Long, val topGapLayers: Int, val interfaceTopLayers: Int,
@@ -63,6 +76,8 @@ object Supports {
         val covered: Map<Int, List<Polygon>> = emptyMap(),
         /** The narrowest overhang supported, µm ([dropSpecks]; also the height it is stacked over); 0 = every overhang, as before. Needs the layer tops. */
         val minWidthUm: Long = 0,
+        /** The body's lines ([Grid]): the planner lays them by it, and the body's edge beside its roof is kept on one. */
+        val grid: Grid,
     )
 
     /**
@@ -78,6 +93,9 @@ object Supports {
                  val topGapUm: Long?, val topGapMinUm: Long) {
         /** The body's line pitch (µm): the spacing between its lines and one line. */
         val bodyPitchUm: Long get() = bodySpacingUm + lineWidthUm
+
+        /** The body's lines at [angleDeg] (plan.support.angle), [bodyPitchUm] apart ([Grid]). */
+        fun grid(angleDeg: Double): Grid = Grid(angleDeg, bodyPitchUm)
 
         /** The interface's line pitch (µm) for lines [wUm] wide on a layer [hUm] thick: its spacing, unset bead contact (Walls.spacing), and one line. */
         fun interfacePitchUm(wUm: Long, hUm: Long): Long = (interfaceSpacingUm ?: (Walls.spacing(wUm, hUm) - wUm)) + wUm
@@ -306,10 +324,15 @@ object Supports {
      *  - The body: S[j], all support on layer j, is the roof on j and everything support covers on layer j + 1, less the
      *    model on j grown by the side gap: the faces' footprints projected straight down until they meet the model or the
      *    bed. The body is S[j] less the roof: a loop half a line in from its edge ([LayerSupport.walls]) and the area
-     *    inside the loop ([LayerSupport.base]) the planner lays lines in at plan.support.spacing, on one phase for every
+     *    inside the loop ([LayerSupport.base]) the planner lays lines in on the body's [Grid], one phase for every
      *    layer, so each body line lies on the same line of the layer below. Each interface layer rests on the body or the
      *    interface under it: on a slope the new outer strip of each roof layer lies over the body, which under a face is
      *    the face's whole footprint.
+     *  - The body's edge beside the roof lies on a line of the grid ([onGrid]): where the roof takes the body's edge a
+     *    layer at a time (the body narrowing upward, an underside sloping along the lines), the loop is centered on the
+     *    grid line at or inside where the edge would be, over a line or the loop of the body below, and what lies between
+     *    it and the roof is laid as interface with the roof, crossing the lines below a spacing apart. Left between two
+     *    lines, the loop would lie over the gap between two lines of the layer below, held along one edge only.
      *  - A piece of body too narrow for its loop lays nothing; where such a piece lies beside the roof on its layer, it
      *    is laid as interface with the roof (a slope's body narrows to nothing toward its top, and the roof layer above
      *    would hang over a piece nothing lays).
@@ -459,8 +482,10 @@ object Supports {
                     }
                 }
             }
-            val loops = if (body.isEmpty()) body else Offset.offset(body, -w / 2)
-            // a piece of body too narrow for its loop, beside the roof: laid as interface with it
+            val free = if (body.isEmpty()) body else Offset.offset(body, -w / 2)
+            // the loop's edge beside the roof on a line of the grid
+            val loops = onGrid(free, top, p.grid, w)
+            // a piece of body too narrow for its loop, or left off the loop by the grid, beside the roof: laid as interface with it
             var slivers: List<Polygon> = emptyList()
             if (top.isNotEmpty() && body.isNotEmpty()) {
                 val laidBody = if (loops.isEmpty()) loops else Offset.offset(loops, w / 2, Offset.Join.ROUND)
@@ -471,8 +496,68 @@ object Supports {
                 }
             }
             val itf = if (slivers.isEmpty()) top else Booleans.union(top, slivers)
-            Laid(LayerSupport(if (body.isEmpty()) body else Offset.offset(body, -w), itf, bottom, loops), slivers, sj)
+            // the lines' area: a line inside the body's edge, half a line inside its loop where the grid moved the loop
+            val base = if (body.isEmpty()) body else if (loops === free) Offset.offset(body, -w) else if (loops.isEmpty()) loops else Offset.offset(loops, -w / 2)
+            Laid(LayerSupport(base, itf, bottom, loops), slivers, sj)
         }
+    }
+
+    /**
+     * The body's loop line [loops] (half a line in from the body's edge) with its edges beside the roof [top] on lines of
+     * the body's [grid] ([generate]): across the grid's lines, in each band between two lines next to each other, the part
+     * of [loops] that does not span the band from line to line (at a place along the lines where the band's width is not
+     * all loop area) is left off where that part touches the roof's edge (the body's edge, half a line [w] out from the
+     * loop, meets the roof; to within [CONTACT_UM]) and the roof lies across the lines from it, at the same place along
+     * them, within the band or half a line past it. Its edge then lies on the line at or inside where it was, and so the
+     * loop is centered on that line, over the same line of the body below or the loop on it. An edge running across the
+     * lines is not moved, nor an edge along them whose band meets the roof only at its end (the roof beyond the body along
+     * the lines): a loop across the lines is held on each line, bridging the spacing between, as an interface line is.
+     * The rest of the loop line, away from the roof, is as it was (a body going straight down has its loop on the loop
+     * below). [loops] itself where nothing moves.
+     */
+    private fun onGrid(loops: List<Polygon>, top: List<Polygon>, grid: Grid, w: Long): List<Polygon> {
+        if (loops.isEmpty() || top.isEmpty()) return loops
+        val touch = Offset.offset(top, w / 2 + CONTACT_UM)
+        val near = Booleans.intersection(loops, touch)
+        if (near.isEmpty()) return loops
+        val a = grid.angleDeg; val pitch = grid.pitchUm.toDouble()
+        var u0 = Double.MAX_VALUE; var u1 = -Double.MAX_VALUE
+        for (pg in loops) for (i in 0 until pg.size) { val u = Hatch.along(a, pg.x(i).toDouble(), pg.y(i).toDouble()); u0 = minOf(u0, u); u1 = maxOf(u1, u) }
+        var v0 = Double.MAX_VALUE; var v1 = -Double.MAX_VALUE
+        for (pg in near) for (i in 0 until pg.size) { val v = Hatch.across(a, pg.x(i).toDouble(), pg.y(i).toDouble()); v0 = minOf(v0, v); v1 = maxOf(v1, v) }
+        // the band's ends a line's width past the loop line's, so the area outside it at either end is one piece of the band
+        u0 -= w; u1 += w
+        val reach = w / 2.0 + CONTACT_UM
+        val off = ArrayList<Polygon>()
+        for (k in Math.floor(v0 / pitch).toLong()..Math.floor(v1 / pitch).toLong()) {
+            val lo = k * pitch; val hi = (k + 1) * pitch
+            /** The band's columns (from line to line) over the places along the lines each piece of [set] reaches. */
+            fun columns(set: List<Polygon>) = Polygons.group(set).map { (o, _) ->
+                var c0 = Double.MAX_VALUE; var c1 = -Double.MAX_VALUE
+                for (i in 0 until o.size) { val u = Hatch.along(a, o.x(i).toDouble(), o.y(i).toDouble()); c0 = minOf(c0, u); c1 = maxOf(c1, u) }
+                Hatch.band(a, c0, c1, lo, hi)
+            }
+            val band = listOf(Hatch.band(a, u0, u1, lo, hi))
+            val inBand = Booleans.intersection(loops, band)
+            if (inBand.isEmpty()) continue
+            // where along the lines the band is not loop area from line to line: the columns of each piece of the band
+            // outside the loop line
+            val shadows = columns(Booleans.difference(band, loops))
+            val short = if (shadows.isEmpty()) emptyList() else Booleans.intersection(inBand, shadows)
+            if (short.isEmpty()) continue
+            // where along the lines the roof lies across them from the band: its columns, the roof within the band or the
+            // reach of its loop past it
+            val roofHere = Booleans.intersection(top, listOf(Hatch.band(a, u0, u1, lo - reach, hi + reach)))
+            if (roofHere.isEmpty()) continue
+            val beside = columns(roofHere)
+            for ((o, hs) in Polygons.group(short)) {
+                val pc = listOf(o) + hs
+                if (Booleans.intersection(pc, touch).isEmpty()) continue
+                off.addAll(Booleans.intersection(pc, beside))
+            }
+        }
+        if (off.isEmpty()) return loops
+        return Booleans.difference(loops, off)
     }
 
     /**

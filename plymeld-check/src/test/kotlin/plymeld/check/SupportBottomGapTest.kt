@@ -27,7 +27,7 @@ class SupportBottomGapTest : StringSpec({
     val block = sq(-10.0, -10.0, 10.0, 10.0)
     val model = List(n) { j -> if (j < 40) listOf(block) else if (j < 80) listOf(sq(-2.0, -2.0, 2.0, 2.0)) else listOf(sq(-15.0, -15.0, 15.0, 15.0)) }
     val p = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapLayers = 1, interfaceTopLayers = 2, interfaceBottomLayers = 2,
-        onPlateOnly = false, lineWidthUm = 420)
+        onPlateOnly = false, lineWidthUm = 420, grid = Supports.Grid(0.0, 2000 + 420))
     fun all(ls: LayerSupport) = ls.base + ls.interfaceTop + ls.interfaceBottom + ls.walls
     fun over(set: List<Polygon>) = if (set.isEmpty()) 0.0 else area(Booleans.intersection(Booleans.unionPositive(set), listOf(block)))
     fun beside(set: List<Polygon>) = if (set.isEmpty()) 0.0 else area(Booleans.difference(Booleans.unionPositive(set), listOf(block)))

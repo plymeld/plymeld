@@ -4297,6 +4297,18 @@ overhang. Decision 96 left a face out where no piece stood, but kept the tips.
   is laid as a loop half a line in and lines inside it at `plan.support.spacing` and `plan.support.angle`, on one phase
   for every layer (the first's too), so each line lies on the same line of the layer below. A piece of body too narrow
   for its loop beside the roof is laid as interface with the roof.
+- The body's edge beside the roof lies on a line of the body's grid (`Supports.Grid`: `plan.support.angle`, and the
+  body's pitch, `plan.support.spacing` plus the support line's width, from `Supports.Laying` (decision 108), on Hatch's
+  global phase; the planner lays the body's lines by the same grid, so the two cannot part). Where the roof takes the body's edge a layer at a time (an underside sloping
+  along the lines, the body narrowing upward faster than the step), the loop left between two lines would lie over the
+  gap between two lines of the layer below, held along one edge only. So, in each band between two neighboring lines, the
+  part of the loop's line (the body half a line in) that does not span the band from line to line is left off where it
+  meets the roof's edge and the roof lies across the lines from it: the loop is centered on the line at or inside where it would have been, over that line of the
+  layer below or the loop on it, and what lies between it and the roof is laid with the roof as interface, its lines
+  crossing the lines below a spacing apart. An edge running across the lines is not moved (the loop crosses them a
+  spacing apart, as an interface line does), nor an edge along them whose band meets the roof only at its end (the
+  roof beyond the body along the lines); an edge away from the roof (the body going straight down) has its loop on the
+  loop below. A body that spans no band from line to line beside the roof is laid as interface whole.
 - Bottom interface and `plan.support.from_bed_only` as before; the latter now keeps on each layer only what lies over
   what is kept on the layer below, exactly, with no step allowed, so support standing on the model goes with everything
   over it.
@@ -4322,6 +4334,13 @@ on a slope the crown's bottom slopes too and needs the same support one level do
 step a layer, toward a column's width: it would recover a tree's saving with every layer standing, but needs a rule for
 how slender a tall column may stand, a number nobody has measured; listed as next. A body's own lines on alternate
 phases (as infill alternates): a line over the gap between two lines below is held by neither within the step.
+For the edge beside the roof: leaving out the loop there, the body's lines ending at the edge with no loop: the loop is
+one closed path, and cut open it adds starts and stops at every narrowing layer, while a loop centered on a line rests
+on the line below as a body line does. The loop's outer edge on the line (the body's edge at the line, the loop half a
+line inside it): its bead lies half a line off the line below, beyond the step wherever the step is under half a line. A line
+added under the loop on the layer below: that layer's edge then needs the same, down to the bed. Every edge of the body
+on a line, not only the one beside the roof: a body going straight down beside the model's side gap already stands on
+its own loop, and pulled back to a line it leaves the roof above overhanging it by up to a spacing.
 
 **Consequences.** Support takes more plastic and time than the trees did (the body is about a line in every spacing of
 the air under a face) and lands on the model where a tree might have leaned to the bed. The pre-print check's standing
@@ -4336,13 +4355,14 @@ a tunnel 0.9 mm wide gets no support at all, a 2.5 mm one does; a sloped face's 
 line lies on a line of the layer below, half a pitch off is found; the same input gives the same output. A sample of
 support under a ramp, cut and from above, in `docs/renders/`.
 
-The area reading (decision 106's `SupportStanding`) counts the body's inside as laid. The g-code's lines show where
-that is short: where the body narrows upward faster than the step across its own lines (an underside sloping along the
-lines' direction, the roof taking the body's edge a layer at a time), the body's loop lies over the gap between two
-lines below, held along one edge only. The catalog's overhang ladder (fins at 55 and 65 deg, their fronts along the
-body's lines) reads 33 mm of support unheld where tree support read 7 mm; its two other cases with support read none
-(from 0.2 and 795 mm). Laying that edge so it stands (the edge kept on a line of the body below, what lies beyond it
-laid with the roof) is a next step; the check stays a warning until then.
+The area reading (decision 106's `SupportStanding`) counts the body's inside as laid; the g-code's lines show where the
+body's edge beside the roof would lie between two lines below. With that edge kept on a line, the catalog's overhang
+ladder (fins at 55 and 65 deg, their fronts along the body's lines) reads no support unheld (33 mm with the edge left
+where the roof meets it, 7 mm with tree support), as its two other cases with support do; its support takes 2.7 mm more
+filament (546 mm of interface line where it laid 327 mm, 275 mm of body line where it laid 403 mm). SupportBodyTest
+holds a fin whose front runs along the lines and moves out 0.23 mm a layer against a 0.14 mm step: the loop beside the
+roof on every layer lies within the step of a line, the loop, or interface of the layer below; control: the loop at the
+body's edge, over a body laid to its edge below, is found on most of the layers. The check stays a warning.
 
 ## 108. The search weighs support's plastic as the generator lays it, from the settings it lays support by (2026-12-21)
 

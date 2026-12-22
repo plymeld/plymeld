@@ -550,6 +550,11 @@ object Planner {
             else -> support
         }
         val supportTopGap = supportTopGapLayers(s)
+        // the body's lines (plan.support.angle, plan.support.spacing plus the line's width): laid by it below, and the body's
+        // edge beside its roof kept on one of them (Supports.generate); read only where support is laid, so a job without
+        // support does not list these settings as used
+        val supportLaying by lazy { Supports.Laying.of(s) }
+        val supportGrid by lazy { supportLaying.grid(s.supportAngleDeg) }
         val supports: List<LayerSupport>? = if (!supportOn || !objectWide) null else {
             val sp = Supports.Params(
                 // plymeld's rules: one support line clear of the object to the
@@ -560,7 +565,7 @@ object Planner {
                 s.supportInterfaceTop, s.supportInterfaceBottom, s.supportOnPlateOnly, s.supportWidthUm, supportRegions, coverAt,
                 // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, two support lines (the narrowest
                 // body whose loop closes with room inside it), is supported; plan.support.column.width when set
-                minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm)
+                minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm, grid = supportGrid)
             // a roof of interface under each face and a sparse body straight down under it, plymeld's one style
             Supports.generate(allPrinted, heights(layerTopsUm), sp, layerTopsUm)
             // support on the model kept off it: bottom_z_gap, unset = one layer (1 µm leaves out exactly the layer on the
@@ -702,24 +707,25 @@ object Planner {
             supports?.get(i)?.let { sup ->
                 // support lines: base at support_angle, interfaces perpendicular; pitch = gap + width
                 val w = if (first) s.firstLayerWidthUm else s.supportWidthUm
-                fun lines(region: List<Polygon>, feature: Feature, angle: Double, pitchUm: Long) {
+                fun lines(region: List<Polygon>, feature: Feature, pitchUm: Long, hatch: (List<Polygon>) -> Pair<LongArray, IntArray>) {
                     if (region.isEmpty()) return
-                    val (segs, idx) = Hatch.indexed(region, angle, pitchUm)
+                    val (segs, idx) = hatch(region)
                     // every line is kept, however short: a filter dropping lines under two widths would also drop the
                     // interface under small faces and the body under them, leaving them unsupported. Small dabs of
                     // support want a filter on the overhang REGIONS, never per line
                     for (chain in plymeld.geom.Linker.link(segs, idx, region, 3 * pitchUm)) paths.add(ToolPath(feature, chain, false, w, h))
                 }
                 for (loop in sup.walls) paths.add(ToolPath(Feature.SUPPORT, loop.xy, true, w, h))   // the body: its loop first
-                // the body's lines on one phase on every layer (Hatch's lines are fixed in the plate's frame), at the
+                // the body's lines on its grid (one phase on every layer: Hatch's lines are fixed in the plate's frame), at the
                 // support line's pitch on the first layer too, so each line lies on the same line of the layer below
                 // (Supports.Laying: the pitches the search's estimate of support's plastic reads too)
-                val laying = Supports.Laying.of(s)
-                lines(sup.base, Feature.SUPPORT, s.supportAngleDeg, laying.bodyPitchUm)
+                lines(sup.base, Feature.SUPPORT, supportGrid.pitchUm, supportGrid::lines)
                 // interface: a solid layer for the object to rest on, lines at bead contact like any solid
-                // fill; plan.support.interface.spacing when set
-                lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, laying.interfacePitchUm(w, h))
-                lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, s.supportAngleDeg + 90, laying.interfacePitchUm(w, h))
+                // fill, across the body's; plan.support.interface.spacing when set
+                val itfPitch = supportLaying.interfacePitchUm(w, h)
+                val across = { r: List<Polygon> -> Hatch.indexed(r, supportGrid.angleDeg + 90, itfPitch) }
+                lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, itfPitch, across)
+                lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, itfPitch, across)
             }
             // Wave overhangs (plan.faces.under.technique = "wave_overhang"): the layer's area over air, the walls' band
             // included, grown from the material under the layer beside it front by front (WaveFronts), each bead leaning on

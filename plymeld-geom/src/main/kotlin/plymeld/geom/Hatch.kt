@@ -15,6 +15,21 @@ package plymeld.geom
 object Hatch {
     fun lines(region: List<Polygon>, angleDeg: Double, spacingUm: Long, offsetUm: Double = 0.0): LongArray = indexed(region, angleDeg, spacingUm, offsetUm).first
 
+    /** Where point ([x], [y]) lies along [angleDeg]'s lines (u, µm), in the frame [indexed] lays them in. */
+    fun along(angleDeg: Double, x: Double, y: Double): Double { val a = Math.toRadians(angleDeg); return Math.cos(a) * x + Math.sin(a) * y }
+    /** Where point ([x], [y]) lies across [angleDeg]'s lines (v, µm): [indexed]'s line k lies at v = k·spacing + offset. */
+    fun across(angleDeg: Double, x: Double, y: Double): Double { val a = Math.toRadians(angleDeg); return -Math.sin(a) * x + Math.cos(a) * y }
+    /** The band [u0]..[u1] along [angleDeg]'s lines and [v0]..[v1] across them ([along], [across]), in the plate's frame, counter-clockwise. */
+    fun band(angleDeg: Double, u0: Double, u1: Double, v0: Double, v1: Double): Polygon {
+        val a = Math.toRadians(angleDeg)
+        val c = Math.cos(a); val s = Math.sin(a)
+        val xy = LongArray(8)
+        for ((i, uv) in listOf(u0 to v0, u1 to v0, u1 to v1, u0 to v1).withIndex()) {
+            xy[2 * i] = Math.round(c * uv.first - s * uv.second); xy[2 * i + 1] = Math.round(s * uv.first + c * uv.second)
+        }
+        return Polygon(xy)
+    }
+
     /**
      * Segments plus, per segment, its global scanline index k (line offset = k·spacing + [offsetUm]).
      * [offsetUm] shifts the whole grid across the lines (cubic infill moves its lines with height).
@@ -26,7 +41,8 @@ object Hatch {
         // rotate into the frame where hatch lines are horizontal: (u, v) = R(-a)·(x, y)
         var vMin = Double.POSITIVE_INFINITY; var vMax = Double.NEGATIVE_INFINITY
         for (p in region) for (i in 0 until p.size) {
-            val v = -s * p.x(i) + c * p.y(i)
+            val v = -s * p.x(i) + c * p.y(i)   // across(); inlined, with the rotation worked out once
+
             if (v < vMin) vMin = v; if (v > vMax) vMax = v
         }
         val first = Math.ceil((vMin - offsetUm) / spacingUm).toLong()
