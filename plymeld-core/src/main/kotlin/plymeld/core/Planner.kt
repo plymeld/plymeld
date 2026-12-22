@@ -674,6 +674,9 @@ object Planner {
             }
             if (i + 1 < n) kb.polys(allEff[i + 1])
             supports?.get(i)?.let { sup -> kb.text("sup").polys(sup.base).polys(sup.interfaceTop).polys(sup.interfaceBottom).polys(sup.walls) } ?: kb.text("nosup")
+            // and the support of the layers below that a wave overhang's area over air is held by (the support's top gap and the
+            // layer below), which decides whether the area is the support's or the waves'
+            for (j in maxOf(0, i - 1 - supportTopGap) until i) supports?.get(j)?.let { sup -> kb.text("held$j").polys(sup.base).polys(sup.interfaceTop).polys(sup.walls) }
             coverAt[i]?.let { kb.text("cover").polys(it) }
             bridgeAnchors[i]?.let { kb.text("anchor").polys(it) }
             if (coreLast[i] >= 0) kb.polys(coreRegion.getValue(coreLast[i]))

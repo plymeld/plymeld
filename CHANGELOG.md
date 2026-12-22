@@ -80,6 +80,15 @@ section the release's version and date.
 
 ### Changed
 
+- Wave overhangs are weighed against support, overhang region by overhang region. A region they reach whole (anchored
+  on one side, every layer's area over air at most `plan.technique.wave_overhang.reach` from what it grows from and at
+  least `neck.min` across) is laid with them and gets no support with `plan.support.enabled = true` too: the switch on
+  now means support only where nothing else lays the face. Unset, the search weighs each such region's support (scars,
+  plastic, time) against the waves (their droop, a `droop_share` of as laid's, and their beads' time), and a region
+  past their reach against as laid; a shelf the waves reach is no longer a cantilever that requires support. With the
+  switch off, the warning that a region has nothing under it is said only past their reach. The new settings
+  `plan.technique.wave_overhang.reach` (bundled 12 mm) and `.droop_share` (bundled 0) are placeholders until a
+  calibration plate measures them. With `plan.faces.under.technique = "as_laid"` support is laid as before.
 - Support is a roof of interface under each face over a sparse body that goes straight down to the bed or the model,
   in place of tree support. The body is a loop and lines `plan.support.spacing` apart, each line on the same line of
   the layer below, and the roof is the face's whole downward area: on a sloped face each layer's interface lies on

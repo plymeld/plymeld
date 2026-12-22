@@ -48,7 +48,8 @@ object Supports {
     /**
      * Where support is generated: [chosen] boxes (null = everywhere, the switch locked on): an overhang outside every box
      * gets no support; [locked] boxes: every downward face in them gets support, whether or not it needs it (the
-     * user's locked spots); [blocked] boxes: no support under any face in them (a region's support = "never").
+     * user's locked spots); [blocked] boxes: no support under any face in them (a region's support = "never", or, the
+     * switch on, an overhang region wave overhangs lay: TechniquePlan.waves).
      */
     class Regions(val chosen: List<Box>?, val locked: List<Box>, val blocked: List<Box> = emptyList()) {
         val any: Boolean get() = chosen == null || chosen.isNotEmpty() || locked.isNotEmpty()

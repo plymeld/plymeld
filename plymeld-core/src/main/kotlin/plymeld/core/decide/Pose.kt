@@ -136,6 +136,11 @@ class PoseFacts(
     val poseKeepMargin: Double? = null,
     /** hardware.filament.bridge.span.max (mm): a bridge longer than this needs support under its middle; null = any span bridges. */
     val bridgeMaxSpanMm: Double? = null,
+    /**
+     * Wave overhangs as a way of laying an overhang region ([WaveWay]): their reach, droop share and beads' time; null = the
+     * undersides are not laid with them (plan.faces.under.technique is not "wave_overhang"), so a region is supported or laid as laid.
+     */
+    val waves: WaveWay? = null,
     /** The visibility map every quality measure is weighted by (method.quality.visibility.*); null = every face counts alike. */
     val visibility: Visibility? = null,
     /** plan.layer.walls.outer.line.width (mm): a curved island's border is one line wide (Metric.CURVED_BORDER); null = the border not measured. */
@@ -148,6 +153,11 @@ class PoseFacts(
 ) {
     /** Support decided per overhang (the switch unset, nothing locked by a plan): support's survey runs and its proposals are weighed. */
     val supportSearched: Boolean get() = supportEnabled == null && supportSpotsLocked == null
+    /**
+     * The switch on with wave overhangs on: support only where nothing else lays the face, so the regions the waves reach
+     * ([WaveReach]) get none.
+     */
+    val wavesUnderSupportOn: Boolean get() = supportEnabled == true && waves != null
 }
 
 /** What one locked spot holds in one pose ([PoseDecision.Measure.lockedStats]): its downward area (over air, above the first layer), the plastic support lays under it ([SupportPlastic]), what it stands on. */
@@ -269,19 +279,30 @@ object PoseDecision {
                    */
                   val supportFloorVisibleMm2: Double = 0.0,
                   /** Of [needsSupportMm2], what lies in the regions support is kept off ([PoseFacts.blocked]): it droops, support on or off. */
-                  val blocked: Blocked = Blocked.NONE) {
+                  val blocked: Blocked = Blocked.NONE,
+                  /** The overhang regions wave overhangs lay in this candidate ([Waves]); none where they are not on or no region is theirs. */
+                  val waves: Waves = Waves.NONE) {
         /** Faces needing support in a region support is kept off: their area, as seen, their droop severity. */
         class Blocked(val mm2: Double, val visibleMm2: Double, val severityMm2: Double) {
             companion object { val NONE = Blocked(0.0, 0.0, 0.0) }
         }
+        /**
+         * The overhang regions wave overhangs lay in one candidate ([regions]: those they reach whole, [WaveReach], that the plan
+         * gives no support): of [droopSeverityMm2], what the waves remove ([removedSeverityMm2]) and leave ([leftSeverityMm2]:
+         * plan.technique.wave_overhang.droop_share of it), as seen; the regions' area as seen ([visibleMm2]: with the switch on,
+         * not scarred by support); the beads' time ([timeS], in the quick time estimate).
+         */
+        class Waves(val regions: List<OverhangRegion>, val removedSeverityMm2: Double, val leftSeverityMm2: Double, val visibleMm2: Double, val timeS: Double) {
+            companion object { val NONE = Waves(emptyList(), 0.0, 0.0, 0.0, 0.0) }
+        }
         val stable: Boolean get() = tipOffsetMm == 0.0
         fun with(bond: Double?, time: Double?) = Measure(contactMm2, needsSupportMm2, heightMm, sizeX, sizeY, tipOffsetMm, sealedMm2, surfaceStepMm, bond, time, supportVolumeMm3, plan, layerTops, layerLinesMm, flatTopMm2, surfaceTechniques,
             heldMm2, supportHeldMm3, lockedExtraMm2, supportOnMm3, overhangs, lockedStats, heldBaseMm2, lockedBaseMm2, droopSeverityMm2, heldSeverityMm2, slenderness, firstLayerIslands, heightErrorMm,
-            surfaceMm2, visibleMm2, needsSupportVisibleMm2, heldVisibleMm2, lockedExtraVisibleMm2, curvedBorderMm2, islandFaces, supportFloorVisibleMm2, blocked)
+            surfaceMm2, visibleMm2, needsSupportVisibleMm2, heldVisibleMm2, lockedExtraVisibleMm2, curvedBorderMm2, islandFaces, supportFloorVisibleMm2, blocked, waves)
         /** The same candidate laid with [fs]. */
         fun withSurfaceTechniques(fs: Set<SurfaceTechnique>) = Measure(contactMm2, needsSupportMm2, heightMm, sizeX, sizeY, tipOffsetMm, sealedMm2, surfaceStepMm, weakestBondMm2, timeEstimateS, supportVolumeMm3, plan, layerTops, layerLinesMm, flatTopMm2, fs,
             heldMm2, supportHeldMm3, lockedExtraMm2, supportOnMm3, overhangs, lockedStats, heldBaseMm2, lockedBaseMm2, droopSeverityMm2, heldSeverityMm2, slenderness, firstLayerIslands, heightErrorMm,
-            surfaceMm2, visibleMm2, needsSupportVisibleMm2, heldVisibleMm2, lockedExtraVisibleMm2, curvedBorderMm2, islandFaces, supportFloorVisibleMm2, blocked)
+            surfaceMm2, visibleMm2, needsSupportVisibleMm2, heldVisibleMm2, lockedExtraVisibleMm2, curvedBorderMm2, islandFaces, supportFloorVisibleMm2, blocked, waves)
         /** The share of the surface that counts as seen (1 without a map). */
         val seenShare: Double get() = if (surfaceMm2 <= 0) 1.0 else visibleMm2 / surfaceMm2
         /** The same plan with the same surface techniques: one candidate (in one pose). */
@@ -468,11 +489,17 @@ object PoseDecision {
         // Support's plastic is read from them after the faces are all seen: a set's body loop runs around the set (SupportPlastic)
         val supFaces = ArrayList<Int>(); val supCats = ArrayList<ByteArray>(); val supArea = HashMap<Int, Double>()
         val lockedFaces = Array(lockedPosed.size) { ArrayList<Int>() }
-        val survey = f != null && (f.supportSearched || surveyAnyway) && surveyNow
+        // surveyed where the search decides support, and wherever wave overhangs are on: the regions they lay are weighed by
+        // what they leave (with the switch on, support kept off them; off, their droop less than as laid's)
+        val survey = f != null && (f.supportSearched || surveyAnyway || f.waves != null) && surveyNow
         val needsOf = if (survey) Array(techniques.size) { BooleanArray(p.count) } else null
         val areaOf = if (survey) DoubleArray(p.count) else null
         val zcOf = if (survey) DoubleArray(p.count) else null
         val sevOfK = if (survey) Array(techniques.size) { DoubleArray(p.count) } else null
+        // wave overhangs' way (WaveReach): each sloped face's area over air on one layer under each plan, each face's share seen
+        val wavesOn = survey && f.waves != null
+        val advOfK = if (wavesOn) Array(techniques.size) { DoubleArray(p.count) } else null
+        val seenOf = if (wavesOn) DoubleArray(p.count) else null
         val spotsOfK = Array(techniques.size) { k -> (techniques[k].support?.chosen.orEmpty()) + f?.supportSpotsLocked.orEmpty() }
         fun spotsOf(k: Int): List<SupportPlan.Spot> = spotsOfK[k]
         /** The height of the layer of [t] that holds z (the last layer above the model's top); a pose thinner than one layer has none: the model's height. */
@@ -578,6 +605,7 @@ object PoseDecision {
                 val blockedHere = a > 0 && blockedPosed.any { it.contains(cx, cy, cz) }
                 if (lockedAt >= 0) { lockedArea[lockedAt] += a; lockedFaces[lockedAt] += i }
                 if (areaOf != null) { areaOf[i] = a; zcOf!![i] = zc }
+                if (seenOf != null) seenOf[i] = seenDir
                 // the pose's floor: what needs support even at the thinnest layer (Measure.supportFloorVisibleMm2)
                 if (thinnest != null && overhang.needsSupport(down, thinnest)) supportFloorVis += a * seenDir
                 val cats = if (a > 0) ByteArray(techniques.size) else null
@@ -595,7 +623,9 @@ object PoseDecision {
                         // a face in a region support is kept off: never proposed, never held, its droop counted whatever is decided
                         if (blockedHere) { blockedA[k] += a; blockedVis[k] += a * seenDir; blockedSev[k] += a * sev * seenDir; cats?.set(k, SUPPORT_BLOCKED) }
                         else {
-                            if (lockedAt < 0) { needsOf?.get(k)?.set(i, true); sevOfK?.get(k)?.set(i, sev) }
+                            if (lockedAt < 0) { needsOf?.get(k)?.set(i, true); sevOfK?.get(k)?.set(i, sev)
+                                // how far the face's layer steps out past the one below: the layer's height over its slope
+                                advOfK?.get(k)?.set(i, h * down / Math.sqrt(maxOf(1e-12, 1 - down * down))) }
                             if (lockedAt >= 0 || (decided && spotsOf(k).any { it.region.contains(cx, cy, cz) })) { held[k] += a; heldVis[k] += a * seenDir; heldSev[k] += a * sev * seenDir; cats?.set(k, SUPPORT_HELD) }
                             else cats?.set(k, SUPPORT_UNHELD)
                         }
@@ -610,13 +640,37 @@ object PoseDecision {
         // every face needing support; with the switch on, those outside the blocked regions and the locked spots' faces;
         // decided per spot, those the plan's spots hold and the locked spots' faces
         val supportAll = DoubleArray(techniques.size) { k -> plastic(k, facesOf(k, SUPPORT_BLOCKED, SUPPORT_HELD, SUPPORT_UNHELD)) }
-        val supportOn = DoubleArray(techniques.size) { k -> plastic(k, facesOf(k, SUPPORT_HELD, SUPPORT_UNHELD, SUPPORT_EXTRA)) }
         val supportHeld = DoubleArray(techniques.size) { k -> plastic(k, facesOf(k, SUPPORT_HELD, SUPPORT_EXTRA)) }
-        // support's survey (where the search decides): the overhang regions under each plan's layers
+        // support's survey (where the search decides, or the switch is on beside wave overhangs): the overhang regions under each plan's layers
         val vertexIds = if (survey && needsOf!!.any { n -> n.any { it } }) Overhangs.vertexIds(p) else null
-        val regionsOf: List<List<OverhangRegion>?> = inOrder(techniques.size, s.count.toLong() * 36) { k ->
+        val surveyed: List<List<OverhangRegion>?> = inOrder(techniques.size, s.count.toLong() * 36) { k ->
             if (!survey) null else if (vertexIds == null) emptyList() else Overhangs.survey(p, b, vertexIds, needsOf!![k], areaOf!!, zcOf!!, pose.label, Support.minRegionWidthMm(f.supportControls), sevOfK!![k],
-                columnWidthMm = Support.columnWidthMm(f.supportControls, f.supportColumnWidthMm), plasticOf = { faces -> plastic(k, faces) })
+                columnWidthMm = Support.columnWidthMm(f.supportControls, f.supportColumnWidthMm), plasticOf = { faces -> plastic(k, faces) }, advance = advOfK?.get(k))
+        }
+        // wave overhangs' way (WaveReach): which regions they reach whole under each plan, each read at the layer its lowest
+        // face is laid in (in the decision's buckets, Cantilever.layerBucket); flat layers only lay them
+        val regionsOf: List<List<OverhangRegion>?> = if (!wavesOn) surveyed else surveyed.mapIndexed { k, rs ->
+            if (rs.isNullOrEmpty()) rs
+            else if (techniques[k].techniques.any { it != PrintTechnique.FLAT_LAYERS }) rs.map { it.withWaves(false, "wave overhangs are laid on flat layers only, and this plan lays others", 0.0) }
+            else WaveReach.of(p, b, rs, { r -> Cantilever.layerBucket(layerAt(k, zMin + r.region.fromMm + 1e-6)) }, f.waves)
+        }
+        // the regions wave overhangs lay under each plan: those they reach whole whose every face the plan leaves unheld (support
+        // decided per overhang: no spot of the plan holds it; the switch on: none does), with the droop they remove and leave
+        val supAt = HashMap<Int, Int>(supFaces.size * 2).also { m -> for ((j, i) in supFaces.withIndex()) m[i] = j }
+        val wavesK = Array(techniques.size) { k ->
+            val w = f?.waves
+            val rs = regionsOf[k]?.filter { r -> r.waves && r.faces.isNotEmpty() && r.faces.all { i -> supAt[i]?.let { supCats[it][k] } == SUPPORT_UNHELD } }
+            if (w == null || rs.isNullOrEmpty()) Measure.Waves.NONE else {
+                var sev = 0.0; var vis = 0.0
+                for (r in rs) for (i in r.faces) { val a = areaOf!![i]; sev += a * sevOfK!![k][i] * seenOf!![i]; vis += a * seenOf[i] }
+                Measure.Waves(rs, sev * (1 - w.droopShare), sev * w.droopShare, vis, rs.sumOf { it.waveTimeS })
+            }
+        }
+        // with the switch on: every face needing support outside the blocked regions, less the regions wave overhangs lay, and
+        // the locked spots' faces
+        val supportOn = DoubleArray(techniques.size) { k ->
+            val waved = wavesK[k].regions.flatMap { it.faces.asList() }.toHashSet()
+            plastic(k, facesOf(k, SUPPORT_HELD, SUPPORT_UNHELD, SUPPORT_EXTRA).filter { it !in waved }.toIntArray())
         }
         // a locked spot is one plan's as much as another's: its plastic at the first plan's layers
         val lockedStats: List<LockedStat>? = if (!anyLocked) null else lockedPosed.mapIndexed { j, (spot, region) ->
@@ -644,7 +698,7 @@ object PoseDecision {
                     fun mean(sum: Double, a: Double) = if (a > 0) sum / a else 0.0
                     probe[q].key to IslandFaces(probeArea[q], if (slopedArea > 0) probeArea[q] / slopedArea else 0.0, probeAlong[q], probeUp[q], probeStep[k][q] / probeArea[q],
                         mean(probeStepAlong[k][q], probeAlong[q]), mean(probeStepUp[k][q], probeUp[q]), mean(probeStepRest[k][q], probeRest[q]), probeRest[q], probeAlongAll[q]) },
-                supportFloorVisibleMm2 = supportFloorVis, blocked = Measure.Blocked(blockedA[k], blockedVis[k], blockedSev[k]))
+                supportFloorVisibleMm2 = supportFloorVis, blocked = Measure.Blocked(blockedA[k], blockedVis[k], blockedSev[k]), waves = wavesK[k])
         }
         return if (f == null || !withSections) geometry else posedWithSections(p, geometry, f, partTriangles)
     }
@@ -652,7 +706,8 @@ object PoseDecision {
     /**
      * The plastic support lays in candidate [m] (mm³, [SupportPlastic]), what the quick time estimate prints at the maximum
      * flow and support.mass / support.volume weigh: with the switch on, under every face needing support outside the
-     * regions support is kept off, and the locked spots' faces; off, under every face needing support (the time estimate
+     * regions support is kept off and the regions wave overhangs lay ([Measure.waves]), and the locked spots' faces; off,
+     * under every face needing support (the time estimate
      * always added it, support on or off, so a locked decision does not turn on it); decided per spot, under what the
      * plan's spots hold up and the locked spots' faces.
      */
@@ -846,13 +901,15 @@ object PoseDecision {
     /**
      * What the pose decision can measure. With support off: unsupported_area (droop); support.interface and support's plastic
      * are 0 by definition, not measured. With support on: support.interface (scars) and support's plastic, by mass with the
-     * support filament's density, else by volume; unsupported_area is 0 by definition, not measured. Since every measured
+     * support filament's density, else by volume; unsupported_area is 0 by definition, not measured, unless support is kept
+     * off a region or wave overhangs leaving a share of the droop lay one. Since every measured
      * metric takes a share of its goal's weight, a measure that is 0 by definition is left out rather than given
      * a share it can never use (the support-needing area counts under quality once, either way).
      */
     fun poseMetrics(f: PoseFacts) = (when (f.supportEnabled) {
-            // on: nothing droops, but in a region support is kept off
-            true -> if (f.blocked.isEmpty()) listOf(Metric.SUPPORT_INTERFACE) else listOf(Metric.UNSUPPORTED_AREA, Metric.SUPPORT_INTERFACE)
+            // on: nothing droops, but in a region support is kept off, and under wave overhangs that leave some of the droop
+            true -> if (f.blocked.isEmpty() && (f.waves == null || f.waves.droopShare <= 0.0)) listOf(Metric.SUPPORT_INTERFACE)
+                else listOf(Metric.UNSUPPORTED_AREA, Metric.SUPPORT_INTERFACE)
             false -> listOf(Metric.UNSUPPORTED_AREA)
             // decided per spot: both can be anything, and both are measured
             null -> listOf(Metric.UNSUPPORTED_AREA, Metric.SUPPORT_INTERFACE) }) +
@@ -888,20 +945,24 @@ object PoseDecision {
      * (support.interface, quality: the whole patch under each overhang held, the top of the body, plus the model surface
      * its columns stand on, the bottoms) and plastic (support.mass or support.volume, material); nothing prints
      * over air (unsupported_area 0). With support off, that area droops (unsupported_area, quality) and support counts
-     * nothing. So the overhang area is counted under quality once, either way. Values rounded (0.01 in their unit; mass
-     * from the rounded volume) so symmetric poses tie exactly.
+     * nothing. So the overhang area is counted under quality once, either way. A region wave overhangs lay
+     * ([Measure.waves]) is neither: it droops by plan.technique.wave_overhang.droop_share of as laid's droop, and is not
+     * scarred. Values rounded (0.01 in their unit; mass from the rounded volume) so symmetric poses tie exactly.
      */
     fun supportValues(m: Measure, f: PoseFacts): Map<Metric, Double> {
         fun r(v: Double) = Math.round(v * 100) / 100.0
-        // decided per spot: what the plan's spots hold up is scarred, the rest of what needs support droops;
-        // the locked spots' other downward faces are scarred too (support under every face in them)
-        // the scar's and droop's areas as seen (the visibility map; the columns' bases are upward faces, seen in full)
+        // decided per spot: what the plan's spots hold up is scarred, the rest of what needs support droops (less what
+        // the waves remove where they lay a region); the locked spots' other downward faces are scarred too (support
+        // under every face in them); the scar's and droop's areas as seen (the visibility map; the columns' bases are
+        // upward faces, seen in full)
+        val w = m.waves
         val (droop, scar, vol) = when (f.supportEnabled) {
-            // the switch on: everything needing support gets it but the regions support is kept off, which droop
-            true -> Triple(r(m.blocked.severityMm2), r(m.needsSupportVisibleMm2 - m.blocked.visibleMm2 + m.lockedExtraVisibleMm2 + (m.overhangs?.sumOf { it.baseMm2 } ?: 0.0) + m.lockedBaseMm2),
+            // the switch on: everything needing support gets it but the regions support is kept off, which droop, and the
+            // regions wave overhangs lay, which droop by their share
+            true -> Triple(r(m.blocked.severityMm2 + w.leftSeverityMm2), r(m.needsSupportVisibleMm2 - m.blocked.visibleMm2 - w.visibleMm2 + m.lockedExtraVisibleMm2 + m.lockedBaseMm2),
                 r(m.supportOnMm3))
-            false -> Triple(r(m.droopSeverityMm2), 0.0, 0.0)
-            null -> Triple(r(m.droopSeverityMm2 - m.heldSeverityMm2), r(m.heldVisibleMm2 + m.lockedExtraVisibleMm2 + m.heldBaseMm2 + m.lockedBaseMm2), r(m.supportHeldMm3))
+            false -> Triple(r(m.droopSeverityMm2 - w.removedSeverityMm2), 0.0, 0.0)
+            null -> Triple(r(m.droopSeverityMm2 - m.heldSeverityMm2 - w.removedSeverityMm2), r(m.heldVisibleMm2 + m.lockedExtraVisibleMm2 + m.heldBaseMm2 + m.lockedBaseMm2), r(m.supportHeldMm3))
         }
         return linkedMapOf(Metric.UNSUPPORTED_AREA to droop, Metric.SUPPORT_INTERFACE to scar) +
             if (f.supportDensity != null) mapOf(Metric.SUPPORT_MASS to vol * f.supportDensity / 1000)
@@ -934,7 +995,8 @@ object PoseDecision {
         val ironed = ironingWeighed(f) && SurfaceTechnique.IRONING in m.surfaceTechniques
         val ironS = if (ironed) SurfaceTechniques.ironingTimeS(m.flatTopMm2, f.ironingSpacingMm!!, f.ironingSpeedMmS!!) else 0.0
         // a support column finished first saves the travel to and from it every layer (Support.firstSavingS)
-        m.timeEstimateS?.let { out[Metric.TIME_ESTIMATE] = p(maxOf(0.0, it + ironS - orderSavingS(m, f))) }
+        // wave overhangs' beads where they lay a region (Measure.waves: their area over the bead spacing at their speed)
+        m.timeEstimateS?.let { out[Metric.TIME_ESTIMATE] = p(maxOf(0.0, it + ironS + m.waves.timeS - orderSavingS(m, f))) }
         if (ironingWeighed(f)) out[Metric.ROUGH_TOP_AREA] = if (ironed) 0.0 else r(m.flatTopMm2)
         val measured = poseMetrics(f)
         return measured.filter { it in out }.associateWithTo(LinkedHashMap()) { out.getValue(it) }
@@ -1141,6 +1203,12 @@ object PoseDecision {
             } + (if (f.lockedSpots.isEmpty()) "" else "; locked spots: " + f.lockedSpots.joinToString("; ") { "'${it.key}' (${it.words}; ${it.source})" }) +
                 (if (f.supportControls.isEmpty()) "" else "; support's controls, locked at the settings: " + f.supportControls.joinToString("; ") { it.describe() }) +
                 Support.minRegionWidthMm(f.supportControls).let { if (it > 0) "; an overhang region narrower than %.2f mm (the narrowest column with the side gap on both sides) is left to droop: no column of support can stand in it".format(Locale.ROOT, it) else "" },
+            // wave overhangs as a way of laying a region (WaveWay), where they are on
+            f.waves?.let { w -> "overhang regions as ${w.words}" + when (f.supportEnabled) {
+                true -> "; with support on, a region they reach gets them and no support (support only where nothing else lays the face)"
+                false -> ""
+                null -> "; support's proposal for a region they reach is weighed against them and never required" } }
+                ?: "wave overhangs not weighed as a way of laying an overhang region (plan.faces.under.technique is not \"wave_overhang\", or plan.technique.wave_overhang.reach, droop_share, spacing, speed, or neck.min is unset)",
             "weights: ${f.weights}",
             "metrics: " + poseMetrics(f).joinToString { "${it.id} -> ${it.goal?.id ?: "(reported only)"}" },
             "weights in effect (each measure's share of its goal, job.priorities.measure.<measure>): " + f.weights.effective(poseMetrics(f)).filterValues { it > 0 }.entries.joinToString { (m, w) -> "%s %.3g".format(Locale.ROOT, m.id, w) },
@@ -1276,7 +1344,7 @@ object PoseDecision {
             val withSupport = plan.withSupport(SupportPlan(spots))
             return withSupport to Measure(m.contactMm2, m.needsSupportMm2, m.heightMm, m.sizeX, m.sizeY, m.tipOffsetMm, m.sealedMm2, m.surfaceStepMm, null, null, m.supportVolumeMm3, withSupport, m.layerTops,
                 m.layerLinesMm, m.flatTopMm2, emptySet(), m.heldMm2, m.supportHeldMm3, m.lockedExtraMm2, m.supportOnMm3, m.overhangs, m.lockedStats, m.heldBaseMm2, m.lockedBaseMm2, m.droopSeverityMm2, m.heldSeverityMm2, m.slenderness, m.firstLayerIslands, m.heightErrorMm,
-                m.surfaceMm2, m.visibleMm2, m.needsSupportVisibleMm2, m.heldVisibleMm2, m.lockedExtraVisibleMm2, blocked = m.blocked)
+                m.surfaceMm2, m.visibleMm2, m.needsSupportVisibleMm2, m.heldVisibleMm2, m.lockedExtraVisibleMm2, blocked = m.blocked, waves = m.waves)
         }
         fun lockedExplain(plan: TechniquePlan, proposals: List<TechniqueExplain.ProposalOut>, why: String, m: Measure?) = TechniqueExplain("", override!!.label,
             proposals, plan.portions(), Coordination.fill(Coordination.Volume.WHOLE, proposals.filter { it.fate != TechniqueExplain.Fate.REJECTED }.map { it.now }),
@@ -1388,9 +1456,8 @@ object PoseDecision {
         // level face of it higher up (Cantilever.readings), cached by pose, region, reading, and layer height
         val posedOf0 = HashMap<String, Pair<TriangleSoup, DoubleArray>>()
         val reachOf = HashMap<String, Cantilever.Reach?>()
-        // the reach by pose, region, and layer height, the height in 0.05 mm buckets: the search tries up to nine heights per pose,
-        // and a region's lowest layer reaches the same over air to within a fraction of a layer (a cut per bucket, not per height)
-        fun reachBucket(layerMm: Double) = Math.max(0.05, Math.round(layerMm / 0.05) * 0.05)
+        // the reach by pose, region, and layer height, the height in buckets (Cantilever.layerBucket)
+        fun reachBucket(layerMm: Double) = Cantilever.layerBucket(layerMm)
         // each region read where Cantilever.readings says, [j] the reading
         fun reachKey(pose: Pose, r: OverhangRegion, j: Int, layerMm: Double) = "${pose.label}|${r.index}|$j|${Math.round(reachBucket(layerMm) * 1e4)}"
         /** The reach of every reading of every region of [regions] in [pose] at [layerMm] not yet known, cut in ONE sweep of the posed model (a Benchy has 176 regions). */
@@ -1424,7 +1491,8 @@ object PoseDecision {
             val co = coordinated.getValue(pose)
             val hh = h ?: f.layerHeightMm
             val out = ArrayList<Coordination.Use>()
-            fun add(id: String, region: Coordination.Volume.Region, locked: Boolean, standsOn: String, standsOnMm: Double?, columnMm: Double, area: Double, vol: Double, base: Double, sev: Double, reason: String, by: String, requirement: String?) {
+            fun add(id: String, region: Coordination.Volume.Region, locked: Boolean, standsOn: String, standsOnMm: Double?, columnMm: Double, area: Double, vol: Double, base: Double, sev: Double, reason: String, by: String, requirement: String?,
+                    waveTimeS: Double = 0.0) {
                 val blocked = Support.firstBlocked(columnMm, f.nozzleHeightMm, f.nozzleHeightSource)
                 val layers = hh?.let { Math.ceil(columnMm / it - 1e-9).toInt().coerceAtLeast(1) } ?: 1
                 val dx = (region.x0 + region.x1) / 2 - sample.sizeX / 2; val dy = (region.y0 + region.y1) / 2 - sample.sizeY / 2
@@ -1438,7 +1506,7 @@ object PoseDecision {
                         reason + "; ${order.words}" + (if (order == Coordination.Order.FIRST) "" else blocked?.let { ": $it" } ?: ""), by, rank = area, locked = locked, requirement = requirement, order = order)
                     co.proposals += p
                     co.spotOf[p] = SupportPlan.Spot(if (locked) id.removePrefix("locked spot '").removeSuffix("'") else id, region, locked, order, standsOn, columnMm, standsOnMm, why)
-                    co.supportStats[p] = doubleArrayOf(area, vol, if (order == Coordination.Order.FIRST) saving ?: 0.0 else 0.0, base, sev)
+                    co.supportStats[p] = doubleArrayOf(area, vol, if (order == Coordination.Order.FIRST) saving ?: 0.0 else 0.0, base, sev, waveTimeS)
                     out += Coordination.Use(p, p.volume)
                 }
             }
@@ -1447,13 +1515,17 @@ object PoseDecision {
             val hReach = hh ?: f.layerHeightMm ?: f.firstLayerMm ?: 0.0
             if (f.supportSearched) reachAll(pose, sample.overhangs.orEmpty(), hReach)
             if (f.supportSearched) for (r in sample.overhangs.orEmpty()) {
+                // a region wave overhangs lay without support (Measure.waves): support takes it from them, so it removes only the
+                // droop they leave and saves their beads' time; it is never required, whatever its reach
+                val waved = r.waves && sample.waves.regions.any { it.index == r.index }
                 // a cantilever: nothing but support can lay it, so its support is a requirement, whatever the weights
                 val reach = cantileverReach(pose, r, hReach)
-                val cant = isCantilever(reach)
-                add("${r.id} at ${hh?.let { Control.fmt(it) } ?: "the settings'"} mm", r.region, false, r.standsOn, r.standsOnMm, r.columnMm, r.areaMm2, r.plasticMm3, r.baseMm2, r.severityMm2,
-                    r.words + (if (cant) "; " + cantileverWords(reach!!, r) + ": required" else ""),
+                val cant = !waved && isCantilever(reach)
+                add("${r.id} at ${hh?.let { Control.fmt(it) } ?: "the settings'"} mm", r.region, false, r.standsOn, r.standsOnMm, r.columnMm, r.areaMm2, r.plasticMm3, r.baseMm2,
+                    if (waved) r.severityMm2 * f.waves!!.droopShare else r.severityMm2,
+                    r.words + (if (cant) "; " + cantileverWords(reach!!, r) + ": required" else "") + (if (waved) "; else ${r.wavesWords}" else ""),
                     "support's survey: the faces needing support under flat layers of ${hh?.let { Control.fmt(it) + " mm" } ?: "the settings' height"}, clustered where they share a vertex",
-                    if (cant) "cantilever:${r.id}" else null)
+                    if (cant) "cantilever:${r.id}" else null, if (waved) r.waveTimeS else 0.0)
             }
             return out
         }
@@ -1470,10 +1542,11 @@ object PoseDecision {
         val t0 = System.nanoTime()
         fun late() = deadlineNanos != null && System.nanoTime() > deadlineNanos
         val partTriangles = parts.map { it.count }.toIntArray()
-        // support decided per overhang: the first round's candidates hold no chosen support, so their scores do not read the
-        // overhang regions; a pose is surveyed when it is detailed (most of a large model's first round was surveys of
-        // poses never detailed)
-        val lazySurvey = f.supportSearched && f.supportEnabled == null && override == null
+        // support decided per overhang, or wave overhangs on: the first round's candidates hold no chosen
+        // support, so their scores read the overhang regions only for what wave overhangs lay (left out there: the first
+        // round ranks the poses without it); a pose is surveyed when it is detailed (most of a large model's first round was
+        // surveys of poses never detailed)
+        val lazySurvey = (f.supportSearched || f.waves != null) && override == null
         fun rejected(p: Pose, m: Measure): String? = when {
             m.sizeX > f.bedMaxX - f.bedMinX || m.sizeY > f.bedMaxY - f.bedMinY -> "footprint %.1f x %.1f mm exceeds the bed".format(Locale.ROOT, m.sizeX, m.sizeY)
             m.heightMm > f.maxZ -> "height %.1f mm exceeds %.0f".format(Locale.ROOT, m.heightMm, f.maxZ)
@@ -1581,11 +1654,16 @@ object PoseDecision {
             return m.plan.layerHeightMm ?: f.layerHeightMm ?: f.firstLayerMm ?: 0.0
         }
         fun cantilever(p: Pose, m: Measure): String? {
+            // read where the search decides support (the switch on or off, or support locked by a plan, decides nothing: the
+            // regions are surveyed there for wave overhangs alone)
+            if (!f.supportSearched) return null
             val regions = m.overhangs ?: return null
             val b = posedOf0.getOrPut(p.label) { p.apply(soup).let { it to it.bounds() } }.second
             val held = (m.plan.support?.chosen.orEmpty() + f.supportSpotsLocked.orEmpty()).map { it.region }
             val boxes = m.lockedStats.orEmpty().map { it.region }
-            val unheld = regions.filter { r -> held.none { it == r.region } && boxes.none { it.overlaps(r.region) } }
+            // a region wave overhangs lay is held up by them (WaveReach: anchored on one side, within their reach)
+            val waved = m.waves.regions.map { it.index }.toSet()
+            val unheld = regions.filter { r -> r.index !in waved && held.none { it == r.region } && boxes.none { it.overlaps(r.region) } }
             // one sweep per layer height for every unheld region of this candidate
             for ((h, rs) in unheld.groupBy { Math.round(layerAtRegion(m, it, b[2]) * 1e4) }) reachAll(p, rs, h / 1e4)
             for (r in unheld) {
@@ -1627,17 +1705,18 @@ object PoseDecision {
         /**
          * A support proposal's contribution LINEARISED at the baseline: the region's droop becomes
          * its interface (unsupported_area down by its area, support.interface up by its area and the surface its column stands on), its column costs plastic and time at the maximum
-         * flow, finishing it first saves travel. A locked spot prevents no droop that is weighed: it is a requirement.
+         * flow, finishing it first saves travel. A locked spot prevents no droop that is weighed: it is a requirement. Over a
+         * region wave overhangs lay otherwise, support removes only the droop they leave and saves their beads' time.
          */
         fun supportCost(co: Coordinated, u: Coordination.Use): Double {
             val st = co.supportStats.getValue(u.proposal)
-            val area = st[0]; val vol = st[1]; val saving = st[2]; val base = st[3]; val sev = st[4]
+            val area = st[0]; val vol = st[1]; val saving = st[2]; val base = st[3]; val sev = st[4]; val waveS = st.getOrElse(5) { 0.0 }
             val delta = LinkedHashMap<Metric, Double>()
             if (!u.proposal.locked) delta[Metric.UNSUPPORTED_AREA] = -sev
             delta[Metric.SUPPORT_INTERFACE] = area + base
             if (f.supportDensity != null) delta[Metric.SUPPORT_MASS] = vol * f.supportDensity / 1000 else delta[Metric.SUPPORT_VOLUME] = vol
             val flow = f.flowMaxMm3s?.takeIf { it > 0 }
-            if (flow != null) delta[Metric.TIME_ESTIMATE] = vol / flow - saving else if (saving > 0) delta[Metric.TIME_ESTIMATE] = -saving
+            if (flow != null) delta[Metric.TIME_ESTIMATE] = vol / flow - saving - waveS else if (saving + waveS > 0) delta[Metric.TIME_ESTIMATE] = -saving - waveS
             return Scoring.linearised(delta, f.weights, measuredMetrics, zero, baseAll).also { co.supportCost[u.proposal] = it }
         }
         /**
@@ -1690,8 +1769,9 @@ object PoseDecision {
         }
         /**
          * The first round's candidates of [pose] again, with the overhang regions the first round left for later
-         * ([lazySurvey]): the same plans measured the same way, so the same values, now with the regions support's proposals
-         * and the cantilever check read; they take the first round's place in [scored]. Those [rejected] leaves out stay out.
+         * ([lazySurvey]): the same plans measured the same way, so the same values but what wave overhangs lay (their droop,
+         * time, and the support they save), now with the regions support's proposals and the cantilever check read; they take
+         * the first round's place in [scored]. Those [rejected] leaves out stay out.
          */
         fun surveyed(pose: Pose): List<Measure> {
             val again = measureAll(soup, pose, f.overhang, cavity, covered, f, withSections = false, plansFor = plansFor(pose, coarseHeights), partTriangles = partTriangles)
@@ -2245,10 +2325,23 @@ object PoseDecision {
     }
 
     /**
+     * The switch on (plan.support.enabled = true) beside wave overhangs ([PoseFacts.wavesUnderSupportOn]): the overhang regions
+     * of [parts] in the chosen [pose] under [plan] that wave overhangs lay whole ([WaveReach]), which get no support: support
+     * only where nothing else lays the face. Empty where the switch is not on or wave overhangs are not.
+     */
+    fun wavesWithSupportOn(parts: List<TriangleSoup>, pose: Pose, plan: TechniquePlan, f: PoseFacts): List<OverhangRegion> {
+        if (!f.wavesUnderSupportOn) return emptyList()
+        val soup = merged(parts)
+        val covered = Cavities.manifoldShells(soup).takeIf { ids -> ids.toSet().size > 1 }?.let { Cavities.coveredShare(soup, it) }
+        return measureAll(soup, pose, f.overhang, null, covered, f, withSections = false, plansFor = { _, _ -> listOf(plan) }).single().waves.regions
+    }
+
+    /**
      * Support locked off (plan.support.enabled = false): the
      * overhang regions of [parts] in the chosen [pose] under [plan] that nothing but support can lay, by the cantilever rule (a
      * cantilever reaching past a line width over air, anchored on one side only, or a bridge past the filament's span), one
-     * warning each. Where support is decided per overhang such a region is a requirement and a candidate leaving it unheld
+     * warning each; a region wave overhangs lay whole ([WaveReach], [PoseFacts.waves]) is held up by them and not said.
+     * Where support is decided per overhang such a region is a requirement and a candidate leaving it unheld
      * is rejected; locked off, the plan stands and the region prints over air, so it is said, never refused.
      */
     fun unheldWithSupportOff(parts: List<TriangleSoup>, pose: Pose, plan: TechniquePlan, f: PoseFacts, wave: Boolean = false): List<String> {
@@ -2268,12 +2361,14 @@ object PoseDecision {
                 if (i >= t.size) i = t.size - 1
                 t[i] - (if (i == 0) b[2] else t[i - 1])
             } else plan.layerHeightMm ?: f.layerHeightMm ?: f.firstLayerMm ?: 0.0
-            return Math.max(0.05, Math.round(h / 0.05) * 0.05)
+            return Cantilever.layerBucket(h)
         }
         val out = ArrayList<String>()
+        // a region wave overhangs lay (WaveReach) is held up by them: nothing to say
+        val waved = m.waves.regions.map { it.index }.toSet()
         val bridgeLimit = f.bridgeMaxSpanMm
         fun unheld(reach: Cantilever.Reach) = reach.reachMm > f.overhang.widthMm + 1e-9 && (!reach.bridged || (bridgeLimit != null && 2 * reach.reachMm > bridgeLimit + 1e-9))
-        for ((h, rs) in regions.groupBy { layerOf(it) }) {
+        for ((h, rs) in regions.filter { it.index !in waved }.groupBy { layerOf(it) }) {
             // every reading of each region (Cantilever.readings) that is cut above the first layer
             val reads = rs.associateWith { r -> Cantilever.readings(r, h).filter { it.fromMm >= h - 1e-9 } }
             if (reads.values.all { it.isEmpty() }) continue
@@ -2284,8 +2379,10 @@ object PoseDecision {
                 out += "support is off (plan.support.enabled = false), and ${r.id} (${r.region.words}) has nothing under it: " +
                     (if (!reach.bridged) "a cantilever, ${reach.layerWords(r.region)} reaching %.1f mm over air from one side only (at %.2f, %.2f)".format(Locale.ROOT, reach.reachMm, reach.x, reach.y)
                     else "a bridge spanning about %.0f mm, past the filament's bridging limit of %.0f mm (hardware.filament.bridge.span.max; at %.2f, %.2f)".format(Locale.ROOT, 2 * reach.reachMm, bridgeLimit!!, reach.x, reach.y)) +
-                    // a cantilever with wave overhangs on (wave overhang, support, or nothing) is grown from its supported side
-                    (if (!reach.bridged && wave) "; it will be laid as wave overhangs grown from its supported side (plan.faces.under.technique), with no support under it"
+                    // a cantilever with wave overhangs on (wave overhang, support, or nothing) is grown from its supported side;
+                    // one they reach whole was left out above, so this one is past their reach or too narrow for them
+                    (if (!reach.bridged && wave) "; its fronts will be grown from its supported side (plan.faces.under.technique), with no support under it, " +
+                        "but wave overhangs do not hold it up whole (${r.wavesWords.removePrefix("wave overhangs do not reach it whole: ").ifEmpty { "not read" }})"
                     else "; it will print over air (only support lays it)")
             }
         }

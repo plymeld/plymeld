@@ -15,7 +15,8 @@ import java.nio.file.Path
  * The search's estimate of support's plastic (SupportPlastic, `support ~N mm³` on the decided technique's line) against the
  * plastic the slice lays: every support and support interface move's filament in the g-code `plymeld slice` writes for the
  * same job, x the filament's cross-section (1.75 mm, flow 100 %: set here, so the reference reads no value of the code
- * under test). Support is locked on; three synthetic models, each standing on the bed:
+ * under test). Support is locked on and the undersides laid as laid (wave overhangs, the bundled underside technique, would
+ * lay the shelf and the T's bar, within their reach, without support); three synthetic models, each standing on the bed:
  *
  * - a T: a 10 x 10 x 10 mm post under a 30 x 10 x 4 mm bar (two level undersides 10 mm up);
  * - a ramp: a block 20 x 10 x 9 mm whose underside rises from the bed 3 mm in to 4.6 mm at the far end (15 degrees from
@@ -32,7 +33,7 @@ class SupportPlasticTest : StringSpec({
     val root = Path.of("..").toAbsolutePath().normalize()
     val cfs = Files.newDirectoryStream(root.resolve("test-models/config"), "0*.toml").use { it.map { p -> p.toString() }.sorted() }
     val d = Files.createTempDirectory("plymeld-support-plastic")
-    val fixed = listOf("plan.support.enabled=true", "plan.pose=as-given", "plan.placement=center",
+    val fixed = listOf("plan.support.enabled=true", "plan.faces.under.technique=as_laid", "plan.pose=as-given", "plan.placement=center",
         "hardware.filament.pla-white.diameter=1.75 mm", "hardware.filament.pla-white.flow=100%", "hardware.machine.example-corexy.firmware.arcs=false")
     val filamentMm2 = Math.PI * 1.75 * 1.75 / 4
 

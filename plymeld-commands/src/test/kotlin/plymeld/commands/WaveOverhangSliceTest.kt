@@ -122,13 +122,19 @@ class WaveOverhangSliceTest : StringSpec({
     // printed supports. A slab across two posts (20 mm apart, every bridge line landing on a post at both ends) is bridged, no
     // waves; the ledge with support switched on is held by the support, no waves (not wave beads laid on the support's
     // interface); control: the same ledge without support is waved (the first test)
-    "a span between two posts stays a bridge; a ledge with support under it gets support, not waves" {
+    "a span between two posts stays a bridge; a ledge with support on gets waves, not support, within the waves' reach, and support, not waves, past it" {
         val span = stl(doubleArrayOf(0.0, 0.0, 0.0, 6.0, 10.0, 4.0), doubleArrayOf(20.0, 0.0, 0.0, 26.0, 10.0, 4.0), doubleArrayOf(0.0, 0.0, 4.0, 26.0, 10.0, 5.2))
         val ds = dir("hw.toml" to hardware, "ledge.stl" to span)
         val sm = moves(slice(ds, listOf("hw.toml"), "span.gcode"))
         sm.filter { it.feature == "Wave overhang" }.shouldBeEmpty()
         sm.filter { it.feature == "Bridge" }.shouldNotBeEmpty()
-        val dl = dir("hw.toml" to hardware, "ledge.stl" to ledge, "sup.toml" to "[plan.support]\nenabled = \"true\"\n")
+        // the ledge's 8 mm over air is within the bundled reach (12 mm): support only where nothing else lays the face
+        val dw = dir("hw.toml" to hardware, "ledge.stl" to ledge, "sup.toml" to "[plan.support]\nenabled = \"true\"\n")
+        val wm = moves(slice(dw, listOf("hw.toml", "sup.toml"), "waved.gcode"))
+        wm.filter { it.feature == "Wave overhang" }.shouldNotBeEmpty()
+        wm.filter { it.feature.startsWith("Support") }.shouldBeEmpty()
+        // past the reach (set to 4 mm): support under it, and an area with support under it is the support's, not the waves'
+        val dl = dir("hw.toml" to hardware, "ledge.stl" to ledge, "sup.toml" to "[plan.support]\nenabled = \"true\"\n[plan.technique.wave_overhang]\nreach = \"4 mm\"\n")
         val lm = moves(slice(dl, listOf("hw.toml", "sup.toml"), "supported.gcode"))
         lm.filter { it.feature == "Wave overhang" }.shouldBeEmpty()
         lm.filter { it.feature.startsWith("Support") }.shouldNotBeEmpty()

@@ -506,8 +506,10 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         val b = soup.bounds()
         fun box(r: plymeld.core.decide.Coordination.Volume.Region) = Supports.Box(Math.round((b[0] + r.x0) * 1000), Math.round((b[0] + r.x1) * 1000),
             Math.round((b[1] + r.y0) * 1000), Math.round((b[1] + r.y1) * 1000), Math.round(r.fromMm * 1000), Math.round(r.toMm * 1000))
-        // the regions support is kept off (support = "never"), whatever the plan or the switch says
-        val blocked = technique.regions.filter { it.support == plymeld.core.decide.Region.NEVER }.map { box(it.region) }
+        // the regions support is kept off (support = "never"), whatever the plan or the switch says; with the switch on, the
+        // overhang regions wave overhangs lay too (TechniquePlan.waves: support only where nothing else lays the face)
+        val blocked = technique.regions.filter { it.support == plymeld.core.decide.Region.NEVER }.map { box(it.region) } +
+            (if (s!!.enableSupport == true) technique.waves.map { box(it) } else emptyList())
         val sp = technique.support ?: return if (blocked.isNotEmpty() && s!!.enableSupport == true) Supports.Regions(null, emptyList(), blocked) else null
         return Supports.Regions(sp.chosen.map { box(it.region) }, sp.locked.map { box(it.region) }, blocked)
     }
