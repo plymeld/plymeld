@@ -89,8 +89,8 @@ object Scoring {
         Metric.CURVED_BORDER)
     /**
      * Support's measures ("Adopt that proposal"): scored as ln(1 + value / unit) − ln(1 + baseline's /
-     * unit), the unit one pad (support's line spacing squared) for the areas and one pad's column for the plastic
-     * (PoseDecision.zeroScales; method.search.zero_scale overrides). The first pad already costs ln 2, each doubling the same
+     * unit), the unit one pad (support's line spacing squared) for the areas and, for the plastic, the plastic support's
+     * body lays in one pad's column (PoseDecision.zeroScales; method.search.zero_scale overrides). The first pad already costs ln 2, each doubling the same
      * again, and nothing is measured against "all of the model supported" (the surface area), which made a little support
      * read as nothing.
      */

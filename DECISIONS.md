@@ -4394,23 +4394,46 @@ made from no job), the estimate is the air column, an upper bound. The switch of
 face needing support to the quick time estimate, as the air column was, so a locked switch does not change which
 candidate is faster.
 
+Support's plastic is scored against a unit of the same plastic. Support's measures are scored as ln(1 + value / unit)
+(`Scoring.UNIT_LOG`), the unit for the plastic one pad's column `PoseDecision.PAD_COLUMN_MM` (10 mm) tall,
+the pad the body's spacing squared. That unit was the column's air while the values were air; with the values the
+plastic laid, a unit of air made every value read a fraction of the units it is: with the bundled values, the body of
+one pad's column cost ln 1.15 where the scoring means one unit to cost ln 2. The unit is now the plastic the body lays
+in that column (`SupportPlastic.bodyColumnMm3`, through `Supports.Laying.bodyMm3`: one bead per body pitch, at the
+line width and the settings' layer height, the same definition the estimate lays the body by), and the air column only
+where the estimate is the air column too (no settings), or where no layer height is known to lay it at. With the bundled values for a
+0.4 mm nozzle (0.4 mm lines, `plan.support.spacing` 2 mm, 0.2 mm layers) the pad is 4 mm² and the unit 5.95 mm³, where
+the air column was 40 mm³ (computed: a bead of 0.0714 mm² per 2.4 mm pitch, per 0.2 mm layer, over 4 mm² and 10 mm). The
+column's height stays a stand-in.
+
 **Rejected.** The body's line share of the air column alone (the plan's first form): the loop around a 10 mm wide
 region is about as much plastic as the lines inside it. The loop from each region's box: a region's box is not its
 outline (a diagonal sliver's box is wide), and with the switch on no regions are surveyed. Generating the support for
 each candidate and measuring it: exact, but a support generation per candidate plan in every pose searched; the
 finalists' full prediction already measures their g-code. Each column from what it stands on rather than the bed: a ray
 down from every face, where the survey casts one per region; left for later, so the estimate is an upper bound under a
-face over the model.
+face over the model. For the unit: the air column kept (the units would not match, the values a fraction of a unit of
+air); the whole column as the estimate lays it (`Supports.Laying.columnMm3` with the top gap and the interface, and
+the loop around the pad): a column of one pad is not a region, its loop would be most of its plastic, and the gap and
+the interface are laid once under a face whatever its height, where the unit scales the plastic that grows with it. A
+new height for the column, to keep the unit near the air unit's size: the unit names what one unit of support is, and
+the 10 mm stays a stand-in until the scoring is calibrated.
 
-**Consequences.** Support's plastic weighs a fraction of what it did, so the search chooses support where it used to
-leave a face to droop for the plastic's sake; a decision with support locked on or off is weighed with a smaller
-support term, which can change the pose or the layer height chosen. What the estimate leaves out: the gap kept beside
-the model (the body less the model grown by the side gap), the first layer's wider lines, the lines' links along the
-body's edge, the speck filter, a face no body can stand under, and a column standing on the model (counted to the bed).
+**Consequences.** The number shown beside a decided technique is a fraction of what it was, the plastic laid. Scored
+against a unit of the same plastic, support counts the units its plastic is: a set of faces whose interface and loop
+are a large share of it (a short column, a narrow region) counts more units than its air column did, one whose body is
+most of it about as many. Under the 10 x 10 mm wing 10 mm up below, laid at those values, 49 units (ln(1 + x) 3.91)
+where the air column against its air unit read 25 (3.26), and the plastic against the air unit 7.3 (2.12). A decision
+weighing support is weighed with that support term, which can change whether support is taken, the pose, or the layer
+height chosen. What the estimate leaves out: the gap kept beside the model (the body less the model grown by the side
+gap), the first layer's wider lines, the lines' links along the body's edge, the speck filter, a face no body can stand under, and a column standing on the model (counted to the bed).
 SupportPlasticTest (plymeld-commands) slices a T (two 10 x 10 mm undersides 10 mm up), a ramp (an underside rising 15
 degrees from the bed to 4.6 mm), and a shelf (a 10 x 10 mm underside 16 mm up) with support on, and holds the estimate
 within 15 % of the support and interface plastic the g-code lays (the filament's E, its diameter and flow set by the
 test); it reads 576 against 540 mm³, 155 against 158, and 440 against 409. Control: the air column under each (2000, 391,
 1600 mm³) is 2.5 to 3.9 times what is laid, outside the bound, and the test run with the old estimate fails all three.
 SupportTechniqueTest works one region's plastic by hand (291.685 mm³ under a 10 x 10 mm wing 10 mm up at 0.2 mm layers)
-and holds the switch on to the sum of the two wings; control: without the settings, the air column (1000 mm³).
+and holds the switch on to the sum of the two wings; control: without the settings, the air column (1000 mm³). It
+works the unit by hand too (5.95 mm³ for a 4 mm² pad at those values) and holds it to the estimate's own column 10 mm
+taller less the column (`Supports.Laying.columnMm3`: 10 mm more body and nothing else); control: the air column's
+40 mm³ fails both.

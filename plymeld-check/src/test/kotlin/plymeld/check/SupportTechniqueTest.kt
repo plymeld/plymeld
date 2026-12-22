@@ -37,11 +37,11 @@ class SupportTechniqueTest : StringSpec({
     val soup = tShape()
     val range = Control(FlatLayers.LAYER_HEIGHT, "mm", Control.Range.Continuous(0.1, 0.3), "test: the tool's thinnest and thickest layer")
     fun facts(weights: String, locked: List<LockedSpot> = emptyList(), support: Boolean? = null, nozzleHeight: Double? = 20.0, travel: Double? = 300.0,
-              blocked: List<plymeld.core.decide.Region> = emptyList(), laying: Supports.Laying? = null) =
+              blocked: List<plymeld.core.decide.Region> = emptyList(), laying: Supports.Laying? = null, controls: List<Control> = emptyList()) =
         PoseFacts(0.0, 0.0, 270.0, 270.0, 256.0, Overhang.fromAngle(30.0, 0.2, 0.4), "test", Weights.parse(weights, "test"), support,
             layerHeightMm = 0.2, flowMaxMm3s = 18.0, minLayerTimeS = 8.0, firstLayerMm = 0.2, minLayerMm = 0.1, maxLayerMm = 0.3,
             layerHeightCandidates = FlatLayers.coarse(range, 0.2, 3), layerHeightControl = range, layerHeightBudget = 3, baselineLayerMm = 0.2, baselineWhat = "test",
-            lockedSpots = locked, nozzleHeightMm = nozzleHeight, nozzleHeightSource = "test", travelSpeedMmS = travel, blocked = blocked, supportLaying = laying)
+            lockedSpots = locked, nozzleHeightMm = nozzleHeight, nozzleHeightSource = "test", travelSpeedMmS = travel, blocked = blocked, supportLaying = laying, supportControls = controls)
     val flat = listOf(PrintTechnique.FLAT_LAYERS to null)
     fun decide(f: PoseFacts) = PoseDecision.decideWithTechnique(listOf(soup), f, flat, Pose.asGiven(), heights = FlatLayers.Heights.ONE)
     // the left overhang's underside: x -15..-5, y -5..5 at z 10 (the model's own coordinates); a box around it
@@ -94,6 +94,25 @@ class SupportTechniqueTest : StringSpec({
         measure(facts("quality=1", support = true, laying = laying)).supportOnMm3 shouldBe (2 * 291.685 plusOrMinus 0.02)
         // control: no laying known, the air column under each wing (100 mm² x 10 mm), the estimate as it was
         for (r in measure(facts("quality=1")).overhangs!!) r.plasticMm3 shouldBe (1000.0 plusOrMinus 0.01)
+    }
+
+    // support's plastic is scored from a unit of the same kind: the plastic support's body lays in one pad's column
+    // PAD_COLUMN_MM (10 mm) tall. Laid as above (0.4 mm lines, the body's 2 mm apart, 0.2 mm layers), the pad is the
+    // spacing squared, 4 mm²; worked by hand: 4 x 10 / 0.2 x 0.0714 / 2.4 = 5.95 mm³. The same path's figure: the
+    // estimate's column (Supports.Laying.columnMm3) 10 mm taller lays 10 mm more body and nothing else.
+    "support's plastic unit: the body's plastic in one pad's column 10 mm tall, by hand and as the estimate lays it; control: the air column" {
+        val laying = Supports.Laying(400, 2000, null, 2, 0, null, 200)
+        val spacing = listOf(Control("plan.support.spacing", "mm", Control.Range.Steps(listOf(2.0)), "test"))
+        PoseDecision.PAD_COLUMN_MM shouldBe 10.0
+        fun holds(unit: Double) = Math.abs(unit - 5.95) < 1e-6 &&
+            Math.abs(unit - (laying.columnMm3(4.0, 30.0, 0.2) - laying.columnMm3(4.0, 20.0, 0.2))) < 1e-6
+        val laid = PoseDecision.zeroScales(soup, facts("quality=1", laying = laying, controls = spacing)).getValue(Metric.SUPPORT_VOLUME)
+        laid shouldBe (5.95 plusOrMinus 1e-6)
+        holds(laid) shouldBe true
+        // control: without support's laying, the air column under the pad (4 mm² x 10 mm), the unit as it was; it fails the check
+        val air = PoseDecision.zeroScales(soup, facts("quality=1", controls = spacing)).getValue(Metric.SUPPORT_VOLUME)
+        air shouldBe (40.0 plusOrMinus 1e-9)
+        holds(air) shouldBe false
     }
 
     "per overhang: the bar's undersides are cantilevers, so both are supported whatever the weights (a requirement); the explain says so" {

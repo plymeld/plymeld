@@ -2111,31 +2111,31 @@ object PoseDecision {
 
     /**
      * Reference scales for counts whose baseline value is 0: method.search.zero_scale where set,
-     * else derived from the model — area counts (the rough flat tops' too) against its surface area, support volume against
-     * its volume (support mass against its volume in the support filament), tip offset against its
+     * else derived from the model and the settings — the rough flat tops' area against the model's surface area, support's
+     * areas against one pad ([padMm2]), support's plastic against the plastic of support's body in one pad's column
+     * [PAD_COLUMN_MM] tall ([supportUnitMm3]; by mass in the support filament), tip offset against the model's
      * largest dimension, stair-step against the layer height, bed contact against the model's largest flat face
      * ([largestFlatFaceMm2]: the only scale bed contact has besides method.search.zero_scale).
      * Nothing derives a scale for bond.area, time.estimate, layer_lines, or height: they stay unscored at a zero baseline.
      */
     fun zeroScales(soup: TriangleSoup, f: PoseFacts): Map<Metric, Double> {
-        var area = 0.0; var vol = 0.0
+        var area = 0.0
         val c = soup.coords
         for (i in 0 until soup.count) {
             val o = 9 * i
             val ux = (c[o + 3] - c[o]).toDouble(); val uy = (c[o + 4] - c[o + 1]).toDouble(); val uz = (c[o + 5] - c[o + 2]).toDouble()
             val vx = (c[o + 6] - c[o]).toDouble(); val vy = (c[o + 7] - c[o + 1]).toDouble(); val vz = (c[o + 8] - c[o + 2]).toDouble()
             area += Math.sqrt((uy * vz - uz * vy).let { it * it } + (uz * vx - ux * vz).let { it * it } + (ux * vy - uy * vx).let { it * it }) / 2
-            vol += (c[o].toDouble() * (c[o + 4].toDouble() * c[o + 8] - c[o + 5].toDouble() * c[o + 7]) -
-                c[o + 1].toDouble() * (c[o + 3].toDouble() * c[o + 8] - c[o + 5].toDouble() * c[o + 6]) +
-                c[o + 2].toDouble() * (c[o + 3].toDouble() * c[o + 7] - c[o + 4].toDouble() * c[o + 6])) / 6
         }
         val b = soup.bounds()
         val derived = LinkedHashMap<Metric, Double>()
-        // support's units: one pad (the body's line spacing squared) for the areas, one pad's column PAD_COLUMN_MM tall
-        // for the plastic; the spacing from support's controls, else a stand-in
+        // support's units: one pad (the body's line spacing squared) for the areas, the plastic of the body in one pad's
+        // column PAD_COLUMN_MM tall for the plastic (the same plastic the estimates weigh); the spacing from support's
+        // controls, else a stand-in
         val pad = padMm2(f)
         derived[Metric.UNSUPPORTED_AREA] = pad; derived[Metric.SUPPORT_INTERFACE] = pad; derived[Metric.ROUGH_TOP_AREA] = area
-        if (f.supportDensity != null) derived[Metric.SUPPORT_MASS] = pad * PAD_COLUMN_MM * f.supportDensity / 1000 else derived[Metric.SUPPORT_VOLUME] = pad * PAD_COLUMN_MM
+        val unit = supportUnitMm3(f)
+        if (f.supportDensity != null) derived[Metric.SUPPORT_MASS] = unit * f.supportDensity / 1000 else derived[Metric.SUPPORT_VOLUME] = unit
         derived[Metric.TIP_OFFSET] = maxOf(b[3] - b[0], b[4] - b[1], b[5] - b[2])
         // the stair-step's unit is mm to the depth power less one (stairStep): the layer height at the bundled power 2
         f.layerHeightMm?.let { derived[Metric.SURFACE_STEP] = Math.pow(it, f.stairStepPower - 1); derived[Metric.HEIGHT_ERROR] = it }
@@ -2145,8 +2145,16 @@ object PoseDecision {
         return derived.filterValues { it > 0 } + f.zeroScale
     }
 
-    /** The height of the pad's column that is one unit of support's plastic (mm): a stand-in. */
+    /** The height of the pad's column whose plastic is one unit of support's plastic (mm): a stand-in. */
     const val PAD_COLUMN_MM = 10.0
+    /**
+     * One unit of support's plastic (mm³): the plastic support's body lays in one pad's column ([padMm2]) [PAD_COLUMN_MM] tall at
+     * the settings' layer height (plan.technique.flat.layer.height), its lines as support lays them ([SupportPlastic.bodyColumnMm3]:
+     * the line width and the body's pitch, plan.support.spacing), so the unit is plastic as the values it scales are
+     * ([SupportPlastic]). Without support's laying (no settings), the air column, as the estimate is then; the air column
+     * too with no layer height to lay it at.
+     */
+    fun supportUnitMm3(f: PoseFacts): Double = SupportPlastic.bodyColumnMm3(padMm2(f), PAD_COLUMN_MM, f.layerHeightMm, f.supportLaying)
     /** Droop severity's cap: a horizontal face over nothing counts this many times its area (plymeld's choice). */
     const val SEVERITY_CAP = 10.0
     /**
@@ -2166,7 +2174,6 @@ object PoseDecision {
     /** How each derived zero scale is made from the model or the settings (what [zeroScales] does), for the decision's log. */
     private val ZERO_SCALE_HOW = mapOf(
         Metric.UNSUPPORTED_AREA to "one pad, support's line spacing squared (the unit of ln(1 + area / unit))", Metric.SUPPORT_INTERFACE to "one pad, support's line spacing squared (the unit of ln(1 + area / unit))", Metric.ROUGH_TOP_AREA to "the model's surface area",
-        Metric.SUPPORT_MASS to "one pad's column %.0f mm tall in the support filament (the unit of ln(1 + mass / unit))".format(Locale.ROOT, PAD_COLUMN_MM), Metric.SUPPORT_VOLUME to "one pad's column %.0f mm tall (the unit of ln(1 + volume / unit))".format(Locale.ROOT, PAD_COLUMN_MM),
         Metric.TIP_OFFSET to "the model's largest dimension", Metric.SURFACE_STEP to "the layer height, plan.technique.flat.layer.height, to method.quality.stair_step.depth_power less one", Metric.HEIGHT_ERROR to "the layer height, plan.technique.flat.layer.height",
         Metric.BED_CONTACT to "the model's largest flat face: its triangles grouped by plane, unit normals agreeing to 0.001 in each " +
             "component and plane offsets within %s mm, the largest group's area".format(Locale.ROOT, ON_BED_MM))
@@ -2212,7 +2219,16 @@ object PoseDecision {
         (if (f.baselineLayerMm == null) "; where the best" else " from the baseline: weight x ln(value / baseline's), " +
             "linear for measures that can be 0 (" + Scoring.ZEROABLE.joinToString { it.id } + "); where the baseline's") + " value is 0, against: " +
         zero.entries.joinToString { (m, v) -> "%s %.4g %s (%s)".format(Locale.ROOT, m.id, v, m.unit,
-            if (m in f.zeroScale) f.zeroScaleSource else "derived: " + (ZERO_SCALE_HOW[m] ?: "from the model")) }
+            if (m in f.zeroScale) f.zeroScaleSource else "derived: " + (ZERO_SCALE_HOW[m] ?: supportUnitHow(m, f) ?: "from the model")) }
+
+    /** How support's plastic unit is made ([supportUnitMm3]), for the decision's log; null for any other measure. */
+    private fun supportUnitHow(m: Metric, f: PoseFacts): String? {
+        if (m != Metric.SUPPORT_MASS && m != Metric.SUPPORT_VOLUME) return null
+        val column = if (f.supportLaying != null && f.layerHeightMm != null)
+            "the plastic of support's body in one pad's column %.0f mm tall: its lines as support lays them (line width, plan.support.spacing) at the layer height, plan.technique.flat.layer.height"
+        else "one pad's column %.0f mm tall, of air: " + (if (f.supportLaying == null) "how support is laid not known (no settings), so the estimate of support's plastic is the air column too" else "no layer height to lay it at")
+        return column.format(Locale.ROOT, PAD_COLUMN_MM) + (if (m == Metric.SUPPORT_MASS) ", in the support filament (the unit of ln(1 + mass / unit))" else " (the unit of ln(1 + volume / unit))")
+    }
 
     /** The pose with its translation: bottom on the bed (z = 0), footprint centered on the bed. */
     private fun place(soup: TriangleSoup, p: Pose, f: PoseFacts): Pose {
