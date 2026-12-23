@@ -48,6 +48,8 @@ object UiRegistry {
         Surface("plymeld calibrate motion readings", FORM),
         Surface("plymeld calibrate motion values", FORM),
         Surface("plymeld calibrate filament", FORM),
+        Surface("plymeld calibrate filament readings", FORM),
+        Surface("plymeld calibrate filament values", FORM),
         Surface("plymeld calibrate ironing", FORM),
         Surface("plymeld calibrate ironing readings", FORM),
         Surface("plymeld calibrate ironing values", FORM),

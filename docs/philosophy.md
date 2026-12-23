@@ -186,8 +186,9 @@ speed, flow, temperature, and fan.
 - **[Built]** `plymeld calibrate`: melt, flow, pressure-advance, first-layer, motion, filament, ironing, and seam plates,
   in the order their results depend on each other; every plate but the melt and flow plates with an instructions page.
 - **[Partial]** Reading results back: the melt rate, the flow ratio, and the first-layer window are written from the readings given as
-  arguments; the pressure advance, the ironing values, the seam shares, and the machine's visible speed and
-  acceleration from filled-in sheets; the filament plate's results are not read back yet.
+  arguments; the pressure advance, the ironing values, the seam shares, the machine's visible speed and
+  acceleration, and the filament plate's wave-overhang reach and droop share from filled-in sheets; the filament
+  plate's other results are not read back yet.
 
 ## 4. Goals
 

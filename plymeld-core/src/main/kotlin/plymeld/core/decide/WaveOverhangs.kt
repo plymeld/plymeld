@@ -10,7 +10,7 @@ import java.util.Locale
  * chooses support or the underside's own way: with wave overhangs on, a region they reach whole is laid with them, its
  * droop a share of as laid's ([droopShare]) and its beads' time counted; a region beyond their reach is weighed as laid.
  * The switch on (plan.support.enabled = true) gives support only to the regions nothing else lays: a region the waves reach
- * gets none. [reachMm] and [droopShare] are placeholders until a calibration plate measures them (their sources say so).
+ * gets none. [reachMm] and [droopShare] are bundled placeholders until the filament plate's wave shelves measure them per filament (their sources say which).
  */
 class WaveWay(
     /** plan.technique.wave_overhang.reach (mm): how far the fronts hold out from the material they grow from. */

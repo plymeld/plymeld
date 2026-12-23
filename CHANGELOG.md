@@ -11,6 +11,15 @@ section the release's version and date.
 
 ### Added
 
+- The filament plate's wave shelves (`calibrate filament --tests waves`, on the plate by default): one-sided shelves off
+  a spine at stepped depths (a third to five thirds of `plan.technique.wave_overhang.reach`, 4 to 20 mm for the bundled
+  12 mm; `--wave-depths` gives your own), each depth twice side by side, one laid with wave overhangs as a slice lays
+  them and its control laid as laid, with a stepped gauge in front of each pair's free edges. They stand in the one band
+  nearest the filament's print temperature (`--print-temp`) with room for the gauge under them. `calibrate filament
+  readings` writes the sheet to fill in (per depth: whether the waved shelf held, and how many gauge steps each shelf's
+  free edge hangs), and `calibrate filament values` turns it into the filament's wave-overhang reach and droop share
+  (`hardware.filament.<key>.technique.wave_overhang.reach` and `.droop_share`), with the plate, its conditions, and the
+  readings in the comment; undone with `plymeld journal --undo`. The plate's page says how to read them.
 - The pre-print check reads whether support stands: a support or interface line with nothing laid under it within the
   filament's overhang step (support, the model, or the bed), read from the bed up, so a line on support that stands on
   nothing stands on nothing too; a stretch held at both ends no longer than `plan.support.spacing` counts as a bridge.

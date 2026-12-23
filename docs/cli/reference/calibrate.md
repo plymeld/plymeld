@@ -4,7 +4,7 @@
 
 [Command reference](README.md)
 
-Make a calibration plate for one filament (--filament, --tool), printed exactly as specified: one subcommand per plate, in the order to run them (each plate's results lean on the ones before it): 'melt' (the melt rate: a column per temperature, a row per flow, each row's flow printed beside it. Run it first: an accurate melt rate drives so much of the rest, and the other plates are not reliable until it is measured); 'flow' (the flow ratio: a column per temperature, a patch per ratio, each patch solid at its own ratio and its top laid at its column's temperature; after the melt plate); 'pressure-advance' (the pressure advance: straight walls printed slow, fast, slow, each at its own value, read for a groove or a ridge just after each speed change; the value is where the grooves turn into ridges, each value twice; then a confirm plate at three flow steps (--confirm); beside the flow plate, after the melt plate); 'first-layer' (the first layer: nozzle height x first-layer speed by temperature, one layer of tiles in one piece, a column per temperature and a row per speed and height (a frame over their walls and a border round the base to peel it by); after the flow plate); 'motion' (the machine: the speed and acceleration a visible wall holds without ringing, per direction: one cross-shaped tower, twelve faces at six speeds (one along X and one along Y each), a band per acceleration, the top band's fastest faces at the machine's limits; graded per cell, the readings become the machine's visible speed and acceleration; after the first-layer plate (the tower, shaken at the machine's limits, needs a first layer that holds)); 'filament' (the filament's other tests by temperature band, once its melt rate and flow ratio are measured: overhangs, bridges, stringing, line widths, fit (--tests picks a subset)); 'ironing' (the ironing values: one flat slab whose top is divided into zones, each ironed with its own combination of flow, line spacing, speed, angle, and inset, a control zone per speed left as laid; graded zone by zone, the readings become the ironing values); 'seams' (the seam measure's shares: eight hollow pieces on one slab, each with its outer wall's seam laid one way (a point seam or plymeld's scarf, on a round wall, mid-face, in a corner, on a face leaning 30 and 45 degrees); graded piece by piece for how far away the seam shows, the ratios become method.quality.seam.scarf\_share, .corner\_share and method.quality.visibility.under). Every plate but the melt and flow plates also checks its g-code against its specification and writes an instructions page. Readings and write-backs sit under their plate: `melt values`, `flow values`, `pressure-advance readings`, `pressure-advance values`, `first-layer values`, `motion readings`, `motion values`, `ironing readings`, `ironing values`, `seams readings`, `seams values`.
+Make a calibration plate for one filament (--filament, --tool), printed exactly as specified: one subcommand per plate, in the order to run them (each plate's results lean on the ones before it): 'melt' (the melt rate: a column per temperature, a row per flow, each row's flow printed beside it. Run it first: an accurate melt rate drives so much of the rest, and the other plates are not reliable until it is measured); 'flow' (the flow ratio: a column per temperature, a patch per ratio, each patch solid at its own ratio and its top laid at its column's temperature; after the melt plate); 'pressure-advance' (the pressure advance: straight walls printed slow, fast, slow, each at its own value, read for a groove or a ridge just after each speed change; the value is where the grooves turn into ridges, each value twice; then a confirm plate at three flow steps (--confirm); beside the flow plate, after the melt plate); 'first-layer' (the first layer: nozzle height x first-layer speed by temperature, one layer of tiles in one piece, a column per temperature and a row per speed and height (a frame over their walls and a border round the base to peel it by); after the flow plate); 'motion' (the machine: the speed and acceleration a visible wall holds without ringing, per direction: one cross-shaped tower, twelve faces at six speeds (one along X and one along Y each), a band per acceleration, the top band's fastest faces at the machine's limits; graded per cell, the readings become the machine's visible speed and acceleration; after the first-layer plate (the tower, shaken at the machine's limits, needs a first layer that holds)); 'filament' (the filament's other tests by temperature band, once its melt rate and flow ratio are measured: overhangs, bridges, wave shelves, stringing, line widths, fit (--tests picks a subset); the wave shelves read back as the filament's wave-overhang reach and droop share; after the motion plate); 'ironing' (the ironing values: one flat slab whose top is divided into zones, each ironed with its own combination of flow, line spacing, speed, angle, and inset, a control zone per speed left as laid; graded zone by zone, the readings become the ironing values); 'seams' (the seam measure's shares: eight hollow pieces on one slab, each with its outer wall's seam laid one way (a point seam or plymeld's scarf, on a round wall, mid-face, in a corner, on a face leaning 30 and 45 degrees); graded piece by piece for how far away the seam shows, the ratios become method.quality.seam.scarf\_share, .corner\_share and method.quality.visibility.under). Every plate but the melt and flow plates also checks its g-code against its specification and writes an instructions page. Readings and write-backs sit under their plate: `melt values`, `flow values`, `pressure-advance readings`, `pressure-advance values`, `first-layer values`, `motion readings`, `motion values`, `ironing readings`, `ironing values`, `seams readings`, `seams values`.
 
 Usage: `plymeld calibrate [<options>] <command> [<args>]...`
 
@@ -15,7 +15,7 @@ Subcommands:
 - [`pressure-advance`](#plymeld-calibrate-pressure-advance): The pressure-advance plate, after the melt plate (every line it lays at no more than a share of the measured melt rate, hardware.tool.&lt;key&gt;.calibrate.pressure\_advance.share) and beside the flow plate: straight single-line walls, each on its own strip of the base (joined by break-off tabs, so each snaps out to be read against a light and in a raking light), each printed the same way on every layer, slow, then fast, then slow (the fast the machine's print speed, the slow a share of it, hardware.tool.&lt;key&gt;.calibrate.pressure\_advance.slow), at its own pressure advance, set just before it.
 - [`first-layer`](#plymeld-calibrate-first-layer): The first-layer plate: one layer of first-layer tiles laid out as a table, one piece: a column per temperature (--temps, --step; coolest first, heating and priming between columns), and in each column a group of rows per speed (--first-speeds), a row per nozzle height in each (--first-heights), every tile a strip of the same size; each column's temperature, each speed, and each row's height raised on a base along the plate's front and left.
 - [`motion`](#plymeld-calibrate-motion): The motion plate, once per printer: one hollow cross-shaped tower whose twelve faces print at six speeds (--motion-speeds; one face along X and one along Y for each) and whose bands print at one acceleration each (--motion-accels), the fastest face of the top band at the machine's limits (the control), each face's speed printed on the slab in front of it; the tower at one temperature (the filament's temperature.print, or --print-temp), the slab's first layer at the filament's first-layer temperature.
-- [`filament`](#plymeld-calibrate-filament): The filament plate, once its melt rate and flow ratio are measured: the filament's other families of tests (--tests: overhangs, bridges, stringing, line widths, fit) with the temperature varied by band of height, each family on a base of its own, packed to fit the bed, with each family's predicted time and filament.
+- [`filament`](#plymeld-calibrate-filament): The filament plate, once its melt rate and flow ratio are measured: the filament's other families of tests (--tests: overhangs, bridges, wave shelves, stringing, line widths, fit) with the temperature varied by band of height, each family on a base of its own, packed to fit the bed, with each family's predicted time and filament.
 - [`ironing`](#plymeld-calibrate-ironing): The ironing plate: zones of flat tops, each ironed with its own combination of the ironing flow, line spacing, speed, angle, and inset (--ironing-flows, --ironing-spacings, --ironing-speeds, --ironing-angles, --ironing-insets; every value in several zones, a control zone per speed left as laid): two slabs per speed (a row of zones each) on one base with a brim, a strip as laid between neighboring zones, each zone notched with its flow and spacing (front edge) and its inset and angle (back edge), each slab with its speed, and a legend of the marks; the top and its ironing at the filament's print temperature (temperature.print), the first layer at its first-layer temperature.
 - [`seams`](#plymeld-calibrate-seams): The seam plate: eight hollow pieces on one slab, each with its outer wall's seam laid one way on every layer (a point seam or plymeld's scarf seam; on a round wall, in the middle of a flat face, in a corner, on a face leaning 30 and 45 degrees), the pieces marked by ticks in the slab's edges and a chamfered corner; the pieces at the filament's print temperature (temperature.print), the slab's first layer at its first-layer temperature.
 
@@ -260,7 +260,7 @@ Options:
 - `--no-level`: do not run the machine's bed levelling (hardware.machine.&lt;key&gt;.gcode.level) before the plate
 - `--motion-speeds=<s,s,s,s,s,s>`: motion plate: the six speeds (mm/s), slow to fast, each on one face along X and one along Y; default: the machine's print speed held to the filament's maximum flow on the outer wall (the control), and a sixth of it, two sixths ... rounded down to 5 mm/s (plymeld's choice)
 - `--motion-accels=<a,a,...>`: motion plate: one acceleration (mm/s2) per band, bottom to top, rising; default: 6 bands, the machine's print acceleration at the top (the control) and each band below half the one above (plymeld's choice)
-- `--print-temp=<c>`: motion plate: the tower's temperature (the slab's first layer follows the filament's first-layer temperature, worked out from it); filament plate: the fit test stands on a pedestal up to the band nearest this temperature; default: the filament's temperature.print
+- `--print-temp=<c>`: motion plate: the tower's temperature (the slab's first layer follows the filament's first-layer temperature, worked out from it); filament plate: the fit test stands on a pedestal up to the band nearest this temperature, and the wave shelves are laid in the band nearest it with room for their gauge; default: the filament's temperature.print
 - `-h, --help`: Show this message and exit
 
 ### `plymeld calibrate motion readings`
@@ -296,9 +296,14 @@ Options:
 
 ## `plymeld calibrate filament`
 
-The filament plate, once its melt rate and flow ratio are measured: the filament's other families of tests (--tests: overhangs, bridges, stringing, line widths, fit) with the temperature varied by band of height, each family on a base of its own, packed to fit the bed, with each family's predicted time and filament.
+The filament plate, once its melt rate and flow ratio are measured: the filament's other families of tests (--tests: overhangs, bridges, wave shelves, stringing, line widths, fit) with the temperature varied by band of height, each family on a base of its own, packed to fit the bed, with each family's predicted time and filament. `filament readings` writes the sheet to fill in and `filament values` turns the filled-in sheet into values; so far the wave shelves read back (the wave overhangs' reach and droop share, written as the filament's), the other families from the plate's page.
 
-Usage: `plymeld calibrate filament [<options>]`
+Usage: `plymeld calibrate filament [<options>] [<command>] [<args>]...`
+
+Subcommands:
+
+- [`readings`](#plymeld-calibrate-filament-readings): Write the readings sheet for a printed filament plate: so far the wave shelves, an entry per depth with its readings '?' (whether the waved shelf held, how many of its gauge's steps the waved shelf's free edge hangs down, how many the as-laid control's does: a whole number, or past).
+- [`values`](#plymeld-calibrate-filament-values): Turn a filled-in filament plate sheet into values: so far the wave overhangs' reach (the deepest waved shelf that held with its free edge within 1 gauge step of its underside, every shallower one holding too; refused when none held or the readings are out of order) and droop share (the waved shelf's steps down over the as-laid control's at that depth, at most 1; a control past the gauge counted as the gauge's full range, an upper bound).
 
 Options:
 
@@ -314,15 +319,53 @@ Options:
 - `--temps=<low-high>`: the temperature range, whole degrees C, e.g. 195-225: a band each, hottest at the bottom; default: the filament's (temperature.min to temperature.max, the spool's label)
 - `--step=<c>`: whole degrees between bands; default: 5
 - `--fans=<low,high>`: filament plate: the two part-fan levels (%) the bands alternate between; default: half the filament's fan, and 1.5x it (at most 100)
-- `--tests=<t,t,...>`: filament plate: the families of tests on it, any of overhangs,bridges,stringing,line-width,fit (default: all of them); this is the way to leave a family out. The melt test and the motion test are plates of their own (`calibrate melt`, `calibrate motion`). The ruler post is on every filament plate (the bands' ruler); every family stands on a base of its own; the families are packed to fit the bed, and a plate that does not fit is refused with a split to make instead
+- `--tests=<t,t,...>`: filament plate: the families of tests on it, any of overhangs,bridges,waves,stringing,line-width,fit (default: all of them); this is the way to leave a family out. The melt test and the motion test are plates of their own (`calibrate melt`, `calibrate motion`). The ruler post is on every filament plate (the bands' ruler); every family stands on a base of its own; the families are packed to fit the bed, and a plate that does not fit is refused with a split to make instead
 - `--overhangs=<s,s,...>`: filament plate: the overhang ledges' shares of a line, low to high (e.g. 0.3,0.5,0.7); default: the filament's overhang.share (hardware.filament.&lt;key&gt;.overhang.share) x 0.7, 1, 1.3, 1.6, 1.9 (below 1)
-- `--print-temp=<c>`: motion plate: the tower's temperature (the slab's first layer follows the filament's first-layer temperature, worked out from it); filament plate: the fit test stands on a pedestal up to the band nearest this temperature; default: the filament's temperature.print
+- `--print-temp=<c>`: motion plate: the tower's temperature (the slab's first layer follows the filament's first-layer temperature, worked out from it); filament plate: the fit test stands on a pedestal up to the band nearest this temperature, and the wave shelves are laid in the band nearest it with room for their gauge; default: the filament's temperature.print
+- `--wave-depths=<mm,mm,...>`: filament plate: the wave shelves' depths (mm), shallow to deep, a waved shelf and its as-laid control each; default: a third to five thirds of the waves' reach (plan.technique.wave\_overhang.reach) in thirds, to 0.1 mm (4 to 20 mm for a 12 mm reach)
 - `--peg=<mm>`: filament plate: the fit test's peg diameter (mm); default: 5
 - `--holes=<mm,mm,...>`: filament plate: the fit test's hole diameters (mm), small to large; default: the peg and 0.1 to 0.4 mm larger
 - `--widths=<mm,mm,...>`: filament plate: the line-width tubes' widths (mm), narrow to wide; default: the nozzle bore x 0.625 to 1.875 in steps of 0.125 (0.25 to 0.75 mm on a 0.4 mm nozzle)
 - `--retractions=<mm,mm,...>`: filament plate: the stringing ring's hops' retraction lengths (mm), short to long, a hop each; default: 0.4 to 1.6 in 0.2 steps
 - `--spans=<mm,mm,...>`: filament plate: the bridges' spans (mm), short to long; default: 8,14,20,26,32
 - `--bridge-flows=<front,back>`: filament plate: the two bridge decks' flow ratios; default: the bridge flow (plan.layer.bridge.flow) and 0.85x it
+- `-h, --help`: Show this message and exit
+
+### `plymeld calibrate filament readings`
+
+Write the readings sheet for a printed filament plate: so far the wave shelves, an entry per depth with its readings '?' (whether the waved shelf held, how many of its gauge's steps the waved shelf's free edge hangs down, how many the as-laid control's does: a whole number, or past). Fill it in, then turn it into the wave overhangs' reach and droop share with `calibrate filament values`.
+
+Usage: `plymeld calibrate filament readings [<options>] <plate>`
+
+Arguments:
+
+- `<plate>`: the filament plate's g-code, as `plymeld calibrate filament` wrote it
+
+Options:
+
+- `-o, --output=<file>`: write the sheet to this TOML file (default: print it)
+- `-h, --help`: Show this message and exit
+
+### `plymeld calibrate filament values`
+
+Turn a filled-in filament plate sheet into values: so far the wave overhangs' reach (the deepest waved shelf that held with its free edge within 1 gauge step of its underside, every shallower one holding too; refused when none held or the readings are out of order) and droop share (the waved shelf's steps down over the as-laid control's at that depth, at most 1; a control past the gauge counted as the gauge's full range, an upper bound). Writes them as the filament's (hardware.filament.&lt;key&gt;.technique.wave\_overhang.reach, .droop\_share) into the config file that defines it, the plate, its conditions, and the readings in the comment above them; prints the change, checks it, writes it, and records it for `plymeld journal --undo`.
+
+Usage: `plymeld calibrate filament values [<options>] <readings>`
+
+Arguments:
+
+- `<readings>`: the filled-in readings sheet, as `plymeld calibrate filament readings` wrote it
+
+Options:
+
+- `-cf, --config-file=FILE|GLOB`: a config file (.toml or .json) or a glob of them; repeatable, read in order (a glob's matches in natural order); later files win; none given: every .toml file in plymeld's config folder (secrets.toml aside)
+- `-cv, --config-value=<path=value>`: one config value, e.g. job.priorities.speed=5 or plan.technique.flat.layer.height=0.2mm; repeatable; wins over every file
+- `--machine=<key>`: the machine that prints (hardware.machine.&lt;key&gt;; its loadout gives the plate, tools, and filaments); default: job.machine, else the only machine the config defines
+- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: 1 (the first-layer plate: the tool its g-code names)
+- `--filament=<name>`: the filament the plate printed; default: the one the machine's loadout puts on --tool
+- `--plate-gcode=<plate>`: the filament plate's g-code, as plymeld wrote it: named, with the plymeld that made it, in the comment
+- `--dry-run`: print the change and check it; write nothing
+- `--journal=<journal>`: record the change in this journal file; default: the config journal in plymeld's state folder (config.journal.json)
 - `-h, --help`: Show this message and exit
 
 ## `plymeld calibrate ironing`

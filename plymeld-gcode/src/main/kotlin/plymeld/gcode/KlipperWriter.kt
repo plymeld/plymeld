@@ -933,10 +933,12 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 if (ex != null) {
                     // exactly as given: the bead model times the path's own flow ratio, its own speed per segment; a path with its own
                     // Z and thickness per vertex (a scarf seam's ramp on the seam plate, Scarf.extrudes) lays each segment from the
-                    // mean of its ends' thickness and rises with its Z, as the writer's own paths do
+                    // mean of its ends' thickness and rises with its Z, as the writer's own paths do. A path with its own filament
+                    // per mm (Extrude.ePerMmOverride: a wave bead's own section, nothing to squash it against, as the planner lays
+                    // one) lays that, times its flow ratio
                     val wx = p.widthUm / 1000.0
                     fun eOf(hUm: Double) = hUm / 1000.0 * (wx - hUm / 1000.0 * (1 - Math.PI / 4)) / filamentArea * ex.flowRatio
-                    val ePerMmX = eOf(p.heightUm.toDouble())
+                    val ePerMmX = p.ePerMmOverride?.let { it * ex.flowRatio } ?: eOf(p.heightUm.toDouble())
                     val m = p.xy.size / 2
                     var curF = ""
                     for (k in 1..(if (p.closed) m else m - 1)) {

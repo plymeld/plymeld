@@ -33,6 +33,9 @@ object CalibrationCheck {
         return when {
             meltStrip(c) != null -> spec.widthUm
             c.startsWith("tube ") -> spec.tubes!!.widthsUm[c.removePrefix("tube ").toInt() - 1]
+            // the wave beads the tool's bore wide (as the planner lays them), the controls' lines their own width
+            c.startsWith("waves ") -> spec.waves!!.params.beadUm
+            c.startsWith("as laid ") -> spec.waves!!.lineUm
             zUm == spec.layerUm -> spec.firstWidthUm
             else -> spec.widthUm
         }
@@ -96,6 +99,17 @@ object CalibrationCheck {
                     add(if (layer == 0) "adhesion:pier" else "pier")
                     if (layer > 0 && spec.bands.any { it.readToUm == z }) { add("deck 1"); add("deck 2") }
                 }
+                // the wave shelves: the spine and the gauges below the shelves; the shelves' layers on the top of their band's
+                // read part, worked out here from the band and the layer count: the first a waved and an as-laid shelf per
+                // depth, the rest solid shelves; nothing above
+                spec.waves?.let { wv ->
+                    val firstShelf = (spec.bands[wv.band].readToUm / spec.layerUm).toInt() - wv.shelfLayers
+                    val pre = if (layer == 0) "adhesion:" else ""
+                    if (layer < firstShelf + wv.shelfLayers) add(pre + "wave spine")
+                    if (layer < firstShelf) add(pre + "wave gauge")
+                    else if (layer == firstShelf) for (k in 1..wv.depthsUm.size) { add("waves $k"); add("as laid $k") }
+                    else if (layer < firstShelf + wv.shelfLayers) add("wave shelf")
+                }
             }
             val have = here.map { it.cell }.distinct()
             for (c in want) if (c !in have) bad("layer $layer (z ${z / 1000.0}): no '$c' cell")
@@ -125,7 +139,9 @@ object CalibrationCheck {
                 val wantW = widthUm(spec, mv.cell, z)
                 // its thickness: a melt strip's own, the first layer's on the first layer (CalibrationSpec.firstLayerUm), every other line the layer's
                 val wantH = meltStrip(mv.cell)?.let { stripHeightUm(spec, it[2]) } ?: (if (z == spec.layerUm) spec.firstLayerUm else spec.layerUm)
-                val expectE = MeltTerraces.bead(wantW, wantH) / spec.filamentMm2 * pv.flowRatio
+                // a wave bead: its own section (plan.technique.wave_overhang.line.area), nothing to squash it against
+                val expectE = if (mv.cell.startsWith("waves ")) spec.waves!!.beadAreaMm2 / spec.filamentMm2 * pv.flowRatio
+                    else MeltTerraces.bead(wantW, wantH) / spec.filamentMm2 * pv.flowRatio
                 if (Math.abs(mv.e / mv.lenMm - expectE) > expectE * 0.01 + 2e-5 / mv.lenMm) bad("z ${z / 1000.0} '${mv.cell}': ${fmt(mv.e / mv.lenMm, 5)} mm of filament per mm, not ${fmt(expectE, 5)} (a ${wantW / 1000.0} mm line ${wantH / 1000.0} mm thick, flow ratio ${pv.flowRatio})")
                 if (Math.abs(mv.widthMm - wantW / 1000.0) > 5e-4 || mv.widthMm.isNaN()) bad("z ${z / 1000.0} '${mv.cell}': declared ${fmt(mv.widthMm, 3)} mm wide, not ${fmt(wantW / 1000.0, 3)}")
                 if (Math.abs(mv.accel - pv.accel) > 0.5) bad("z ${z / 1000.0} '${mv.cell}': acceleration ${fmt(mv.accel)}, not ${fmt(pv.accel)}")
@@ -259,6 +275,7 @@ object CalibrationCheck {
             ringGeometry(spec, zUm, ss, ::bad)
             tubeGeometry(spec, zUm, ss, ::bad)
             fitGeometry(spec, zUm, ss, ::bad)
+            waveGeometry(spec, zUm, ss, ::bad)
         }
         // terraced decks: no deck of a lower band lies under a higher band's deck (every deck runs the whole row, so
         // overlapping in y is lying directly beneath it, inside its strip)
@@ -541,6 +558,7 @@ object CalibrationCheck {
             Part.FIT -> cell("fit block")?.let { b -> val a = b[0] + PlateGeometry.fitWall / 1000.0; a to a + spec.fit!!.holesUm.max() / 1000.0 }
             Part.LINE_WIDTH -> cell("tube 1")?.let { it[0] to it[2] }
             Part.STRINGING -> cell("post 1")?.let { it[0] to it[2] }
+            Part.WAVES -> cell("waves 1")?.let { it[0] to it[2] }
             Part.POST -> null
         }
         for (layer in 0 until spec.baseLayers) {
@@ -980,6 +998,72 @@ object CalibrationCheck {
      * spacing) less half a line (the wall line runs outside the hole's edge), the specification's hole; the peg's size, as its outermost line plus half a line,
      * the specification's peg. As drawn: a hole or peg off by a fit's worth (0.1 mm) is caught.
      */
+    /**
+     * The wave shelves, from the g-code's own lines, on every layer of the test above the bases: the spine as deep as
+     * [PlateGeometry.waveSpineD]; below the shelves a gauge per depth, its back face in the plane of its shelves' free edges
+     * ([Waves.depthsUm] in front of the spine's front face), [PlateGeometry.gaugeW] square, its front cut back
+     * [PlateGeometry.notchDepth] on every other step of [Waves.stepLayers] layers down from the shelves' underside (the
+     * first step cut), as many whole steps as stand on the base; on the shelves' first layer each depth's waved shelf and its
+     * control as deep as the depth and [PlateGeometry.shelfW] wide, the gauge's room between them, the control's lines all
+     * along y (outward from the spine) and reaching two of their widths onto it.
+     */
+    private fun waveGeometry(spec: CalibrationSpec, zUm: Long, segs: List<Seg>, bad: (String) -> Unit) {
+        val wv = spec.waves ?: return
+        val zs = "z ${zUm / 1000.0}"
+        val layer = (zUm / spec.layerUm).toInt() - 1
+        val firstShelf = (spec.bands[wv.band].readToUm / spec.layerUm).toInt() - wv.shelfLayers
+        if (layer >= firstShelf + wv.shelfLayers) return
+        val w = lineW(spec, zUm)
+        val spine = segs.filter { it.cell.removePrefix("adhesion:") == "wave spine" }
+        if (spine.isEmpty()) { bad("$zs: the wave shelves have no spine"); return }
+        val front = spine.minOf { minOf(it.y0, it.y1) } - w / 2; val back = spine.maxOf { maxOf(it.y0, it.y1) } + w / 2
+        val sd = PlateGeometry.waveSpineD / 1000.0
+        if (Math.abs(back - front - sd) > 0.03) bad("$zs: the wave spine is ${fmt(back - front, 2)} mm deep, not ${fmt(sd, 2)}")
+        val depths = wv.depthsUm.map { it / 1000.0 }
+        val gw = PlateGeometry.gaugeW / 1000.0; val nd = PlateGeometry.notchDepth / 1000.0
+        if (layer < firstShelf) {
+            // the gauges, clustered along x (each a gauge's width; the shelves' pairs further apart)
+            val gs = segs.filter { it.cell.removePrefix("adhesion:") == "wave gauge" }
+            val clusters = ArrayList<MutableList<Seg>>()
+            for (s in gs.sortedBy { minOf(it.x0, it.x1) }) {
+                val last = clusters.lastOrNull()
+                if (last != null && minOf(s.x0, s.x1) <= last.maxOf { maxOf(it.x0, it.x1) } + 1.0) last += s else clusters += mutableListOf(s)
+            }
+            if (clusters.size != depths.size) { bad("$zs: ${clusters.size} wave gauges, not ${depths.size}"); return }
+            // the step from the top this layer is in (1 = the step right under the shelves), cut when odd, within the whole steps
+            val steps = (firstShelf - spec.baseLayers) / wv.stepLayers
+            val j = (firstShelf - 1 - layer) / wv.stepLayers + 1
+            val cut = j <= steps && j % 2 == 1
+            for ((k, c) in clusters.withIndex()) {
+                val b = doubleArrayOf(c.minOf { minOf(it.x0, it.x1) } - w / 2, c.minOf { minOf(it.y0, it.y1) } - w / 2, c.maxOf { maxOf(it.x0, it.x1) } + w / 2, c.maxOf { maxOf(it.y0, it.y1) } + w / 2)
+                val wantBack = front - depths[k]; val wantFront = wantBack - gw + (if (cut) nd else 0.0)
+                if (Math.abs(b[2] - b[0] - gw) > 0.03) bad("$zs: wave gauge ${k + 1} is ${fmt(b[2] - b[0], 2)} mm wide, not ${fmt(gw, 2)}")
+                if (Math.abs(b[3] - wantBack) > 0.03) bad("$zs: wave gauge ${k + 1}'s back face at y ${fmt(b[3], 2)}, not ${fmt(wantBack, 2)} (the plane of its shelves' free edges, ${fmt(depths[k], 2)} mm in front of the spine)")
+                if (Math.abs(b[1] - wantFront) > 0.03) bad("$zs: wave gauge ${k + 1}'s front face at y ${fmt(b[1], 2)}, not ${fmt(wantFront, 2)} (step $j from the top${if (cut) ", cut ${fmt(nd, 1)} mm" else ", whole"})")
+            }
+            return
+        }
+        if (layer != firstShelf) return
+        val sw = PlateGeometry.shelfW / 1000.0
+        val room = 2 * PlateGeometry.shelfGap / 1000.0 + gw
+        for (k in depths.indices) {
+            val waved = segs.filter { it.cell == "waves ${k + 1}" }; val ctl = segs.filter { it.cell == "as laid ${k + 1}" }
+            if (waved.isEmpty() || ctl.isEmpty()) continue     // reported by the cells' check
+            val bw = wv.params.beadUm / 1000.0; val lu = wv.lineUm / 1000.0
+            fun extent(ss: List<Seg>, hw: Double) = doubleArrayOf(ss.minOf { minOf(it.x0, it.x1) } - hw, ss.minOf { minOf(it.y0, it.y1) } - hw, ss.maxOf { maxOf(it.x0, it.x1) } + hw, ss.maxOf { maxOf(it.y0, it.y1) } + hw)
+            val a = extent(waved, bw / 2); val c = extent(ctl, lu / 2)
+            val tol = 0.05
+            if (Math.abs(front - a[1] - depths[k]) > tol) bad("$zs: waved shelf ${k + 1} reaches ${fmt(front - a[1], 2)} mm in front of the spine, not ${fmt(depths[k], 2)}")
+            if (Math.abs(front - c[1] - depths[k]) > tol) bad("$zs: as-laid shelf ${k + 1} reaches ${fmt(front - c[1], 2)} mm in front of the spine, not ${fmt(depths[k], 2)}")
+            if (Math.abs(a[2] - a[0] - sw) > tol) bad("$zs: waved shelf ${k + 1} is ${fmt(a[2] - a[0], 2)} mm wide, not ${fmt(sw, 2)}")
+            if (Math.abs(c[2] - c[0] - sw) > tol) bad("$zs: as-laid shelf ${k + 1} is ${fmt(c[2] - c[0], 2)} mm wide, not ${fmt(sw, 2)}")
+            if (Math.abs(c[0] - a[2] - room) > tol) bad("$zs: as-laid shelf ${k + 1} starts ${fmt(c[0] - a[2], 2)} mm right of its waved shelf, not ${fmt(room, 2)} (the gauge and a gap each side)")
+            if (Math.abs(c[3] - (front + 2 * lu)) > tol) bad("$zs: as-laid shelf ${k + 1}'s lines reach ${fmt(c[3] - front, 2)} mm onto the spine, not ${fmt(2 * lu, 2)} (two of their widths)")
+            val across = ctl.filter { Math.abs(it.x1 - it.x0) > 0.01 && Math.abs(it.y1 - it.y0) > lu }
+            if (across.isNotEmpty()) bad("$zs: as-laid shelf ${k + 1} has ${across.size} line(s) not along y (outward from the spine)")
+        }
+    }
+
     private fun fitGeometry(spec: CalibrationSpec, zUm: Long, segs: List<Seg>, bad: (String) -> Unit) {
         val f = spec.fit ?: return
         val zs = "z ${zUm / 1000.0}"
@@ -1047,7 +1131,7 @@ object CalibrationCheck {
      * floor, a pier, a pedestal, the ruler post. On the first layer they are "adhesion:" cells.
      */
     fun isFrameCell(label: String): Boolean = label.startsWith("base ") || label.startsWith("melt body ") || label.startsWith("melt floor ") || label == "pier" ||
-        label == "pedestal" || label == "post"
+        label == "pedestal" || label == "post" || label == "wave spine" || label == "wave gauge"
 
     /**
      * The frame's motion by the g-code alone (the visible-line cap does not apply to a calibration plate): every frame
@@ -1116,6 +1200,12 @@ object CalibrationCheck {
         cell.startsWith("adhesion:base ") -> spec.adhesion
         cell.startsWith("base ") -> spec.frame
         cell.startsWith("deck ") -> spec.bridges!!.let { PathValues(it.speed, it.accel, it.flows[cell.removePrefix("deck ").toInt() - 1], spec.retractMm) }
+        cell == "adhesion:wave spine" || cell == "adhesion:wave gauge" -> spec.adhesion
+        cell == "wave spine" || cell == "wave gauge" -> spec.frame
+        cell == "wave shelf" -> spec.waves!!.let { PathValues(it.speed, it.accel, spec.flowRatio, spec.retractMm) }
+        // a wave bead at its own section and speed (flow ratio 1: its filament per mm is the bead's section)
+        cell.startsWith("waves ") -> spec.waves!!.let { PathValues(it.waveSpeed, it.accel, 1.0, spec.retractMm) }
+        cell.startsWith("as laid ") -> spec.waves!!.let { PathValues(it.lineSpeed, it.accel, it.lineFlow, spec.retractMm) }
         cell == "post" -> spec.frame
         else -> error("no cell '$cell' in the specification")
     }

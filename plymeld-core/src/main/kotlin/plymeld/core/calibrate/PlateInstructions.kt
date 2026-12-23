@@ -60,7 +60,7 @@ object PlateInstructions {
     /** The item a family's base notch stands in front of ([CalibrationPlate.notchX]), in the page's words. */
     fun firstItem(p: Part): String = when (p) {
         Part.MELT -> "the FAST surface (the machine's print speed)"; Part.OVERHANGS -> "ledge 1 (the lowest share)"; Part.BRIDGES -> "span 1 (the shortest)"
-        Part.FIT -> "hole 1 (the smallest)"; Part.LINE_WIDTH -> "tube 1 (the narrowest line)"
+        Part.WAVES -> "waved shelf 1 (the shallowest)"; Part.FIT -> "hole 1 (the smallest)"; Part.LINE_WIDTH -> "tube 1 (the narrowest line)"
         Part.STRINGING -> "post 1 (hop 1 starts there)"; Part.POST -> "none"
     }
 
@@ -188,6 +188,12 @@ object PlateInstructions {
         val st = spec.strings
         val tb = spec.tubes
         val ft = spec.fit
+        val wv = spec.waves
+        // the band the wave shelves are laid in, their first layer, and their gauge
+        val wvBand = wv?.let { spec.bands[it.band] }
+        val wvFirst = wv?.firstLayer(spec.bands, spec.layerUm)
+        val wvSteps = wv?.steps(spec.bands, spec.layerUm, spec.baseLayers)
+        val wvStepMm = wv?.let { it.stepLayers * spec.layerUm / 1000.0 }
         // the band the fit block stands in (on its pedestal)
         val ftBand = ft?.let { spec.readBand((it.fromLayer + 1) * spec.layerUm) }
         fun bandText(b: Band?) = b?.let { "band ${it.index + 1} (${it.tempC} C, fan ${n(it.fanPct, 0)} %)" } ?: "no read band"
@@ -198,6 +204,7 @@ object PlateInstructions {
             listOfNotNull(if (m != null) "**how fast this filament melts at each temperature** (the terraced melt test)" else null,
                 if (lg != null) "**how far an overhang holds at each temperature and fan** (the ledges)" else null,
                 if (br != null) "**how far a bridge spans, and at which bridge flow**, at each temperature and fan (the bridges)" else null,
+                if (wv != null) "**how far a wave overhang holds out, and how much it droops against the same shelf laid as laid**, in one band (the wave shelves)" else null,
                 if (st != null) "**how much retraction stops stringing** at each temperature (the ring)" else null,
                 if (tb != null) "**the narrowest and widest line this nozzle lays well** (the tubes)" else null,
                 if (ft != null) "**the clearance a fit needs** (the holes and the peg)" else null).let { if (it.size > 1) it.dropLast(1).joinToString(", ") + " and " + it.last() else it.joinToString() } + ".")
@@ -259,6 +266,8 @@ object PlateInstructions {
         st?.let { l("| stringing ring | retraction by hop (below); its speed, the travel speed, and the lift are the filament's and tool's own (see the g-code's CALIBRATION_PLATE block) |") }
         br?.let { l("| bridge decks | front flow ${n(it.flows[0], 3)}, back flow ${n(it.flows[1], 3)}; ${n(it.speed, 0)} mm/s, ${n(it.accel, 0)} mm/s2, the fan by band |") }
         lg?.let { l("| overhang ledges | ${n(it.speed, 0)} mm/s, ${n(it.accel, 0)} mm/s2, the fan by band |") }
+        wv?.let { l("| wave shelves | in ${bandText(wvBand)}; waves: beads ${n(it.params.beadUm / 1000.0, 2)} mm wide, ${n(it.params.spacingUm / 1000.0, 3)} mm apart, ${n(it.beadAreaMm2, 3)} mm2 in section, at ${n(it.waveSpeed, 1)} mm/s (the job's plan.technique.wave_overhang); " +
+            "as laid: bridge lines ${n(it.lineUm / 1000.0, 2)} mm wide at flow ${n(it.lineFlow, 3)}, ${n(it.lineSpeed, 0)} mm/s; the shelves above their first layer ${n(it.speed, 0)} mm/s; ${n(it.accel, 0)} mm/s2 |") }
         l("| the frame${if (info.frameParts.isNotEmpty()) " (" + info.frameParts.joinToString(", ") + ")" else ""}: read for nothing | ${n(info.frameSpeed, 0)} mm/s" +
             (if (info.frameAccel.isNaN()) "" else ", ${n(info.frameAccel, 0)} mm/s2") + (info.frameWhy?.let { ": $it" } ?: "") + " |")
         l("| first layer | ${n(spec.firstLayerUm / 1000.0, 2)} mm thick (plan.mechanism.adhesion.first_layer.height: a first-layer window's choice, else the setting; the layers above ${n(spec.layerUm / 1000.0, 2)} mm), ${n(info.firstLayerSpeed, 0)} mm/s (the configured first-layer speed, held to the filament's maximum flow) |")
@@ -334,6 +343,17 @@ object PlateInstructions {
             l("| span (from the left) | length (mm) |")
             l("|---|---|")
             for ((k, sp) in br.spansUm.withIndex()) l("| ${k + 1} | ${n(sp / 1000.0, 1)} |")
+        }
+        if (wv != null) {
+            l()
+            l("- **The wave shelves** (${where(plate, Part.WAVES)}) are a row of ${wv.depthsUm.size} pairs of one-sided shelves, **the shallowest on the left**, cantilevered off the front of one **spine** with nothing under them down to the base. " +
+                "In each pair the **left shelf is laid with wave overhangs** (its first layer grown from the spine outward in beads, by the same generator a slice uses, with the job's wave settings), the **right one is its control, laid as laid** (bridge lines outward from the spine, no waves, no support). " +
+                "Both are ${wv.shelfLayers} layers thick, laid in ${bandText(wvBand)}: their underside at z ${n(wvFirst!! * spec.layerUm / 1000.0, 2)} mm. Only this band carries them, the band nearest the filament's print temperature with room under them for the gauge.")
+            l("- **The gauge** between the two shelves of a pair is a post standing on the base, its back face in the plane of the shelves' free edges, its top at their underside. Its front face is cut in **steps of ${n(wvStepMm!!, 1)} mm** (${wv.stepLayers} layers) down from the top, every other one cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm, the first one under the shelves cut: ${wvSteps} steps.")
+            l()
+            l("| shelf pair (from the left) | depth (mm) |")
+            l("|---|---|")
+            for ((k, d) in wv.depthsUm.withIndex()) l("| ${k + 1} | ${n(d / 1000.0, 1)} |")
         }
         if (ft != null) {
             l()
@@ -435,6 +455,31 @@ object PlateInstructions {
             l("- **The strands are clean but the deck has holes**: the strands are too thin or too far apart to join; the richer deck should show fewer holes.")
             l()
         }
+        if (wv != null) {
+            l("## How to read the wave shelves")
+            l()
+            l("Look at each pair from the front, level with the shelves, a light behind the plate. For **each depth**, on the waved shelf (left) and on its as-laid control (right):")
+            l()
+            l("1. **The waved shelf held** (yes or no): it stands, joined to the spine, its beads laid side by side. A shelf that broke off, or whose beads parted or hang in loops, did not hold.")
+            l("2. **How many steps down** its free edge hangs: against the gauge between the two, the steps counted from the gauge's top (0: level with it; 1: within the first step; and so on). Below the gauge's last step, or fallen: **${Waves.PAST}**.")
+            l("3. The same count for the **as-laid control**.")
+            l()
+            l("| shelf pair | depth (mm) | waved held | waved: steps down | as laid: steps down | notes |")
+            l("|---|---|---|---|---|---|")
+            for ((k, d) in wv.depthsUm.withIndex()) l("| ${k + 1} | ${n(d / 1000.0, 1)} |  |  |  |  |")
+            l()
+            l("`plymeld calibrate filament readings ${info.gcodeName} -o readings.toml` writes this table as a sheet to fill in; `plymeld calibrate filament values readings.toml` turns it into the wave overhangs' reach and droop share, written as this filament's (`hardware.filament.<key>.technique.wave_overhang.reach`, `.droop_share`), with this plate and its readings in the comment.")
+            l()
+            l("### What the wave results mean (decided before printing)")
+            l()
+            l("- **The reach** is the deepest waved shelf that held with its free edge within ${Waves.HELD_STEPS} step of its underside, every shallower one holding too. Every shelf holding gives the deepest as a bound (\"at least\"): a plate with deeper shelves (`--wave-depths`) reads further.")
+            l("- **No waved shelf holds**, even the shallowest: the reach is below the shallowest depth on this plate; nothing is written, and a plate with shallower shelves measures it.")
+            l("- **A deeper waved shelf holds where a shallower one did not**: out of order, not a reach; the values command refuses it. Look again, or print the plate again.")
+            l("- **The droop share** is the waved shelf's steps down over the as-laid control's at the reach's depth (at most 1): 0 when the waves hold the shelf level, 1 when they do no better than as laid. A control past the gauge counts as the gauge's full ${wvSteps} steps, so the share is then an upper bound.")
+            l("- **Neither shelf hangs at the reach's depth**: there is no droop to share; the droop share is not written.")
+            l("- **The as-laid controls hold as well as the waves**: waves gain nothing over bridge lines here (droop share 1 where they hang alike; none written where neither hangs at all, nothing to share).")
+            l()
+        }
         if (ft != null) {
             l("## How to read the fit test")
             l()
@@ -501,14 +546,15 @@ object PlateInstructions {
             l("- **Every hop strings in every band**: not the retraction alone. Wet filament strings whatever is done (dry it first); the travel speed and the lift (conditions in the g-code) matter too.")
             l()
         }
-        l("plymeld cannot read these results back in yet (`plymeld calibrate read` is planned). Keep the filled tables and this page together.")
+        l(if (wv != null) "Of this plate's results, plymeld reads the wave shelves back (`plymeld calibrate filament readings` and `values`, above); the other tables it cannot read in yet. Keep the filled tables and this page together."
+            else "plymeld cannot read these results back in yet (the wave shelves, a family of this plate's, read back with `plymeld calibrate filament readings` and `values`). Keep the filled tables and this page together.")
         return sb.toString()
     }
 
     /** The picture's title line: which layer each part on the plate is drawn at, naming only the parts the plate has. */
     fun pictureTitle(spec: CalibrationSpec): String {
         val shown = listOfNotNull(if (spec.parts.any { it != Part.MELT }) "a layer of band 1" else null, if (spec.baseLayers > 0) "the bases' top layer, notched" else null, if (spec.melt != null) "every melt step's top" else null, if (spec.bridges != null) "every band's bridge decks" else null,
-            if (spec.fit != null) "the fit block at its first layer" else null)
+            if (spec.waves != null) "the wave shelves' first layer" else null, if (spec.fit != null) "the fit block at its first layer" else null)
         return "From above (${shown.joinToString("; ")})"
     }
 
@@ -527,6 +573,7 @@ object PlateInstructions {
         val ledgeZ = spec.bands.first().readToUm
         val baseZ = spec.baseLayers * spec.layerUm
         val fitZ = spec.fit?.let { (it.fromLayer + 1) * spec.layerUm }
+        val waveZ = spec.waves?.let { (it.firstLayer(spec.bands, spec.layerUm) + 1) * spec.layerUm }
         val paths = program.steps.filterIsInstance<plymeld.program.Extrude>().filter {
             val lb = it.exact?.label?.removePrefix("adhesion:") ?: ""
             when {
@@ -537,6 +584,10 @@ object PlateInstructions {
                 lb.startsWith("deck ") -> plate.deckBandAt(it.zUm) != null
                 lb.endsWith("ledges") -> it.zUm == ledgeZ
                 lb == "fit block" || lb == "pedestal" || lb == "peg" -> it.zUm == fitZ
+                // the wave shelves at their first layer (the beads, the as-laid lines, the spine), the gauges at their top
+                lb.startsWith("waves ") || lb.startsWith("as laid ") || lb == "wave spine" -> it.zUm == waveZ
+                lb == "wave gauge" -> it.zUm == waveZ?.let { z -> z - spec.layerUm }
+                lb == "wave shelf" -> false
                 else -> it.zUm == readZ
             }
         }
@@ -571,7 +622,7 @@ object PlateInstructions {
                 label.startsWith("flow ") -> Color(70, 140, 95); label == "ledges" -> Color(190, 120, 50)
                 // the decks: alternate bands' strips lighter and darker, so the steps read apart
                 label == "deck 1" -> if ((plate.deckBandAt(p.zUm) ?: 0) % 2 == 0) Color(200, 80, 80) else Color(150, 50, 50)
-                label == "deck 2" -> if ((plate.deckBandAt(p.zUm) ?: 0) % 2 == 0) Color(170, 80, 170) else Color(115, 45, 115); label.startsWith("post ") -> Color(40, 140, 160); label.startsWith("tube ") -> Color(120, 90, 30); label == "fit block" -> Color(110, 110, 160); label == "peg" -> Color(150, 50, 50); label.startsWith("hex ") -> Color(80, 120, 60); else -> Color(150, 150, 155) }
+                label == "deck 2" -> if ((plate.deckBandAt(p.zUm) ?: 0) % 2 == 0) Color(170, 80, 170) else Color(115, 45, 115); label.startsWith("post ") -> Color(40, 140, 160); label.startsWith("tube ") -> Color(120, 90, 30); label.startsWith("waves ") -> Color(60, 150, 90); label.startsWith("as laid ") -> Color(200, 140, 60); label == "fit block" -> Color(110, 110, 160); label == "peg" -> Color(150, 50, 50); label.startsWith("hex ") -> Color(80, 120, 60); else -> Color(150, 150, 155) }
             g.stroke = BasicStroke(maxOf(2f, (p.widthUm * s).toFloat()), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
             val m = p.xy.size / 2
             for (k in 0 until if (p.closed) m else m - 1) { val j = (k + 1) % m; g.draw(Line2D.Double(px(p.xy[2 * k]), py(p.xy[2 * k + 1]), px(p.xy[2 * j]), py(p.xy[2 * j + 1]))) }
@@ -639,6 +690,20 @@ object PlateInstructions {
                 val label = "band ${bd.index + 1} ${if (d == 0) "front" else "back"}: flow ${n(brs.flows[d], 3)}"
                 g.drawString(label, xl, (py(oy + (y0 + y1) / 2) + g.font.size / 3).toInt())
             }
+        }
+        // the wave shelves: each pair's depth behind the spine; which shelf is which
+        spec.waves?.let { wvs ->
+            g.font = Font("SansSerif", Font.PLAIN, 12); g.color = Color(20, 20, 20)
+            val back = plate.waveSpineY + PlateGeometry.waveSpineD
+            for (k in wvs.depthsUm.indices) {
+                val (a, _) = plate.shelfX(k, waved = true); val (_, b2) = plate.shelfX(k, waved = false)
+                val label = "${n(wvs.depthsUm[k] / 1000.0, 1)} mm"
+                g.drawString(label, (px(ox + (a + b2) / 2) - g.fontMetrics.stringWidth(label) / 2).toInt(), (py(oy + back) - 10).toInt())
+            }
+            g.font = Font("SansSerif", Font.BOLD, 14); g.color = Color(60, 150, 90)
+            val tx = px(ox + plate.shelfX(0, waved = true).first).toInt(); val ty = (py(oy + plate.shelfTip(wvs.depthsUm.size - 1) - PlateGeometry.gaugeW) + 22).toInt()
+            g.drawString("wave shelves: waved (left of each gauge)", tx, ty)
+            g.color = Color(200, 140, 60); g.drawString("as laid (right)", tx, ty + 18)
         }
         // the fit test: each hole's clearance above the block, the peg's size beside it
         spec.fit?.let { fts ->

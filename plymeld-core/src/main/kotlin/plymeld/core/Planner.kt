@@ -779,7 +779,7 @@ object Planner {
                     }.flatMap { (o, hs) -> listOf(o) + hs }
                     if (overAirAll.isEmpty()) return@run emptyList()
                 }
-                val wp = WaveFronts.Params(s.waveSpacingUm, s.waveOverlapUm, s.waveMinNeckUm, s.waveMinAreaMm2, beadUm = s.nozzleDiameterUm)
+                val wp = WaveFronts.overhangParams(s)
                 // from one support only (plan.technique.bridge.wave.sides = "one_support", climbing and
                 // descending): the fronts grow from the first support (in order of x then y) across the whole span, climbing to
                 // the peak and descending to the other support, which they reach last
@@ -824,10 +824,11 @@ object Planner {
                         s.bridgeWaveChevronLeadUm, wp, s.bridgeWaveChevronMiddle)   // unset: half the span
                         else WaveFronts.grow(firstRegion, growFrom, wp)
                     lastCovered = fronts.lastOrNull()?.loops ?: emptyList()
+                    // a wave overhang: the one generator (the filament plate's waved shelves are laid with it too)
+                    if (!waveBridge) WaveFronts.overhangBeadsOf(fronts, growFrom, wp).let { if (it.isEmpty()) emptyList() else listOf(it) }
                     // chevron fronts close in on themselves where the sides meet (the diamond): given the span, those rings are laid
-                    WaveFronts.beads(fronts, growFrom, s.nozzleDiameterUm, overhang = if (chevron) overAirAll else null,
-                        // where fronts close in on themselves, a bead along the middle (a wave overhang's; a waved bridge orders its own beads by side)
-                        meetMinAreaMm2 = if (waveBridge) null else wp.minAreaMm2)
+                    // (a waved bridge orders its own beads by side: no bead along the middle where fronts meet)
+                    else WaveFronts.beads(fronts, growFrom, s.nozzleDiameterUm, overhang = if (chevron) overAirAll else null)
                 }
                 if (perFront.isEmpty()) return@run emptyList()
                 val fd = s.filamentDiameterMm
