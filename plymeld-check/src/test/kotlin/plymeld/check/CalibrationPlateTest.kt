@@ -379,7 +379,7 @@ class CalibrationPlateTest : StringSpec({
         shouldThrow<IllegalArgumentException> { CalibrationSpec(0, "test", CalibrationSpec.meltBands(205, 220, 5, 100.0, 3 * 120L, 120), 120, w, 1.75,
             adhesion = spec.adhesion, frame = spec.frame, melt = meltSpec.melt, flowRatio = 1.0, retractMm = 0.8, originXUm = 0, originYUm = 0) }.message!! shouldContain "above the next layer"
         // the filament plate's families: not the melt test (nor the motion test, MotionPlate's)
-        plymeld.core.calibrate.Part.FILAMENT_TESTS.map { it.key } shouldBe listOf("overhangs", "bridges", "stringing", "line-width", "fit")
+        plymeld.core.calibrate.Part.FILAMENT_TESTS.map { it.key } shouldBe listOf("overhangs", "bridges", "waves", "stringing", "line-width", "fit")
         // a melt test with another family is refused
         shouldThrow<IllegalArgumentException> { melted().let { m -> CalibrationSpec(0, "test", m.bands, h, w, 1.75, adhesion = spec.adhesion, frame = spec.frame, melt = m.melt,
             flowRatio = 1.0, retractMm = 0.8, originXUm = 0, originYUm = 0, ledges = plymeld.core.calibrate.Ledges(doubleArrayOf(0.5), 60.0, 5000.0)) } }.message!! shouldContain "a plate of its own"

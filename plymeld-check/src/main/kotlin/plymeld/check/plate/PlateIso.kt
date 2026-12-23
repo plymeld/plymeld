@@ -136,6 +136,7 @@ object PlateIso {
         // (lazy: each plate kind reads only its own page's tables)
         val ledges by lazy { table("ledge (from the left)") }; val spans by lazy { table("span (from the left)") }
         val holes by lazy { table("hole (from the left)") }; val tubes by lazy { table("tube (from the left)") }
+        val shelves by lazy { table("shelf pair (from the left) | depth") }
         val hops by lazy { table("hop (gap") }
         val tileRows by lazy { table("row (from the front) | speed") }
         // the page's bands table: the first table under its "## The bands" heading (with a notch column where the plate has the post)
@@ -158,7 +159,7 @@ object PlateIso {
         // out ('none') has no cells for them, and draws and labels only the families it has
         fun filamentKey(c: String): Pair<String, String>? = when {
             // each family's base, by the family's --tests name
-            c.startsWith("base ") -> mapOf("melt" to "melt", "overhangs" to "ledges", "bridges" to "bridges", "fit" to "fit",
+            c.startsWith("base ") -> mapOf("melt" to "melt", "overhangs" to "ledges", "bridges" to "bridges", "waves" to "waves", "fit" to "fit",
                 "line-width" to "tubes", "stringing" to "locks")[c.removePrefix("base ")]?.let { it to "base" }
             c == "post" -> "post" to "post"
             // the terraced melt test: each step's top (its strips) and the bodies under them
@@ -169,6 +170,12 @@ object PlateIso {
             c == "ledges" -> "ledges" to "ledges"
             c == "pier" -> "bridges" to "piers"
             c.matches(Regex("deck \\d+")) -> "bridges" to "decks"
+            // the wave shelves: the spine and the gauges (the frame), each pair's waved shelf and its as-laid control, the shelves above
+            c == "wave spine" -> "waves" to "spine"
+            c == "wave gauge" -> "waves" to "gauges"
+            c == "wave shelf" -> "waves" to "shelves"
+            c.matches(Regex("waves \\d+")) -> "waves" to "waved"
+            c.matches(Regex("as laid \\d+")) -> "waves" to "as laid"
             c == "fit block" -> "fit" to "block"
             c == "pedestal" -> "fit" to "pedestal"        // the fit block's (checked below: it lies under the block)
             c == "peg" -> "fit" to "peg"
@@ -176,7 +183,7 @@ object PlateIso {
             c.matches(Regex("lock \\d+")) -> "locks" to "locks"
             else -> null
         }
-        val families = listOf("post", "melt", "ledges", "bridges", "fit", "tubes", "locks")
+        val families = listOf("post", "melt", "ledges", "bridges", "waves", "fit", "tubes", "locks")
         val present = if (firstLayerKind) emptyList() else
             segs.mapNotNull { filamentKey(it.cell.removePrefix("adhesion:"))?.first }.toSet().let { p -> families.filter { it in p } }
         fun famIndex(key: String) = present.indexOf(key)
@@ -213,6 +220,11 @@ object PlateIso {
                 measure("the bridges"),
                 "${spans.size} spans " + arrow(spans.first()[1], spans.last()[1]) + " mm between ${spans.size + 1} piers, shortest on the left",
                 "decks: " + decks.substringBefore(";") + ", one pair at the top of each band, terraced: band 1's at the very front and back, each higher band's one deck further in (every deck a step of its own from above)"), listOf("piers", "decks"))
+            "waves" -> Region("Wave shelves", Color(60, 150, 90), listOf(
+                measure("the wave shelves"),
+                "${shelves.size} pairs of one-sided shelves " + arrow(shelves.first()[1], shelves.last()[1]) + " mm deep, " + mdHas("the shallowest on the left").replace("**", "") +
+                    ": in each " + mdHas("**left shelf is laid with wave overhangs**").replace("**", "") + ", the " + mdHas("**right one is its control, laid as laid**").replace("**", ""),
+                "between them a gauge, its steps " + mdHas("every other one cut back") + ", read as how many steps the free edge hangs"), listOf("waved", "as laid"))
             "fit" -> Region("Fit test", Color(150, 100, 45), listOf(
                 measure("the holes and the peg"),
                 "${holes.size} blind holes " + arrow(holes.first()[1], holes.last()[1]) + " mm (clearance " + arrow(holes.first()[2], holes.last()[2]) +

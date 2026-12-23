@@ -242,7 +242,7 @@ per plate, run in this order, because each plate prints within values the plates
 | 2 | `calibrate pressure-advance` | the pressure advance: where a groove just after a speed-up turns into a ridge, on straight walls each at its own value; then whether it holds at three flow steps (`--confirm`) | `calibrate pressure-advance readings`, then `calibrate pressure-advance values` |
 | 3 | `calibrate first-layer` | the first layer's nozzle height and speed at each temperature | `calibrate first-layer values` |
 | 4 | `calibrate motion` | the speed and acceleration a visible wall holds without ringing | `calibrate motion readings`, then `calibrate motion values` |
-| 5 | `calibrate filament` | overhangs, bridges, stringing, line widths, and fit, by temperature band | not read back yet |
+| 5 | `calibrate filament` | overhangs, bridges, wave shelves, stringing, line widths, and fit, by temperature band | the wave shelves: `calibrate filament readings`, then `calibrate filament values`; the other tests not read back yet |
 | 6 | `calibrate ironing` | the ironing flow, spacing, speed, angle, and inset | `calibrate ironing readings`, then `calibrate ironing values` |
 | 6 | `calibrate seams` | where seams show least | `calibrate seams readings`, then `calibrate seams values` |
 
@@ -279,6 +279,16 @@ tool's, `--into tool`) into the file that defines it, as the melt and flow plate
 plymeld calibrate pressure-advance --tool 1 -o pa.gcode
 plymeld calibrate pressure-advance readings pa.gcode -o pa-readings.toml
 plymeld calibrate pressure-advance values pa-readings.toml
+```
+
+The filament plate's `values` does the same with its wave shelves: how far each waved shelf's free edge hangs on the
+gauge beside it, against its control laid as laid, becomes the filament's wave-overhang reach and droop share
+(`hardware.filament.<key>.technique.wave_overhang`):
+
+```
+plymeld calibrate filament --tool 1 -o filament.gcode
+plymeld calibrate filament readings filament.gcode -o filament-readings.toml
+plymeld calibrate filament values filament-readings.toml
 ```
 
 Its first plate tries 0 and values from the tool's lowest (`hardware.tool.<key>.calibrate.pressure_advance.min`) up to

@@ -4469,8 +4469,8 @@ of three ways: as laid, with support, or with wave overhangs.
   a cantilever there is still required.
 - `false` lays no support; a region the waves reach is weighed with their droop, and the warning that a region has
   nothing under it is said only past their reach.
-- `reach` (bundled 12 mm) and `droop_share` (bundled 0) are settings, placeholders until a calibration plate measures
-  them. Without them, or with `plan.faces.under.technique = "as_laid"`, nothing changes from before: no region is the
+- `reach` (bundled 12 mm) and `droop_share` (bundled 0) are settings, placeholders until the filament plate's wave shelves measure
+  them, per filament (decision 110). Without them, or with `plan.faces.under.technique = "as_laid"`, nothing changes from before: no region is the
   waves'.
 
 The under technique stays a lock, so the choice between as laid and waves within reach is the lock's (a region within
@@ -4499,3 +4499,71 @@ itself (its speeds, plastic, locks, the cantilever rule and the kept decisions) 
 small overhangs are now within the waves' reach. A wave overhang's layer reads the support of the layers below it, so the
 layer cache's key for a layer's paths holds that support too. The regression cases write the same g-code (their source
 blocks gain the two bundled values) and no measure of the catalog moves.
+
+
+## 110. The filament plate's wave shelves measure the wave overhangs' reach and droop share, per filament, in one band (2026-12-23)
+
+**Context.** Decision 109 weighs wave overhangs against support per overhang region by two settings,
+`plan.technique.wave_overhang.reach` (bundled 12 mm) and `.droop_share` (bundled 0), both placeholders: no plate measured
+them. A wave overhang holds out as far as its beads cool and stiffen before the next front leans on them, which is the
+filament's (its melt, its cooling, its temperature) as much as the machine's, as the overhang share and the ironing values
+are.
+
+**Decision.** A family of the filament plate, the wave shelves (`Part.WAVES`, `--tests waves`, on the plate by default),
+read back by `calibrate filament readings` and `values`.
+
+- Geometry. A spine along the plate's back (as deep as a bridge pier, 3 mm) and, off its front, one-sided shelves at
+  stepped depths, each depth twice side by side: a waved shelf, a gauge, and the shelf's control, the pairs left to right
+  shallow to deep. Depths: a third to five thirds of the waves' reach in thirds, to 0.1 mm (4, 8, 12, 16, 20 mm for 12),
+  so the reach sits in the middle with two depths on either side; `--wave-depths` gives others; a depth under one bead
+  (the bore) or out of order is refused, and a row too wide for the bed is split by the plate's own packing. The shelves
+  are as wide as an overhang ledge (8 mm) and as far apart as the ledges (3 mm), and as thick as the bases (3 layers: the
+  plate's own solid slab).
+- The waved shelf's first layer is laid by the slicer's own wave generator (`WaveFronts.overhangBeads`, the function the
+  planner's plain wave overhang lays through): the waved shelves' area over air grown from the spine with the job's
+  `plan.technique.wave_overhang` values (spacing, overlap, neck.min, area.min, line.area, speed), each bead at its section's
+  flow per mm. A test slices the spine with the waved shelves on it and requires the plate's beads to be the slice's.
+- The control is laid as a slice lays a one-sided area as laid (decision 68): bridge lines from the spine out, a bore
+  wide, at the bridge speed and flow, evenly spaced across the shelf. Above the first layer every shelf is solid.
+- The gauge. A post in front of and between each pair's free edges, its back face in the plane of the edges, its top at
+  the shelves' underside, stepped down its front: a step is the ruler's notch height (1 mm, rounded to whole layers), every
+  other step cut back by the notch depth, the first under the shelves cut, to the base. A free edge is read as how many
+  steps it hangs below the gauge's top (0 level, 1 within the first step, ..., or past). At least two steps (one for the
+  held rule and one past it) are needed.
+- One band. The shelves stand on the top read layers of the band nearest the filament's print temperature (`--print-temp`,
+  as the fit test's pedestal) among those with room under them for two gauge steps; the plate's other bands carry no wave
+  shelves (the page and the values' comment say so).
+- The values. Reach: the deepest waved shelf that held with its free edge within one gauge step of its underside
+  (`Waves.HELD_STEPS`, the gauge's resolution), every shallower one too; every shelf holding gives the deepest, said as a
+  lower bound. Refused: the shallowest shelf not holding (the reach is under the plate's shallowest depth: a plate with
+  shallower shelves measures it), and a shelf holding past one that did not (out of order). Droop share at the reach's
+  depth: the waved shelf's steps down over its control's, at most 1; a control past the gauge counted as the gauge's whole
+  range (the share then an upper bound, said); neither hanging gives none (nothing to share), the waved shelf hanging where
+  the control did not gives 1. Both are written as the filament's (`hardware.filament.<key>.technique.wave_overhang.reach`
+  and `.droop_share`, the technique's filament scope, as the ironing values are), into the file that defines the filament,
+  with the plate, its conditions, the readings, and the rule in the comment, source "Measured"; one journal entry, undone
+  with `plymeld journal --undo`.
+- The readings sheet (`FilamentRecord`) is built per test, so the filament plate's other families can read back later
+  through the same `readings` and `values`; so far it carries only the wave shelves.
+- The plate's exact paths honor a bead's own flow per mm (`Extrude.ePerMmOverride`), times the cell's flow ratio, as the
+  sliced paths do; nothing set it on a calibration plate before.
+
+**Rejected.** A set of shelves per band, stacked: a band is 3.2 mm tall at 0.2 mm layers, less than a failed shelf
+droops, so a shelf would hang onto the band below's shelf or gauge; terracing them apart needs a row per band, too wide
+for the bed. Its own plate: the shelves need the filament plate's bands, base, ruler, and packing, and are one family
+among the filament's others. A dial or printed scale read with calipers: the gauge is read by eye, as the ledges and
+ruler are, and its step is the plate's notch height. The reach as the deepest shelf that did not fall at all: a shelf
+that stands but hangs several millimeters is not what the planner should lay a face with. The droop share from the
+deepest shelf: past the reach the waves are not used, so the share that matters is at it. Writing them as the machine's
+or the tool's: the cooling and the melt are the filament's.
+
+**Consequences.** `calibrate filament` gains `--wave-depths`, and `--print-temp` places the wave shelves as well as the
+fit test; on the sample config the shelves add about 31 minutes and 4.2 m of filament with their base (the plate's whole
+prediction: 3 h, 30 m). `calibrate filament readings` and `values` are new subcommands (in the window too), and the
+calibration order puts the filament plate after the motion plate. The measured values reach the search through the
+filament's technique scope (decision 109's `WaveWay`), so a shelf within the measured reach gets waves and one past it
+support. The plate's check reads the shelves back (the spine's depth, each gauge's steps, each shelf's depth, width, and
+reach onto the spine, the waved shelves' beads by width and flow, the controls' lines along the shelf); its controls are
+the waved shelves laid as laid and the gauges left uncut. WaveShelvesTest (plymeld-check) holds the plate to its check and
+its beads to a slice's (control: a plate grown at another spacing is not); FilamentReadingsTest (plymeld-commands) the
+sheet, each rule and refusal, the values read back through the config, and their undo.

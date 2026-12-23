@@ -66,6 +66,25 @@ object WaveFronts {
         return out
     }
 
+    /**
+     * A wave overhang's parameters from the job's settings (plan.technique.wave_overhang: spacing, overlap, neck.min,
+     * area.min; the bead the tool's bore wide): what the planner grows a wave overhang with, and what the filament plate's
+     * waved shelves are grown with (one source for both).
+     */
+    fun overhangParams(s: plymeld.model.SliceSettings) = Params(s.waveSpacingUm, s.waveOverlapUm, s.waveMinNeckUm, s.waveMinAreaMm2, beadUm = s.nozzleDiameterUm)
+
+    /**
+     * A wave overhang's beads (one hanging off one side, not a waved bridge), front by front from the anchor out: the fronts'
+     * beads ([beads]: the overhang's holes its own, a bead along the middle where fronts close in on themselves, at the
+     * fronts' least area), beads of one point left out. The one generator the planner lays a wave overhang with and the
+     * filament plate lays its waved shelves with.
+     */
+    fun overhangBeadsOf(fronts: List<Front>, anchor: List<Polygon>, p: Params): List<Bead> =
+        beads(fronts, anchor, p.beadUm, overhang = null, meetMinAreaMm2 = p.minAreaMm2).flatten().filter { it.xy.size >= 4 }
+
+    /** [overhangBeadsOf] the fronts grown over [overhang] from [anchor] ([grow]). */
+    fun overhangBeads(overhang: List<Polygon>, anchor: List<Polygon>, p: Params): List<Bead> = overhangBeadsOf(grow(overhang, anchor, p), anchor, p)
+
     /** The bead paths of the fronts as loops: each front's boundary inset by half a bead (the exploration's view). */
     fun paths(fronts: List<Front>, overhang: List<Polygon>, beadUm: Long): List<List<Polygon>> =
         fronts.map { f -> Offset.offset(f.loops, -beadUm / 2, Offset.Join.ROUND).filter { it.signedAreaMm2() > 0 } }

@@ -4445,14 +4445,14 @@
                   ]
                 },
                 "reach": {
-                  "description": "how far wave overhangs hold out over air from the material they grow from: an overhang region whose every layer's area over air reaches no farther than this from it, anchored on one side (a span stays a bridge), and is at least neck.min across, is laid with them rather than supported, with plan.support.enabled = true as well as unset; a region past it is supported (or, support off or not chosen, its fronts still grown, weighed as laid). Bundled: 12 mm, a placeholder until a calibration plate measures it — a length (mm); or a formula (= ...)",
+                  "description": "how far wave overhangs hold out over air from the material they grow from: an overhang region whose every layer's area over air reaches no farther than this from it, anchored on one side (a span stays a bridge), and is at least neck.min across, is laid with them rather than supported, with plan.support.enabled = true as well as unset; a region past it is supported (or, support off or not chosen, its fronts still grown, weighed as laid). Bundled: 12 mm, a placeholder until the filament plate's wave shelves measure it (plymeld calibrate filament values writes it per filament) — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
                   ]
                 },
                 "droop_share": {
-                  "description": "how much of an overhang's droop as laid is left where wave overhangs lay it: 0 = they hold it up as support would, 1 = no better than as laid; what the search weighs a region laid with them by (unsupported_area). Bundled: 0, a placeholder until a calibration plate measures it — a multiplier (0.15 or 15%); or a formula (= ...)",
+                  "description": "how much of an overhang's droop as laid is left where wave overhangs lay it: 0 = they hold it up as support would, 1 = no better than as laid; what the search weighs a region laid with them by (unsupported_area). Bundled: 0, a placeholder until the filament plate's wave shelves measure it (plymeld calibrate filament values writes it per filament) — a multiplier (0.15 or 15%); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -6701,14 +6701,14 @@
                   ]
                 },
                 "reach": {
-                  "description": "how far wave overhangs hold out over air from the material they grow from: an overhang region whose every layer's area over air reaches no farther than this from it, anchored on one side (a span stays a bridge), and is at least neck.min across, is laid with them rather than supported, with plan.support.enabled = true as well as unset; a region past it is supported (or, support off or not chosen, its fronts still grown, weighed as laid). Bundled: 12 mm, a placeholder until a calibration plate measures it — a length (mm); or a formula (= ...)",
+                  "description": "how far wave overhangs hold out over air from the material they grow from: an overhang region whose every layer's area over air reaches no farther than this from it, anchored on one side (a span stays a bridge), and is at least neck.min across, is laid with them rather than supported, with plan.support.enabled = true as well as unset; a region past it is supported (or, support off or not chosen, its fronts still grown, weighed as laid). Bundled: 12 mm, a placeholder until the filament plate's wave shelves measure it (plymeld calibrate filament values writes it per filament) — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
                   ]
                 },
                 "droop_share": {
-                  "description": "how much of an overhang's droop as laid is left where wave overhangs lay it: 0 = they hold it up as support would, 1 = no better than as laid; what the search weighs a region laid with them by (unsupported_area). Bundled: 0, a placeholder until a calibration plate measures it — a multiplier (0.15 or 15%); or a formula (= ...)",
+                  "description": "how much of an overhang's droop as laid is left where wave overhangs lay it: 0 = they hold it up as support would, 1 = no better than as laid; what the search weighs a region laid with them by (unsupported_area). Bundled: 0, a placeholder until the filament plate's wave shelves measure it (plymeld calibrate filament values writes it per filament) — a multiplier (0.15 or 15%); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -8925,14 +8925,14 @@
                   ]
                 },
                 "reach": {
-                  "description": "how far wave overhangs hold out over air from the material they grow from: an overhang region whose every layer's area over air reaches no farther than this from it, anchored on one side (a span stays a bridge), and is at least neck.min across, is laid with them rather than supported, with plan.support.enabled = true as well as unset; a region past it is supported (or, support off or not chosen, its fronts still grown, weighed as laid). Bundled: 12 mm, a placeholder until a calibration plate measures it — a length (mm); or a formula (= ...)",
+                  "description": "how far wave overhangs hold out over air from the material they grow from: an overhang region whose every layer's area over air reaches no farther than this from it, anchored on one side (a span stays a bridge), and is at least neck.min across, is laid with them rather than supported, with plan.support.enabled = true as well as unset; a region past it is supported (or, support off or not chosen, its fronts still grown, weighed as laid). Bundled: 12 mm, a placeholder until the filament plate's wave shelves measure it (plymeld calibrate filament values writes it per filament) — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
                   ]
                 },
                 "droop_share": {
-                  "description": "how much of an overhang's droop as laid is left where wave overhangs lay it: 0 = they hold it up as support would, 1 = no better than as laid; what the search weighs a region laid with them by (unsupported_area). Bundled: 0, a placeholder until a calibration plate measures it — a multiplier (0.15 or 15%); or a formula (= ...)",
+                  "description": "how much of an overhang's droop as laid is left where wave overhangs lay it: 0 = they hold it up as support would, 1 = no better than as laid; what the search weighs a region laid with them by (unsupported_area). Bundled: 0, a placeholder until the filament plate's wave shelves measure it (plymeld calibrate filament values writes it per filament) — a multiplier (0.15 or 15%); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"

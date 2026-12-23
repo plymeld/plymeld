@@ -188,6 +188,13 @@ run_all() {
   ok "plymeld calibrate flow values" flow-values calibrate flow values 210=0.98 "${cf[@]}" && file flow-values "$work/config/01_FILAMENTS.toml" "flow plate"
   ok "plymeld calibrate first-layer values" first-layer-values calibrate first-layer values 205=0.2,40 215=0.2,40 225=none "${cf[@]}" \
     --plate-gcode "$W/first-layer.gcode" && file first-layer-values "$work/config/01_FILAMENTS.toml" "first-layer plate"
+  # the filament plate's wave shelves read back: every waved shelf held a step down, every control three
+  ok "plymeld calibrate filament readings" filament-readings calibrate filament readings "$W/filament.gcode" -o "$W/filament-readings.toml" \
+    && file filament-readings "$work/filament-readings.toml" "\?"
+  [ -f "$work/filament-readings.toml" ] && sed -e 's/^waved_held = "?"/waved_held = "yes"/' -e 's/^waved_down = "?"/waved_down = "1"/' \
+    -e 's/^as_laid_down = "?"/as_laid_down = "3"/' "$work/filament-readings.toml" > "$work/filament-read.toml"
+  ok "plymeld calibrate filament values" filament-values calibrate filament values "$W/filament-read.toml" "${cf[@]}" \
+    && file filament-values "$work/config/01_FILAMENTS.toml" "wave shelves"
   local kind grade
   for kind in motion:hidden ironing:good seams:faint; do
     grade="${kind#*:}"; kind="${kind%%:*}"

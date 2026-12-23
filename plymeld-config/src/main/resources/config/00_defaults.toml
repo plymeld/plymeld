@@ -286,7 +286,8 @@ line.area = "0.16 mm2"
 speed = "2 mm/s"
 # how far the fronts hold out over air, and the share of as laid's droop they leave: what the search weighs an overhang
 # region laid with waves by, against support (a region within reach gets waves, not support, with the support switch on
-# too). Placeholders, not measured: a calibration plate is to measure both
+# too). Placeholders, not measured: the filament plate's wave shelves measure both, per filament
+# (plymeld calibrate filament, then its readings and values: hardware.filament.<key>.technique.wave_overhang)
 reach = "12 mm"
 droop_share = "0"
 
