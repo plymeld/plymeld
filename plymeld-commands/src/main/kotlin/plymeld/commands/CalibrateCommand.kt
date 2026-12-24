@@ -936,7 +936,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
                 add("; wave_shelves = depths ${wv.depthsUm.joinToString(", ") { n(it / 1000.0) }} mm (left to right, each a waved shelf, its gauge, its as-laid control), " +
                     "band ${bd.index + 1} (${bd.tempC} C, fan ${n(bd.fanPct)} %), ${wv.shelfLayers} layers from z ${n(first * spec.layerUm / 1000.0)} mm, " +
                     "gauge ${wv.steps(spec.bands, spec.layerUm, spec.baseLayers)} steps of ${n(wv.stepLayers * spec.layerUm / 1000.0)} mm (every other one cut, the first under the shelves cut), " +
-                    "waves spacing ${n(wv.params.spacingUm / 1000.0)} mm, overlap ${n(wv.params.overlapUm / 1000.0)} mm, neck.min ${n(wv.params.minNeckUm / 1000.0)} mm, bead ${n(wv.params.beadUm / 1000.0)} mm, line.area ${n(wv.beadAreaMm2)} mm2, ${n(wv.waveSpeed)} mm/s; " +
+                    "bore ${n(s.nozzleDiameterUm / 1000.0)} mm, waves spacing ${n(wv.params.spacingUm / 1000.0)} mm, overlap ${n(wv.params.overlapUm / 1000.0)} mm, neck.min ${n(wv.params.minNeckUm / 1000.0)} mm, bead ${n(wv.params.beadUm / 1000.0)} mm, line.area ${n(wv.beadAreaMm2)} mm2, ${n(wv.waveSpeed)} mm/s; " +
                     "as laid ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)}, ${n(wv.lineSpeed)} mm/s; ${n(wv.accel)} mm/s2") }
             spec.ledges?.let { lg -> add("; overhang_ledges = shares ${lg.shares.joinToString(", ") { n(it) }} of the line width (left to right), ${n(lg.speed)} mm/s, ${n(lg.accel)} mm/s2, every band") }
             for (b in spec.bands) add("; band ${b.index + 1} = z ${n(b.fromUm / 1000.0)}-${n(b.readToUm / 1000.0)} mm, ${b.tempC} C, fan ${n(b.fanPct)} %" +

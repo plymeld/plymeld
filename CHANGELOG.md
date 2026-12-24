@@ -17,9 +17,12 @@ section the release's version and date.
   them and its control laid as laid, with a stepped gauge in front of each pair's free edges. They stand in the one band
   nearest the filament's print temperature (`--print-temp`) with room for the gauge under them. `calibrate filament
   readings` writes the sheet to fill in (per depth: whether the waved shelf held, and how many gauge steps each shelf's
-  free edge hangs), and `calibrate filament values` turns it into the filament's wave-overhang reach and droop share
-  (`hardware.filament.<key>.technique.wave_overhang.reach` and `.droop_share`), with the plate, its conditions, and the
-  readings in the comment; undone with `plymeld journal --undo`. The plate's page says how to read them.
+  free edge hangs), under the conditions the shelves were printed at, from the plate's g-code (the layer height, the
+  bore, the band's nozzle temperature and fan, the waves' spacing, bead width, and speed, the filament and tool), and
+  `calibrate filament values` turns it into the filament's wave-overhang reach and droop share
+  (`hardware.filament.<key>.technique.wave_overhang.reach` and `.droop_share`), with the plate, those conditions, and the
+  readings in the comment; a sheet whose conditions are missing or edited is refused. Undone with `plymeld journal
+  --undo`. The plate's page says how to read them.
 - The pre-print check reads whether support stands: a support or interface line with nothing laid under it within the
   filament's overhang step (support, the model, or the bed), read from the bed up, so a line on support that stands on
   nothing stands on nothing too; a stretch held at both ends no longer than `plan.support.spacing` counts as a bridge.

@@ -4545,6 +4545,18 @@ read back by `calibrate filament readings` and `values`.
   with `plymeld journal --undo`.
 - The readings sheet (`FilamentRecord`) is built per test, so the filament plate's other families can read back later
   through the same `readings` and `values`; so far it carries only the wave shelves.
+- The conditions. A reach and droop share hold for the conditions they were measured at, so the sheet carries them,
+  read-only, from the plate's g-code: its `wave_shelves` and layers conditions verbatim (`conditions`,
+  `plate_conditions`), and read off them the layer height, the bore, the band, its nozzle temperature and fan, the
+  waves' spacing, bead width, and speed, and the gauge's steps and step; the filament and tool beside the plate line. The
+  `wave_shelves` condition names the bore; where it names none, the bore is the beads' width (the plate lays its waves
+  the bore wide), and the sheet and the comment say so. `values` refuses a sheet whose conditions are missing (one
+  written without them is written again from the plate's g-code, its readings copied over, as a sheet whose depths are
+  not the plate's is) or disagree with themselves (a field not what its conditions give, a shelf's depth not the
+  conditions', the filament or tool not the plate line's), and a `--tool` other than the plate's. The comment's
+  "Conditions:" line says the layer height and the bore, then the `wave_shelves` condition, as the pressure-advance
+  values' comment says its plate's conditions. Nothing reads them back yet: the planner uses reach and droop share
+  whatever the layer height or bore it slices at; the record lets a later change match them without guessing.
 - The plate's exact paths honor a bead's own flow per mm (`Extrude.ePerMmOverride`), times the cell's flow ratio, as the
   sliced paths do; nothing set it on a calibration plate before.
 
@@ -4555,7 +4567,10 @@ among the filament's others. A dial or printed scale read with calipers: the gau
 ruler are, and its step is the plate's notch height. The reach as the deepest shelf that did not fall at all: a shelf
 that stands but hangs several millimeters is not what the planner should lay a face with. The droop share from the
 deepest shelf: past the reach the waves are not used, so the share that matters is at it. Writing them as the machine's
-or the tool's: the cooling and the melt are the filament's.
+or the tool's: the cooling and the melt are the filament's. The conditions as keys beside the values (as the first-layer
+window keeps its bore, `first_layer.window.<plate>.bore`, which a slice matches against the tool's): nothing would read them yet,
+and the key and its matching rule belong to the change that uses them; until then they are the comment's, as the other
+measured technique values' are.
 
 **Consequences.** `calibrate filament` gains `--wave-depths`, and `--print-temp` places the wave shelves as well as the
 fit test; on the sample config the shelves add about 31 minutes and 4.2 m of filament with their base (the plate's whole
@@ -4566,4 +4581,5 @@ support. The plate's check reads the shelves back (the spine's depth, each gauge
 reach onto the spine, the waved shelves' beads by width and flow, the controls' lines along the shelf); its controls are
 the waved shelves laid as laid and the gauges left uncut. WaveShelvesTest (plymeld-check) holds the plate to its check and
 its beads to a slice's (control: a plate grown at another spacing is not); FilamentReadingsTest (plymeld-commands) the
-sheet, each rule and refusal, the values read back through the config, and their undo.
+sheet, its conditions (control: a plate made at another layer height and bore carries those), each rule and refusal (a
+condition edited or removed among them), the values and their conditions read back through the config, and their undo.

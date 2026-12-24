@@ -39,11 +39,20 @@ class FilamentReadingsTest : StringSpec({
     }
     val gcode = Files.readString(plate)
     val blank = FilamentRecord.blank(gcode, "waves.gcode")
+    // the control plate: made at another layer height and with another bore than the sample config's
+    val other = made.resolve("waves-other.gcode")
+    run {
+        val lines = ArrayList<String>()
+        val status = Commands.invoke(listOf("calibrate", "filament", "-cf", made.resolve("0*.toml").toString(), "--tests", "waves", "--temps", "200-210", "--step", "10",
+            "-cv", "plan.technique.flat.layer.height=0.16 mm", "-cv", "hardware.tool.t1.bore=0.6 mm", "-o", other.toString()), { lines += it }, { lines += it })
+        withClue(lines.joinToString("\n")) { status shouldBe 0 }
+    }
+    val otherBlank = FilamentRecord.blank(Files.readString(other), "waves-other.gcode")
     val depths = listOf(4.0, 8.0, 12.0, 16.0, 20.0)
-    /** The sheet with shelf k's readings (waved held, waved steps down, as-laid steps down) from [r]. */
-    fun filled(r: (Int) -> Triple<String, String, String>): String {
+    /** [sheet] with shelf k's readings (waved held, waved steps down, as-laid steps down) from [r]. */
+    fun filled(sheet: String = blank, r: (Int) -> Triple<String, String, String>): String {
         var k = 0
-        return blank.lines().joinToString("\n") { l ->
+        return sheet.lines().joinToString("\n") { l ->
             if (l.startsWith("[waves.shelf.")) k = l.removePrefix("[waves.shelf.").removeSuffix("]").toInt()
             when {
                 l.startsWith("waved_held = ") -> "waved_held = \"${r(k).first}\""
@@ -60,12 +69,60 @@ class FilamentReadingsTest : StringSpec({
         blank shouldContain "band = \"2\""
         val back = FilamentRecord.parse(blank, "readings.toml", unreadAllowed = true)
         back.shelves.size shouldBe 5
-        back.steps shouldBe 5
+        back.waves.steps shouldBe 5
         shouldThrow<IllegalArgumentException> { FilamentRecord.values(blank, "readings.toml") }.message!! shouldContain "not read yet"
         // control: a plate without the wave shelves has no sheet
         shouldThrow<IllegalArgumentException> { FilamentRecord.blank(gcode.replace("; wave_shelves = ", "; not_waves = "), "x.gcode") }.message!! shouldContain "none of the tests that read back"
         // control: a cell the conditions list, missing from the g-code
         shouldThrow<IllegalArgumentException> { FilamentRecord.blank(gcode.replace("; CELL: as laid 3", "; CELL: as laid 9"), "x.gcode") }.message!! shouldContain "disagree"
+    }
+
+    "the sheet carries the conditions the shelves were printed at: the plate's layer height and bore, its band, the waves', the filament and tool" {
+        // the sample config's: tool t1's bore 0.4 mm (01_TOOLS.toml), the layer height half of it (30_PLAN.toml), the bundled
+        // waves' spacing and speed (00_defaults.toml), filament pla-white on tool 1 (the loadout)
+        for (l in listOf("layer_height = \"0.2 mm\"", "bore = \"0.4 mm\"", "band = \"2\"", "temperature = \"200 C\"", "spacing = \"0.35 mm\"", "bead = \"0.4 mm\"",
+            "speed = \"2 mm/s\"", "filament = \"pla-white\"", "tool = \"1\"")) blank shouldContain "\n$l\n"
+        blank shouldContain "plate_conditions = \"first_layer_height = "
+        gcode shouldContain ", bore 0.4 mm, waves spacing"
+        // control: the plate made at another layer height and bore carries those
+        otherBlank shouldContain "\nlayer_height = \"0.16 mm\"\n"
+        otherBlank shouldContain "\nbore = \"0.6 mm\"\n"
+        otherBlank shouldNotContain "\nlayer_height = \"0.2 mm\"\n"
+        val back = FilamentRecord.parse(otherBlank, "readings.toml", unreadAllowed = true)
+        back.waves.f("layer_height") shouldBe "0.16 mm"
+        back.waves.f("bore") shouldBe "0.6 mm"
+    }
+
+    "a plate whose conditions name no bore gives the beads' width as the bore, and says so" {
+        val older = gcode.replace(Regex(", bore [0-9.]+ mm, waves spacing"), ", waves spacing")
+        older shouldNotContain ", bore 0.4 mm"
+        val sheet = FilamentRecord.blank(older, "older.gcode")
+        sheet shouldContain "\nbore = \"0.4 mm\"\n"
+        sheet.replace("\n# ", " ") shouldContain "the bore is the beads' width"
+        val r = FilamentRecord.values(filled(sheet) { k -> if (k <= 3) Triple("yes", "1", "4") else Triple("no", "past", "past") }, "readings.toml")
+        r.conditions shouldContain "bore 0.4 mm (the beads' width"
+        // control: the plate that names its bore says no such thing
+        FilamentRecord.values(filled { k -> if (k <= 3) Triple("yes", "1", "4") else Triple("no", "past", "past") }, "readings.toml").conditions shouldNotContain "the beads' width"
+    }
+
+    "refused: a sheet whose conditions are missing, or edited to disagree with themselves" {
+        val good = filled { k -> if (k <= 3) Triple("yes", "1", "4") else Triple("no", "past", "past") }
+        FilamentRecord.values(good, "readings.toml").reachMm shouldBe (12.0 plusOrMinus 1e-9)
+        // a field edited: it disagrees with the conditions it is read off
+        shouldThrow<IllegalArgumentException> { FilamentRecord.values(good.replace("\nlayer_height = \"0.2 mm\"\n", "\nlayer_height = \"0.16 mm\"\n"), "readings.toml") }.message!! shouldContain "layer_height is '0.16 mm'"
+        shouldThrow<IllegalArgumentException> { FilamentRecord.values(good.replace("\nbore = \"0.4 mm\"\n", "\nbore = \"0.6 mm\"\n"), "readings.toml") }.message!! shouldContain "its conditions give 0.4 mm"
+        // the conditions edited: the fields no longer what they give
+        shouldThrow<IllegalArgumentException> { FilamentRecord.values(good.replace(", bore 0.4 mm, waves spacing", ", bore 0.6 mm, waves spacing"), "readings.toml") }.message!! shouldContain "bore is '0.4 mm'"
+        shouldThrow<IllegalArgumentException> { FilamentRecord.values(good.replace("layer.height = 0.2 mm", "layer.height = 0.28 mm"), "readings.toml") }.message!! shouldContain "its conditions give 0.28 mm"
+        // the filament or tool edited away from the plate line's
+        shouldThrow<IllegalArgumentException> { FilamentRecord.values(good.replace("\ntool = \"1\"\n", "\ntool = \"2\"\n"), "readings.toml") }.message!! shouldContain "the plate line gives 1"
+        // a shelf's depth edited away from the conditions'
+        shouldThrow<IllegalArgumentException> { FilamentRecord.values(good.replace("depth = \"20 mm\"", "depth = \"24 mm\""), "readings.toml") }.message!! shouldContain "not the conditions'"
+        // a condition removed
+        shouldThrow<IllegalArgumentException> { FilamentRecord.values(good.replace("\nbore = \"0.4 mm\"\n", "\n"), "readings.toml") }.message!! shouldContain "no bore line"
+        // a sheet without the conditions at all (only the band and gauge): refused, written again from the plate's g-code
+        val bare = good.lines().filterNot { l -> listOf("plate_conditions", "layer_height", "bore", "spacing", "bead", "speed").any { l.startsWith("$it = ") } }.joinToString("\n")
+        shouldThrow<IllegalArgumentException> { FilamentRecord.values(bare, "readings.toml") }.message!! shouldContain "write the sheet again from the plate's g-code"
     }
 
     "the reach: the deepest held within one step, every shallower one too; the droop share there: waved over as laid" {
@@ -110,6 +167,16 @@ class FilamentReadingsTest : StringSpec({
         val written = Files.readString(f)
         written shouldContain "# Measured: the wave overhangs' reach"
         written shouldContain "Readings (depth: waved shelf held"
+        // the conditions beside each value: the layer height and bore first, then the wave shelves' own
+        Regex("""# Conditions: layer\.height 0\.2 mm, bore 0\.4 mm; depths 4, 8""").findAll(written).count() shouldBe 2
+        // control: the other plate's sheet says its own
+        FilamentRecord.values(filled(otherBlank) { k -> if (k <= 3) Triple("yes", "1", "2") else Triple("no", "past", "past") }, "readings.toml").conditions shouldContain "layer.height 0.16 mm, bore 0.6 mm;"
+        // a --tool other than the plate's is refused (a second tool on the machine to name)
+        val withT2 = dir.resolve("05_T2.toml")
+        Files.writeString(withT2, "[hardware.tool.t2]\nmachine = \"example-corexy\"\nindex = \"2\"\nbore = \"0.4 mm\"\n")
+        shouldThrow<IllegalArgumentException> { FilamentPlateValuesCommand().parse(listOf("-cf", dir.resolve("0*.toml").toString(), "--journal", dir.resolve("journal3.json").toString(), "--tool", "2", "--dry-run", sheet.toString())) }
+            .message!! shouldContain "the plate printed with tool 1"
+        Files.delete(withT2)
         val c = Config(ConfigStack.load(listOf(dir.resolve("0*.toml").toString()), emptyList()), emptyList())
         val site = Site(machine = "example-corexy", tool = "t1", filament = "pla-white")
         fun at(k: String) = c.quantity(c.entry(listOf("hardware", "filament", "pla-white", "technique", "wave_overhang", k))!!, if (k == "reach") Dimension.LENGTH else Dimension.RATIO, site)

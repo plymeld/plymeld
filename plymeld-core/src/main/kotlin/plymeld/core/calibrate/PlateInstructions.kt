@@ -468,7 +468,7 @@ object PlateInstructions {
             l("|---|---|---|---|---|---|")
             for ((k, d) in wv.depthsUm.withIndex()) l("| ${k + 1} | ${n(d / 1000.0, 1)} |  |  |  |  |")
             l()
-            l("`plymeld calibrate filament readings ${info.gcodeName} -o readings.toml` writes this table as a sheet to fill in; `plymeld calibrate filament values readings.toml` turns it into the wave overhangs' reach and droop share, written as this filament's (`hardware.filament.<key>.technique.wave_overhang.reach`, `.droop_share`), with this plate and its readings in the comment.")
+            l("`plymeld calibrate filament readings ${info.gcodeName} -o readings.toml` writes this table as a sheet to fill in, under the conditions the shelves were printed at (the layer height, the bore, the band's nozzle temperature and fan, the waves' spacing, bead width, and speed, the filament and tool: read from this plate's g-code, to leave as they are); `plymeld calibrate filament values readings.toml` turns it into the wave overhangs' reach and droop share, written as this filament's (`hardware.filament.<key>.technique.wave_overhang.reach`, `.droop_share`), with this plate, those conditions, and its readings in the comment.")
             l()
             l("### What the wave results mean (decided before printing)")
             l()

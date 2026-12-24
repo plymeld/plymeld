@@ -65,7 +65,7 @@ Options:
 - `-cf, --config-file=FILE|GLOB`: a config file (.toml or .json) or a glob of them; repeatable, read in order (a glob's matches in natural order); later files win; none given: every .toml file in plymeld's config folder (secrets.toml aside)
 - `-cv, --config-value=<path=value>`: one config value, e.g. job.priorities.speed=5 or plan.technique.flat.layer.height=0.2mm; repeatable; wins over every file
 - `--machine=<key>`: the machine that prints (hardware.machine.&lt;key&gt;; its loadout gives the plate, tools, and filaments); default: job.machine, else the only machine the config defines
-- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: 1 (the first-layer plate: the tool its g-code names)
+- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: the tool the plate's g-code or readings sheet names, else 1
 - `--filament=<name>`: the filament the plate printed; default: the one the machine's loadout puts on --tool
 - `--plate-gcode=<plate>`: the melt plate's g-code, as plymeld wrote it: named, with the plymeld that made it, in the comment
 - `--dry-run`: print the change and check it; write nothing
@@ -113,7 +113,7 @@ Options:
 - `-cf, --config-file=FILE|GLOB`: a config file (.toml or .json) or a glob of them; repeatable, read in order (a glob's matches in natural order); later files win; none given: every .toml file in plymeld's config folder (secrets.toml aside)
 - `-cv, --config-value=<path=value>`: one config value, e.g. job.priorities.speed=5 or plan.technique.flat.layer.height=0.2mm; repeatable; wins over every file
 - `--machine=<key>`: the machine that prints (hardware.machine.&lt;key&gt;; its loadout gives the plate, tools, and filaments); default: job.machine, else the only machine the config defines
-- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: 1 (the first-layer plate: the tool its g-code names)
+- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: the tool the plate's g-code or readings sheet names, else 1
 - `--filament=<name>`: the filament the plate printed; default: the one the machine's loadout puts on --tool
 - `--plate-gcode=<plate>`: the flow plate's g-code, as plymeld wrote it: named, with the plymeld that made it, in the comment
 - `--dry-run`: print the change and check it; write nothing
@@ -179,7 +179,7 @@ Options:
 - `-cf, --config-file=FILE|GLOB`: a config file (.toml or .json) or a glob of them; repeatable, read in order (a glob's matches in natural order); later files win; none given: every .toml file in plymeld's config folder (secrets.toml aside)
 - `-cv, --config-value=<path=value>`: one config value, e.g. job.priorities.speed=5 or plan.technique.flat.layer.height=0.2mm; repeatable; wins over every file
 - `--machine=<key>`: the machine that prints (hardware.machine.&lt;key&gt;; its loadout gives the plate, tools, and filaments); default: job.machine, else the only machine the config defines
-- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: 1 (the first-layer plate: the tool its g-code names)
+- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: the tool the plate's g-code or readings sheet names, else 1
 - `--filament=<name>`: the filament the plate printed; default: the one the machine's loadout puts on --tool
 - `--plate-gcode=<plate>`: the pressure-advance plate's g-code, as plymeld wrote it: named, with the plymeld that made it, in the comment
 - `--dry-run`: print the change and check it; write nothing
@@ -229,7 +229,7 @@ Options:
 - `-cf, --config-file=FILE|GLOB`: a config file (.toml or .json) or a glob of them; repeatable, read in order (a glob's matches in natural order); later files win; none given: every .toml file in plymeld's config folder (secrets.toml aside)
 - `-cv, --config-value=<path=value>`: one config value, e.g. job.priorities.speed=5 or plan.technique.flat.layer.height=0.2mm; repeatable; wins over every file
 - `--machine=<key>`: the machine that prints (hardware.machine.&lt;key&gt;; its loadout gives the plate, tools, and filaments); default: job.machine, else the only machine the config defines
-- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: 1 (the first-layer plate: the tool its g-code names)
+- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: the tool the plate's g-code or readings sheet names, else 1
 - `--filament=<name>`: the filament the plate printed; default: the one the machine's loadout puts on --tool
 - `--plate-gcode=<plate>`: the first-layer plate's g-code, as plymeld wrote it: named, with the plymeld that made it, in the comment
 - `--dry-run`: print the change and check it; write nothing
@@ -302,7 +302,7 @@ Usage: `plymeld calibrate filament [<options>] [<command>] [<args>]...`
 
 Subcommands:
 
-- [`readings`](#plymeld-calibrate-filament-readings): Write the readings sheet for a printed filament plate: so far the wave shelves, an entry per depth with its readings '?' (whether the waved shelf held, how many of its gauge's steps the waved shelf's free edge hangs down, how many the as-laid control's does: a whole number, or past).
+- [`readings`](#plymeld-calibrate-filament-readings): Write the readings sheet for a printed filament plate: so far the wave shelves, an entry per depth with its readings '?' (whether the waved shelf held, how many of its gauge's steps the waved shelf's free edge hangs down, how many the as-laid control's does: a whole number, or past), under the conditions they were printed at, from the plate's g-code (the layer height, the bore, the band's nozzle temperature and fan, the waves' spacing, bead width, and speed, the gauge, the filament and tool: leave them as they are).
 - [`values`](#plymeld-calibrate-filament-values): Turn a filled-in filament plate sheet into values: so far the wave overhangs' reach (the deepest waved shelf that held with its free edge within 1 gauge step of its underside, every shallower one holding too; refused when none held or the readings are out of order) and droop share (the waved shelf's steps down over the as-laid control's at that depth, at most 1; a control past the gauge counted as the gauge's full range, an upper bound).
 
 Options:
@@ -333,7 +333,7 @@ Options:
 
 ### `plymeld calibrate filament readings`
 
-Write the readings sheet for a printed filament plate: so far the wave shelves, an entry per depth with its readings '?' (whether the waved shelf held, how many of its gauge's steps the waved shelf's free edge hangs down, how many the as-laid control's does: a whole number, or past). Fill it in, then turn it into the wave overhangs' reach and droop share with `calibrate filament values`.
+Write the readings sheet for a printed filament plate: so far the wave shelves, an entry per depth with its readings '?' (whether the waved shelf held, how many of its gauge's steps the waved shelf's free edge hangs down, how many the as-laid control's does: a whole number, or past), under the conditions they were printed at, from the plate's g-code (the layer height, the bore, the band's nozzle temperature and fan, the waves' spacing, bead width, and speed, the gauge, the filament and tool: leave them as they are). Fill it in, then turn it into the wave overhangs' reach and droop share with `calibrate filament values`.
 
 Usage: `plymeld calibrate filament readings [<options>] <plate>`
 
@@ -348,7 +348,7 @@ Options:
 
 ### `plymeld calibrate filament values`
 
-Turn a filled-in filament plate sheet into values: so far the wave overhangs' reach (the deepest waved shelf that held with its free edge within 1 gauge step of its underside, every shallower one holding too; refused when none held or the readings are out of order) and droop share (the waved shelf's steps down over the as-laid control's at that depth, at most 1; a control past the gauge counted as the gauge's full range, an upper bound). Writes them as the filament's (hardware.filament.&lt;key&gt;.technique.wave\_overhang.reach, .droop\_share) into the config file that defines it, the plate, its conditions, and the readings in the comment above them; prints the change, checks it, writes it, and records it for `plymeld journal --undo`.
+Turn a filled-in filament plate sheet into values: so far the wave overhangs' reach (the deepest waved shelf that held with its free edge within 1 gauge step of its underside, every shallower one holding too; refused when none held or the readings are out of order) and droop share (the waved shelf's steps down over the as-laid control's at that depth, at most 1; a control past the gauge counted as the gauge's full range, an upper bound). Writes them as the filament's (hardware.filament.&lt;key&gt;.technique.wave\_overhang.reach, .droop\_share) into the config file that defines it, the plate, its conditions (the layer height, the bore, the band's nozzle temperature and fan, the waves' spacing, bead width, and speed, as the sheet carries them), and the readings in the comment above them; refused when the sheet's conditions are missing or disagree with themselves (write the sheet again from the plate's g-code), or --tool is not the plate's; prints the change, checks it, writes it, and records it for `plymeld journal --undo`.
 
 Usage: `plymeld calibrate filament values [<options>] <readings>`
 
@@ -361,7 +361,7 @@ Options:
 - `-cf, --config-file=FILE|GLOB`: a config file (.toml or .json) or a glob of them; repeatable, read in order (a glob's matches in natural order); later files win; none given: every .toml file in plymeld's config folder (secrets.toml aside)
 - `-cv, --config-value=<path=value>`: one config value, e.g. job.priorities.speed=5 or plan.technique.flat.layer.height=0.2mm; repeatable; wins over every file
 - `--machine=<key>`: the machine that prints (hardware.machine.&lt;key&gt;; its loadout gives the plate, tools, and filaments); default: job.machine, else the only machine the config defines
-- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: 1 (the first-layer plate: the tool its g-code names)
+- `--tool=<n>`: the machine's tool (its index, from 1) the plate printed with; default: the tool the plate's g-code or readings sheet names, else 1
 - `--filament=<name>`: the filament the plate printed; default: the one the machine's loadout puts on --tool
 - `--plate-gcode=<plate>`: the filament plate's g-code, as plymeld wrote it: named, with the plymeld that made it, in the comment
 - `--dry-run`: print the change and check it; write nothing

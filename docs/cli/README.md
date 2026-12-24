@@ -283,7 +283,8 @@ plymeld calibrate pressure-advance values pa-readings.toml
 
 The filament plate's `values` does the same with its wave shelves: how far each waved shelf's free edge hangs on the
 gauge beside it, against its control laid as laid, becomes the filament's wave-overhang reach and droop share
-(`hardware.filament.<key>.technique.wave_overhang`):
+(`hardware.filament.<key>.technique.wave_overhang`), with the conditions they were measured at (the layer height, the
+bore, the band's nozzle temperature and fan, the waves' spacing, bead width, and speed) in the comment beside them:
 
 ```
 plymeld calibrate filament --tool 1 -o filament.gcode
