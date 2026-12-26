@@ -4583,3 +4583,77 @@ the waved shelves laid as laid and the gauges left uncut. WaveShelvesTest (plyme
 its beads to a slice's (control: a plate grown at another spacing is not); FilamentReadingsTest (plymeld-commands) the
 sheet, its conditions (control: a plate made at another layer height and bore carries those), each rule and refusal (a
 condition edited or removed among them), the values and their conditions read back through the config, and their undo.
+
+## 111. The wave shelves stand in labeled pairs and print at a slice's wave-overhang conditions; alone, they are one band (2026-12-25)
+
+**Context.** Decision 110 laid the wave shelves as one row on one spine, every shelf and gauge 3 mm from the next, with
+nothing on the plate to say which shelf is waved, which is the control, or how deep a pair is: the row reads as evenly
+spaced pieces, not as pairs, and only the page tells them apart. It printed the shelves at their band's nozzle
+temperature and part fan. The bands' fans alternate between half the filament's fan and one and a half times it (`--fans`),
+so no band has the filament's own fan, and the band's temperature is the print temperature only when a band lands on it.
+A slice lays a wave overhang at the filament's print temperature and its part fan (the writer sets the layer's nozzle to
+`temperature.print` above the first layer, and the part fan to `cooling.fan` for every path that is not an overhang wall;
+a wave bead has no overhang share), so the reach and droop share were measured at conditions no slice lays waves at. A
+plate of the wave shelves alone (`--tests waves`) still carried the filament plate's bands and ruler post, which no
+reading of the shelves uses. And the page said how to read a shelf without saying where to look from: from above a
+sagging shelf looks like a level one. This replaces decision 110's geometry point (each depth twice side by side, every
+piece as far apart as the ledges), its "One band" point (the shelves at their band's temperature and fan), the band's
+temperature and fan among its conditions, and, for the wave shelves alone, its rejection of a plate of their own.
+
+**Decision.**
+
+- Pairs. Each depth is a pair on a piece of the spine of its own, the piece running past its two shelves as the overhang
+  spine runs past its ledges (`PlateGeometry.waveSpineEnd`), so each pair stands as an object of its own. Within a pair
+  the shelves and the gauge are as far apart as the overhang ledges (`PlateGeometry.shelfGap`, 3 mm); between pairs, the
+  plate's gap between families (`PlateGeometry.wavePairGap` = `familyGap`, 10 mm), the gap the plate already uses to set
+  one group apart from the next, more than three times the gap within. The gauge stays between its pair's shelves, its back
+  face in the plane of their free edges.
+- Labels. In front of each pair, raised on the base (the plate's own convention for a value: two layers of the stroke
+  font, `Waves.LABEL_LAYERS`, as the calibration plates' other values are), two rows: in the front row the depth in mm, lined up with the
+  pair's gauge; behind it **W** in front of the waved shelf and **C** in front of the control (`Waves.WAVED`,
+  `Waves.CONTROL`; the stroke font gains the two letters). The plate reads without its page.
+- Conditions. The shelves print at the conditions a slice lays wave overhangs at: the filament's print temperature
+  (`--print-temp` gives another, as it gives the fit test's) and its part fan (`cooling.fan`), recorded on `Waves`
+  (`tempC`, `fanPct`). They still stand on the top read layers of the band nearest that temperature with room for the
+  gauge. On those layers the band's other tests print first, at the band's temperature and fan; where the shelves' differ,
+  the head parks and waits for the shelves' temperature, the fan goes to the shelves', and the shelves print; the next
+  layer goes back to the band's (or, after the shelves' last layer, the next band's settling layers wait for the next
+  band's). A plate whose band lands on the print temperature waits for nothing; one that does not waits up to twice a shelf
+  layer, three layers. The check holds every shelf cell (spine, shelves, waves, controls) on those layers to the shelves'
+  conditions, and the conditions line, the page, and the sheet say the temperature and fan the shelves printed at
+  (`band <n>, the shelves at <t> C, fan <f> %`).
+- The wave shelves alone. A plate of the wave shelves only is one band at the shelves' conditions, from the bases to the
+  shelves' top, with no temperature steps, no settling layers, and no ruler post (one band, nothing to tell apart); its
+  top is that of the filament plate's lowest band with room for the gauge (`Waves.aloneTopUm`), so the gauge reads as far
+  down as on the full plate and a reading means the same on either. `--temps`, `--step`, and `--fans` are refused with the
+  wave shelves alone.
+- Reading. The page opens its reading section with where to look from (the front, the gauges' side, with the eye at the
+  shelves' height), then which is which (the waved shelf left of each gauge, W; the control right of it, C; the shallowest
+  pair at the left), the gauge's steps (0 level with its top, which is the shelves' underside as laid; each step the
+  plate's step; every other step cut back), and past (below the last step, or a shelf that fell apart). Its picture adds a
+  pair from the front, the gauge's steps to scale beside the two shelves, the readings marked. The readings sheet says
+  the same in its header.
+- Plates from before. A plate made under decision 110 still gives a sheet that reads back: its conditions'
+  `band <n> (<t> C, fan <f> %)` are read as the band's, and the values' report says the shelves printed at their band's.
+
+**Rejected.** Choosing the band by fan as well as temperature: no band has the filament's own fan, so none would match.
+Giving the bands the filament's own fan: it would change the fan every other family of the plate is read at. A band of
+its own for the shelves inside the full plate: another 3.2 mm band and its settling layers for every family, where a
+switch on three layers does. Even gaps with the pairs told apart by the labels alone: a row of evenly spaced pieces still
+reads as one row; the eye groups by space first. Notches (a count) in place of text: a notch count says which pair, not
+its depth, and not which shelf is waved; the calibration plates' values are raised text. The depth on its own between the
+shelves (on the gauge's line, with no W and C): the W and C are what tell the two shelves apart without the page. A
+shorter plate for the wave shelves alone, just tall enough for the fewest gauge steps: its gauge would read fewer steps
+than the full plate's, so the same shelf would read differently on the two.
+
+**Consequences.** On the sample config the wave shelves alone go from 181 x 46 mm, 41.1 min, and 4.89 m of filament to
+191 x 61 mm (the pairs' gaps and the labels), about 30 min, and 3.9 m (plymeld's prediction). `--print-temp` and
+`--wave-depths`' help, the `--tests` help (the ruler post only on a plate of more than one band), the conditions line,
+the page, the readings sheet, and render-plate (the labels, a plate of one band, a plate with no post) follow.
+WaveShelvesTest (plymeld-check) holds the pairs apart (control: as close as a pair's own, one spine), the labels in front of
+their pairs (controls: a pair's labels left out, its W and C swapped, its depth another pair's), and the shelves at their
+own conditions on their band's layers (control: the shelves at the band's); WaveShelvesConditionsTest (plymeld-commands)
+reads a slice's wave overhangs' temperature and fan from its g-code and holds the plate's shelves to them (control: the
+post beside them at the band's), and the wave shelves alone to one temperature, no post, and the shelves' top as the
+plate's; FilamentReadingsTest reads the sheet of the wave shelves alone, the refusals of `--temps`, `--step`, and `--fans`
+with them alone, and a plate from before (control: a band in neither form refused).

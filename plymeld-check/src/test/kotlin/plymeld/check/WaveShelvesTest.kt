@@ -32,8 +32,11 @@ class WaveShelvesTest : StringSpec({
     val s = SliceSettings.of(setup, Context(0))
     val h = 200L; val w = 440L
     val bands = CalibrationSpec.bands(195, 205, 5, 50.0 to 100.0, h, 2_400, 600)
-    fun waves(depths: LongArray, params: WaveFronts.Params = WaveFronts.overhangParams(s)) =
-        Waves(depths, 1, 3, 5, params, s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, s.flowRatio * s.bridgeFlow, 60.0, 5000.0)
+    // the shelves' own conditions (a slice's wave overhangs'), unlike their band's (band 2: 200 C, fan 100 %), so the plate
+    // switches to them for the shelves
+    val SHELF_C = 203; val SHELF_FAN = 70.0
+    fun waves(depths: LongArray, params: WaveFronts.Params = WaveFronts.overhangParams(s), tempC: Int = SHELF_C, fanPct: Double = SHELF_FAN) =
+        Waves(depths, 1, 3, 5, params, s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, s.flowRatio * s.bridgeFlow, 60.0, 5000.0, tempC, fanPct)
     fun specOf(wv: Waves) = CalibrationSpec(0, "test", bands, h, w, 1.75,
         adhesion = PathValues(40.0, 5000.0, 1.0, 0.8), frame = PathValues(100.0, 5000.0, 1.0, 0.8),
         melt = null, flowRatio = 1.0, retractMm = 0.8, originXUm = 100_000, originYUm = 100_000, waves = wv)
@@ -60,6 +63,106 @@ class WaveShelvesTest : StringSpec({
             .any { it.contains("wave gauge") } shouldBe true
     }
 
+    /** Each extruding move of [g] (mm, on the bed): its cell, the layer's z (µm), its ends, and the temperature and fan (%) it ran at. */
+    class Mv(val cell: String, val zUm: Long, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val tempC: Int?, val fanPct: Double)
+    fun moves(g: String): List<Mv> {
+        val out = ArrayList<Mv>()
+        var cell = ""; var z = 0L; var x = 0.0; var y = 0.0; var t: Int? = null; var fan = 0.0
+        for (raw in g.lines()) {
+            val l = raw.trim()
+            if (l.startsWith("; CELL: ")) { cell = l.removePrefix("; CELL: "); continue }
+            if (l == "; CELL END") { cell = ""; continue }
+            val c = l.substringBefore(';').trim()
+            fun v(ch: Char) = Regex("(?:^|\\s)$ch(-?[0-9.]+)").find(c)?.groupValues?.get(1)?.toDouble()
+            when {
+                c.startsWith("M104") || c.startsWith("M109") -> v('S')?.let { t = Math.round(it).toInt() }
+                c.startsWith("M106") -> v('S')?.let { fan = it * 100 / 255 }
+                c.startsWith("M107") -> fan = 0.0
+                c.startsWith("G1 ") || c.startsWith("G0 ") -> {
+                    v('Z')?.let { z = Math.round(it * 1000) }
+                    val nx = v('X') ?: x; val ny = v('Y') ?: y; val e = v('E')
+                    if (e != null && e > 0 && (nx != x || ny != y) && cell.isNotEmpty()) out += Mv(cell, z, x, y, nx, ny, t, fan)
+                    x = nx; y = ny
+                }
+            }
+        }
+        return out
+    }
+    /** The x range (mm) of [cell]'s moves in [ms] (the lines' centers). */
+    fun xRange(ms: List<Mv>, cell: String) = ms.filter { it.cell == cell }.let { c -> c.minOf { minOf(it.x0, it.x1) } to c.maxOf { maxOf(it.x0, it.x1) } }
+
+    "the pairs read as groups: each pair on a spine piece of its own, its shelves and gauge close together, more than three times that gap between pairs (control: as close, one spine)" {
+        fun gaps(g: String): Pair<List<Double>, List<Double>> {
+            val ms = moves(g)
+            val first = spec.waves!!.firstLayer(bands, h)
+            val shelfZ = (first + 1) * h; val gaugeZ = first * h
+            val within = ArrayList<Double>(); val between = ArrayList<Double>()
+            // the gauges on the layer under the shelves, clustered along x
+            val gs = ms.filter { it.cell == "wave gauge" && it.zUm == gaugeZ }.sortedBy { minOf(it.x0, it.x1) }
+            val clusters = ArrayList<MutableList<Mv>>()
+            for (m in gs) { val last = clusters.lastOrNull(); if (last != null && minOf(m.x0, m.x1) <= last.maxOf { maxOf(it.x0, it.x1) } + 1.0) last += m else clusters += mutableListOf(m) }
+            clusters.size shouldBe depths.size
+            val atShelf = ms.filter { it.zUm == shelfZ }
+            for (k in 1..depths.size) {
+                val wv = xRange(atShelf, "waves $k"); val c = xRange(atShelf, "as laid $k")
+                val g0 = clusters[k - 1].minOf { minOf(it.x0, it.x1) }; val g1 = clusters[k - 1].maxOf { maxOf(it.x0, it.x1) }
+                // edge to edge, the lines' centers each half a line in from them (the same line on both sides of a gap: no correction)
+                within += g0 - wv.second; within += c.first - g1
+                if (k < depths.size) between += xRange(atShelf, "waves ${k + 1}").first - c.second
+            }
+            return within to between
+        }
+        val (within, between) = gaps(text)
+        withClue("within ${within}, between $between") { between.all { b -> b > 3 * within.max() } shouldBe true }
+        // each pair on a spine piece of its own: on the gauges' layer the spine's lines leave a gap between each pair and the next
+        fun spinePieces(g: String): Int {
+            val gaugeZ = spec.waves!!.firstLayer(bands, h) * h
+            val sp = moves(g).filter { it.cell == "wave spine" && it.zUm == gaugeZ }.map { minOf(it.x0, it.x1) to maxOf(it.x0, it.x1) }.sortedBy { it.first }
+            var n = 0; var end = Double.NEGATIVE_INFINITY
+            for ((a, b) in sp) { if (a > end + 1.0) n++; end = maxOf(end, b) }
+            return n
+        }
+        spinePieces(text) shouldBe depths.size
+        // control: the pairs as close as a pair's own: the gaps between no wider than within, and the check catches it
+        val close = CalibrationPlate(spec, without = setOf("wavepairgap")).gcode(s, setup.foreignTemplateVars, "test")
+        val (w2, b2) = gaps(close)
+        withClue("within $w2, between $b2") { b2.all { b -> b > 3 * w2.max() } shouldBe false }
+        spinePieces(close) shouldBe 1
+        CalibrationCheck.check(spec, close).any { it.contains("wave pair 2 starts") } shouldBe true
+    }
+
+    "every pair is labeled on the base in front of it: its depth, W before the waved shelf, C before the control (controls: left out, swapped, another depth)" {
+        val ms = moves(text)
+        val atShelf = ms.filter { it.zUm == (spec.waves!!.firstLayer(bands, h) + 1) * h }
+        for (k in 1..depths.size) {
+            val lb = ms.filter { it.cell == "adhesion:wave label $k" || it.cell == "wave label $k" }
+            withClue("pair $k's labels") { lb.shouldNotBeEmpty() }
+            // within the pair's width (its waved shelf's left edge to its control's right), in front of its gauge
+            val a = xRange(atShelf, "waves $k").first - 0.5; val b = xRange(atShelf, "as laid $k").second + 0.5
+            withClue("pair $k's labels within x $a..$b") { lb.all { minOf(it.x0, it.x1) >= a && maxOf(it.x0, it.x1) <= b } shouldBe true }
+            val gaugeFront = ms.filter { it.cell == "wave gauge" }.minOf { minOf(it.y0, it.y1) }
+            lb.all { maxOf(it.y0, it.y1) < gaugeFront } shouldBe true
+        }
+        for ((c, what) in listOf("wavelabel" to "no 'wave label 1' cell", "wavemark" to "'wave label 1': not the labels", "wavedepth" to "'wave label 1': not the labels"))
+            withClue(c) { CalibrationCheck.check(spec, CalibrationPlate(spec, without = setOf(c)).gcode(s, setup.foreignTemplateVars, "test")).any { it.contains(what) } shouldBe true }
+    }
+
+    "the shelves print at their own conditions (a slice's wave overhangs'), the band's around them; control: at the band's is caught" {
+        val ms = moves(text)
+        val own = spec.waves!!.ownLayers(bands, h).map { (it + 1) * h }.toSet()
+        val shelfCells = ms.filter { it.zUm in own && (it.cell.startsWith("waves ") || it.cell.startsWith("as laid ") || it.cell == "wave shelf" || it.cell == "wave spine") }
+        shelfCells.shouldNotBeEmpty()
+        withClue(shelfCells.map { "${it.cell} ${it.tempC} ${it.fanPct}" }.distinct()) { shelfCells.all { it.tempC == SHELF_C && Math.abs(it.fanPct - SHELF_FAN) < 0.5 } shouldBe true }
+        // the post beside them on the same layers, and the layer after, at the band's (200 C, fan 100 %)
+        val post = ms.filter { it.cell == "post" && (it.zUm in own || it.zUm == own.max() + h) }
+        post.shouldNotBeEmpty()
+        post.filter { it.zUm in own }.all { it.tempC == 200 && Math.abs(it.fanPct - 100.0) < 0.5 } shouldBe true
+        CalibrationCheck.check(spec, CalibrationPlate(spec, without = setOf("waveband")).gcode(s, setup.foreignTemplateVars, "test")).any { it.contains("the wave shelves (z") } shouldBe true
+        // shelves whose conditions are their band's: no switch, and the plate still passes
+        val same = specOf(waves(depths, tempC = 200, fanPct = 100.0))
+        CalibrationCheck.check(same, CalibrationPlate(same).gcode(s, setup.foreignTemplateVars, "test")).shouldBeEmpty()
+    }
+
     "control: the plate read against shelves of other depths is caught" {
         CalibrationCheck.check(specOf(waves(longArrayOf(4_000, 8_000, 13_000))), text).any { it.contains("in front of the spine") } shouldBe true
     }
@@ -68,12 +171,12 @@ class WaveShelvesTest : StringSpec({
         // band 1's top three layers: 13 layers up less 3, two steps of 5 layers; at 6-layer steps, one
         val r = runCatching { CalibrationSpec(0, "test", bands, h, w, 1.75, adhesion = PathValues(40.0, 5000.0, 1.0, 0.8), frame = PathValues(100.0, 5000.0, 1.0, 0.8),
             melt = null, flowRatio = 1.0, retractMm = 0.8, originXUm = 0, originYUm = 0,
-            waves = Waves(depths, 0, 3, 6, WaveFronts.overhangParams(s), s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, 1.0, 60.0, 5000.0)) }
+            waves = Waves(depths, 0, 3, 6, WaveFronts.overhangParams(s), s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, 1.0, 60.0, 5000.0, SHELF_C, SHELF_FAN)) }
         r.isFailure shouldBe true
         // control: at 5-layer steps the same band has two, and is taken
         runCatching { CalibrationSpec(0, "test", bands, h, w, 1.75, adhesion = PathValues(40.0, 5000.0, 1.0, 0.8), frame = PathValues(100.0, 5000.0, 1.0, 0.8),
             melt = null, flowRatio = 1.0, retractMm = 0.8, originXUm = 0, originYUm = 0,
-            waves = Waves(depths, 0, 3, 5, WaveFronts.overhangParams(s), s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, 1.0, 60.0, 5000.0)) }.isSuccess shouldBe true
+            waves = Waves(depths, 0, 3, 5, WaveFronts.overhangParams(s), s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, 1.0, 60.0, 5000.0, SHELF_C, SHELF_FAN)) }.isSuccess shouldBe true
     }
 
     "the waved shelves' beads are the ones a slice of the same spine and shelves lays (control: another spacing's are not)" {
@@ -83,9 +186,9 @@ class WaveShelvesTest : StringSpec({
         val first = wv.firstLayer(bands, h)
         val n = first + wv.shelfLayers
         val tops = LongArray(n) { (it + 1) * h }
-        // the spine from the bed; on the shelves' layers the spine and the waved shelves as one outline
-        val withShelves = Booleans.unionPositive(listOf(placed(spine)) + shelves.map(::placed))
-        val model = List(n) { j -> if (j < first) listOf(placed(spine)) else withShelves }
+        // the spine's pieces from the bed; on the shelves' layers the pieces and the waved shelves as one outline each pair
+        val withShelves = Booleans.unionPositive(spine.map(::placed) + shelves.map(::placed))
+        val model = List(n) { j -> if (j < first) spine.map(::placed) else withShelves }
         val layers = Planner.plan(s, model, tops)
         val sliced = layers[first].paths.filter { it.feature == Feature.WAVE }.map { it.xy }
         fun key(xy: LongArray): List<Long> {

@@ -6,6 +6,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import plymeld.config.Config
@@ -30,10 +31,10 @@ class FilamentReadingsTest : StringSpec({
     }
     val made = copy()
     val plate = made.resolve("waves.gcode")
-    // two bands (210 and 200 C): band 1 has no room under its shelves for the gauge's two steps, so band 2's carries them
+    // the wave shelves alone: one band at the filament's print temperature (the sample config's 205 C), as tall as the gauge needs
     run {
         val lines = ArrayList<String>()
-        val status = Commands.invoke(listOf("calibrate", "filament", "-cf", made.resolve("0*.toml").toString(), "--tests", "waves", "--temps", "200-210", "--step", "10",
+        val status = Commands.invoke(listOf("calibrate", "filament", "-cf", made.resolve("0*.toml").toString(), "--tests", "waves",
             "-o", plate.toString()), { lines += it }, { lines += it })
         withClue(lines.joinToString("\n")) { status shouldBe 0 }
     }
@@ -43,7 +44,7 @@ class FilamentReadingsTest : StringSpec({
     val other = made.resolve("waves-other.gcode")
     run {
         val lines = ArrayList<String>()
-        val status = Commands.invoke(listOf("calibrate", "filament", "-cf", made.resolve("0*.toml").toString(), "--tests", "waves", "--temps", "200-210", "--step", "10",
+        val status = Commands.invoke(listOf("calibrate", "filament", "-cf", made.resolve("0*.toml").toString(), "--tests", "waves",
             "-cv", "plan.technique.flat.layer.height=0.16 mm", "-cv", "hardware.tool.t1.bore=0.6 mm", "-o", other.toString()), { lines += it }, { lines += it })
         withClue(lines.joinToString("\n")) { status shouldBe 0 }
     }
@@ -66,7 +67,7 @@ class FilamentReadingsTest : StringSpec({
     "the sheet: every depth of the plate, its band and gauge, unread; it reads back, and is refused unfilled" {
         gcode shouldContain "; wave_shelves = depths 4, 8, 12, 16, 20 mm"
         for ((k, d) in depths.withIndex()) blank shouldContain "[waves.shelf.${k + 1}]\ndepth = \"${FilamentRecord.n(d)} mm\""
-        blank shouldContain "band = \"2\""
+        blank shouldContain "band = \"1\""
         val back = FilamentRecord.parse(blank, "readings.toml", unreadAllowed = true)
         back.shelves.size shouldBe 5
         back.waves.steps shouldBe 5
@@ -80,7 +81,7 @@ class FilamentReadingsTest : StringSpec({
     "the sheet carries the conditions the shelves were printed at: the plate's layer height and bore, its band, the waves', the filament and tool" {
         // the sample config's: tool t1's bore 0.4 mm (01_TOOLS.toml), the layer height half of it (30_PLAN.toml), the bundled
         // waves' spacing and speed (00_defaults.toml), filament pla-white on tool 1 (the loadout)
-        for (l in listOf("layer_height = \"0.2 mm\"", "bore = \"0.4 mm\"", "band = \"2\"", "temperature = \"200 C\"", "spacing = \"0.35 mm\"", "bead = \"0.4 mm\"",
+        for (l in listOf("layer_height = \"0.2 mm\"", "bore = \"0.4 mm\"", "band = \"1\"", "temperature = \"205 C\"", "fan = \"100 %\"", "spacing = \"0.35 mm\"", "bead = \"0.4 mm\"",
             "speed = \"2 mm/s\"", "filament = \"pla-white\"", "tool = \"1\"")) blank shouldContain "\n$l\n"
         blank shouldContain "plate_conditions = \"first_layer_height = "
         gcode shouldContain ", bore 0.4 mm, waves spacing"
@@ -190,5 +191,52 @@ class FilamentReadingsTest : StringSpec({
         Files.writeString(f, written)
         Journal.read(dir.resolve("journal.json")).undo()
         Files.readString(f) shouldBe original
+    }
+
+    "the sheet says how to read the shelves: from the front, W the waved left of each gauge, C the control right of it" {
+        val head = blank.lines().filter { it.startsWith("# ") }.joinToString(" ") { it.removePrefix("# ") }
+        head shouldContain "the shelf left of the gauge is the waved one (marked W)"
+        head shouldContain "the one right of it the as-laid control (marked C)"
+        head shouldContain "Look from the front (the gauges' side) with your eye at the shelves' height, not from above"
+        // the conditions: the shelves' own, a slice's wave overhangs'
+        gcode shouldContain "band 1, the shelves at 205 C, fan 100 %"
+        FilamentRecord.values(filled { k -> if (k <= 3) Triple("yes", "1", "4") else Triple("no", "past", "past") }, "readings.toml").report.joinToString("\n") shouldContain "Measured at 205 C, fan 100 %, a slice's wave overhangs'"
+    }
+
+    "the wave shelves alone print at the filament's print temperature: --temps, --step and --fans are refused" {
+        for (extra in listOf(listOf("--temps", "200-210"), listOf("--step", "10"), listOf("--fans", "50,100"))) {
+            val lines = ArrayList<String>()
+            val status = Commands.invoke(listOf("calibrate", "filament", "-cf", made.resolve("0*.toml").toString(), "--tests", "waves") + extra +
+                listOf("-o", made.resolve("refused.gcode").toString()), { lines += it }, { lines += it })
+            withClue(lines.joinToString("\n")) { status shouldNotBe 0 }
+            lines.joinToString("\n") shouldContain "the wave shelves alone"
+        }
+        // control: with another test beside them, the bands are the plate's to choose again
+        val lines = ArrayList<String>()
+        val status = Commands.invoke(listOf("calibrate", "filament", "-cf", made.resolve("0*.toml").toString(), "--tests", "waves,overhangs", "--temps", "200-210", "--step", "10",
+            "-o", made.resolve("both.gcode").toString()), { lines += it }, { lines += it })
+        withClue(lines.joinToString("\n")) { status shouldBe 0 }
+    }
+
+    "a plate from before, its shelves printed at their band's temperature and fan, still gives a sheet that reads back" {
+        // the conditions block of a plate made before the shelves printed at a slice's conditions, with its cells
+        val old = (listOf(
+            "; CALIBRATION_PLATE_START",
+            "; plate = filament",
+            "; filament = pla-white, tool 1, build plate textured-pei",
+            "; first_layer_height = 0.2 mm (the plate's layers shifted up by 0 mm from its design), layer.height = 0.2 mm, line.width = 0.44 mm, first_layer_line_width = 0.5 mm (the bases and the post), flow_ratio = 1",
+            "; wave_shelves = depths 4, 8, 12, 16, 20 mm (left to right, each a waved shelf, its gauge, its as-laid control), band 6 (205 C, fan 100 %), 3 layers from z 18.4 mm, " +
+                "gauge 17 steps of 1 mm (every other one cut, the first under the shelves cut), bore 0.4 mm, waves spacing 0.35 mm, overlap 0.1 mm, neck.min 0.7 mm, bead 0.4 mm, " +
+                "line.area 0.16 mm2, 2 mm/s; as laid 0.4 mm bridge lines at flow 1, 30 mm/s; 5000 mm/s2",
+            "; CALIBRATION_PLATE_END") + (1..5).flatMap { listOf("; CELL: waves $it", "; CELL: as laid $it") }).joinToString("\n")
+        val sheet = FilamentRecord.blank(old, "old.gcode")
+        for (l in listOf("band = \"6\"", "temperature = \"205 C\"", "fan = \"100 %\"", "steps = \"17\"")) sheet shouldContain "\n$l\n"
+        val r = FilamentRecord.values(filled(sheet) { k -> if (k <= 3) Triple("yes", "1", "4") else Triple("no", "past", "past") }, "readings.toml")
+        r.reachMm shouldBe (12.0 plusOrMinus 1e-9)
+        r.report.joinToString("\n") shouldContain "a plate from before the shelves printed at a slice's conditions"
+        // control: the plate of this form says the shelves' own conditions, not a plate from before
+        FilamentRecord.values(filled { k -> if (k <= 3) Triple("yes", "1", "4") else Triple("no", "past", "past") }, "readings.toml").report.joinToString("\n") shouldNotContain "a plate from before"
+        // control: a band in neither form is refused
+        shouldThrow<IllegalArgumentException> { FilamentRecord.blank(old.replace("band 6 (205 C, fan 100 %)", "band 6"), "old.gcode") }.message!! shouldContain "give no band"
     }
 })

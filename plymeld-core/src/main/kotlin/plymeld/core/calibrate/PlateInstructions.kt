@@ -182,7 +182,7 @@ object PlateInstructions {
         fun l(s: String = "") { sb.append(s).append('\n') }
         l("# ${kind.replaceFirstChar { it.uppercase() }} plate: ${info.filament} on ${info.machine}, tool ${info.tool + 1}")
         l()
-        l("Made by plymeld ${info.version} on ${info.date} for `${info.gcodeName}`" + (info.predictedMin?.let { ", about ${n(it, 0)} min to print (plymeld's estimate; heating, the waits for each band's temperature, and any levelling come on top)" } ?: "") + ".")
+        l("Made by plymeld ${info.version} on ${info.date} for `${info.gcodeName}`" + (info.predictedMin?.let { ", about ${n(it, 0)} min to print (plymeld's estimate; heating, " + (if (spec.bands.size > 1) "the waits for each band's temperature, " else "") + "and any levelling come on top)" } ?: "") + ".")
         val lg = spec.ledges
         val br = spec.bridges
         val st = spec.strings
@@ -197,14 +197,21 @@ object PlateInstructions {
         // the band the fit block stands in (on its pedestal)
         val ftBand = ft?.let { spec.readBand((it.fromLayer + 1) * spec.layerUm) }
         fun bandText(b: Band?) = b?.let { "band ${it.index + 1} (${it.tempC} C, fan ${n(it.fanPct, 0)} %)" } ?: "no read band"
-        l(when (kind) {
-            "melt" -> "Temperatures ${spec.bands.first().tempC} down to ${spec.bands.last().tempC} C, a step per temperature (${spec.bands.size} bands), the hottest the lowest, at the front. "
+        // one band: one temperature and fan all through (the wave shelves alone), nothing to step
+        val oneBand = spec.bands.size == 1
+        // the wave shelves' own conditions, a slice's wave overhangs', and whether their band's differ (the shelves then switch)
+        val wvSwitch = wv != null && wv.switches(wvBand!!)
+        val wvConditions = wv?.let { "${it.tempC} C, fan ${n(it.fanPct, 0)} %" }
+        l(when {
+            kind == "melt" -> "Temperatures ${spec.bands.first().tempC} down to ${spec.bands.last().tempC} C, a step per temperature (${spec.bands.size} bands), the hottest the lowest, at the front. "
+            oneBand -> "One temperature, ${spec.bands[0].tempC} C, and part fan ${n(spec.bands[0].fanPct, 0)} % all through (the fan off for the bases), no bands" +
+                (if (wv != null) ": a slice's wave overhangs' (the filament's print temperature and its part fan)" else "") + ". "
             else -> "Temperatures ${spec.bands.first().tempC} down to ${spec.bands.last().tempC} C in ${spec.bands.size} bands, hottest at the bottom. "
         } + "This plate measures, so far, " +
             listOfNotNull(if (m != null) "**how fast this filament melts at each temperature** (the terraced melt test)" else null,
                 if (lg != null) "**how far an overhang holds at each temperature and fan** (the ledges)" else null,
                 if (br != null) "**how far a bridge spans, and at which bridge flow**, at each temperature and fan (the bridges)" else null,
-                if (wv != null) "**how far a wave overhang holds out, and how much it droops against the same shelf laid as laid**, in one band (the wave shelves)" else null,
+                if (wv != null) "**how far a wave overhang holds out, and how much it droops against the same shelf laid as laid**, at the temperature and fan a slice lays wave overhangs at, $wvConditions (the wave shelves)" else null,
                 if (st != null) "**how much retraction stops stringing** at each temperature (the ring)" else null,
                 if (tb != null) "**the narrowest and widest line this nozzle lays well** (the tubes)" else null,
                 if (ft != null) "**the clearance a fit needs** (the holes and the peg)" else null).let { if (it.size > 1) it.dropLast(1).joinToString(", ") + " and " + it.last() else it.joinToString() } + ".")
@@ -250,7 +257,8 @@ object PlateInstructions {
         l("| flow ratio | ${n(spec.flowRatio, 3)} |")
         l("| pressure advance | ${info.pressureAdvance} |")
         l("| bed | ${info.bedTempC} C${if (info.plate.isNotEmpty()) " (build plate `${info.plate}`)" else ""} |")
-        l("| part fan | by band, below (first layer off) |")
+        l(if (oneBand) "| nozzle, part fan | ${spec.bands[0].tempC} C, ${n(spec.bands[0].fanPct, 0)} % all through (the fan off for the bases) |"
+            else "| part fan | by band, below (off for the bases)${if (wvSwitch) "; the wave shelves at their own, below" else ""} |")
         l("| retraction | ${n(info.retractMm, 2)} mm |")
         if (spec.minLayerTimeS > 0) l("| each layer | at least ${n(spec.minLayerTimeS, 1)} s (a pause, parked, makes up the rest) |")
         m?.let {
@@ -266,7 +274,9 @@ object PlateInstructions {
         st?.let { l("| stringing ring | retraction by hop (below); its speed, the travel speed, and the lift are the filament's and tool's own (see the g-code's CALIBRATION_PLATE block) |") }
         br?.let { l("| bridge decks | front flow ${n(it.flows[0], 3)}, back flow ${n(it.flows[1], 3)}; ${n(it.speed, 0)} mm/s, ${n(it.accel, 0)} mm/s2, the fan by band |") }
         lg?.let { l("| overhang ledges | ${n(it.speed, 0)} mm/s, ${n(it.accel, 0)} mm/s2, the fan by band |") }
-        wv?.let { l("| wave shelves | in ${bandText(wvBand)}; waves: beads ${n(it.params.beadUm / 1000.0, 2)} mm wide, ${n(it.params.spacingUm / 1000.0, 3)} mm apart, ${n(it.beadAreaMm2, 3)} mm2 in section, at ${n(it.waveSpeed, 1)} mm/s (the job's plan.technique.wave_overhang); " +
+        wv?.let { l("| wave shelves | at $wvConditions, the temperature and fan a slice lays wave overhangs at (the filament's print temperature and its part fan)" +
+            (if (oneBand) "" else if (wvSwitch) ", in ${bandText(wvBand)}: on the shelves' layers they print last, after a wait for their temperature with the head parked; the band's other tests print at the band's (they are its top read layers: the settling layers follow)"
+                else ", in ${bandText(wvBand)}, whose own they are") + "; waves: beads ${n(it.params.beadUm / 1000.0, 2)} mm wide, ${n(it.params.spacingUm / 1000.0, 3)} mm apart, ${n(it.beadAreaMm2, 3)} mm2 in section, at ${n(it.waveSpeed, 1)} mm/s (the job's plan.technique.wave_overhang); " +
             "as laid: bridge lines ${n(it.lineUm / 1000.0, 2)} mm wide at flow ${n(it.lineFlow, 3)}, ${n(it.lineSpeed, 0)} mm/s; the shelves above their first layer ${n(it.speed, 0)} mm/s; ${n(it.accel, 0)} mm/s2 |") }
         l("| the frame${if (info.frameParts.isNotEmpty()) " (" + info.frameParts.joinToString(", ") + ")" else ""}: read for nothing | ${n(info.frameSpeed, 0)} mm/s" +
             (if (info.frameAccel.isNaN()) "" else ", ${n(info.frameAccel, 0)} mm/s2") + (info.frameWhy?.let { ": $it" } ?: "") + " |")
@@ -346,9 +356,13 @@ object PlateInstructions {
         }
         if (wv != null) {
             l()
-            l("- **The wave shelves** (${where(plate, Part.WAVES)}) are a row of ${wv.depthsUm.size} pairs of one-sided shelves, **the shallowest on the left**, cantilevered off the front of one **spine** with nothing under them down to the base. " +
+            l("- **The wave shelves** (${where(plate, Part.WAVES)}) are a row of ${wv.depthsUm.size} pairs of one-sided shelves, **the shallowest on the left**, cantilevered off the front of a **spine** with nothing under them down to the base. " +
+                "Each pair is an object of its own, on a piece of the spine: its two shelves and the gauge between them ${n(PlateGeometry.shelfGap / 1000.0, 0)} mm apart, the next pair ${n(PlateGeometry.wavePairGap / 1000.0, 0)} mm away. " +
                 "In each pair the **left shelf is laid with wave overhangs** (its first layer grown from the spine outward in beads, by the same generator a slice uses, with the job's wave settings), the **right one is its control, laid as laid** (bridge lines outward from the spine, no waves, no support). " +
-                "Both are ${wv.shelfLayers} layers thick, laid in ${bandText(wvBand)}: their underside at z ${n(wvFirst!! * spec.layerUm / 1000.0, 2)} mm. Only this band carries them, the band nearest the filament's print temperature with room under them for the gauge.")
+                "Both are ${wv.shelfLayers} layers thick, their underside at z ${n(wvFirst!! * spec.layerUm / 1000.0, 2)} mm, printed at $wvConditions: the filament's print temperature and its part fan, the conditions a slice lays wave overhangs at" +
+                (if (oneBand) ", the plate's one temperature." else " (in ${bandText(wvBand)}, the band nearest that temperature with room under them for the gauge; " +
+                    (if (wvSwitch) "on their layers they print last, after the head parks and waits for their temperature; the band's other tests print at the band's)." else "the band's own).")))
+            l("- **The labels**, raised on the base in front of the pairs: in the front row each pair's **depth** (mm), lined up with its gauge; behind it **${Waves.WAVED}** in front of the waved shelf and **${Waves.CONTROL}** in front of the control.")
             l("- **The gauge** between the two shelves of a pair is a post standing on the base, its back face in the plane of the shelves' free edges, its top at their underside. Its front face is cut in **steps of ${n(wvStepMm!!, 1)} mm** (${wv.stepLayers} layers) down from the top, every other one cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm, the first one under the shelves cut: ${wvSteps} steps.")
             l()
             l("| shelf pair (from the left) | depth (mm) |")
@@ -381,30 +395,39 @@ object PlateInstructions {
             l("| open gap | ${st.lengthsMm.size + 1} | 1 | none: never crossed |")
         }
         l()
-        l("## The bands")
-        l()
-        if (m != null) {
-            // the melt plate: no post; each band's wait (M109), its floor, and its strips' heights
-            val h = spec.layerUm / 1000.0
-            // heights as printed: the design's plus the first layer's extra thickness (every layer of the plate sits that much higher)
-            val up = (spec.firstLayerUm - spec.layerUm) / 1000.0
-            l("| band | height (mm) | nozzle | part fan | its wait (M109) for the temperature: before the layer at z (mm) | its floor's top at z (mm) | its strips at z (mm), front to back |")
-            l("|---|---|---|---|---|---|---|")
-            for (b in spec.bands) l("| ${b.index + 1} | ${n(b.fromUm / 1000.0 + up, 2)}-${n(b.readToUm / 1000.0 + up, 2)} | ${b.tempC} C | ${n(b.fanPct, 0)} % | " +
-                "${if (b.index == 0) "the start, before the first layer (z ${n(h + up, 2)}), and again at z ${n(b.fromUm / 1000.0 + h + up, 2)}" else n(b.fromUm / 1000.0 + h + up, 2)} | ${n(spec.meltReadLayer(b.index) * h + up, 2)} | " +
-                "${m.heightsUm.joinToString(", ") { n(spec.meltReadLayer(b.index) * h + it / 1000.0 + up, 2) }} |")
-            if (up > 0) l("Heights are as printed: the plate's layers sit ${n(up, 2)} mm above its design, the first layer being that much thicker (${n(spec.firstLayerUm / 1000.0, 2)} mm).")
+        if (oneBand && m == null) {
+            l("## The temperature")
             l()
-            l("Each band's wait comes at its first layer, before anything of that layer is printed; band 1's bases and first layers print at its temperature, waited for at the start. Each band after the first is two layers: its step's floor, printed after the wait, and its strips, " +
-                "each at the floor's top plus its thickness (the layer they print on reaches z ${n(h, 2)} above the floor; the thicker strips stand above it, below the next layer's top).")
+            val b = spec.bands[0]; val up = (spec.firstLayerUm - spec.layerUm) / 1000.0
+            l("One band, z ${n(b.fromUm / 1000.0 + up, 1)}-${n(b.readToUm / 1000.0 + up, 1)} mm, at ${b.tempC} C, part fan ${n(b.fanPct, 0)} %, from the bases to the top: no temperature steps, so no settling layers and no ruler post to tell bands apart." +
+                (if (wv != null) " It is as tall as the lowest band the filament plate lays the wave shelves in, so their gauge reads as far down as there." else ""))
         } else {
-            l("| band | notch | height (mm) | nozzle | part fan |")
-            l("|---|---|---|---|---|")
-            val up = (spec.firstLayerUm - spec.layerUm) / 1000.0
-            for (b in spec.bands) l("| ${b.index + 1} | ${if ((b.index + 1) % 4 == 0) "long" else "short"} | ${n(b.fromUm / 1000.0 + up, 1)}-${n(b.readToUm / 1000.0 + up, 1)} | ${b.tempC} C | ${n(b.fanPct, 0)} % |")
-            if (up > 0) l("Heights are as printed: the plate's layers sit ${n(up, 2)} mm above its design, the first layer being that much thicker (${n(spec.firstLayerUm / 1000.0, 2)} mm).")
+            l("## The bands")
             l()
-            l("Between bands, a few layers change to the next temperature (and wait for it); they are not read.")
+            if (m != null) {
+                // the melt plate: no post; each band's wait (M109), its floor, and its strips' heights
+                val h = spec.layerUm / 1000.0
+                // heights as printed: the design's plus the first layer's extra thickness (every layer of the plate sits that much higher)
+                val up = (spec.firstLayerUm - spec.layerUm) / 1000.0
+                l("| band | height (mm) | nozzle | part fan | its wait (M109) for the temperature: before the layer at z (mm) | its floor's top at z (mm) | its strips at z (mm), front to back |")
+                l("|---|---|---|---|---|---|---|")
+                for (b in spec.bands) l("| ${b.index + 1} | ${n(b.fromUm / 1000.0 + up, 2)}-${n(b.readToUm / 1000.0 + up, 2)} | ${b.tempC} C | ${n(b.fanPct, 0)} % | " +
+                    "${if (b.index == 0) "the start, before the first layer (z ${n(h + up, 2)}), and again at z ${n(b.fromUm / 1000.0 + h + up, 2)}" else n(b.fromUm / 1000.0 + h + up, 2)} | ${n(spec.meltReadLayer(b.index) * h + up, 2)} | " +
+                    "${m.heightsUm.joinToString(", ") { n(spec.meltReadLayer(b.index) * h + it / 1000.0 + up, 2) }} |")
+                if (up > 0) l("Heights are as printed: the plate's layers sit ${n(up, 2)} mm above its design, the first layer being that much thicker (${n(spec.firstLayerUm / 1000.0, 2)} mm).")
+                l()
+                l("Each band's wait comes at its first layer, before anything of that layer is printed; band 1's bases and first layers print at its temperature, waited for at the start. Each band after the first is two layers: its step's floor, printed after the wait, and its strips, " +
+                    "each at the floor's top plus its thickness (the layer they print on reaches z ${n(h, 2)} above the floor; the thicker strips stand above it, below the next layer's top).")
+            } else {
+                l("| band | notch | height (mm) | nozzle | part fan |")
+                l("|---|---|---|---|---|")
+                val up = (spec.firstLayerUm - spec.layerUm) / 1000.0
+                for (b in spec.bands) l("| ${b.index + 1} | ${if ((b.index + 1) % 4 == 0) "long" else "short"} | ${n(b.fromUm / 1000.0 + up, 1)}-${n(b.readToUm / 1000.0 + up, 1)} | ${b.tempC} C | ${n(b.fanPct, 0)} % |")
+                if (up > 0) l("Heights are as printed: the plate's layers sit ${n(up, 2)} mm above its design, the first layer being that much thicker (${n(spec.firstLayerUm / 1000.0, 2)} mm).")
+                l()
+                l("Between bands, a few layers change to the next temperature (and wait for it); they are not read." +
+                    (if (wvSwitch) " On band ${wvBand.index + 1}'s top ${wv.shelfLayers} layers the wave shelves print last, at their own $wvConditions (a wait for the temperature, the head parked, before them); the band's other tests print at the band's, and the settling layers follow as ever." else ""))
+            }
         }
         l()
         if (m != null) meltReading(::l, spec, info)
@@ -458,17 +481,23 @@ object PlateInstructions {
         if (wv != null) {
             l("## How to read the wave shelves")
             l()
-            l("Look at each pair from the front, level with the shelves, a light behind the plate. For **each depth**, on the waved shelf (left) and on its as-laid control (right):")
+            l("**Look from the front, the gauges' side, with your eye at the shelves' height: not from above.** From above a sagging shelf looks the same as a level one; from the front its free edge shows against the gauge beside it.")
             l()
-            l("1. **The waved shelf held** (yes or no): it stands, joined to the spine, its beads laid side by side. A shelf that broke off, or whose beads parted or hang in loops, did not hold.")
-            l("2. **How many steps down** its free edge hangs: against the gauge between the two, the steps counted from the gauge's top (0: level with it; 1: within the first step; and so on). Below the gauge's last step, or fallen: **${Waves.PAST}**.")
-            l("3. The same count for the **as-laid control**.")
+            l("- **Which is which**: each depth is a **pair**, ${n(PlateGeometry.wavePairGap / 1000.0, 0)} mm from the next, **the shallowest pair at the left**; its depth is raised on the base in front of it, lined up with its gauge. In each pair the shelf **left of the gauge is the waved one** (marked **${Waves.WAVED}** on the base), the shelf **right of it the as-laid control** (marked **${Waves.CONTROL}**).")
+            l("- **The gauge's steps**: its top is level with the shelves' underside as laid, so a shelf that does not sag has its free edge level with the gauge's top. Down from the top its front face steps ${n(wvStepMm!!, 1)} mm at a time (${wvSteps} steps), every other step cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm, so each step is told from the next.")
+            l("- **Sight each shelf's free edge against the gauge beside it** and count the steps down from the top: **0** level with the top, **1** within the first step, and so on. Below the gauge's last step, or a shelf that fell apart: **${Waves.PAST}**. A light behind the plate helps.")
+            l()
+            l("For **each pair**:")
+            l()
+            l("1. **The waved shelf (${Waves.WAVED}) held** (yes or no): it stands, joined to the spine, its beads laid side by side. A shelf that broke off, or whose beads parted or hang in loops, did not hold.")
+            l("2. **How many steps down** the waved shelf's free edge hangs (0 to ${wvSteps}, or ${Waves.PAST}).")
+            l("3. The same count for the **as-laid control (${Waves.CONTROL})**.")
             l()
             l("| shelf pair | depth (mm) | waved held | waved: steps down | as laid: steps down | notes |")
             l("|---|---|---|---|---|---|")
             for ((k, d) in wv.depthsUm.withIndex()) l("| ${k + 1} | ${n(d / 1000.0, 1)} |  |  |  |  |")
             l()
-            l("`plymeld calibrate filament readings ${info.gcodeName} -o readings.toml` writes this table as a sheet to fill in, under the conditions the shelves were printed at (the layer height, the bore, the band's nozzle temperature and fan, the waves' spacing, bead width, and speed, the filament and tool: read from this plate's g-code, to leave as they are); `plymeld calibrate filament values readings.toml` turns it into the wave overhangs' reach and droop share, written as this filament's (`hardware.filament.<key>.technique.wave_overhang.reach`, `.droop_share`), with this plate, those conditions, and its readings in the comment.")
+            l("`plymeld calibrate filament readings ${info.gcodeName} -o readings.toml` writes this table as a sheet to fill in, under the conditions the shelves were printed at (the layer height, the bore, the band and the nozzle temperature and fan the shelves printed at, the waves' spacing, bead width, and speed, the filament and tool: read from this plate's g-code, to leave as they are); `plymeld calibrate filament values readings.toml` turns it into the wave overhangs' reach and droop share, written as this filament's (`hardware.filament.<key>.technique.wave_overhang.reach`, `.droop_share`), with this plate, those conditions, and its readings in the comment.")
             l()
             l("### What the wave results mean (decided before printing)")
             l()
@@ -561,7 +590,8 @@ object PlateInstructions {
     /**
      * The picture: the plate from above (as the program prints it: each part at the layer that shows it, the melt test's
      * steps at their tops, labeled) and the post from the front (one notch per band, labeled with its temperature and fan);
-     * on the melt plate (no post) the steps from the side instead, each band's body, its wait, and its top to scale.
+     * on the melt plate (no post) the steps from the side instead, each band's body, its wait, and its top to scale; with the wave
+     * shelves, a wave pair from the front and how its gauge reads (beside the post, or alone on a plate without one).
      */
     fun picture(file: java.nio.file.Path, spec: CalibrationSpec, plate: CalibrationPlate) {
         System.setProperty("java.awt.headless", "true")
@@ -588,6 +618,8 @@ object PlateInstructions {
                 lb.startsWith("waves ") || lb.startsWith("as laid ") || lb == "wave spine" -> it.zUm == waveZ
                 lb == "wave gauge" -> it.zUm == waveZ?.let { z -> z - spec.layerUm }
                 lb == "wave shelf" -> false
+                // the pairs' labels at their top layer, raised on the base
+                lb.startsWith("wave label ") -> it.zUm == (spec.baseLayers + Waves.LABEL_LAYERS) * spec.layerUm
                 else -> it.zUm == readZ
             }
         }
@@ -622,7 +654,7 @@ object PlateInstructions {
                 label.startsWith("flow ") -> Color(70, 140, 95); label == "ledges" -> Color(190, 120, 50)
                 // the decks: alternate bands' strips lighter and darker, so the steps read apart
                 label == "deck 1" -> if ((plate.deckBandAt(p.zUm) ?: 0) % 2 == 0) Color(200, 80, 80) else Color(150, 50, 50)
-                label == "deck 2" -> if ((plate.deckBandAt(p.zUm) ?: 0) % 2 == 0) Color(170, 80, 170) else Color(115, 45, 115); label.startsWith("post ") -> Color(40, 140, 160); label.startsWith("tube ") -> Color(120, 90, 30); label.startsWith("waves ") -> Color(60, 150, 90); label.startsWith("as laid ") -> Color(200, 140, 60); label == "fit block" -> Color(110, 110, 160); label == "peg" -> Color(150, 50, 50); label.startsWith("hex ") -> Color(80, 120, 60); else -> Color(150, 150, 155) }
+                label == "deck 2" -> if ((plate.deckBandAt(p.zUm) ?: 0) % 2 == 0) Color(170, 80, 170) else Color(115, 45, 115); label.startsWith("post ") -> Color(40, 140, 160); label.startsWith("tube ") -> Color(120, 90, 30); label.startsWith("waves ") -> Color(60, 150, 90); label.startsWith("as laid ") -> Color(200, 140, 60); label.removePrefix("adhesion:").startsWith("wave label ") -> Color(70, 70, 80); label == "fit block" -> Color(110, 110, 160); label == "peg" -> Color(150, 50, 50); label.startsWith("hex ") -> Color(80, 120, 60); else -> Color(150, 150, 155) }
             g.stroke = BasicStroke(maxOf(2f, (p.widthUm * s).toFloat()), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
             val m = p.xy.size / 2
             for (k in 0 until if (p.closed) m else m - 1) { val j = (k + 1) % m; g.draw(Line2D.Double(px(p.xy[2 * k]), py(p.xy[2 * k + 1]), px(p.xy[2 * j]), py(p.xy[2 * j + 1]))) }
@@ -700,10 +732,11 @@ object PlateInstructions {
                 val label = "${n(wvs.depthsUm[k] / 1000.0, 1)} mm"
                 g.drawString(label, (px(ox + (a + b2) / 2) - g.fontMetrics.stringWidth(label) / 2).toInt(), (py(oy + back) - 10).toInt())
             }
+            // which is which, behind the depths (in front of the pairs the raised labels say it on the plate)
             g.font = Font("SansSerif", Font.BOLD, 14); g.color = Color(60, 150, 90)
-            val tx = px(ox + plate.shelfX(0, waved = true).first).toInt(); val ty = (py(oy + plate.shelfTip(wvs.depthsUm.size - 1) - PlateGeometry.gaugeW) + 22).toInt()
-            g.drawString("wave shelves: waved (left of each gauge)", tx, ty)
-            g.color = Color(200, 140, 60); g.drawString("as laid (right)", tx, ty + 18)
+            val tx = px(ox + plate.shelfX(0, waved = true).first).toInt(); val ty = (py(oy + back) - 46).toInt()
+            g.drawString("wave shelves: ${Waves.WAVED} = waved (left of each gauge)", tx, ty)
+            g.color = Color(200, 140, 60); g.drawString("${Waves.CONTROL} = as laid (right of it)", tx, ty + 18)
         }
         // the fit test: each hole's clearance above the block, the peg's size beside it
         spec.fit?.let { fts ->
@@ -771,6 +804,13 @@ object PlateInstructions {
             javax.imageio.ImageIO.write(img, "png", file.toFile())
             return
         }
+        // a wave pair from the front, how its gauge is read: beside the post's front view, or alone where there is no post
+        spec.waves?.let { gaugeFromFront(g, spec, if (spec.ruler) 1150 else 120) }
+        if (!spec.ruler) {
+            g.dispose()
+            javax.imageio.ImageIO.write(img, "png", file.toFile())
+            return
+        }
         // front view of the post: its notches by band
         val fx = 120; val fy = 1000; val fh = 360
         val top = spec.topUm.toDouble()
@@ -799,6 +839,57 @@ object PlateInstructions {
         g.drawString("Heights and notch widths to scale (heights stretched); " + (if (spec.bands.any { it.toUm > it.readToUm }) "the gaps between band marks are the settling layers (not read)." else "no layers between the bands."), fx + postW + 32, fy + fh + 22)
         g.dispose()
         javax.imageio.ImageIO.write(img, "png", file.toFile())
+    }
+
+    /**
+     * A wave pair from the front, drawn into the picture's lower part from [x0]: the gauge's front face (its steps to
+     * scale, the cut-back ones darker), the waved shelf (W) left of it and the as-laid control (C) right of it at the
+     * gauge's top, and the reading beside the steps: 0 at the top (level with the shelves' underside as laid), each step's
+     * number, "past" below the last.
+     */
+    private fun gaugeFromFront(g: java.awt.Graphics2D, spec: CalibrationSpec, x0: Int) {
+        val wv = spec.waves!!; val h = spec.layerUm
+        val steps = wv.steps(spec.bands, h, spec.baseLayers)
+        val stepUm = wv.stepLayers * h
+        val gaugeUm = (wv.firstLayer(spec.bands, h) - spec.baseLayers) * h
+        val shelfUm = wv.shelfLayers * h
+        val fy = 1000; val fh = 330
+        val gw = PlateGeometry.gaugeW; val sw = PlateGeometry.shelfW; val sg = PlateGeometry.shelfGap
+        // one scale both ways (mm to px), so the steps and the shelves keep their shape; at most 18 px a mm, the pair and its
+        // readings within the picture's width
+        val sc = minOf(18.0, fh.toDouble() / ((gaugeUm + shelfUm) / 1000.0 + 1.0), (1800 - 40 - 240 - x0) / ((2 * sw + 2 * sg + gw) / 1000.0)) / 1000.0
+        val gx = x0 + Math.round((sw + sg) * sc).toInt()
+        val zBase = fy + fh
+        fun pz(z: Long) = zBase - z * sc
+        g.color = Color.BLACK; g.font = Font("SansSerif", Font.BOLD, 22)
+        g.drawString("A wave pair from the front: read its gauge", x0, fy - 30)
+        // the gauge's steps from the base's top up to the shelves' underside, the first under the shelves cut, alternate ones after
+        for (j in 1..steps) {
+            val zTop = gaugeUm - (j - 1) * stepUm; val zBot = gaugeUm - j * stepUm
+            g.color = if (j % 2 == 1) Color(130, 130, 140) else Color(185, 185, 192)
+            g.fill(java.awt.geom.Rectangle2D.Double(gx.toDouble(), pz(zTop), gw * sc, pz(zBot) - pz(zTop)))
+        }
+        // below the whole steps, what is left of the gauge down to the base (not read)
+        val rest = gaugeUm - steps * stepUm
+        if (rest > 0) { g.color = Color(205, 205, 212); g.fill(java.awt.geom.Rectangle2D.Double(gx.toDouble(), pz(rest), gw * sc, pz(0) - pz(rest))) }
+        // the base and the two shelves at the gauge's top
+        g.color = Color(222, 222, 228); g.fill(java.awt.geom.Rectangle2D.Double(x0.toDouble(), pz(0), (2 * sw + 2 * sg + gw) * sc, 8.0))
+        g.color = Color(60, 150, 90); g.fill(java.awt.geom.Rectangle2D.Double(x0.toDouble(), pz(gaugeUm + shelfUm), sw * sc, pz(gaugeUm) - pz(gaugeUm + shelfUm)))
+        val cx = gx + Math.round((gw + sg) * sc).toInt()
+        g.color = Color(200, 140, 60); g.fill(java.awt.geom.Rectangle2D.Double(cx.toDouble(), pz(gaugeUm + shelfUm), sw * sc, pz(gaugeUm) - pz(gaugeUm + shelfUm)))
+        g.font = Font("SansSerif", Font.BOLD, 16)
+        g.color = Color(60, 150, 90); g.drawString("${Waves.WAVED}: waved", x0, (pz(gaugeUm + shelfUm) - 8).toInt())
+        g.color = Color(200, 140, 60); g.drawString("${Waves.CONTROL}: as laid", cx, (pz(gaugeUm + shelfUm) - 8).toInt())
+        // the readings beside the steps, right of the control
+        g.font = Font("SansSerif", Font.PLAIN, 14); g.color = Color.BLACK
+        val rx = cx + Math.round(sw * sc).toInt() + 16
+        g.stroke = BasicStroke(1f)
+        g.drawLine(gx, pz(gaugeUm).toInt(), rx - 4, pz(gaugeUm).toInt())
+        g.drawString("0: level with the top", rx, (pz(gaugeUm) - 4).toInt())
+        for (j in 1..steps) g.drawString("$j", rx, (pz(gaugeUm - (j - 1) * stepUm) + (pz(gaugeUm - j * stepUm) - pz(gaugeUm - (j - 1) * stepUm)) / 2 + 5).toInt())
+        g.drawString("${Waves.PAST}: below the last step", rx, (pz(gaugeUm - steps * stepUm) + 18).toInt())
+        g.drawString("Each free edge against its gauge, steps down from the top;", x0, fy + fh + 26)
+        g.drawString("steps of ${n(stepUm / 1000.0, 1)} mm to scale, the darker cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm.", x0, fy + fh + 44)
     }
 
     /**

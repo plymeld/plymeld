@@ -204,24 +204,39 @@ class Fit(val pegUm: Long, val holesUm: LongArray, val speed: Double, val accel:
 
 /**
  * The wave-overhang test: one-sided shelves [depthsUm] deep (shallow on the left), cantilevered off the front of a spine
- * that runs along the row, on band [band]'s top [shelfLayers] read layers. Each depth twice side by side: on the left its
- * first layer laid with wave overhangs, the beads the product's own generator grows from the spine
+ * (a piece per pair, so each pair stands as an object of its own), on band [band]'s top [shelfLayers] read layers. Each depth is a pair, side by side: on the left
+ * its waved shelf, its first layer laid with wave overhangs, the beads the product's own generator grows from the spine
  * (plymeld.core.WaveFronts.overhangBeads, with [params]: the job's spacing, overlap, neck and least area, each bead
  * [params].beadUm wide and [beadAreaMm2] in section, as the planner lays one) at [waveSpeed]; on the right the control,
  * laid as laid over air (no waves, no support): bridge lines [lineUm] wide outward from the spine, reaching two of their
  * widths onto it, back and forth across the shelf, at [lineSpeed] and flow ratio [lineFlow]. Above its first layer each
- * shelf is solid rings at [speed]. Between each pair a gauge post standing on the base, its back face in the plane of the
- * shelves' free edges and its top at their underside, its front face cut [PlateGeometry.notchDepth] deep on every other
- * step of [stepLayers] layers down from the top: read as how many steps the free edge hangs below the top. [accel]: every
- * line of the test's.
+ * shelf is solid rings at [speed]. Between a pair's two shelves its gauge post standing on the base, its back face in the
+ * plane of the shelves' free edges and its top at their underside, its front face cut [PlateGeometry.notchDepth] deep on
+ * every other step of [stepLayers] layers down from the top: read as how many steps the free edge hangs below the top. A
+ * pair's shelves and gauge stand [PlateGeometry.shelfGap] apart, the pairs [PlateGeometry.wavePairGap] apart, so each pair
+ * reads as one group; in front of each gauge, raised on the base, the pair's depth and, in front of each shelf, its mark
+ * ([WAVED] the waved shelf, [CONTROL] the control). [accel]: every line of the test's.
+ *
+ * The conditions: the shelves' layers (the spine, the shelves) print at [tempC] and part fan [fanPct], the nozzle
+ * temperature and fan a slice lays wave overhangs at (the filament's print temperature and its part fan), whatever the
+ * band's: on those layers the shelves print last, after a wait for [tempC] (parked) where the band's differs and the fan
+ * set to [fanPct]; the band's other tests print at the band's, and its fan comes back after them (the shelves are the band's top
+ * read layers: its settling layers follow, changing to the next band's temperature as ever).
  */
 class Waves(val depthsUm: LongArray, val band: Int, val shelfLayers: Int, val stepLayers: Int, val params: plymeld.core.WaveFronts.Params,
             val beadAreaMm2: Double, val waveSpeed: Double, val lineUm: Long, val lineSpeed: Double, val lineFlow: Double,
-            val speed: Double, val accel: Double) {
+            val speed: Double, val accel: Double, val tempC: Int, val fanPct: Double) {
     init {
         require(depthsUm.isNotEmpty() && depthsUm.toList().zipWithNext().all { (a, b) -> b > a }) { "the wave shelves' depths rise, shallow to deep: ${depthsUm.joinToString()}" }
         require(shelfLayers >= 1 && stepLayers >= 1) { "the wave shelves need a layer and their gauge's step a layer at least" }
+        require(tempC > 0 && fanPct in 0.0..100.0) { "the wave shelves' conditions: a nozzle temperature above 0 C and a fan of 0 to 100 % (got $tempC C, $fanPct %)" }
     }
+    /** Depth [k]'s label: its depth in mm, as [PlateMarks] writes a length ("4", "13.3"). */
+    fun depthText(k: Int): String = PlateMarks.mm(depthsUm[k] / 1000.0)
+    /** The shelves' layers (0-based): [firstLayer] and the [shelfLayers] - 1 above it, printed at [tempC] and [fanPct]. */
+    fun ownLayers(bands: List<Band>, layerUm: Long): IntRange = firstLayer(bands, layerUm).let { it until it + shelfLayers }
+    /** Whether the shelves' conditions differ from band [b]'s: their layers then switch to [tempC] and [fanPct] for them. */
+    fun switches(b: Band): Boolean = b.tempC != tempC || Math.abs(b.fanPct - fanPct) > 1e-9
     /** The shelves' first layer (0-based; the layer laid with waves, or as laid): [shelfLayers] below the top of band [band]'s read part. */
     fun firstLayer(bands: List<Band>, layerUm: Long): Int = (bands[band].readToUm / layerUm).toInt() - shelfLayers
     /** The gauge's steps: as many whole steps of [stepLayers] as stand between the bases' top and the shelves' underside. */
@@ -252,6 +267,25 @@ class Waves(val depthsUm: LongArray, val band: Int, val shelfLayers: Int, val st
         const val HELD_STEPS = 1
         /** The gauge reading for a free edge below the gauge's last step (or a shelf that fell): the readings sheet's word. */
         const val PAST = "past"
+        /** The marks raised in front of a pair's shelves: W the waved shelf, C its as-laid control. */
+        const val WAVED = "W"
+        const val CONTROL = "C"
+        /** The labels' layers, raised on the base: as the first-layer and pressure-advance plates' labels stand. */
+        const val LABEL_LAYERS = 2
+        /**
+         * The top (µm) of the one band of a plate of the wave shelves alone, from [startUm] (the bases' top): where the
+         * filament plate's lowest band with room under the shelves for [MIN_STEPS] gauge steps ends, its bands [readUm] read
+         * and [settleUm] settling each, so the shelves stand, and their gauge reads, as on the lowest band the filament plate
+         * lays them in. (plymeld's choice: the gauge's range is the plate's, not cut to the least the readings need.)
+         */
+        fun aloneTopUm(startUm: Long, readUm: Long, settleUm: Long, layerUm: Long, baseLayers: Int, shelfLayers: Int, stepLayers: Int): Long {
+            var b = 0
+            while (true) {
+                val top = startUm + (b + 1) * readUm + b * settleUm
+                if ((top / layerUm - shelfLayers - baseLayers) / stepLayers >= MIN_STEPS) return top
+                b++
+            }
+        }
     }
 }
 
@@ -597,11 +631,19 @@ object PlateGeometry {
     // terraced: band k's in deck strip k from the front and from the back, the innermost (the top band's) this far apart
     // (the piers span the row)
     const val pierW = 3_000L; const val deckAbout = 5_000L; const val deckGap = 5_000L
-    // the wave shelves: each an overhang ledge's length wide (x), a gap of the ledges' between a shelf and its gauge and
-    // between pairs; the spine as deep as a bridge pier is wide, running past the first and last shelf as the overhang
-    // spine does; a gauge post a pier's width square, its step a ruler notch's height in whole layers
+    // the wave shelves: each an overhang ledge's length wide (x), a gap of the ledges' between a shelf and its gauge; the
+    // spine as deep as a bridge pier is wide, each pair's piece running past its two shelves as the overhang spine runs past its ledges; a gauge post
+    // a pier's width square, its step a ruler notch's height in whole layers
     const val shelfW = ledgeLen; const val shelfGap = ledgeGap; const val waveSpineD = pierW; const val waveSpineEnd = ledgeEnd
     const val gaugeW = pierW
+    /**
+     * Between one pair of wave shelves (a waved shelf, its gauge, its control) and the next: the gap the plate keeps between
+     * its groups of tests ([familyGap]), more than three times the gap within a pair, so each pair reads as one group and
+     * no gauge is taken for its neighbor's.
+     */
+    const val wavePairGap = familyGap
+    /** Between a wave pair's labels and what they stand in front of, and between its two rows of labels: a marker's gap ([markGap]). */
+    const val waveLabelGap = markGap
     /** The gauge's step in whole layers of [layerUm]: a ruler notch's height ([notchTall]) to the nearest layer, at least one (5 at 0.2 mm). */
     fun gaugeStepLayers(layerUm: Long): Int = maxOf(1, Math.round(notchTall.toDouble() / layerUm).toInt())
     // the stringing ring: posts this far across (round), this far apart (the gap a hop crosses, between neighbors' sides
@@ -645,7 +687,7 @@ object PlateGeometry {
 }
 
 /**
- * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "gaugeflat": the wave gauges left uncut; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
+ * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "gaugeflat": the wave gauges left uncut; "wavepairgap": the wave pairs as close as a pair's own shelves and gauge; "wavelabel": wave pair 1's labels left out; "wavemark": its W and C swapped; "wavedepth": it labeled with the last pair's depth; "waveband": the wave shelves at their band's temperature and fan, not their own; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
  * first layer's ordinary lines at the plate's own width, not the first layer's; "tubefirst": one tube's first layer at the
  * first layer's width, not its own; the melt test's: "meltmidfast": the MID surface at the FAST speed; "meltwidth": band 1's
  * FAST strip 3 0.05 mm wider than the plate's line width; "meltheight": that strip 0.04 mm above its thickness; "melt2read":
@@ -719,6 +761,13 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
                 steps += SetTemp(spec.tool, band.tempC, wait = !("meltwaitlate" in without && band.index == 1))
                 steps += SetFan(band.fanPct)
             }
+            // after a layer of the wave shelves at their own conditions: the band's fan again for the plate's other tests (its
+            // temperature too, waited for, while the band is read: the shelves are its top read layers, so the layer after them
+            // is a settling layer, which changes to the next band's temperature as ever)
+            if (band != null && switchedAt(layer - 1)) {
+                if (top <= band.readToUm && band.tempC != spec.waves!!.tempC) steps += SetTemp(spec.tool, band.tempC, wait = true)
+                steps += SetFan(band.fanPct)
+            }
             if (band != null && band.index + 1 < spec.bands.size) {
                 // settling toward the next band: heat (or cool) from its first layer without waiting, wait for the
                 // temperature halfway through, then print the rest at it, so the band is not read during an overshoot
@@ -727,8 +776,18 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
                 if (top == band.readToUm + h) steps += SetTemp(spec.tool, next, wait = false)
                 if (settleLayers >= 2 && top == band.readToUm + h * (settleLayers / 2 + 1)) steps += SetTemp(spec.tool, next, wait = true)
             }
-            // every part, in print order; then the melt test's strips, the last on their layer, lifted clear of each other
-            for (p in parts) steps += partPaths(p, layer)
+            // every part, in print order; on the wave shelves' layers the shelves last, at their own conditions (where their
+            // band's differ: a wait for their temperature, parked, and their fan); then the melt test's strips, the last on
+            // their layer, lifted clear of each other
+            val shelvesHere = spec.waves?.let { layer in it.ownLayers(spec.bands, h) } == true
+            for (p in if (shelvesHere) parts.filter { it != Part.WAVES } + Part.WAVES else parts) {
+                if (p == Part.WAVES && switchedAt(layer)) {
+                    val wv = spec.waves!!
+                    if (band!!.tempC != wv.tempC) { val park = parkUm(); steps += plymeld.program.Park(park.first, park.second, 0.0); steps += SetTemp(spec.tool, wv.tempC, wait = true) }
+                    steps += SetFan(wv.fanPct)
+                }
+                steps += partPaths(p, layer)
+            }
             if (spec.melt != null) steps += meltStripSteps(layer)
             // the control "meltwaitlate": band 2's wait only after its read layer
             if ("meltwaitlate" in without && spec.bands.size > 1 && layer == spec.meltReadLayer(1)) steps += SetTemp(spec.tool, spec.bands[1].tempC, wait = true)
@@ -748,16 +807,29 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
 
     /**
      * Whether layer [layer] begins with a wait (M109) for a temperature, as [program] writes them: at a band's first layer,
-     * and half way through the settling layers before the next band.
+     * half way through the settling layers before the next band, and back at the band's after a layer of the wave shelves
+     * at theirs. (The wait for the shelves' own temperature, mid-layer, parks of itself.)
      */
     private fun waitsAt(layer: Int): Boolean {
         val top = (layer + 1) * h
         fun bandOf(z: Long) = spec.bands.firstOrNull { z > it.fromUm && z <= it.toUm }
         val band = bandOf(top) ?: return false
         if (bandOf(layer * h)?.index != band.index) return true
+        // back to the band's temperature after a layer of the wave shelves at theirs
+        if (switchedAt(layer - 1) && top <= band.readToUm && band.tempC != spec.waves!!.tempC) return true
         if (band.index + 1 >= spec.bands.size) return false
         val settleLayers = ((band.toUm - band.readToUm) / h).toInt()
         return settleLayers >= 2 && top == band.readToUm + h * (settleLayers / 2 + 1)
+    }
+
+    /**
+     * Whether layer [layer] is one of the wave shelves' and prints them at their own conditions ([Waves.tempC],
+     * [Waves.fanPct]), their band's differing ([Waves.switches]). The control "waveband": never (the shelves at their band's
+     * temperature and fan).
+     */
+    private fun switchedAt(layer: Int): Boolean {
+        val wv = spec.waves ?: return false
+        return "waveband" !in without && layer in wv.ownLayers(spec.bands, h) && wv.switches(spec.bands[wv.band])
     }
 
     /** The adhesion layer's values for a cell (not read). */
@@ -820,16 +892,26 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
                 if (deckBand != null) for (d in 0 until 2) out += extrude("Bridge", deckPath(d, deckBand), false, top,
                     Exact("deck ${d + 1}", doubleArrayOf(br.speed), br.accel, br.flows[d], spec.retractMm), w)
             }
-            // the wave shelves: the spine and the gauges up to the shelves; on the shelves' first layer the waved shelves'
-            // beads and the controls' lines; above it the shelves solid; nothing above the shelves
+            // the wave shelves: the spine and the gauges up to the shelves, each pair's labels raised on the base; on the
+            // shelves' first layer the waved shelves' beads and the controls' lines; above it the shelves solid; nothing above
+            // the shelves
             Part.WAVES -> {
                 val wv = spec.waves!!
                 val firstShelf = wv.firstLayer(spec.bands, h)
                 if (layer >= firstShelf + wv.shelfLayers) return out
                 fun frameEx(cell: String) = if (first) adhesionEx(cell) else Exact(cell, doubleArrayOf(frame.speed), frame.accel, frame.flowRatio, frame.retractMm)
                 val spine = frameEx("wave spine")
+                // the labels: each pair's own cell, its glyphs filled as the other plates' labels are (rings, then lines
+                // across, turning a quarter on the next layer); the control "wavelabel": pair 1's left out
+                if (layer >= spec.baseLayers && layer < spec.baseLayers + Waves.LABEL_LAYERS) for (k in wv.depthsUm.indices) {
+                    if ("wavelabel" in without && k == 0) continue
+                    val (rings, lines) = PlateFill.fill(waveLabels(k), lw, h, if ((layer - spec.baseLayers) % 2 == 0) 0.0 else 90.0)
+                    val ex = frameEx("wave label ${k + 1}")
+                    for (r in rings) out += extrude("Outer wall", r, true, top, ex, lw)
+                    for (l in lines) out += extrude("Outer wall", l, false, top, ex, lw)
+                }
                 if (layer < firstShelf) {
-                    for (ring in squareRings(waveSpine(), maxRings = 2, lw = lw)) out += extrude("Outer wall", ring, true, top, spine, lw)
+                    for (sp in waveSpines()) for (ring in squareRings(sp, maxRings = 2, lw = lw)) out += extrude("Outer wall", ring, true, top, spine, lw)
                     val gauge = frameEx("wave gauge")
                     val cut = "gaugeflat" !in without && wv.gaugeCut(layer, spec.bands, h, spec.baseLayers)
                     for (k in wv.depthsUm.indices) for (ring in squareRings(gaugeBox(k, cut), maxRings = 2, lw = lw)) out += extrude("Outer wall", ring, true, top, gauge, lw)
@@ -1274,11 +1356,34 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
 
     // ---- the wave shelves' geometry (µm, on the plate)
 
-    /** The spine's front face (y): behind the deepest shelf and its gauge. */
-    val waveSpineY: Long get() = oy(Part.WAVES) + PlateGeometry.gaugeW + spec.waves!!.depthsUm.max()
-    /** Depth [k]'s pair's left edge (x): a waved shelf, a gap, the gauge, a gap, the control, a gap before the next pair. */
+    /** A row of the wave pairs' labels: as tall as the tallest of them (every depth, and the marks). */
+    private val waveRowH: Long get() = spec.waves!!.let { wv -> (wv.depthsUm.indices.map { wv.depthText(it) } + Waves.WAVED + Waves.CONTROL).maxOf { PlateMarks.labelHeight(it) } }
+    /** The spine's front face (y): behind the deepest pair's labels (two rows, a gap behind each), its gauge, and its shelves. */
+    val waveSpineY: Long get() = oy(Part.WAVES) + 2 * (waveRowH + PlateGeometry.waveLabelGap) + PlateGeometry.gaugeW + spec.waves!!.depthsUm.max()
+    /**
+     * Depth [k]'s pair's left edge (x): a waved shelf, a gap, the gauge, a gap, the control; the pairs
+     * [PlateGeometry.wavePairGap] apart (the control "wavepairgap": [PlateGeometry.shelfGap], the gap within a pair).
+     */
     private fun pairX(k: Int): Long = ox(Part.WAVES) + PlateGeometry.waveSpineEnd +
-        k * (2 * PlateGeometry.shelfW + 3 * PlateGeometry.shelfGap + PlateGeometry.gaugeW)
+        k * (2 * PlateGeometry.shelfW + 2 * PlateGeometry.shelfGap + PlateGeometry.gaugeW + if ("wavepairgap" in without) PlateGeometry.shelfGap else PlateGeometry.wavePairGap)
+    /**
+     * Depth [k]'s pair's labels (µm, on the plate, unplaced), raised on the base in two rows along the test's front, in
+     * front of the deepest pair's gauge (the frontmost): a [PlateGeometry.waveLabelGap] in front of it, the marks' row,
+     * [Waves.WAVED] centered on the pair's waved shelf and [Waves.CONTROL] on its control; a gap in front of that row, the
+     * pair's depth centered on its gauge. Controls: "wavemark" pair 1's marks swapped; "wavedepth" pair 1 labeled with the
+     * last pair's depth.
+     */
+    fun waveLabels(k: Int): List<Polygon> {
+        val wv = spec.waves!!; val gap = PlateGeometry.waveLabelGap; val rh = waveRowH
+        val g = gaugeBox(k, cut = false)
+        val marksY = gaugeBox(wv.depthsUm.size - 1, cut = false)[1] - gap - rh; val depthY = marksY - gap - rh
+        fun centered(text: String, cx: Long, y: Long) = PlateMarks.label(text, cx - PlateMarks.labelWidth(text) / 2, y)
+        val swap = "wavemark" in without && k == 0
+        val text = wv.depthText(if ("wavedepth" in without && k == 0) wv.depthsUm.size - 1 else k)
+        val (wa, wb) = shelfX(k, waved = true); val (ca, cb) = shelfX(k, waved = false)
+        return centered(text, (g[0] + g[2]) / 2, depthY) +
+            centered(if (swap) Waves.CONTROL else Waves.WAVED, (wa + wb) / 2, marksY) + centered(if (swap) Waves.WAVED else Waves.CONTROL, (ca + cb) / 2, marksY)
+    }
     /** Depth [k]'s waved shelf's (or, [waved] false, its control's) x range. */
     fun shelfX(k: Int, waved: Boolean): Pair<Long, Long> {
         val a = pairX(k) + if (waved) 0 else PlateGeometry.shelfW + 2 * PlateGeometry.shelfGap + PlateGeometry.gaugeW
@@ -1286,10 +1391,20 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
     }
     /** Depth [k]'s shelves' free edge (y): its depth in front of the spine. */
     fun shelfTip(k: Int): Long = waveSpineY - spec.waves!!.depthsUm[k]
-    /** The spine (x0, y0, x1, y1): the whole row, past the first and last shelf. */
-    private fun waveSpine(): LongArray {
-        val last = shelfX(spec.waves!!.depthsUm.size - 1, waved = false).second + PlateGeometry.waveSpineEnd
-        return longArrayOf(ox(Part.WAVES), waveSpineY, last, waveSpineY + PlateGeometry.waveSpineD)
+    /**
+     * The spine (each piece x0, y0, x1, y1): a piece per pair, running past its two shelves as the overhang spine runs past
+     * its ledges, so each pair stands as an object of its own, apart from the next; pieces that would meet (pairs closer
+     * than two spine ends, as in the control "wavepairgap") are one.
+     */
+    private fun waveSpines(): List<LongArray> {
+        val e = PlateGeometry.waveSpineEnd
+        val out = ArrayList<LongArray>()
+        for (k in spec.waves!!.depthsUm.indices) {
+            val a = shelfX(k, waved = true).first - e; val b = shelfX(k, waved = false).second + e
+            val last = out.lastOrNull()
+            if (last != null && a <= last[2]) last[2] = b else out += longArrayOf(a, waveSpineY, b, waveSpineY + PlateGeometry.waveSpineD)
+        }
+        return out
     }
     /** Depth [k]'s shelf over air (box): the waved one or its control, from its free edge to the spine's front face. */
     private fun overAir(k: Int, waved: Boolean): LongArray = shelfX(k, waved).let { (a, b) -> longArrayOf(a, shelfTip(k), b, waveSpineY) }
@@ -1301,18 +1416,21 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
         return longArrayOf(x0, tip - PlateGeometry.gaugeW + (if (cut) notchDepth else 0), x0 + PlateGeometry.gaugeW, tip)
     }
     /**
-     * The spine in pieces on the shelves' layers: the row less the controls' strips on it ([controlsOnly]: the shelves'
-     * first layer, the controls' lines reaching two of their widths onto it, the spine behind them its own piece) or less
-     * every shelf (above it, the shelves running over the spine).
+     * The spine in pieces on the shelves' layers: each spine piece less the controls' strips on it ([controlsOnly]: the
+     * shelves' first layer, the controls' lines reaching two of their widths onto it, the spine behind them its own piece)
+     * or less every shelf (above it, the shelves running over the spine).
      */
     private fun spinePieces(controlsOnly: Boolean): List<LongArray> {
-        val wv = spec.waves!!; val sp = waveSpine()
+        val wv = spec.waves!!
         val cuts = wv.depthsUm.indices.flatMap { k -> if (controlsOnly) listOf(shelfX(k, false)) else listOf(shelfX(k, true), shelfX(k, false)) }.sortedBy { it.first }
         val out = ArrayList<LongArray>()
-        var x = sp[0]
-        for ((a, b) in cuts) { if (a > x) out += longArrayOf(x, sp[1], a, sp[3]); x = b }
-        if (sp[2] > x) out += longArrayOf(x, sp[1], sp[2], sp[3])
-        if (controlsOnly) for ((a, b) in cuts) out += longArrayOf(a, sp[1] + 2 * wv.lineUm, b, sp[3])
+        for (sp in waveSpines()) {
+            val mine = cuts.filter { (a, b) -> a >= sp[0] && b <= sp[2] }
+            var x = sp[0]
+            for ((a, b) in mine) { if (a > x) out += longArrayOf(x, sp[1], a, sp[3]); x = b }
+            if (sp[2] > x) out += longArrayOf(x, sp[1], sp[2], sp[3])
+            if (controlsOnly) for ((a, b) in mine) out += longArrayOf(a, sp[1] + 2 * wv.lineUm, b, sp[3])
+        }
         return out.sortedBy { it[0] }
     }
     /**
@@ -1323,14 +1441,14 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
     private val shelfBeads: List<List<plymeld.core.WaveFronts.Bead>> by lazy {
         val wv = spec.waves!!
         fun poly(b: LongArray) = Polygon(longArrayOf(b[0], b[1], b[2], b[1], b[2], b[3], b[0], b[3]))
-        val beads = plymeld.core.WaveFronts.overhangBeads(wv.depthsUm.indices.map { poly(overAir(it, waved = true)) }, listOf(poly(waveSpine())), wv.params)
+        val beads = plymeld.core.WaveFronts.overhangBeads(wv.depthsUm.indices.map { poly(overAir(it, waved = true)) }, waveSpines().map(::poly), wv.params)
         wv.depthsUm.indices.map { k ->
             val (a, b) = shelfX(k, waved = true)
             beads.filter { bd -> val n = bd.xy.size / 2; val mx = (0 until n).sumOf { bd.xy[2 * it] } / n; mx in a..b }
         }
     }
-    /** What the waved shelves' generator is given (on the plate, unplaced): the shelves over air and the spine, for the test that a slice lays the same beads. */
-    fun waveInputs(): Pair<List<LongArray>, LongArray> = spec.waves!!.depthsUm.indices.map { overAir(it, waved = true) } to waveSpine()
+    /** What the waved shelves' generator is given (on the plate, unplaced): the shelves over air and the spine's pieces, for the test that a slice lays the same beads. */
+    fun waveInputs(): Pair<List<LongArray>, List<LongArray>> = spec.waves!!.depthsUm.indices.map { overAir(it, waved = true) } to waveSpines()
     /** The waved shelves' beads by depth, placed on the bed (the plate's origin added): for the test that a slice lays the same. */
     fun waveBeads(): List<List<LongArray>> = shelfBeads.map { bs -> bs.map { moved(it.xy) } }
     /**
