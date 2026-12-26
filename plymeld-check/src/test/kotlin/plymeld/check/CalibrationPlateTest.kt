@@ -706,12 +706,12 @@ class CalibrationPlateTest : StringSpec({
     // bands above the bases, the eleven tubes, the stringing ring; 4 bands
     val bb = CalibrationSpec.bands(205, 220, 5, 50.0 to 100.0, 3 * h, 2_400, 800)
     fun lastRead(b: Int) = (bb[b].readToUm / h).toInt() - 1
-    fun based(packW: Long = Long.MAX_VALUE, packD: Long = Long.MAX_VALUE) = CalibrationSpec(0, "test", bb, h, w, 1.75, adhesion = spec.adhesion, frame = spec.frame,
+    fun based(packW: Long = Long.MAX_VALUE, packD: Long = Long.MAX_VALUE, firstC: Int = bb[0].tempC) = CalibrationSpec(0, "test", bb, h, w, 1.75, adhesion = spec.adhesion, frame = spec.frame,
         melt = null, flowRatio = 1.0, retractMm = 0.8, originXUm = 100_000, originYUm = 100_000, firstWidthUm = 500,
         ledges = ledgeSpec.ledges, bridges = bridgeSpec.bridges, strings = plymeld.core.calibrate.Strings(plymeld.core.calibrate.Strings.defaultLengths().toDoubleArray(), 80.0, 5000.0),
         tubes = plymeld.core.calibrate.Tubes(plymeld.core.calibrate.Tubes.defaultWidths(400).toLongArray(), 60.0, 5000.0, (bb.last().readToUm / h).toInt()),
         fit = plymeld.core.calibrate.Fit(5_000, longArrayOf(5_000, 5_100, 5_200), 60.0, 5000.0, lastRead(2) - (bb[2].fromUm / h).toInt() + 1, lastRead(2) + 1, fromLayer = (bb[2].fromUm / h).toInt()),
-        packWidthUm = packW, packDepthUm = packD, baseLayers = 3)
+        packWidthUm = packW, packDepthUm = packD, baseLayers = 3, firstTempC = firstC)
     val basedSpec = based()
     val basedText = CalibrationPlate(basedSpec).gcode(s, setup.foreignTemplateVars, "test")
     // each cell's lines on each layer (by its order in the file), from the g-code text alone: (x0, y0, x1, y1, width)
@@ -740,6 +740,38 @@ class CalibrationPlateTest : StringSpec({
         // band 1's temperature and the fan off on the bases, by the g-code's own commands: no M106 before the fourth layer
         val ls = basedText.lines(); val fourth = ls.indices.filter { ls[it].startsWith("; CHANGE_LAYER") || ls[it].startsWith(";LAYER_CHANGE") }[3]
         ls.subList(0, fourth).none { it.startsWith("M106 S") && !it.startsWith("M106 S0") } shouldBe true
+    }
+
+    "the first layer at its own temperature, waited for; the bases above it heating to band 1's, waited for before band 1's first layer" {
+        // the first layer 10 C below band 1's: the bases heat toward it as they print
+        val firstSpec = based(firstC = bb[0].tempC - 10)
+        val t = CalibrationPlate(firstSpec).gcode(s, setup.foreignTemplateVars, "test")
+        CalibrationCheck.check(firstSpec, t).shouldBeEmpty()
+        // by the g-code's own commands: per layer, the temperature set and the one last waited for at its first extrusion,
+        // and the waits (M109) on it before that
+        val ls = t.lines(); var layer = -1; var setC = -1; var waitedC = -1
+        val atFirst = HashMap<Int, Pair<Int, Int>>(); val waits = HashMap<Int, MutableList<Int>>()
+        for (l in ls) {
+            if (l == ";LAYER_CHANGE" || l.startsWith("; CHANGE_LAYER")) { layer++; continue }
+            Regex("M10([49]) S(\\d+).*").matchEntire(l)?.let { m ->
+                setC = m.groupValues[2].toInt()
+                if (m.groupValues[1] == "9") { waitedC = setC; if (layer >= 0 && layer !in atFirst) waits.getOrPut(layer) { ArrayList() } += setC } else if (waitedC != setC) waitedC = -1
+            }
+            if (layer >= 0 && layer !in atFirst && Regex("G1 X[-0-9.]+ Y[-0-9.]+ E[0-9.]+.*").matches(l)) atFirst[layer] = setC to waitedC
+        }
+        val firstC = bb[0].tempC - 10; val band1 = (bb[0].fromUm / h).toInt()
+        atFirst.getValue(0) shouldBe (firstC to firstC)                     // the first layer at its own temperature, reached
+        atFirst.getValue(1).first shouldBe bb[0].tempC                      // the bases above it heating toward band 1's
+        waits[band1] shouldBe listOf(bb[0].tempC)                           // band 1's waited for at its first layer, before anything of it
+        atFirst.getValue(band1) shouldBe (bb[0].tempC to bb[0].tempC)
+        // its controls, which the plate's own check must catch: the first layer at band 1's temperature; band 1's not waited for
+        CalibrationCheck.check(firstSpec, CalibrationPlate(firstSpec, without = setOf("firsttemp")).gcode(s, setup.foreignTemplateVars, "test"))
+            .let { p -> withClue(p) { p.any { it.contains("at ${bb[0].tempC} C, not $firstC C (the first layer's temperature)") } shouldBe true } }
+        CalibrationCheck.check(firstSpec, CalibrationPlate(firstSpec, without = setOf("band1wait")).gcode(s, setup.foreignTemplateVars, "test"))
+            .let { p -> withClue(p) { p.any { it.contains("printed before its temperature, ${bb[0].tempC} C, was reached") } shouldBe true } }
+        // control: the plate with its first layer at band 1's own passes its own check, and fails this one
+        CalibrationCheck.check(basedSpec, basedText).shouldBeEmpty()
+        CalibrationCheck.check(firstSpec, basedText).any { it.contains("not $firstC C (the first layer's temperature)") } shouldBe true
     }
 
     "bases by the g-code alone: 10 mm round each test, the first layer whole, a 2 mm notch 3 mm deep above it, in front of the test's first item" {

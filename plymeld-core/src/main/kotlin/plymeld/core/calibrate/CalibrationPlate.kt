@@ -366,7 +366,7 @@ class CalibrationSpec(
     val layerUm: Long,
     val widthUm: Long,
     val filamentDiameterMm: Double,
-    /** The first layer, under band 0 (adhesion: [adhesion] values, the part fan off, band 0's temperature; not read). */
+    /** The first layer, under band 0 (adhesion: [adhesion] values, the part fan off, at [firstTempC]; not read). */
     val adhesion: PathValues,
     /**
      * The plate's own marks and supports above the first layer (ruler post, bases, pedestals, piers, the melt test's bodies):
@@ -439,8 +439,18 @@ class CalibrationSpec(
      * plate's 0.2 mm, graded bad at every speed; its bases lifted at the corners.
      */
     val firstLayerUm: Long = layerUm,
+    /**
+     * The first layer's nozzle temperature (C): the filament's first-layer temperature as the job resolves it
+     * (`plan.mechanism.temperature.first_layer`, else `hardware.filament.<key>.temperature.first_layer`), whatever the bands' ([FirstLayerTemperature], DECISIONS 112). The
+     * layers above it, structure up to band 0's first layer, heat toward band 0's temperature as they print, and band 0's
+     * temperature is waited for, the head parked, before its first layer. Band 0's own where it is the same, or where the
+     * filament gives no first-layer temperature.
+     */
+    val firstTempC: Int = bands[0].tempC,
 ) {
     init {
+        // the first layer is laid at the first-layer temperature and read for nothing: no band starts on it
+        require(bands.first().fromUm >= layerUm) { "band 1 starts at z ${bands.first().fromUm / 1000.0} mm, on the first layer: a band starts above it" }
         // a plate per step of the dependency order: the melt test alone on its plate ("This [melt] is its own
         // plate/test")
         val families = listOfNotNull(melt?.let { Part.MELT }, ledges?.let { Part.OVERHANGS }, bridges?.let { Part.BRIDGES },
@@ -492,7 +502,7 @@ class CalibrationSpec(
         originXUm, originYUm, firstWidthUm, minLayerTimeS, travelSpeed, levelGcode,
         ledges.takeIf { Part.OVERHANGS in keep }, bridges.takeIf { Part.BRIDGES in keep },
         strings.takeIf { Part.STRINGING in keep }, tubes.takeIf { Part.LINE_WIDTH in keep }, fit.takeIf { Part.FIT in keep },
-        waves.takeIf { Part.WAVES in keep }, packWidthUm, packDepthUm, baseLayers, ruler, firstLayerUm)
+        waves.takeIf { Part.WAVES in keep }, packWidthUm, packDepthUm, baseLayers, ruler, firstLayerUm, firstTempC)
 
     /**
      * The same specification with [bands] in place of its own: for the control "the bands not moved up above the bases"
@@ -501,13 +511,13 @@ class CalibrationSpec(
     fun withBands(bands: List<Band>) = CalibrationSpec(
         tool, spool, bands, layerUm, widthUm, filamentDiameterMm, adhesion, frame, melt, flowRatio, retractMm,
         originXUm, originYUm, firstWidthUm, minLayerTimeS, travelSpeed, levelGcode,
-        ledges, bridges, strings, tubes, fit, waves?.takeIf { it.steps(bands, layerUm, baseLayers) >= Waves.MIN_STEPS }, packWidthUm, packDepthUm, baseLayers, ruler, firstLayerUm)
+        ledges, bridges, strings, tubes, fit, waves?.takeIf { it.steps(bands, layerUm, baseLayers) >= Waves.MIN_STEPS }, packWidthUm, packDepthUm, baseLayers, ruler, firstLayerUm, firstTempC)
 
     /** The same specification with [melt] in place of its own: for choosing the melt test's widths (as many as fit). */
     fun withMelt(melt: MeltTerraces?) = CalibrationSpec(
         tool, spool, bands, layerUm, widthUm, filamentDiameterMm, adhesion, frame, melt, flowRatio, retractMm,
         originXUm, originYUm, firstWidthUm, minLayerTimeS, travelSpeed, levelGcode,
-        ledges, bridges, strings, tubes, fit, waves, packWidthUm, packDepthUm, baseLayers, ruler, firstLayerUm)
+        ledges, bridges, strings, tubes, fit, waves, packWidthUm, packDepthUm, baseLayers, ruler, firstLayerUm, firstTempC)
 
     companion object {
         /**
@@ -687,7 +697,7 @@ object PlateGeometry {
 }
 
 /**
- * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "gaugeflat": the wave gauges left uncut; "wavepairgap": the wave pairs as close as a pair's own shelves and gauge; "wavelabel": wave pair 1's labels left out; "wavemark": its W and C swapped; "wavedepth": it labeled with the last pair's depth; "waveband": the wave shelves at their band's temperature and fan, not their own; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
+ * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "firsttemp": the first layer at band 0's temperature, not the first layer's; "band1wait": band 0's temperature set at its first layer without a wait (M104); "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "gaugeflat": the wave gauges left uncut; "wavepairgap": the wave pairs as close as a pair's own shelves and gauge; "wavelabel": wave pair 1's labels left out; "wavemark": its W and C swapped; "wavedepth": it labeled with the last pair's depth; "waveband": the wave shelves at their band's temperature and fan, not their own; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
  * first layer's ordinary lines at the plate's own width, not the first layer's; "tubefirst": one tube's first layer at the
  * first layer's width, not its own; the melt test's: "meltmidfast": the MID surface at the FAST speed; "meltwidth": band 1's
  * FAST strip 3 0.05 mm wider than the plate's line width; "meltheight": that strip 0.04 mm above its thickness; "melt2read":
@@ -746,19 +756,23 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
         // the plate prints with one tool only and changes none: the machine's start template selects and heats
         // it (initial_tool, the tool of the plate's first path)
         spec.levelGcode?.let { steps += plymeld.program.Custom("bed levelling (hardware.machine.<key>.gcode.level)", it) }
-        // layer 0: adhesion, at band 0's temperature, the part fan off
-        steps += SetTemp(spec.tool, spec.bands[0].tempC, wait = true)
-        steps += SetFan(0.0)
+        // layer 0: adhesion, at the first-layer temperature ("firsttemp": at band 0's), the part fan off; the bases above it heat
+        // toward band 0's as they print, and band 0's first layer waits for it, parked ([FirstLayerTemperature], DECISIONS 112)
+        val firstC = if ("firsttemp" in without) spec.bands[0].tempC else spec.firstTempC
+        steps += FirstLayerTemperature.start(spec.tool, firstC)
         var bandAt = -1
         for (layer in 0 until layers) {
             val top = (layer + 1) * h
             steps += LayerStart(layer, top, h)
             val band = spec.bands.firstOrNull { top > it.fromUm && top <= it.toUm }
+            // the second layer, a base's (band 0 starting higher): heating toward band 0's temperature without a wait
+            if (layer == 1 && band == null) steps += FirstLayerTemperature.heatToward(spec.tool, firstC, spec.bands[0].tempC)
             if (band != null && band.index != bandAt) {
-                // a band begins: its temperature, waited for (M109; on the filament plate reached during the settling layers,
-                // so a guard; on the melt plate the band's one wait, before its settling layer), its fan
+                // a band begins: its temperature, waited for (M109; band 0's after the first layer's, the bases heating toward it;
+                // a later band's on the filament plate reached during the settling layers, so a guard; on the melt plate the
+                // band's one wait, before its settling layer), its fan
                 bandAt = band.index
-                steps += SetTemp(spec.tool, band.tempC, wait = !("meltwaitlate" in without && band.index == 1))
+                steps += SetTemp(spec.tool, band.tempC, wait = !("meltwaitlate" in without && band.index == 1) && !("band1wait" in without && band.index == 0))
                 steps += SetFan(band.fanPct)
             }
             // after a layer of the wave shelves at their own conditions: the band's fan again for the plate's other tests (its
@@ -806,8 +820,8 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
     }
 
     /**
-     * Whether layer [layer] begins with a wait (M109) for a temperature, as [program] writes them: at a band's first layer,
-     * half way through the settling layers before the next band, and back at the band's after a layer of the wave shelves
+     * Whether layer [layer] begins with a wait (M109) for a temperature, as [program] writes them: at a band's first layer
+     * (band 0's: from the first layer's temperature, the bases heating toward it), half way through the settling layers before the next band, and back at the band's after a layer of the wave shelves
      * at theirs. (The wait for the shelves' own temperature, mid-layer, parks of itself.)
      */
     private fun waitsAt(layer: Int): Boolean {

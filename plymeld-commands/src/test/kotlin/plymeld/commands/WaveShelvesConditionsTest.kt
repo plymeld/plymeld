@@ -14,7 +14,9 @@ import java.nio.file.Path
  * config (its filament's print temperature and part fan set apart from every band's) lays its wave overhang at a nozzle
  * temperature and part fan read from its g-code, and the plate's waved shelves and their controls print at the same, read
  * from the plate's g-code; the control, the post beside them on the same layers, at its band's, which differ. The wave
- * shelves alone: one temperature from the first layer to the last, the plate's top the shelves' top, no ruler post.
+ * shelves alone: one temperature from the bases' top to the last layer, the plate's top the shelves' top, no ruler post.
+ * Every plate's first layer, the bands' and the shelves' alike, at the filament's first-layer temperature (the sample's:
+ * the print temperature + 5 C), and what follows it at its own, waited for before the first layer that is read.
  */
 class WaveShelvesConditionsTest : StringSpec({
     val root = Path.of("..").toAbsolutePath().normalize()
@@ -97,16 +99,82 @@ class WaveShelvesConditionsTest : StringSpec({
         for (p in post) withClue("post at z ${p.z}") { (p.tempC to Math.round(p.fanPct)) shouldNotBe (sliceTemp[0] to sliceFan[0]) }
     }
 
-    "the wave shelves alone: one temperature, the slice's, from the first layer to the last; the plate's top the shelves'; no ruler post" {
+    // the filament's first-layer temperature: the sample's pla-generic's, its print temperature + 5 C
+    val firstC = 212
+    /** The moves on the plate's first layer (its lowest z) and those above it. */
+    fun firstAndRest(ms: List<Move>): Pair<List<Move>, List<Move>> { val z0 = ms.minOf { it.z }; return ms.partition { it.z == z0 } }
+
+    "the wave shelves alone: the first layer at the filament's first-layer temperature, then one temperature, the slice's, to the last layer; the plate's top the shelves'; no ruler post" {
         val text = run(listOf("calibrate", "filament", "--tests", "waves"))
         val ms = moves(text).filter { it.cell != "prime line" }
-        ms.map { it.tempC }.distinct() shouldBe sliceTemp
+        val (first, rest) = firstAndRest(ms)
+        first.map { it.tempC }.distinct() shouldBe listOf(firstC)
+        rest.map { it.tempC }.distinct() shouldBe sliceTemp
+        text shouldContain "; first_layer_temperature = $firstC C, fan off"
+        text shouldContain "the layers above it heating to band 1's 207 C, waited for (M109) with the head parked before band 1's first layer"
         ms.filter { isShelf(it.cell) }.map { Math.round(it.fanPct) }.distinct() shouldBe sliceFan
         ms.none { it.cell == "post" } shouldBe true
         ms.maxOf { it.z } shouldBe ms.filter { it.cell == "wave shelf" || isShelf(it.cell) }.maxOf { it.z }
-        // control: the plate with another test beside them has its post, and bands of other temperatures
+        // control: the plate with another test beside them has its post, and bands of other temperatures; its first layer the same
         val both = moves(run(listOf("calibrate", "filament", "--tests", "waves,overhangs", "--temps", "195-215"))).filter { it.cell != "prime line" }
         both.any { it.cell == "post" } shouldBe true
         (both.map { it.tempC }.distinct().size > 1) shouldBe true
+        firstAndRest(both).first.map { it.tempC }.distinct() shouldBe listOf(firstC)
+    }
+
+    "the banded plate: the first layer at the filament's first-layer temperature, not band 1's; band 1 waited for before its first layer" {
+        val text = run(listOf("calibrate", "filament", "--tests", "overhangs", "--temps", "195-215"))
+        val ms = moves(text).filter { it.cell != "prime line" }
+        val (first, rest) = firstAndRest(ms)
+        first.map { it.tempC }.distinct() shouldBe listOf(firstC)
+        // band 1, 215 C: waited for (M109) after the bases' last extrusion and before band 1's first
+        val ls = text.lines()
+        val wait = ls.indexOfFirst { it.startsWith("M109 S215") }
+        (wait > ls.indexOfFirst { it.startsWith("M109 S$firstC") }) shouldBe true
+        // each extrusion's line and cell: the wait after the bases' last line and before the tests' first
+        var cell = ""; val ext = ArrayList<Pair<Int, String>>()
+        for ((k, l) in ls.withIndex()) {
+            if (l.startsWith("; CELL: ")) cell = l.removePrefix("; CELL: ").trim().removePrefix("adhesion:")
+            else if (Regex("G1 X[-0-9.]+ Y[-0-9.]+ E[0-9.]+.*").matches(l)) ext += k to cell
+        }
+        val lastBase = ext.last { it.second.startsWith("base ") }.first
+        val firstTest = ext.first { !it.second.startsWith("base ") && it.second != "post" && it.second != "prime line" }.first
+        withClue("the wait for band 1 at line $wait, the bases' last line $lastBase, the tests' first $firstTest") { (wait in lastBase..firstTest) shouldBe true }
+        text shouldContain "; first_layer_temperature = $firstC C, fan off (the filament's first-layer temperature: hardware.filament.pla-white.temperature.first_layer = filament.temperature.print + 5 C"
+        // control: band 1's temperature is not the first layer's, so the two are told apart
+        rest.map { it.tempC }.max() shouldBe 215
+    }
+
+    "the banded plate's first layer takes a first-layer window read at its own temperature, not band 1's (control)" {
+        // a window for the sample's plate and nozzle: one reading at the first layer's temperature, or only at band 1's
+        val w = "hardware.filament.pla-white.first_layer.window.textured-pei"
+        fun plate(readAtC: Int): Pair<String, String> {
+            val out = d.resolve("window-$readAtC.gcode"); val lines = ArrayList<String>()
+            val window = listOf("$w.bore=0.4 mm", "$w.\"$readAtC C\".height.min=0.28 mm", "$w.\"$readAtC C\".speed.max=50 mm/s")
+            val status = Commands.invoke(listOf("calibrate", "filament", "--tests", "overhangs", "--temps", "195-215") + cfs.flatMap { listOf("-cf", it) } +
+                (own + window).flatMap { listOf("-cv", it) } + listOf("-o", out.toString()), { lines += it }, { lines += it })
+            withClue(lines.joinToString("\n")) { status shouldBe 0 }
+            // the messages as one text, their wrapped lines rejoined
+            return Files.readString(out) to lines.joinToString("\n").replace("\n  ", " ")
+        }
+        // at the first layer's temperature: used, its height and speed the plate's first layer's, and no warning about it
+        val (used, usedSaid) = plate(firstC)
+        used shouldContain "; first_layer_height = 0.28 mm"
+        withClue(usedSaid) { usedSaid shouldContain "first layer 0.28 mm thick"; usedSaid shouldContain "at 50 mm/s"; usedSaid.contains("outside that: not used") shouldBe false }
+        val z0 = moves(used).filter { it.cell != "prime line" }.minOf { it.z }
+        z0 shouldBe 0.28
+        // control: read only at band 1's temperature, as a first layer at band 1's would have taken it: not used now, the
+        // warning naming the temperature the first layer prints at and where it comes from
+        val (notUsed, notSaid) = plate(215)
+        notUsed shouldContain "; first_layer_height = 0.2 mm"
+        withClue(notSaid) {
+            // the value the plate set, as the plate's, and how the filament worked it out: its formula and the value it read
+            notSaid shouldContain "the first layer prints at $firstC C (hardware.filament.pla-white.temperature.first_layer, plymeld calibrate (the filament's first-layer temperature: " +
+                "hardware.filament.pla-white.temperature.first_layer = filament.temperature.print + 5 C, bundled "
+            notSaid shouldContain "; with hardware.filament.pla-white.temperature.print = 207 C, command line --config-value 'hardware.filament.pla-white.temperature.print=207 C')"
+            notSaid shouldContain "outside that: not used"
+            // not band 1's, which the window was read at
+            notSaid.contains("the first layer prints at 215 C") shouldBe false
+        }
     }
 })

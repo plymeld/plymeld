@@ -4657,3 +4657,68 @@ reads a slice's wave overhangs' temperature and fan from its g-code and holds th
 post beside them at the band's), and the wave shelves alone to one temperature, no post, and the shelves' top as the
 plate's; FilamentReadingsTest reads the sheet of the wave shelves alone, the refusals of `--temps`, `--step`, and `--fans`
 with them alone, and a plate from before (control: a band in neither form refused).
+
+## 112. Every calibration plate's first layer prints at the filament's first-layer temperature (2026-12-26)
+
+**Context.** The ironing, seam, motion, and pressure-advance plates print their first layer at the filament's
+first-layer temperature and then wait, with the head parked, for the temperature they are read at; the melt and flow
+plates print their bases at the filament's own temperatures. The filament plate printed its first layer, its bases, and
+its post at band 1's temperature, the hottest band's, from the start; decision 111 kept that for the wave shelves alone
+(one band at the shelves' conditions, from the bases to the shelves' top). A slice prints its first layer at the
+first-layer temperature, and a first-layer window (decision 5) is measured at it, so on
+the filament plate the window was looked up at band 1's temperature and, outside its readings, not used. The warning
+then named `temperature.first_layer` as the temperature's source, though the plate had set that value from the band.
+Each plate wrote its own steps for the first layer's temperature.
+
+**Decision.**
+
+- The rule. Every calibration plate's first layer prints at the filament's first-layer temperature as a print with that
+  filament works it out (`plan.mechanism.temperature.first_layer` where a plan sets one, else
+  `hardware.filament.<key>.temperature.first_layer`, else its print temperature), waited for (M109) before the first
+  layer, with the part fan off. What the plate is read at follows, waited for with the head parked before the first layer
+  that is read. Where the two are equal, nothing changes and nothing more is waited for.
+- One definition. `FirstLayerTemperature` (plymeld-core) holds the steps every plate uses: the wait for the first
+  layer's temperature at the start, the heating toward the read temperature on the layer after it (an M104, only where
+  the two differ), and the wait for it with the head lifted and parked. The ironing, seam, motion, pressure-advance, melt,
+  flow, and filament plates take their steps from it; none writes its own.
+- The filament plate. `CalibrationSpec.firstTempC` is the first layer's temperature (band 1's by default, for specs
+  that do not set it). The first layer (bases and post) prints at it; the bases' upper layers heat toward band 1's as
+  they print (an M104 at the second layer), so the heating is mostly done before it is needed; at band 1's first layer the
+  wait the plate already makes there (the head parked) waits for band 1's. The plate's check holds the first layer to
+  `firstTempC`, reached; the bases above it to the first layer's or band 1's; band 1's first layer to band 1's, reached.
+  Its controls: the first layer at band 1's (`firsttemp`) and band 1's not waited for (`band1wait`), each caught by the
+  check, on a plate where the two differ.
+- The wave shelves alone. The same: the first layer at the first-layer temperature, the bases above it going to the
+  shelves', which are waited for before the shelves' band. This replaces decision 111's "one band at the shelves'
+  conditions, from the bases" for the bases' first layer; the band itself is unchanged.
+- The window. It is read at the temperature the first layer prints at, the plan's included. `ConfigSetup.firstLayerTemperature`
+  is the one definition of that temperature; the window's lookup and the filament plate both use it.
+- The warning. A window not used at that temperature says the temperature and, in its parentheses, the value's key and
+  where it was set (`ConfigSetup.valueFrom`): a file and line, the command line, a calibration plate's own value in the
+  plate's words ("plymeld calibrate (the first band)", "(--print-temp)", "(the filament's first-layer temperature: ...)"),
+  or the plan's key; a formula with its text and each value it reads with theirs. A plate sets the filament's print and
+  first-layer temperatures with a source of their own each, never one for both.
+- The record. The g-code's conditions block says `first_layer_temperature = <t> C, fan off (<where from>)` and where the
+  plate changes to band 1's (the layers above it heating, the wait, and band 1's first layer's z as printed); the page's
+  conditions table and its band text say the same; the summary's band line too.
+
+**Rejected.** The first layer at band 1's temperature, with the window looked up there: a slice never prints a first
+layer at band 1's, so the plate's first layer would not be the one the readings are used with, and a window measured at
+the first-layer temperature would not apply. Waiting for band 1's at the second layer: two base layers of heating time
+lost to a parked wait where the plate can heat while it prints; nothing read prints on the bases. A layer of its own at
+band 1's before band 1: the bases' upper layers already are that layer. Keeping each plate's own copy of the steps: seven
+copies of one rule drift.
+
+**Consequences.** On the sample config the filament plate's first layer goes from 230 C to 210 C (pla-white's 205 C print
+temperature + 5 C), then heats to 230 C over the two base layers above it, minutes each, where the sample
+tool heats at 2 C/s; the wave shelves alone go from 205 C to 210 C on the first layer, then back to 205 C. The predicted
+time does not change (189.2 and 30.1 min: plymeld counts a wait as nothing, heating comes on top); a heater slower than
+the base layers adds the rest as a wait at band 1's first layer. The melt and flow plates already printed their bases at
+the filament's own first-layer temperature, and the ironing, seam, motion, pressure-advance, and first-layer plates are
+byte for byte as before. CalibrationPlateTest holds the first layer at its own temperature, reached, the bases heating
+and band 1's waited for at its first layer, with both controls caught; WaveShelvesConditionsTest the banded plate's and
+the wave shelves alone's first layer at the filament's first-layer temperature from their g-code, band 1's wait before
+its first layer, and a first-layer window used at the first layer's temperature (control: read only at band 1's, not
+used, the warning naming the first layer's temperature and its formula); FirstLayerWindowTest the warning's source for a
+setting, a plate's band, an option read through a formula, and the plan (controls: the window used where the temperature
+is inside it; the old wording and another source's not taken).

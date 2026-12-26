@@ -198,6 +198,19 @@ section the release's version and date.
 
 ### Fixed
 
+- The filament plate's first layer prints at the filament's first-layer temperature (`temperature.first_layer`, or
+  `plan.mechanism.temperature.first_layer` where a plan sets one, as a slice's first layer does), as every other
+  calibration plate's does; the bases above it heat toward band 1's temperature as they print, and the head parks and
+  waits for it before band 1's first layer, so nothing read prints before band 1's temperature. It printed at the
+  hottest band's, so a first-layer window measured at the first-layer temperature was not used on the plate, and the
+  warning said so naming `temperature.first_layer` for a temperature that came from the band. The wave shelves alone
+  follow the same rule: the first layer at the first-layer temperature, then the shelves' own. The g-code's conditions
+  block (`first_layer_temperature`), the plate's page, and its summary say the first layer's temperature, where it comes
+  from, and where the plate changes to band 1's.
+- A first-layer window is read at the temperature the first layer prints at: the plan's
+  `plan.mechanism.temperature.first_layer` where it sets one, else the filament's. The warning for a window not used at
+  that temperature names it and where it was set: the setting and its file, a calibration plate's own value (the band's,
+  `--print-temp`, the filament's first-layer temperature), or the plan's; a formula with the values it reads and theirs.
 - The search's estimate of support's plastic (`support ~N mm³` beside a decided technique, support.mass or support.volume
   in the scores, and the support time in the quick time estimate) is the plastic support lays: under each face, the
   interface layers below the top gap and the body's lines at `plan.support.spacing` and its loop below them, at the

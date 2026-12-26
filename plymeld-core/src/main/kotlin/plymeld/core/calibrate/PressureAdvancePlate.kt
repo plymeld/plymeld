@@ -6,12 +6,10 @@ import plymeld.program.Exact
 import plymeld.program.Extrude
 import plymeld.program.LayerStart
 import plymeld.program.LiftTo
-import plymeld.program.Park
 import plymeld.program.PrintObject
 import plymeld.program.PrintProgram
 import plymeld.program.SetFan
 import plymeld.program.SetPressureAdvance
-import plymeld.program.SetTemp
 import plymeld.program.Step
 
 /**
@@ -386,23 +384,21 @@ class PressureAdvancePlate(private val spec: PressureAdvanceSpec, private val wi
             for (l in lines) put(feature, l, false)
         }
         spec.levelGcode?.let { steps += plymeld.program.Custom("bed levelling (hardware.machine.<key>.gcode.level)", it) }
-        steps += SetTemp(spec.tool, spec.firstTempC, wait = true)
-        steps += SetFan(0.0)
+        // the base's first layer at the first-layer temperature, heating to the walls' from its second layer ([FirstLayerTemperature])
+        steps += FirstLayerTemperature.start(spec.tool, spec.firstTempC)
         spec.framePa?.let { steps += SetPressureAdvance(spec.tool, it) }
         for (layer in 0 until g.baseLayers) {
             val z = spec.zTop(layer); val hz = spec.heightOf(layer)
             steps += LayerStart(layer, z, hz)
-            if (layer == 1) { steps += SetFan(spec.fanPct); if (spec.firstTempC != spec.tempC) steps += SetTemp(spec.tool, spec.tempC, wait = false) }
+            if (layer == 1) { steps += SetFan(spec.fanPct); steps += FirstLayerTemperature.heatToward(spec.tool, spec.firstTempC, spec.tempC) }
             val first = layer == 0
             lay(if (first) "Bottom surface" else "Internal solid infill", spec.baseLabel, baseOutline(layer), z,
                 if (first) spec.firstWidthUm else lw, hz, if (first) spec.adhesion else spec.frame, if (layer % 2 == 0) 45.0 else 135.0)
         }
         // the walls at their one temperature, waited for with the head parked in front of the plate
         if (spec.firstTempC != spec.tempC) {
-            steps += LiftTo(spec.baseTop + spec.liftUm)
             val (px, py) = parkUm()
-            steps += Park(px, py, 0.0)
-            steps += SetTemp(spec.tool, spec.tempC, wait = true)
+            steps += FirstLayerTemperature.waitParked(spec.tool, spec.tempC, spec.baseTop + spec.liftUm, px, py)
         }
         val h = spec.layerUm
         for (i in 0 until spec.wallLayers) {

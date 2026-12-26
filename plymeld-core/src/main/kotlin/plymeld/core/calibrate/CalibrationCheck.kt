@@ -128,10 +128,13 @@ object CalibrationCheck {
             for (mv in here) {
                 if (mv.cell !in want) continue      // reported above
                 val sc = shelfConditions?.takeIf { isShelfCell(mv.cell) }
-                // temperature and fan: band 0's temperature and the fan off on the adhesion layer; the band's own in its read part
-                if (layer == 0 || layer < spec.baseLayers) {
-                    // the adhesion layer and the bases: band 1's temperature, the fan off
-                    if (mv.tempC != spec.bands[0].tempC) bad("layer $layer: '${mv.cell}' at ${mv.tempC} C, not ${spec.bands[0].tempC} C"); if (mv.fanPct != 0.0) bad("layer $layer: fan ${fmt(mv.fanPct)} %, not off")
+                // temperature and fan: the first layer's temperature and the fan off on the adhesion layer; the bases above it
+                // heating toward band 0's, the fan off; the band's own in its read part
+                if (layer == 0) {
+                    if (mv.tempC != spec.firstTempC) bad("layer 0: '${mv.cell}' at ${mv.tempC} C, not ${spec.firstTempC} C (the first layer's temperature)"); if (mv.fanPct != 0.0) bad("layer 0: fan ${fmt(mv.fanPct)} %, not off")
+                } else if (layer < spec.baseLayers) {
+                    if (mv.tempC != spec.firstTempC && mv.tempC != spec.bands[0].tempC) bad("layer $layer: '${mv.cell}' at ${mv.tempC} C, neither the first layer's ${spec.firstTempC} C nor band 1's ${spec.bands[0].tempC} C (the bases heating toward it)")
+                    if (mv.fanPct != 0.0) bad("layer $layer: fan ${fmt(mv.fanPct)} %, not off")
                 } else if (sc != null) {
                     if (mv.tempC != sc.tempC) bad("the wave shelves (z ${z / 1000.0}): '${mv.cell}' at ${mv.tempC} C, not ${sc.tempC} C (a slice's wave overhangs')")
                     if (Math.abs(mv.fanPct - sc.fanPct) > 0.5) bad("the wave shelves (z ${z / 1000.0}): '${mv.cell}' at fan ${fmt(mv.fanPct)} %, not ${fmt(sc.fanPct)} % (a slice's wave overhangs')")
@@ -141,8 +144,8 @@ object CalibrationCheck {
                 }
                 // printed only once its temperature has been reached: a wait (M109) for it came after it was set (
                 // on the melt plate a band's settling and read layers come after its wait). Settling layers on the filament
-                // plate print while the temperature changes: not read, not checked
-                val wantC = if (layer == 0 || layer < spec.baseLayers) spec.bands[0].tempC else sc?.tempC ?: band?.tempC
+                // plate, and the bases above the first layer, print while the temperature changes: not read, not checked
+                val wantC = if (layer == 0) spec.firstTempC else if (layer < spec.baseLayers) null else sc?.tempC ?: band?.tempC
                 if (wantC != null && mv.tempC == wantC && mv.reachedC != wantC)
                     bad("z ${z / 1000.0} '${mv.cell}': printed before its temperature, $wantC C, was reached (no wait, M109, for it since it was set)")
                 // flow ratio: filament per mm against the bead model

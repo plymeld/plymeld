@@ -45,6 +45,8 @@ object PlateInstructions {
         val frameAccel: Double = Double.NaN, val frameParts: List<String> = emptyList(), val frameWhy: String? = null,
         /** Whether the printer can level the bed as a print starts when asked (`plymeld printer send --print --level`): mentioned as an option, never as a step. */
         val levelsOnStart: Boolean = false,
+        /** Where the first layer's nozzle temperature ([CalibrationSpec.firstTempC]) comes from, in words; null: not given. */
+        val firstTempFrom: String? = null,
     ) {
         /** What the page says of levelling ([Levelling]). */
         val levelling: Levelling.State get() = Levelling.State(levels, levelSkipped, levelsOnStart)
@@ -257,7 +259,9 @@ object PlateInstructions {
         l("| flow ratio | ${n(spec.flowRatio, 3)} |")
         l("| pressure advance | ${info.pressureAdvance} |")
         l("| bed | ${info.bedTempC} C${if (info.plate.isNotEmpty()) " (build plate `${info.plate}`)" else ""} |")
-        l(if (oneBand) "| nozzle, part fan | ${spec.bands[0].tempC} C, ${n(spec.bands[0].fanPct, 0)} % all through (the fan off for the bases) |"
+        // the first layer at its own temperature; the change to band 1's in the bases above it, waited for before band 1 (DECISIONS 112)
+        val firstOwn = spec.firstTempC != spec.bands[0].tempC
+        l(if (oneBand) "| nozzle, part fan | ${spec.bands[0].tempC} C, ${n(spec.bands[0].fanPct, 0)} % ${if (firstOwn) "from the bases' top up (the first layer at ${spec.firstTempC} C, below; the fan off for the bases)" else "all through (the fan off for the bases)"} |"
             else "| part fan | by band, below (off for the bases)${if (wvSwitch) "; the wave shelves at their own, below" else ""} |")
         l("| retraction | ${n(info.retractMm, 2)} mm |")
         if (spec.minLayerTimeS > 0) l("| each layer | at least ${n(spec.minLayerTimeS, 1)} s (a pause, parked, makes up the rest) |")
@@ -280,7 +284,10 @@ object PlateInstructions {
             "as laid: bridge lines ${n(it.lineUm / 1000.0, 2)} mm wide at flow ${n(it.lineFlow, 3)}, ${n(it.lineSpeed, 0)} mm/s; the shelves above their first layer ${n(it.speed, 0)} mm/s; ${n(it.accel, 0)} mm/s2 |") }
         l("| the frame${if (info.frameParts.isNotEmpty()) " (" + info.frameParts.joinToString(", ") + ")" else ""}: read for nothing | ${n(info.frameSpeed, 0)} mm/s" +
             (if (info.frameAccel.isNaN()) "" else ", ${n(info.frameAccel, 0)} mm/s2") + (info.frameWhy?.let { ": $it" } ?: "") + " |")
-        l("| first layer | ${n(spec.firstLayerUm / 1000.0, 2)} mm thick (plan.mechanism.adhesion.first_layer.height: a first-layer window's choice, else the setting; the layers above ${n(spec.layerUm / 1000.0, 2)} mm), ${n(info.firstLayerSpeed, 0)} mm/s (the configured first-layer speed, held to the filament's maximum flow) |")
+        l("| first layer | ${n(spec.firstLayerUm / 1000.0, 2)} mm thick (plan.mechanism.adhesion.first_layer.height: a first-layer window's choice, else the setting; the layers above ${n(spec.layerUm / 1000.0, 2)} mm), ${n(info.firstLayerSpeed, 0)} mm/s (the configured first-layer speed, held to the filament's maximum flow); " +
+            "nozzle ${spec.firstTempC} C (${info.firstTempFrom ?: "the filament's first-layer temperature"}), the part fan off; " +
+            (if (firstOwn) "the bases above it heat toward band 1's ${spec.bands[0].tempC} C as they print, and the head parks in front of the plate and waits for it before band 1's first layer (z ${n((spec.bands[0].fromUm + spec.firstLayerUm - spec.layerUm) / 1000.0, 2)}-${n((spec.bands[0].fromUm + spec.firstLayerUm) / 1000.0, 2)} mm)"
+                else "band 1's own temperature") + " |")
         l()
         if (info.costs.isNotEmpty()) {
             l("## What each test costs")
@@ -400,6 +407,7 @@ object PlateInstructions {
             l()
             val b = spec.bands[0]; val up = (spec.firstLayerUm - spec.layerUm) / 1000.0
             l("One band, z ${n(b.fromUm / 1000.0 + up, 1)}-${n(b.readToUm / 1000.0 + up, 1)} mm, at ${b.tempC} C, part fan ${n(b.fanPct, 0)} %, from the bases to the top: no temperature steps, so no settling layers and no ruler post to tell bands apart." +
+                (if (firstOwn) " The first layer prints at ${spec.firstTempC} C, the filament's first-layer temperature; the bases above it go to ${b.tempC} C as they print, and the head parks in front of the plate and waits for it before the band's first layer." else "") +
                 (if (wv != null) " It is as tall as the lowest band the filament plate lays the wave shelves in, so their gauge reads as far down as there." else ""))
         } else {
             l("## The bands")
@@ -416,7 +424,9 @@ object PlateInstructions {
                     "${m.heightsUm.joinToString(", ") { n(spec.meltReadLayer(b.index) * h + it / 1000.0 + up, 2) }} |")
                 if (up > 0) l("Heights are as printed: the plate's layers sit ${n(up, 2)} mm above its design, the first layer being that much thicker (${n(spec.firstLayerUm / 1000.0, 2)} mm).")
                 l()
-                l("Each band's wait comes at its first layer, before anything of that layer is printed; band 1's bases and first layers print at its temperature, waited for at the start. Each band after the first is two layers: its step's floor, printed after the wait, and its strips, " +
+                l("Each band's wait comes at its first layer, before anything of that layer is printed; " +
+                    (if (firstOwn) "the plate's first layer prints at ${spec.firstTempC} C (the filament's first-layer temperature), the bases above it heating toward band 1's, which is waited for at band 1's first layer. "
+                        else "band 1's bases and first layers print at its temperature, waited for at the start. ") + "Each band after the first is two layers: its step's floor, printed after the wait, and its strips, " +
                     "each at the floor's top plus its thickness (the layer they print on reaches z ${n(h, 2)} above the floor; the thicker strips stand above it, below the next layer's top).")
             } else {
                 l("| band | notch | height (mm) | nozzle | part fan |")
@@ -425,7 +435,8 @@ object PlateInstructions {
                 for (b in spec.bands) l("| ${b.index + 1} | ${if ((b.index + 1) % 4 == 0) "long" else "short"} | ${n(b.fromUm / 1000.0 + up, 1)}-${n(b.readToUm / 1000.0 + up, 1)} | ${b.tempC} C | ${n(b.fanPct, 0)} % |")
                 if (up > 0) l("Heights are as printed: the plate's layers sit ${n(up, 2)} mm above its design, the first layer being that much thicker (${n(spec.firstLayerUm / 1000.0, 2)} mm).")
                 l()
-                l("Between bands, a few layers change to the next temperature (and wait for it); they are not read." +
+                l((if (firstOwn) "The first layer prints at ${spec.firstTempC} C, the filament's first-layer temperature; the bases above it heat toward band 1's ${spec.bands[0].tempC} C as they print, and the head parks in front of the plate and waits for it before band 1's first layer, so nothing read prints before band 1's temperature. " else "") +
+                    "Between bands, a few layers change to the next temperature (and wait for it); they are not read." +
                     (if (wvSwitch) " On band ${wvBand.index + 1}'s top ${wv.shelfLayers} layers the wave shelves print last, at their own $wvConditions (a wait for the temperature, the head parked, before them); the band's other tests print at the band's, and the settling layers follow as ever." else ""))
             }
         }

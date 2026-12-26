@@ -13,11 +13,9 @@ import plymeld.program.Exact
 import plymeld.program.Extrude
 import plymeld.program.LayerStart
 import plymeld.program.LiftTo
-import plymeld.program.Park
 import plymeld.program.PrintObject
 import plymeld.program.PrintProgram
 import plymeld.program.SetFan
-import plymeld.program.SetTemp
 import plymeld.program.Step
 
 /**
@@ -341,14 +339,13 @@ class SeamPlate(private val spec: SeamSpec, private val without: Set<String> = e
         val ox = spec.originXUm; val oy = spec.originYUm
         spec.levelGcode?.let { steps += plymeld.program.Custom("bed levelling (hardware.machine.<key>.gcode.level)", it) }
         // the slab's first layer at the first-layer temperature ("firsttemp": at the pieces'), waited for; heating to the
-        // pieces' from its second layer
+        // pieces' from its second layer ([FirstLayerTemperature])
         val firstC = if ("firsttemp" in without) spec.tempC else spec.firstTempC
-        steps += SetTemp(spec.tool, firstC, wait = true)
-        steps += SetFan(0.0)
+        steps += FirstLayerTemperature.start(spec.tool, firstC)
         for (layer in 0 until g.slabLayers) {
             val z = spec.zTop(layer); val hz = spec.heightOf(layer)
             steps += LayerStart(layer, z, hz)
-            if (layer == 1) { steps += SetFan(spec.fanPct); if (firstC != spec.tempC) steps += SetTemp(spec.tool, spec.tempC, wait = false) }
+            if (layer == 1) { steps += SetFan(spec.fanPct); steps += FirstLayerTemperature.heatToward(spec.tool, firstC, spec.tempC) }
             val first = layer == 0
             val pv = if (first) spec.adhesion else if ("slabspeed" in without) spec.outer else spec.frame
             val lw = if (first) spec.firstWidthUm else spec.widthUm
@@ -360,10 +357,8 @@ class SeamPlate(private val spec: SeamSpec, private val without: Set<String> = e
         // the pieces at their one temperature from their first line: where the slab's first layer was at another, lift, park in
         // front of the slab and wait for it ("piecewait": no wait)
         if (firstC != spec.tempC && "piecewait" !in without) {
-            steps += LiftTo(spec.slabTop + spec.liftUm)
             val (px, py) = parkUm()
-            steps += Park(px, py, 0.0)
-            steps += SetTemp(spec.tool, spec.tempC, wait = true)
+            steps += FirstLayerTemperature.waitParked(spec.tool, spec.tempC, spec.slabTop + spec.liftUm, px, py)
         }
         // the pieces, layer by layer, each piece its inner wall then its outer (the slicer's order), the outer's seam as specified
         val h = spec.layerUm
