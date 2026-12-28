@@ -178,7 +178,7 @@ object PlateIso {
             // the wave shelves: the spine and the gauges (the frame), each pair's waved shelf and its as-laid control, the shelves above
             c == "wave spine" -> "waves" to "spine"
             c == "wave gauge" -> "waves" to "gauges"
-            c == "wave shelf" -> "waves" to "shelves"
+            c.startsWith("wave shelf ") -> "waves" to "shelves"
             c.matches(Regex("waves \\d+")) -> "waves" to "waved"
             c.matches(Regex("as laid \\d+")) -> "waves" to "as laid"
             // each pair's labels, raised on its base: its reach, W and (where it has a control) C

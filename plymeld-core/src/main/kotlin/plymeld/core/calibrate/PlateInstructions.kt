@@ -288,7 +288,7 @@ object PlateInstructions {
         wv?.let { l("| wave shelves | at $wvConditions, the temperature and fan a slice lays wave overhangs at (the filament's print temperature and its part fan)" +
             (if (oneBand) "" else if (wvSwitch) ", in ${bandText(wvBand)}: on the shelves' layers they print last, after a wait for their temperature with the head parked; the band's other tests print at the band's (they are its top read layers: the settling layers follow)"
                 else ", in ${bandText(wvBand)}, whose own they are") + "; waves: beads ${n(it.params.beadUm / 1000.0, 2)} mm wide, ${n(it.params.spacingUm / 1000.0, 3)} mm apart, ${n(it.beadAreaMm2, 3)} mm2 in section, at ${n(it.waveSpeed, 1)} mm/s (the job's plan.technique.wave_overhang); " +
-            "as laid: bridge lines ${n(it.lineUm / 1000.0, 2)} mm wide at flow ${n(it.lineFlow, 3)}, ${n(it.lineSpeed, 0)} mm/s; the shelves above their first layer ${n(it.speed, 0)} mm/s; ${n(it.accel, 0)} mm/s2 |") }
+            "as laid: bridge lines ${n(it.lineUm / 1000.0, 2)} mm wide at flow ${n(it.lineFlow, 3)}, ${n(it.lineSpeed, 0)} mm/s; both ${n(it.accel, 0)} mm/s2; the layers above the first as a slice of the spine and shelves lays them: outer walls and the top surface at most ${n(it.job.visibleSpeed, 0)} mm/s, ${n(it.job.visibleAccel, 0)} mm/s2, inner walls and solid fill at most ${n(it.job.hiddenSpeed, 0)} mm/s, ${n(it.job.defaultAccel, 0)} mm/s2, held to the filament's maximum flow |") }
         l("| the frame${if (info.frameParts.isNotEmpty()) " (" + info.frameParts.joinToString(", ") + ")" else ""}: read for nothing | ${n(info.frameSpeed, 0)} mm/s" +
             (if (info.frameAccel.isNaN()) "" else ", ${n(info.frameAccel, 0)} mm/s2") + (info.frameWhy?.let { ": $it" } ?: "") + " |")
         l("| first layer | ${n(spec.firstLayerUm / 1000.0, 2)} mm thick (plan.mechanism.adhesion.first_layer.height: a first-layer window's choice, else the setting; the layers above ${n(spec.layerUm / 1000.0, 2)} mm), ${n(info.firstLayerSpeed, 0)} mm/s (the configured first-layer speed, held to the filament's maximum flow); " +
@@ -376,6 +376,7 @@ object PlateInstructions {
                 (if (wvCtl.isEmpty()) "; **no pair has an as-laid control** ($wvCtlWhy). "
                     else "; ${if (wvAllCtl) "in every pair" else "in the pairs at $wvCtlAt"} the **right one is its control, laid as laid** (bridge lines outward from the spine, no waves, no support), right of the gauge" +
                         (if (wvAllCtl) ". " else "; the others have none ($wvCtlWhy). ")) +
+                "The layers above a shelf's first are **the ones a slice lays there** with the job's settings: its walls run round the shelf and its piece of the spine as one, the room inside them is filled with straight lines, each layer's across the last's, and the loops start where the job's seam rule puts them. " +
                 "Every shelf is ${wv.shelfLayers} layers thick, their underside at z ${n(wvFirst!! * spec.layerUm / 1000.0, 2)} mm, printed at $wvConditions: the filament's print temperature and its part fan, the conditions a slice lays wave overhangs at" +
                 (if (oneBand) ", the plate's one temperature." else " (in ${bandText(wvBand)}, the band nearest that temperature with room under them for the gauge; " +
                     (if (wvSwitch) "on their layers they print last, after the head parks and waits for their temperature; the band's other tests print at the band's)." else "the band's own).")))
@@ -658,7 +659,7 @@ object PlateInstructions {
                 // the wave shelves at their first layer (the beads, the as-laid lines, the spine), the gauges at their top
                 lb.startsWith("waves ") || lb.startsWith("as laid ") || lb == "wave spine" -> it.zUm == waveZ
                 lb == "wave gauge" -> it.zUm == waveZ?.let { z -> z - spec.layerUm }
-                lb == "wave shelf" -> false
+                lb.startsWith(Waves.SHELF_CELL) -> false
                 // the pairs' labels at their top layer, raised on the base
                 lb.startsWith("wave label ") -> it.zUm == (spec.baseLayers + Waves.LABEL_LAYERS) * spec.layerUm
                 else -> it.zUm == readZ

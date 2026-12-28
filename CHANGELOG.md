@@ -27,7 +27,10 @@ section the release's version and date.
   underside and 2 up above it, where the post is narrower, its 0 the shoulder between them, so a shelf whose free edge
   curls up reads as a curl, not as level. An as-laid control (marked C, right of the gauge) is laid only where
   `--wave-controls` asks (`none` by default, `all`, or a list of the plate's reaches): a control is expected to fail at
-  any reach waves are needed for, and its loose strands may disturb the readings beside it. The shelves print at the
+  any reach waves are needed for, and its loose strands may disturb the readings beside it. The layers above a shelf's
+  first are the ones a slice of the spine and shelves lays with the job's settings: the walls round the shelf and its
+  piece of the spine as one outline, straight solid fill and a top surface that cross from layer to layer, each line at
+  its feature's speed and acceleration, the loops starting where the job's seam rule puts them. The shelves print at the
   nozzle temperature and part fan a slice lays wave overhangs at (the filament's print temperature, or `--print-temp`,
   and its part fan), in the band nearest that temperature with room for the gauge under them; the wave shelves alone are
   one band at those conditions, with no ruler post, and end at the gauges' top. `calibrate filament readings` writes

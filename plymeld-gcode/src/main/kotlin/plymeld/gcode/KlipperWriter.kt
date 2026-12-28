@@ -182,8 +182,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         // printed exactly as specified (calibration): every path carries its own values, and none of the
         // writer's own rules below (layer fan, minimum layer time, melt cap, overhangs, arcs, wipe) apply
         val exact = program.exact
-        if (exact) program.steps.filterIsInstance<Extrude>().firstOrNull { it.exact == null || it.widths != null }?.let {
-            error("an exact program has a '${it.feature}' path without its own exact values (or with variable widths)")
+        if (exact) program.steps.filterIsInstance<Extrude>().firstOrNull { it.exact == null }?.let {
+            error("an exact program has a '${it.feature}' path without its own exact values")
         }
         // the settings each path is laid with (laidBy), as the writer picks them below; a line before any object's (the prime line,
         // beside the first object, in its tool) by the first object's
@@ -933,12 +933,13 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 if (ex != null) {
                     // exactly as given: the bead model times the path's own flow ratio, its own speed per segment; a path with its own
                     // Z and thickness per vertex (a scarf seam's ramp on the seam plate, Scarf.extrudes) lays each segment from the
-                    // mean of its ends' thickness and rises with its Z, as the writer's own paths do. A path with its own filament
+                    // mean of its ends' thickness and rises with its Z, as the writer's own paths do; so with a width per vertex (a wall
+                    // of varying width, planned as a slice plans it: the wave shelves' upper layers). A path with its own filament
                     // per mm (Extrude.ePerMmOverride: a wave bead's own section, nothing to squash it against, as the planner lays
                     // one) lays that, times its flow ratio
-                    val wx = p.widthUm / 1000.0
-                    fun eOf(hUm: Double) = hUm / 1000.0 * (wx - hUm / 1000.0 * (1 - Math.PI / 4)) / filamentArea * ex.flowRatio
-                    val ePerMmX = p.ePerMmOverride?.let { it * ex.flowRatio } ?: eOf(p.heightUm.toDouble())
+                    fun eOf(hUm: Double, wUm: Double) = hUm / 1000.0 * (wUm / 1000.0 - hUm / 1000.0 * (1 - Math.PI / 4)) / filamentArea * ex.flowRatio
+                    val ePerMmX = p.ePerMmOverride?.let { it * ex.flowRatio } ?: eOf(p.heightUm.toDouble(), p.widthUm.toDouble())
+                    val varies = p.ePerMmOverride == null && (p.heights != null || p.widths != null)
                     val m = p.xy.size / 2
                     var curF = ""
                     for (k in 1..(if (p.closed) m else m - 1)) {
@@ -948,7 +949,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                         val nx = p.xy[2 * idx] / 1000.0; val ny = p.xy[2 * idx + 1] / 1000.0
                         val len = Math.hypot(nx - x, ny - y)
                         val nz = p.zs?.let { it[idx] / 1000.0 } ?: z
-                        val eMm = p.heights?.let { hs -> eOf((hs[k - 1] + hs[idx]) / 2.0) } ?: ePerMmX
+                        val eMm = if (!varies) ePerMmX else eOf(p.heights?.let { (it[k - 1] + it[idx]) / 2.0 } ?: p.heightUm.toDouble(),
+                            p.widths?.let { (it[k - 1] + it[idx]) / 2.0 } ?: p.widthUm.toDouble())
                         if (len > 0 || nz != z) out.write("G1 X${n(nx)} Y${n(ny)}" + (if (nz != z) " Z${n(nz)}" else "") + " E${e(len * eMm)}\n")
                         x = nx; y = ny; z = nz
                     }
@@ -1059,8 +1061,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 fun segSpeedFan(k: Int): Pair<String, Double> {
                     val share = p.overhangShare!![k]
                     val over = share / 1000.0 > from
-                    val graded = OverhangSpeed.graded(share / 1000.0, baseSpeed, scaled(ps, s.bridgeSpeed), from)
-                    val fk = (ownSpeed(k) ?: fixedSpeed)?.let { f(it) } ?: f(Math.min(cap, if (over && ps.overhangSpeed != null) Math.min(graded, scaled(ps, ps.overhangSpeed!!)) else graded))
+                    val fk = (ownSpeed(k) ?: fixedSpeed)?.let { f(it) } ?: f(Math.min(cap, overhangSpeed(ps, share, baseSpeed, from)))
                     // the overhang fan over air, on the first layer too, where the fan is otherwise off: a first layer
                     // has over-air shares only where layers follow an arch's underside (its first layer over the hollow)
                     return fk to (if (over && (fanOnHere || first)) Math.max(layerFan, ps.overhangFanPct) else layerFan)
@@ -1188,6 +1189,33 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
             }
         }) + "\n")
         out.finish()
+    }
+
+    /** What a path is laid at: its speed, one for the whole path or one per segment (mm/s), its acceleration (mm/s²), and its flow ratio. */
+    class LaidAt(val speeds: DoubleArray, val accel: Double, val flowRatio: Double)
+
+    /**
+     * What this writer lays the line [pieces] at above an object's first layer (one path, or a scarfed loop's three runs,
+     * Scarf.extrudes), by its plate settings: the feature's speed and its caps ([pathSpeed]), graded over an overhang, its
+     * acceleration, and its flow ratio (1 for a path with its own filament per mm). For a calibration plate whose paths are a
+     * slice's, printed exactly as given (the wave shelves' upper layers). What a layer's time does to a slice's speeds (the
+     * minimum layer time's slow-down) is not in it.
+     */
+    fun laidAt(pieces: List<Extrude>): List<LaidAt> {
+        if (pieces.size == 3) Line(pieces, pieces[1]).let { l -> for (p in pieces) lineOf[p] = l }
+        try {
+            return pieces.map { p ->
+                val base = pathSpeed(p, first = false); val from = OverhangSpeed.from(p.widthUm, p.heightUm)
+                val speeds = p.overhangShare?.takeIf { a -> a.any { it / 1000.0 > from } }?.let { a -> DoubleArray(if (p.closed) p.xy.size / 2 else p.xy.size / 2 - 1) { k -> overhangSpeed(plate, a[k], base, from) } }
+                LaidAt(speeds ?: doubleArrayOf(base), accelOf(p, plate), if (p.ePerMmOverride != null) 1.0 else plate.flowRatio * featureFlow(p.feature) * (if (p.scarf) plate.scarfFlow else 1.0))
+            }
+        } finally { for (p in pieces) lineOf.remove(p) }
+    }
+
+    /** A segment's speed (mm/s) at overhang share [share] (thousandths) on a wall laid at [base]: graded toward the bridge speed ([OverhangSpeed]), past [from] no faster than the filament's overhang speed. */
+    private fun overhangSpeed(ps: SliceSettings, share: Int, base: Double, from: Double): Double {
+        val graded = OverhangSpeed.graded(share / 1000.0, base, scaled(ps, ps.bridgeSpeed), from)
+        return ps.overhangSpeed?.takeIf { share / 1000.0 > from }?.let { Math.min(graded, scaled(ps, it)) } ?: graded
     }
 
     /**

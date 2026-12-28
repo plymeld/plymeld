@@ -118,7 +118,7 @@ class WaveShelvesConditionsTest : StringSpec({
         ms.filter { isShelf(it.cell) }.map { Math.round(it.fanPct) }.distinct() shouldBe sliceFan
         ms.none { it.cell == "post" } shouldBe true
         // the gauges' steps up stand above the shelves' top (two steps of 1 mm above their 3-layer underside: 1.4 mm higher), and nothing else does
-        val shelfTop = ms.filter { it.cell == "wave shelf" || isShelf(it.cell) }.maxOf { it.z }
+        val shelfTop = ms.filter { it.cell.startsWith("wave shelf ") || isShelf(it.cell) }.maxOf { it.z }
         ms.maxOf { it.z } shouldBe ms.filter { it.cell == "wave gauge" }.maxOf { it.z }
         (ms.maxOf { it.z } - shelfTop) shouldBe (1.4 plusOrMinus 1e-6)
         ms.filter { it.z > shelfTop + 1e-6 }.map { it.cell }.toSet() shouldBe setOf("wave gauge")

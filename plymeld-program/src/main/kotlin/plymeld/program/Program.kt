@@ -36,7 +36,8 @@ class Extrude(
     val widths: LongArray? = null,
     /**
      * Printed exactly as given (a calibration plate); null = the writer's own rules. An exact path
-     * may carry [zs] and [heights] too (the seam plate prints a scarf seam's ramp, Scarf.extrudes, as specified).
+     * may carry [zs] and [heights] too (the seam plate prints a scarf seam's ramp, Scarf.extrudes, as specified), and
+     * [widths] (a slice's own wall of varying width).
      */
     val exact: Exact? = null,
     /** Z at each vertex (µm), a curved layer; null = [zUm] throughout. */
@@ -109,9 +110,13 @@ class Extrude(
     fun withVia(via: LongArray?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings)
     /** The same path with [hopOnly] set: false where the travel into it is not a hop after all (routed along the wall, TravelRouter.alongWall). */
     fun withHopOnly(hop: Boolean) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hop, speedMax, accelMax, ofLoop, scarf, partSettings)
-    /** The same path with [retractBefore] set (the retraction decision clearing the planner's hidden travels). */
+    /** The same path with [retractBefore] set (the retraction decision clearing the planner's hidden travels; a calibration plate's path reached from another of its tests). */
     fun withRetract(retract: Boolean) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retract, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings)
     fun withSegmentSpeeds(speeds: DoubleArray?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, speeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings)
+    /** The same path printed exactly at [ex]'s values (the writer's own rules do not apply to it: overhang shares left out). */
+    fun withExact(ex: Exact) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, null, ePerMmOverride, retractBefore, widths, ex, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings)
+    /** The same path [byUm] µm higher. */
+    fun raised(byUm: Long) = Extrude(feature, xy, closed, zUm + byUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs?.let { z -> LongArray(z.size) { z[it] + byUm } }, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings)
     /** The same path printed with its object's part group [key]'s settings ([partSettings]). */
     fun withPartSettings(key: String?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, key)
 }

@@ -4852,3 +4852,49 @@ upper bound, none written and said), the `--wave-controls` refusal, the next pla
 gives the longest that fit; a shelf that failed gives none), and a plate and sheet from before (`depths`, `depth`,
 "past"). WaveShelvesConditionsTest holds the wave shelves alone's top to the gauges' (only the gauges above the shelves'
 top).
+
+## 115. The wave shelves' layers above the waves are the ones a slice lays there (2026-12-28)
+
+**Context.** The wave shelves measure how far a slice may reach with wave overhangs, so what lies on the waves should be
+what a slice puts there: the layers above press on, heat, and hold the waves. Decision 110 made every layer above a
+shelf's first solid in concentric rectangles to the middle, at one speed. Each such layer is like the one below it: the
+rings all start at the same corner, one row in from the next, so their starts lie on a diagonal and stack from layer to
+layer; and at the free end the rings' short sides run along the wave fronts under them, with no line across them. A
+slice lays neither. This replaces decision 110's "Above the first layer every shelf is solid".
+
+**Decision.**
+
+- The plate plans these layers with the slicer's own planner, not a pattern of its own (`CalibrationPlate.slicedShelves`):
+  the spine and shelves as a model, `Planner.walls`, `regions`, and `paths` with the job's settings, each path as
+  `Scarf.extrudes` gives it, at the speed, acceleration, and flow ratio the writer lays such a path at
+  (`KlipperWriter.laidAt`, the writer's own rules in one function both use). Order, direction, seams, and which travels
+  retract are the planner's.
+- What a slice lays there. On the wave layer the walls over air give way to the beads, which run to the shelf's edges, and
+  the spine's walls are open where the shelf joins. On every layer above, the shelf and its piece of the spine are one
+  outline: the job's walls run round it as closed loops, starting where the seam rule puts them (on the spine's back for
+  "back", the value where a config leaves the seam undecided, as a slice's provisional one is), and straight lines fill
+  the room inside, each layer's at 90 degrees to the last's. The first layer over the waves is internal solid infill, with no
+  treatment of its own for lying on beads; the top one is top surface.
+- An as-laid control has the same upper layers, so a pair differs in its first layer alone.
+- Each path's cell is named by its feature (`wave shelf outer wall`, `wave shelf top surface`), and the check holds each to
+  the job's speed, acceleration, and width for that feature.
+- The spine is solid: as many rings as fit it (3 of 0.44 mm in its 3 mm, 2 before), so the walls and the line between them
+  that run along it on the joined layers stand on its rings. The gauges are unchanged.
+- Not taken from a slice, and why. The minimum layer time's slow-down: the plate waits the time out parked, so each line
+  prints at its feature's own speed. Arcs, wipes, coasting, and routed travels: a plate's paths are written point by point as
+  given. Brim and support: they belong to a whole job, and support under a shelf would hold up what is being measured.
+
+**Rejected.** The walls and fill written again for the plate: a second description of what a slice lays, that would drift
+from it. Crossing straight fill alone, the rings left out: closer, but without the walls a slice has at a shelf's
+edges, where a sag or a curl is read. Keeping the shelf apart from the spine: a slice runs its walls round both, and a wall
+between them would be a seam line across the shelf's root. Slowing the layers to fill the minimum layer time: the
+speed would then depend on how many shelves the plate has.
+
+**Consequences.** On the sample config the wave shelves alone go from 26.0 min and 2.76 m of filament to 26.2 min and 2.93 m
+(plymeld's predictions), the spine's third ring most of it. An exact program's path may carry a width per vertex. The
+check reads each shelf's upper layers for walls that reach its edges and the spine's back, no more loops starting on a
+shelf than the job has walls, fill inside the walls, and fill that crosses the layer below's. WaveShelvesTest holds those layers to a slice's
+g-code path by path (order, direction, points, speed, acceleration, filament, retractions, and lifts), with the control that the
+concentric rings are not; the crossing fill and the starts, with the rings and one layer's fill laid over the same as
+controls; a changed speed, filament, or width caught; and the plate under twelve other jobs (seams, wall counts and
+orders, patterns, ironing, fuzzy skin, scarf seams).

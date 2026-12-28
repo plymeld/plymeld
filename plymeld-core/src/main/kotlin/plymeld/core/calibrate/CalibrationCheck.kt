@@ -66,8 +66,9 @@ object CalibrationCheck {
         val problems = ArrayList<String>()
         fun bad(s: String) { if (problems.size < 50) problems += s }
         // by layer: every move at its own height but the melt strips, which stand on their floor at their own thickness
-        // and belong to the layer they print on (their heights are [meltGeometry]'s)
-        val byLayer = moves.groupBy { if (meltStrip(it.cell) != null) it.layerZUm else it.zUm }
+        // and belong to the layer they print on (their heights are [meltGeometry]'s), and the wave shelves' upper layers'
+        // (a scarf seam's ramp there rises to its layer's top)
+        val byLayer = moves.groupBy { if (meltStrip(it.cell) != null || it.cell.startsWith(Waves.SHELF_CELL)) it.layerZUm else it.zUm }
         val layers = (spec.topUm / spec.layerUm).toInt()
         for ((z, ms) in byLayer) if (z % spec.layerUm != 0L || z <= 0 || z > spec.topUm) bad("${ms.size} extrusion move(s) at z ${z / 1000.0}, which is no layer of the plate (cells ${ms.map { it.cell }.distinct().joinToString()})")
         // the bands start above the bases (their first read layer on top of them)
@@ -102,24 +103,27 @@ object CalibrationCheck {
                     if (layer > 0 && spec.bands.any { it.readToUm == z }) { add("deck 1"); add("deck 2") }
                 }
                 // the wave shelves: the spine below the shelves; the shelves' layers on the top of their band's read part,
-                // worked out here from the band and the layer count: the first a waved shelf per reach and an as-laid one where it has a control, the rest
-                // solid shelves; the gauges from the base to their up-steps' top, the up-steps' steps of the gauge above the
+                // worked out here from the band and the layer count: the first the spine, a waved shelf per reach and an as-laid one where it has a control, the rest
+                // the spine and shelves as one, as a slice lays them (their outer walls at least; what else is [waveUpper]'s); the gauges from the base to their up-steps' top, the up-steps' steps of the gauge above the
                 // shelves' underside; nothing else above the shelves
                 spec.waves?.let { wv ->
                     val firstShelf = (spec.bands[wv.band].readToUm / spec.layerUm).toInt() - wv.shelfLayers
                     val pre = if (layer == 0) "adhesion:" else ""
                     // each pair's labels: raised on the base, as many layers as the other plates' labels
                     if (layer < spec.baseLayers + Waves.LABEL_LAYERS) for (k in 1..wv.reachesUm.size) add(pre + "wave label $k")
-                    if (layer < firstShelf + wv.shelfLayers) add(pre + "wave spine")
+                    if (layer <= firstShelf) add(pre + "wave spine")
                     if (layer < firstShelf + Waves.UP_STEPS * wv.stepLayers) add(pre + "wave gauge")
                     if (layer == firstShelf) for (k in 1..wv.reachesUm.size) { add("waves $k"); if (wv.hasControl(k - 1)) add("as laid $k") }
-                    else if (layer > firstShelf && layer < firstShelf + wv.shelfLayers) add("wave shelf")
+                    else if (layer > firstShelf && layer < firstShelf + wv.shelfLayers) add(SHELF_OUTER)
                 }
             }
             val have = here.map { it.cell }.distinct()
             for (c in want) if (c !in have) bad("layer $layer (z ${z / 1000.0}): no '$c' cell")
             // the writer's prime line on the first layer is no cell of the plate's (PrimeLine; its own rules place it)
-            for (c in have) if (c !in want && !(layer == 0 && Part.isPrimeLine(c))) bad("layer $layer (z ${z / 1000.0}): a '$c' cell the specification does not have")
+            // (the wave shelves' upper layers: every feature a slice lays there, a cell each)
+            val upper = SHELF_OUTER in want
+            fun wanted(c: String) = c in want || (upper && c.startsWith(Waves.SHELF_CELL))
+            for (c in have) if (!wanted(c) && !(layer == 0 && Part.isPrimeLine(c))) bad("layer $layer (z ${z / 1000.0}): a '$c' cell the specification does not have")
             val band = spec.readBand(z)
             // the wave shelves' layers: their cells at the shelves' own conditions (a slice's wave overhangs': the
             // filament's print temperature and part fan), whatever their band's; worked out from the layer count here
@@ -128,9 +132,9 @@ object CalibrationCheck {
                 if (layer >= firstShelf && layer < firstShelf + wv.shelfLayers) wv else null
             }
             // (the gauges too, on those layers: they print with the shelves, after the switch)
-            fun isShelfCell(c: String) = c == "wave spine" || c == "wave shelf" || c == "wave gauge" || c.startsWith("waves ") || c.startsWith("as laid ")
+            fun isShelfCell(c: String) = c == "wave spine" || c.startsWith(Waves.SHELF_CELL) || c == "wave gauge" || c.startsWith("waves ") || c.startsWith("as laid ")
             for (mv in here) {
-                if (mv.cell !in want) continue      // reported above
+                if (!wanted(mv.cell)) continue      // reported above
                 val sc = shelfConditions?.takeIf { isShelfCell(mv.cell) }
                 // temperature and fan: the first layer's temperature and the fan off on the adhesion layer; the bases above it
                 // heating toward band 0's, the fan off; the band's own in its read part
@@ -152,6 +156,8 @@ object CalibrationCheck {
                 val wantC = if (layer == 0) spec.firstTempC else if (layer < spec.baseLayers) null else sc?.tempC ?: band?.tempC
                 if (wantC != null && mv.tempC == wantC && mv.reachedC != wantC)
                     bad("z ${z / 1000.0} '${mv.cell}': printed before its temperature, $wantC C, was reached (no wait, M109, for it since it was set)")
+                // the wave shelves' upper layers: a slice's lines, each feature by the job's settings
+                if (mv.cell.startsWith(Waves.SHELF_CELL)) { shelfMove(spec, mv)?.let { bad("z ${z / 1000.0} '${mv.cell}': $it") }; continue }
                 // flow ratio: filament per mm against the bead model
                 val pv = values(spec, mv.cell)
                 // its width: each melt strip's and each tube's own on every layer, the rest the first layer's on the first
@@ -175,6 +181,48 @@ object CalibrationCheck {
             if (short.isNotEmpty()) bad("${short.size} layer(s) shorter than the minimum layer time ${fmt(spec.minLayerTimeS, 1)} s, e.g. layer ${short.first().index} at ${fmt(short.first().value, 1)} s")
         }
         return problems + geometry(spec, gcode) + baseFill(spec, gcode) + ringRetractions(spec, gcode)
+    }
+
+    /** The cell of the outer walls on the wave shelves' upper layers. */
+    private const val SHELF_OUTER = Waves.SHELF_CELL + "outer wall"
+
+    /**
+     * What is wrong with [mv], a line of the wave shelves' upper layers, by the job's settings ([Waves.job]), worked out here
+     * from them and not from the plate's program; null = nothing. The features checked are the ones a slab has (walls, solid
+     * and sparse infill, the top surface; another, such as ironing where the job asks for it, is not): a visible line (the
+     * outer wall, the top surface) at the visible lines' speed and acceleration, a hidden one at the machine's print speed
+     * and acceleration, the speed held to the filament's maximum flow for the width the g-code declares; the fills their
+     * settings' width; the filament per mm the bead model's at the declared width, a wall of varying width at most that and
+     * at least half of it. Where the job slows short walls or short lines (motion.short_walls, motion.steady), or lays scarf
+     * seams, a line may be slower, and a scarf's ramp thinner.
+     */
+    private fun shelfMove(spec: CalibrationSpec, mv: Move): String? {
+        val job = spec.waves!!.job
+        val feature = mv.cell.removePrefix(Waves.SHELF_CELL)
+        val wall = feature == "outer wall" || feature == "inner wall"
+        val visible = feature == "outer wall" || feature == "top surface" || (feature == "inner wall" && job.innerWallsAsVisible)
+        val fillW = when (feature) { "internal solid infill" -> job.solidWidthUm; "sparse infill" -> job.sparseWidthUm; "top surface" -> job.topWidthUm; else -> null }
+        if (!wall && fillW == null) return null
+        if (mv.widthMm.isNaN()) return "no declared width"
+        if (fillW != null && Math.abs(mv.widthMm - fillW / 1000.0) > 5e-4) return "declared ${fmt(mv.widthMm, 3)} mm wide, not ${fmt(fillW / 1000.0, 3)} (the job's)"
+        val area = MeltTerraces.bead(Math.round(mv.widthMm * 1000), spec.layerUm)
+        val perMm = mv.e / mv.lenMm; val want = area / spec.filamentMm2 * job.flowRatio
+        val nominal = if (feature == "outer wall") job.outerWallWidthUm else job.innerWallWidthUm
+        val scarfs = feature == "outer wall" && job.scarf != "none"
+        val least = if (scarfs) 0.0 else if (wall && Math.abs(mv.widthMm - nominal / 1000.0) > 5e-4) 0.5 else 1.0
+        val slack = want * 0.01 + 2e-5 / mv.lenMm
+        if (perMm > want * (if (scarfs) maxOf(1.0, job.scarfFlow) else 1.0) + slack || perMm < want * least - slack)
+            return "${fmt(perMm, 5)} mm of filament per mm, not ${fmt(want, 5)} (a ${fmt(mv.widthMm, 3)} mm line ${spec.layerUm / 1000.0} mm thick, flow ratio ${job.flowRatio})"
+        val machine = job.hiddenSpeed
+        val own = (if (visible) job.visibleSpeed else machine).let { v -> if (job.speedFactor <= 1.0) v * job.speedFactor else minOf(v * job.speedFactor, maxOf(v, machine)) }
+        val v = minOf(own, job.maxVolumetric / area, job.speedMax ?: Double.POSITIVE_INFINITY)
+        val slowed = (wall && job.shortWallLengthMm != null) || job.steadyShare != null || scarfs
+        val tol = 1.0 / 60 + v * 0.002
+        val at = mv.fMmMin / 60
+        if (at > v + tol || (!slowed && at < v - tol)) return "${fmt(at, 2)} mm/s, not ${fmt(v, 2)} (a ${if (visible) "visible" else "hidden"} line's, by the job's settings)"
+        val a = minOf(if (visible) job.visibleAccel else job.defaultAccel, job.accelMax ?: Double.POSITIVE_INFINITY)
+        if (Math.abs(mv.accel - a) > 0.5) return "acceleration ${fmt(mv.accel)}, not ${fmt(a)}"
+        return null
     }
 
     /** Each layer's time (s) by the g-code: every move at its feed rate (accelerations left out: a lower bound) plus its dwells. */
@@ -220,9 +268,10 @@ object CalibrationCheck {
         class S(val cell: String, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val flow: Double, val speed: Double, val wd: Double) { val len get() = Math.hypot(x1 - x0, y1 - y0) }
         val byZ = LinkedHashMap<Long, MutableList<S>>()
         run {
-            var cell: String? = null; var x = Double.NaN; var y = Double.NaN; var z = 0.0; var f = 0.0; var wd = Double.NaN
+            var cell: String? = null; var x = Double.NaN; var y = Double.NaN; var z = 0.0; var f = 0.0; var wd = Double.NaN; var layerZ = 0L
             for (raw in gcode.lineSequence()) {
                 val l = raw.trim()
+                layerZOf(l)?.let { layerZ = it }
                 if (l.startsWith("; CELL: ")) { cell = l.removePrefix("; CELL: "); wd = Double.NaN; continue }
                 if (l == "; CELL END") { cell = null; continue }
                 if (l.startsWith("; LINE_WIDTH:")) { wd = l.removePrefix("; LINE_WIDTH:").trim().toDouble(); continue }
@@ -235,7 +284,8 @@ object CalibrationCheck {
                 val cl = cell
                 if (cl != null && e > 0 && !x.isNaN() && (nx != x || ny != y)) {
                     val len = Math.hypot(nx - x, ny - y)
-                    byZ.getOrPut(Math.round(z * 1000)) { ArrayList() } += S(cl, x, y, nx, ny, f / 60 * e / len * spec.filamentMm2, f / 60, wd)
+                    // (the wave shelves' upper layers by their layer: a scarf seam's ramp rises to its top)
+                    byZ.getOrPut(if (cl.startsWith(Waves.SHELF_CELL)) layerZ else Math.round(z * 1000)) { ArrayList() } += S(cl, x, y, nx, ny, f / 60 * e / len * spec.filamentMm2, f / 60, wd)
                 }
                 x = nx; y = ny
             }
@@ -268,9 +318,9 @@ object CalibrationCheck {
         // as laid, by band (which deck, its y range), for the check across layers below
         val bridgeRow = doubleArrayOf(Double.NaN, Double.NaN)
         val decksLaid = java.util.TreeMap<Int, MutableList<Pair<String, DoubleArray>>>()
-        // the wave spine's front face (y) as the layers below the shelves lay it, for the gauges above them (the layers in
-        // the file's order, low to high)
-        val waveFront = doubleArrayOf(Double.NaN)
+        // the wave spine's front face as the layers below the shelves lay it, for the gauges and shelves above them, and what
+        // each shelves' layer shows the next (the layers in the file's order, low to high)
+        val waveSeen = WaveSeen()
         for ((zUm, segs) in byZ) {
             val zs = "z ${zUm / 1000.0}"
             // the post's front face: its outer ring's frontmost line (the notch steps back from it), its pieces and the gaps between them
@@ -296,7 +346,7 @@ object CalibrationCheck {
             // above the bands' top only the wave gauges' steps up stand (shelves on the last band): the other tests end there
             if (spec.waves != null && zUm > spec.bandsTopUm) {
                 ss.map { it.cell }.filter { it != "wave gauge" }.distinct().firstOrNull()?.let { bad("$zs: '$it' above the bands' top, where only the wave gauges stand") }
-                waveGeometry(spec, zUm, ss, ::bad, waveFront)
+                waveGeometry(spec, zUm, ss, ::bad, waveSeen)
                 continue
             }
             ledgeGeometry(spec, zUm, ss, ::bad)
@@ -304,7 +354,7 @@ object CalibrationCheck {
             ringGeometry(spec, zUm, ss, ::bad)
             tubeGeometry(spec, zUm, ss, ::bad)
             fitGeometry(spec, zUm, ss, ::bad)
-            waveGeometry(spec, zUm, ss, ::bad, waveFront)
+            waveGeometry(spec, zUm, ss, ::bad, waveSeen)
         }
         // terraced decks: no deck of a lower band lies under a higher band's deck (every deck runs the whole row, so
         // overlapping in y is lying directly beneath it, inside its strip)
@@ -1040,9 +1090,10 @@ object CalibrationCheck {
      * waved shelf and, where the spec gives it one ([Waves.controls]), its control, reaching as far out as the reach and
      * [PlateGeometry.shelfW] wide, the gauge between them centered in its room (a pair without a control: the gauge a
      * [PlateGeometry.shelfGap] right of its waved shelf, and no control laid), the control's lines all along y (outward
-     * from the spine) and reaching two of their widths onto it.
+     * from the spine) and reaching two of their widths onto it; on the layers above, the spine and shelves as a slice lays
+     * them ([waveUpper]).
      */
-    private fun waveGeometry(spec: CalibrationSpec, zUm: Long, segs: List<Seg>, bad: (String) -> Unit, waveFront: DoubleArray) {
+    private fun waveGeometry(spec: CalibrationSpec, zUm: Long, segs: List<Seg>, bad: (String) -> Unit, seen: WaveSeen) {
         val wv = spec.waves ?: return
         val zs = "z ${zUm / 1000.0}"
         val layer = (zUm / spec.layerUm).toInt() - 1
@@ -1052,23 +1103,23 @@ object CalibrationCheck {
         val w = lineW(spec, zUm)
         val reaches = wv.reachesUm.map { it / 1000.0 }
         val gw = PlateGeometry.gaugeW / 1000.0; val gu = PlateGeometry.gaugeUpW / 1000.0; val nd = PlateGeometry.notchDepth / 1000.0
-        // the spine's front face, on the layers it stands on (below the shelves' top); the gauges above it read against the
+        // the spine's front face, on the layers it is laid on its own (up to the shelves' first); the gauges above it read against the
         // spine's front face as the layers below found it (the gauges are checked layer by layer, low to high)
-        if (layer < firstShelf + wv.shelfLayers) {
+        if (layer <= firstShelf) {
             val spine = segs.filter { it.cell.removePrefix("adhesion:") == "wave spine" }
             if (spine.isEmpty()) { bad("$zs: the wave shelves have no spine"); return }
             val front = spine.minOf { minOf(it.y0, it.y1) } - w / 2; val back = spine.maxOf { maxOf(it.y0, it.y1) } + w / 2
             val sd = PlateGeometry.waveSpineD / 1000.0
             if (Math.abs(back - front - sd) > 0.03) bad("$zs: the wave spine is ${fmt(back - front, 2)} mm deep, not ${fmt(sd, 2)}")
             if (layer < firstShelf) {
-                waveFront[0] = front
+                seen.front = front
                 // the spine in a piece per pair, each pair an object of its own: its lines, along x, leave a gap between pairs
                 var pieces = 0; var end = Double.NEGATIVE_INFINITY
                 for (s in spine.sortedBy { minOf(it.x0, it.x1) }) { if (minOf(s.x0, s.x1) > end + w + 0.5) pieces++; end = maxOf(end, maxOf(s.x0, s.x1)) }
                 if (pieces != reaches.size) bad("$zs: the wave spine in $pieces piece(s), not ${reaches.size} (one per pair)")
             }
         }
-        val front = waveFront[0]
+        val front = seen.front
         // the gauges, clustered along x (each a gauge's width; the shelves' pairs further apart)
         val clusters = ArrayList<MutableList<Seg>>()
         if (layer < gaugeEnd && !front.isNaN()) {
@@ -1103,7 +1154,7 @@ object CalibrationCheck {
             }
             return
         }
-        if (layer != firstShelf) return
+        if (layer > firstShelf) { if (layer < firstShelf + wv.shelfLayers && !front.isNaN()) waveUpper(spec, segs, zs, bad, seen); return }
         val sw = PlateGeometry.shelfW / 1000.0
         val room = 2 * PlateGeometry.shelfGap / 1000.0 + gw
         for (k in reaches.indices) {
@@ -1113,6 +1164,7 @@ object CalibrationCheck {
             val bw = wv.params.beadUm / 1000.0; val lu = wv.lineUm / 1000.0
             fun extent(ss: List<Seg>, hw: Double) = doubleArrayOf(ss.minOf { minOf(it.x0, it.x1) } - hw, ss.minOf { minOf(it.y0, it.y1) } - hw, ss.maxOf { maxOf(it.x0, it.x1) } + hw, ss.maxOf { maxOf(it.y0, it.y1) } + hw)
             val a = extent(waved, bw / 2)
+            seen.shelves["waved shelf ${k + 1}"] = doubleArrayOf(a[0], a[2], reaches[k])
             val tol = 0.05
             if (Math.abs(front - a[1] - reaches[k]) > tol) bad("$zs: waved shelf ${k + 1} reaches ${fmt(front - a[1], 2)} mm in front of the spine, not ${fmt(reaches[k], 2)}")
             if (Math.abs(a[2] - a[0] - sw) > tol) bad("$zs: waved shelf ${k + 1} is ${fmt(a[2] - a[0], 2)} mm wide, not ${fmt(sw, 2)}")
@@ -1128,6 +1180,7 @@ object CalibrationCheck {
                 }
             } else if (ctl.isNotEmpty()) {
                 val c = extent(ctl, lu / 2)
+                seen.shelves["as-laid shelf ${k + 1}"] = doubleArrayOf(c[0], c[2], reaches[k])
                 right = c[2]
                 if (Math.abs(front - c[1] - reaches[k]) > tol) bad("$zs: as-laid shelf ${k + 1} reaches ${fmt(front - c[1], 2)} mm in front of the spine, not ${fmt(reaches[k], 2)}")
                 if (Math.abs(c[2] - c[0] - sw) > tol) bad("$zs: as-laid shelf ${k + 1} is ${fmt(c[2] - c[0], 2)} mm wide, not ${fmt(sw, 2)}")
@@ -1151,6 +1204,67 @@ object CalibrationCheck {
             }
         }
     }
+
+    /** What the wave test's lower layers show the ones above: the spine's front face (y), each shelf's x range and reach, and each shelf's fill's direction (degrees, 0 to 180; NaN: no one direction) on the layer below. */
+    private class WaveSeen { var front = Double.NaN; val shelves = LinkedHashMap<String, DoubleArray>(); val fillDeg = HashMap<String, Double>() }
+
+    /**
+     * A layer of the wave shelves above their first, from the g-code's own lines, as a slice lays a spine and shelves (never
+     * concentric rings to the middle, one like the other): the outer walls run round each shelf and the spine as one, so
+     * they stand at the shelf's free edge and sides as its first layer laid them and at the spine's back; over each shelf the
+     * room inside the walls is filled with lines, crossing the fill on the layer below where both run one way (a pattern
+     * with no one direction is not compared); and no more wall loops start on a shelf than the job has walls (rings to the
+     * middle, each starting at its own corner, stack their starts into a ridge).
+     */
+    private fun waveUpper(spec: CalibrationSpec, segs: List<Seg>, zs: String, bad: (String) -> Unit, seen: WaveSeen) {
+        val job = spec.waves!!.job
+        val mine = segs.filter { it.cell.startsWith(Waves.SHELF_CELL) }
+        val outer = mine.filter { it.cell == SHELF_OUTER }
+        if (outer.isEmpty()) return     // reported by the cells' check
+        val hw = job.outerWallWidthUm / 2000.0; val tol = 0.05; val sd = PlateGeometry.waveSpineD / 1000.0
+        val back = outer.maxOf { maxOf(it.y0, it.y1) } + hw
+        // (fuzzed walls stand off their outline by the job's own thickness: not measured)
+        val plain = job.fuzzySkin == "none"
+        if (plain && Math.abs(back - seen.front - sd) > tol) bad("$zs: the shelves' walls reach ${fmt(back - seen.front, 2)} mm behind the spine's front, not ${fmt(sd, 2)}: they do not run round the spine")
+        // the lines as paths: a new one where a line does not start where the last ended, or the cell changes
+        val loops = ArrayList<Seg>()
+        run {
+            var start: Seg? = null; var last: Seg? = null
+            fun end() { val a = start; val b = last; if (a != null && b != null && a.cell.endsWith(" wall") && Math.hypot(a.x0 - b.x1, a.y0 - b.y1) < 0.002) loops += a }
+            for (g in mine) { val l = last; if (l == null || l.cell != g.cell || Math.hypot(l.x1 - g.x0, l.y1 - g.y0) > 0.002) { end(); start = g }; last = g }
+            end()
+        }
+        // the room inside a shelf's walls for a fill, by the job's wall count
+        val sp = (job.innerWallWidthUm - spec.layerUm * (1 - Math.PI / 4)) / 1000.0
+        val walled = 2 * hw + job.wallLoops * sp
+        for ((name, b) in seen.shelves) {
+            val tip = seen.front - b[2]
+            fun on(x: Double, y: Double) = x > b[0] - tol && x < b[1] + tol && y < seen.front && y > tip - tol
+            val here = outer.filter { on((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2) }
+            if (here.isEmpty()) { bad("$zs: $name has no outer wall over it"); continue }
+            if (plain) {
+                val y = here.minOf { minOf(it.y0, it.y1) } - hw; val x0 = here.minOf { minOf(it.x0, it.x1) } - hw; val x1 = here.maxOf { maxOf(it.x0, it.x1) } + hw
+                if (Math.abs(y - tip) > tol) bad("$zs: $name's walls reach ${fmt(seen.front - y, 2)} mm in front of the spine, not ${fmt(b[2], 2)}")
+                if (Math.abs(x0 - b[0]) > tol || Math.abs(x1 - b[1]) > tol) bad("$zs: $name's walls stand at x ${fmt(x0, 2)}..${fmt(x1, 2)}, not ${fmt(b[0], 2)}..${fmt(b[1], 2)} as its first layer")
+            }
+            val starts = loops.count { on(it.x0, it.y0) }
+            if (starts > job.wallLoops) bad("$zs: $starts wall loops start on $name, more than the job's ${job.wallLoops} walls (rings, not a slice's walls and fill)")
+            if (minOf(b[1] - b[0], b[2]) <= 2 * walled) continue
+            val fill = mine.filter { g -> !g.cell.endsWith(" wall") && !g.cell.endsWith("ironing") && on((g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2) }
+            if (fill.isEmpty()) { bad("$zs: $name has no fill inside its walls"); continue }
+            // the fill's direction: the one most of its length runs in, seven tenths at least (the lines' joins at their ends are the rest)
+            val byDeg = fill.groupBy { (Math.round(Math.toDegrees(Math.atan2(it.y1 - it.y0, it.x1 - it.x0))) + 360).toInt() % 180 }.mapValues { (_, v) -> v.sumOf { it.len } }
+            val main = byDeg.maxBy { it.value }.key
+            val share = byDeg.filter { (d, _) -> apart(d.toDouble(), main.toDouble()) <= 3 }.values.sum() / byDeg.values.sum()
+            val deg = if (share >= 0.7) main.toDouble() else Double.NaN
+            val below = seen.fillDeg[name]
+            if (below != null && !deg.isNaN() && !below.isNaN() && apart(deg, below) < 30)
+                bad("$zs: $name's fill runs at ${fmt(deg, 0)} deg over fill at ${fmt(below, 0)} deg: the two layers' lines do not cross")
+            seen.fillDeg[name] = deg
+        }
+    }
+    /** The angle between two directions (degrees, 0 to 90). */
+    private fun apart(a: Double, b: Double): Double = Math.abs(a - b).let { minOf(it, 180 - it) }
 
     /**
      * Wave pair [k]'s labels on the layer at [zs], from the g-code: its gauge's x range ([gx0], [gx1]) and the deepest gauge's uncut front face
@@ -1331,7 +1445,6 @@ object CalibrationCheck {
         cell.startsWith("deck ") -> spec.bridges!!.let { PathValues(it.speed, it.accel, it.flows[cell.removePrefix("deck ").toInt() - 1], spec.retractMm) }
         cell == "adhesion:wave spine" || cell == "adhesion:wave gauge" || cell.startsWith("adhesion:wave label ") -> spec.adhesion
         cell == "wave spine" || cell == "wave gauge" || cell.startsWith("wave label ") -> spec.frame
-        cell == "wave shelf" -> spec.waves!!.let { PathValues(it.speed, it.accel, spec.flowRatio, spec.retractMm) }
         // a wave bead at its own section and speed (flow ratio 1: its filament per mm is the bead's section)
         cell.startsWith("waves ") -> spec.waves!!.let { PathValues(it.waveSpeed, it.accel, 1.0, spec.retractMm) }
         cell.startsWith("as laid ") -> spec.waves!!.let { PathValues(it.lineSpeed, it.accel, it.lineFlow, spec.retractMm) }

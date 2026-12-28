@@ -537,8 +537,8 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // gauge's step a ruler notch's height in whole layers. The beads grown by the product's own generator with the job's
         // wave settings (spacing, overlap, neck, least area, the bore wide, line.area in section, at their speed held to the
         // maximum flow); the controls laid as a slice lays a one-sided area as laid: bridge lines the bore wide at the bridge
-        // speed and the flow ratio times the bridge flow (held to the maximum flow); the shelves above their first layer at a
-        // visible surface's speed
+        // speed and the flow ratio times the bridge flow (held to the maximum flow); the shelves above their first layer as a
+        // slice of the spine and shelves lays them with the job's settings (Waves.job)
         val waveReach = if (Part.WAVES !in selected) null else Resolver.resolveOrNull(setup, "plan.technique.wave_overhang.reach", plymeld.model.Context(0))
         val waves = if (Part.WAVES !in selected) null else {
             val bore = s.nozzleDiameterUm
@@ -557,7 +557,8 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             val lineFlow = s.flowRatio * s.bridgeFlow
             val bm = hm * (bore / 1000.0 - hm * (1 - Math.PI / 4))
             plymeld.core.calibrate.Waves(reaches.toLongArray(), band.index, shelfLayers, stepLayers, plymeld.core.WaveFronts.overhangParams(s), s.waveLineAreaMm2,
-                Math.min(s.waveSpeed, s.maxVolumetric / s.waveLineAreaMm2), bore, Math.min(s.bridgeSpeed, s.maxVolumetric / (bm * lineFlow)), lineFlow, surfaceSpeed, s.visibleAccel,
+                Math.min(s.waveSpeed, s.maxVolumetric / s.waveLineAreaMm2), bore, Math.min(s.bridgeSpeed, s.maxVolumetric / (bm * lineFlow)), lineFlow,
+                plymeld.core.calibrate.Waves.jobOf(setup), s.visibleAccel,
                 // the conditions a slice lays wave overhangs at: the filament's print temperature (or --print-temp) and its
                 // part fan (the writer sets no other fan for them, and its overhang fan is for overhang walls)
                 tempC = c, fanPct = s.fanMinPct, controls = controls)
@@ -693,6 +694,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "the top band's bridge decks half a deck over the band below's" to { without("deckoverlap") },
         )) + (if (waves == null) emptyList() else listOf(
             "the waved shelves laid as laid (no waves)" to { without("nowaves") },
+            "the wave shelves' upper layers in rings to the middle, not as a slice lays them" to { without("shelfrings") },
             "the wave gauges' fronts left uncut" to { without("gaugeflat") },
             "the wave pairs as close as a pair's own shelves and gauge" to { without("wavepairgap") },
             "wave pair 1's labels left out" to { without("wavelabel") },
@@ -800,7 +802,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
                 "at ${wv.tempC} C, fan ${n(wv.fanPct)} % (a slice's wave overhangs': ${if (printTemp != null) "--print-temp" else "the filament's temperature.print"} and its part fan, cooling.fan)" +
                 (if (wavesAlone) ", the plate's one temperature" else " in band ${bd.index + 1} (${bd.tempC} C, fan ${n(bd.fanPct)} %, the band nearest that temperature with room for the gauge" +
                     (if (wv.switches(bd)) "; on the shelves' layers they print last, after a parked wait for their temperature, the band's other tests at the band's)" else ")")) + ", " +
-                "${wv.shelfLayers} layers from z ${n(first * h / 1000.0)} mm; waves ${n(wv.params.spacingUm / 1000.0)} mm apart, ${n(wv.params.beadUm / 1000.0)} mm beads of ${n(wv.beadAreaMm2)} mm2 at ${n(wv.waveSpeed)} mm/s (plan.technique.wave_overhang); " +
+                "${wv.shelfLayers} layers from z ${n(first * h / 1000.0)} mm; waves ${n(wv.params.spacingUm / 1000.0)} mm apart, ${n(wv.params.beadUm / 1000.0)} mm beads of ${n(wv.beadAreaMm2)} mm2 at ${n(wv.waveSpeed)} mm/s (plan.technique.wave_overhang), the layers above them as a slice of the spine and shelves lays them; " +
                 (if (wv.controls.any { it }) "as laid: ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)} and ${n(wv.lineSpeed)} mm/s; " else "") + "gauge ${wv.steps(bands, h, baseLayers)} steps of ${n(wv.stepLayers * h / 1000.0)} mm (${wv.stepLayers} layers) down " +
                 "and ${plymeld.core.calibrate.Waves.UP_STEPS} up from the shelves' underside (above it ${n(PlateGeometry.gaugeUpW / 1000.0)} mm wide, not ${n(PlateGeometry.gaugeW / 1000.0)}: the shoulder its 0), every other one cut ${n(PlateGeometry.notchDepth / 1000.0)} mm, the first each way cut")
         }
@@ -1044,7 +1046,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
                     "gauge ${wv.steps(spec.bands, spec.layerUm, spec.baseLayers)} steps of ${n(wv.stepLayers * spec.layerUm / 1000.0)} mm down (every other one cut, the first under the shelves cut) " +
                     "and ${plymeld.core.calibrate.Waves.UP_STEPS} up (${n(PlateGeometry.gaugeUpW / 1000.0)} mm wide above the shelves' underside, the shoulder its 0, the first above it cut), " +
                     "bore ${n(s.nozzleDiameterUm / 1000.0)} mm, waves spacing ${n(wv.params.spacingUm / 1000.0)} mm, overlap ${n(wv.params.overlapUm / 1000.0)} mm, neck.min ${n(wv.params.minNeckUm / 1000.0)} mm, bead ${n(wv.params.beadUm / 1000.0)} mm, line.area ${n(wv.beadAreaMm2)} mm2, ${n(wv.waveSpeed)} mm/s; " +
-                    "as laid ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)}, ${n(wv.lineSpeed)} mm/s; ${n(wv.accel)} mm/s2") }
+                    "as laid ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)}, ${n(wv.lineSpeed)} mm/s; ${n(wv.accel)} mm/s2; the layers above the first as a slice of the spine and shelves lays them") }
             spec.ledges?.let { lg -> add("; overhang_ledges = shares ${lg.shares.joinToString(", ") { n(it) }} of the line width (left to right), ${n(lg.speed)} mm/s, ${n(lg.accel)} mm/s2, every band") }
             for (b in spec.bands) add("; band ${b.index + 1} = z ${n(b.fromUm / 1000.0)}-${n(b.readToUm / 1000.0)} mm, ${b.tempC} C, fan ${n(b.fanPct)} %" +
                 (m?.let { mt -> ", wait (M109) before the layer at z ${n((b.fromUm + spec.layerUm) / 1000.0)} mm, melt floor top at z ${n(spec.meltReadLayer(b.index) * spec.layerUm / 1000.0)} mm, " +
