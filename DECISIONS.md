@@ -4890,7 +4890,7 @@ edges, where a sag or a curl is read. Keeping the shelf apart from the spine: a 
 between them would be a seam line across the shelf's root. Slowing the layers to fill the minimum layer time: the
 speed would then depend on how many shelves the plate has.
 
-**Consequences.** On the sample config the wave shelves alone go from 26.0 min and 2.76 m of filament to 26.2 min and 2.93 m
+**Consequences.** On the sample config the wave shelves alone go from 26.0 min and 2.76 m of filament to 26.1 min and 2.93 m
 (plymeld's predictions), the spine's third ring most of it. An exact program's path may carry a width per vertex. The
 check reads each shelf's upper layers for walls that reach its edges and the spine's back, no more loops starting on a
 shelf than the job has walls, fill inside the walls, and fill that crosses the layer below's. WaveShelvesTest holds those layers to a slice's
@@ -4898,3 +4898,70 @@ g-code path by path (order, direction, points, speed, acceleration, filament, re
 concentric rings are not; the crossing fill and the starts, with the rings and one layer's fill laid over the same as
 controls; a changed speed, filament, or width caught; and the plate under twelve other jobs (seams, wall counts and
 orders, patterns, ironing, fuzzy skin, scarf seams).
+
+## 116. A wave overhang's fronts lay the plastic of their strips, and are joined back and forth into one path (2026-12-28)
+
+**Context.** A wave overhang grows from its anchor by fronts one spacing apart, each new edge laid as a bead of one
+section (`plan.technique.wave_overhang.line.area`). Two rules were missing. The overhang's edge cuts the last front
+short, anywhere from a spacing to nothing past the one before, and its bead still carried the whole section: on a shelf
+6 mm out at a 0.35 mm spacing the last strip is 0.1 mm wide, so the free edge got about three and a half times the
+plastic per area of the rest. And each front was a path of its own, so every front stops and starts at the overhang's sides; where a
+retraction and a lift come between them, every one of them lands there too: the calibration plate's waved shelves laid
+every front the same way, a retraction, a lift, and a travel back across the shelf after each, where a slice already
+turned every other front and stepped to the next with none of them.
+
+**Decision.**
+
+- One generator, `WavePaths`, for what the planner lays and what the filament plate's waved shelves are laid with. A
+  waved bridge's first layer (`plan.technique.bridge.first_layer`) keeps its own beads, order, and spacing: its fronts
+  meet in the span, where an even spacing along the surface already exists.
+- Plastic by the strip. A bead's section is the plastic of a strip one spacing wide. The strip each stretch of a bead
+  adds is measured from the front before it (the first front's from where its bead reaches back over the anchor), and the
+  stretch carries that share of the section, at most all of it. A stretch that adds nothing at an open bead's end is not
+  laid.
+- Even spacing where it applies. Where every front but the last is a whole spacing from the one before all along it, and
+  the last the same short strip all along, the free edge is equally far from the anchor: the piece is grown again with
+  the step that spreads the distance over the same count of fronts, the fewest that keep it within the spacing. The last
+  front then lands on the edge and all carry the same share. Any other piece keeps the spacing, its beads thinner where
+  the edge cuts them short.
+- Joined fronts. `plan.technique.wave_overhang.fronts` = `"joined"` (bundled) lays a front, a straight link to the near
+  end of the next, and that front the other way. The link runs half a bead inside the overhang's edge, starts on the
+  bead just laid, and carries the plastic of the half bead between the beads' ends and the edge; a bead's own run along
+  that edge is left out where a link lies in its place. Two fronts are joined when each leans on, or is leaned on by,
+  only the other, neither closes on itself, their ends are at most the square root of two spacings apart (an edge
+  leaning 45 degrees to the fronts), and the link stays inside the overhang. Otherwise the path ends.
+- Order. A piece's first front is laid as its outline runs, the overhang on its left, and starts at that end; every later path after the
+  paths it leans on, the nearest first, from its nearer end. A piece's paths do not depend on the overhang's other
+  pieces, so a plate's shelf is the one a slice lays.
+- `"separate"` keeps each front a path of its own, ordered for the least travel as any fill, with the strip rule above.
+- What reads a joined path. It is one path with a share of its plastic per segment (`flowShares`, on the planner's and
+  the program's path), so one start, one restart, one retraction at most, and no travel over air inside it: the
+  prediction, the retraction and restart counts, and the string measure see that with no rule of their own. Arcs are
+  fitted run by run of equal plastic, so a joined path keeps the arcs its fronts have; a calibration plate's paths have
+  none, as before. The pre-print check reads where beads lie, not how they are ordered; the filament plate's own check
+  now holds each waved front to its strip.
+- The filament plate's waved shelves are laid as the planner lays them, not only where: joined paths as generated,
+  separate ones ordered as the planner orders them (the least travel, from the spine), at the writer's acceleration for
+  a wave overhang (the machine's print acceleration; the plate had a visible surface's), as the as-laid controls are at a bridge's.
+  Its conditions say the mode and, per reach whose fronts lie closer than the spacing, how far apart they lie
+  (`fronts joined (laid 0.336 mm apart at 4 mm, ...)`); the readings sheet carries both read-only (`fronts`,
+  `front_spacing`) and the values' comment has them. A plate whose conditions do not say reads as separate fronts all
+  laid one way, and the sheet and comment say so. The check refuses a front laid the same way as the one before, or
+  before the one it leans on.
+
+**Rejected.** Dropping a last front that adds little: the free edge would end short of the model by up to a spacing.
+Spreading the last two fronts only: two strips of another width where one step for all does it. Scaling the last bead
+alone on an even shelf: a thin bead at the free edge, the one that shows. A link along the outline's own curve: over
+one spacing it differs from a straight one by less than the check's tolerance. Joining past 45 degrees: the link would
+be a bead of its own over air. `"separate"` as the default: the stops along the edge are what joining takes away.
+
+**Consequences.** On that shelf the last strip's plastic per area goes from about 3.5 times the others' to the same as
+theirs, and its 18 paths become 1. A slice's separate fronts already alternated where that travels least, so there a
+joined path saves the restarts and hops at the ends. Ordering for the least travel can lay a separate front before the one it leans on where fronts split; joined
+paths never are. `"joined"` against `"separate"` is not yet measured in print. WavePathsTest holds the strips, the
+joints, the fall-backs, and the order on small regions, with the fixed spacing and a whole bead on each front as its
+failing control; WaveOverhangFrontsTest the same through `plymeld slice`, with `"separate"` as the control and the
+sample toolpath (docs/renders/technique_wave_overhang_fronts.png); WaveShelvesTest the plate's shelves against a
+slice's g-code path by path, joined and separate (order, direction, joins, filament, speed, acceleration, retractions, and
+lifts; the control, fronts all laid the same way, fails it), and its check against another spacing's; FilamentReadingsTest
+the fronts on the sheet, and a plate from before.

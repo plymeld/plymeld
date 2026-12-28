@@ -6,7 +6,7 @@ package plymeld.core
  * walls, seams and infill where the whole model has them, nothing added on the cut faces (the infill shows there).
  *
  * A path wholly inside is kept as it is (its seam and scarf with it). A path the box cuts is laid as its pieces inside, in
- * the order the whole path runs, each an open line: its width and overhang shares carried along, the point where it is cut
+ * the order the whole path runs, each an open line: its width, overhang and flow shares carried along, the point where it is cut
  * placed on the box's side; a cut loop's scarf is dropped (its ramp and closing pass belong to the whole loop), its seam
  * stays where it was when that is inside. The travel into the first piece is the path's own; into any later piece it
  * retracts (the pieces lie apart, across what was cut away), as does the travel into the path after a cut or left-out one:
@@ -41,7 +41,7 @@ object SectionClip {
         if (allIn) return listOf(p)
         val edges = if (p.closed) m else m - 1
         val out = ArrayList<ToolPath>()
-        var pts = ArrayList<Long>(); var ws = ArrayList<Long>(); var shares = ArrayList<Int>(); var fromStart = false
+        var pts = ArrayList<Long>(); var ws = ArrayList<Long>(); var shares = ArrayList<Int>(); var flows = ArrayList<Double>(); var fromStart = false
         fun flush() {
             if (pts.size >= 4) {
                 var len = 0.0
@@ -51,10 +51,11 @@ object SectionClip {
                     // one share per vertex for an open path: each edge's, the last repeated
                     val sh = p.overhangShare?.let { IntArray(n) { shares[minOf(it, shares.size - 1)] } }
                     out += ToolPath(p.feature, pts.toLongArray(), false, p.widthUm, p.heightUm, sh, p.ePerMmOverride, if (fromStart && out.isEmpty()) p.retractBefore else true,
-                        if (p.widths == null) null else ws.toLongArray(), 0, 0.0, p.raiseUm, p.waveFill, p.climbFrom, p.afterLayer, false, p.sequence, false, false, p.wall, p.scarfStepUm)
+                        if (p.widths == null) null else ws.toLongArray(), 0, 0.0, p.raiseUm, p.waveFill, p.climbFrom, p.afterLayer, false, p.sequence, false, false, p.wall, p.scarfStepUm,
+                        if (p.flowShares == null) null else flows.toDoubleArray())
                 }
             }
-            pts = ArrayList(); ws = ArrayList(); shares = ArrayList(); fromStart = false
+            pts = ArrayList(); ws = ArrayList(); shares = ArrayList(); flows = ArrayList(); fromStart = false
         }
         for (k in 0 until edges) {
             val j = (k + 1) % m
@@ -78,6 +79,7 @@ object SectionClip {
             }
             val b = at(t1); pts.add(b[0]); pts.add(b[1]); ws.add(widthAt(t1))
             shares.add(p.overhangShare?.let { it[minOf(k, it.size - 1)] } ?: 0)
+            flows.add(p.flowShares?.get(k) ?: 1.0)
             if (t1 < 1.0) flush()
         }
         flush()

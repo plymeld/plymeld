@@ -1189,7 +1189,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         }
         val zs = LongArray(u.zs.size) { u.zs[it] - bottomUm }
         out.add(Extrude(p.feature.label, u.xy, p.closed, zs.max(), p.widthUm, u.heights.max(), tool, u.overhangShare, p.ePerMmOverride, p.retractBefore,
-            u.widths, zs = zs, heights = u.heights, hopOnly = p.hopOnly))
+            u.widths, zs = zs, heights = u.heights, hopOnly = p.hopOnly, flowShares = p.flowSharesOn(u.xy)))
     }
 
     /**
@@ -1403,7 +1403,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 if (awayRoute != null) out.add(plymeld.program.Park(awayRoute.first[0], awayRoute.first[1], wait))
                 else if (wait > 0) out.add(plymeld.program.Park(u.xy[0], u.xy[1], wait))
                 val e0 = Extrude(if (p.afterLayer != null) p.afterLayer.label else if (p.raiseUm > 0 && p.feature == Feature.WAVE) WAVE_ABOVE else p.feature.label, u.xy, p.closed, zs.max(), p.widthUm, u.heights.max(), tool, u.overhangShare, p.ePerMmOverride, p.retractBefore,
-                    u.widths, zs = zs, heights = u.heights, hopOnly = p.hopOnly)
+                    u.widths, zs = zs, heights = u.heights, hopOnly = p.hopOnly, flowShares = p.flowSharesOn(u.xy))
                 // a line over the waved layer at its own speed (wave.second_pass.speed, wave.x_layer.speed, wave.span_layer.speed), every segment
                 val passSpeed = when (p.afterLayer) {
                     null -> null
@@ -2070,7 +2070,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             "plan.mechanism.motion.no_retract_in_island",
             // wave overhangs: the undersides' surface technique and the technique's own values the paths read
             "plan.faces.under.wave_overhang", "plan.technique.wave_overhang.spacing", "plan.technique.wave_overhang.overlap", "plan.technique.wave_overhang.neck.min",
-            "plan.technique.wave_overhang.area.min", "plan.technique.wave_overhang.line.area",
+            "plan.technique.wave_overhang.area.min", "plan.technique.wave_overhang.line.area", "plan.technique.wave_overhang.fronts",
             // its height limit: left out, a slice with the limit would reuse another's waved layers
             "plan.faces.under.from", "plan.faces.under.to",
             // a lifted bridge's first layer as waves: left out, a slice with lines would reuse the waved one's paths

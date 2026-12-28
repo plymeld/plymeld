@@ -104,8 +104,9 @@ object MotionRegions {
         // repeated for an open path's end vertex)
         val shares = e.overhangShare?.let { sh -> IntArray(n) { q -> sh[minOf(from[minOf(q, from.size - 1)], sh.size - 1)] } }
         val speeds = e.segmentSpeeds?.let { sp -> DoubleArray(nSegs) { q -> sp[from[q]] } }
+        val flows = e.flowShares?.let { fs -> DoubleArray(nSegs) { q -> fs[from[q]] } }
         return Extrude(e.feature, xy, e.closed, zs?.max() ?: e.zUm, e.widthUm, hs?.max() ?: e.heightUm, e.tool, shares, e.ePerMmOverride,
-            e.retractBefore, ws, null, zs, hs, e.via, speeds, e.hopOnly, if (speed.all { it.isNaN() }) null else speed, if (accel.all { it.isNaN() }) null else accel, e.ofLoop, e.scarf, e.partSettings)
+            e.retractBefore, ws, null, zs, hs, e.via, speeds, e.hopOnly, if (speed.all { it.isNaN() }) null else speed, if (accel.all { it.isNaN() }) null else accel, e.ofLoop, e.scarf, e.partSettings, flows)
     }
 
     private data class Side(val lo: Double, val hi: Double, val p0: Double, val d: Double)

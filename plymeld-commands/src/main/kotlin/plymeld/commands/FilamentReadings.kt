@@ -12,7 +12,7 @@ import plymeld.core.calibrate.Waves
  * `plymeld calibrate filament readings PLATE.gcode [-o FILE]`: the sheet to fill in for a printed filament plate, from its
  * g-code's conditions block and cells. A table per test that reads back; so far the wave shelves: the conditions they were
  * printed at (read-only, from the conditions block: the layer height, the bore, the band and the nozzle temperature and fan the shelves printed at, the
- * waves' spacing, bead width, and speed, the gauge, which shelves have a control; the filament and tool above), and an
+ * waves' spacing, fronts, bead width, and speed, the gauge, which shelves have a control; the filament and tool above), and an
  * entry per shelf's reach with its readings "?" (whether the waved shelf held, where its free edge stands on the gauge,
  * steps down or up from its 0, and, where the shelf has one, where the as-laid control's does; on a plate from before the
  * gauge read up, steps down only). The plate's other tests are read
@@ -23,7 +23,7 @@ class FilamentReadingsCommand : CliktCommand(name = "readings") {
     private val output by option("-o", "--output", metavar = "FILE", help = "write the sheet to this TOML file (default: print it)").path()
 
     override fun help(context: com.github.ajalt.clikt.core.Context) =
-        "Write the readings sheet for a printed filament plate: so far the wave shelves, an entry per shelf's reach with its readings '?' (whether the waved shelf held; where the waved shelf's free edge stands on its gauge, and, where the shelf has an as-laid control, where the control's does: 0, steps down or up from the gauge's 0 such as '2 down' or '1 up', '${Waves.FAILED}' for a shelf that fell apart or hangs below the last step down, or '${Waves.ABOVE}' for one curled above the last step up), under the conditions they were printed at, from the plate's g-code (the layer height, the bore, the band and the nozzle temperature and fan the shelves printed at, the waves' spacing, bead width, and speed, the gauge, which shelves have a control, the filament and tool: leave them as they are). Fill it in, then turn it into the filament's wave overhang reach (and, with a control, droop share) with `calibrate filament values`."
+        "Write the readings sheet for a printed filament plate: so far the wave shelves, an entry per shelf's reach with its readings '?' (whether the waved shelf held; where the waved shelf's free edge stands on its gauge, and, where the shelf has an as-laid control, where the control's does: 0, steps down or up from the gauge's 0 such as '2 down' or '1 up', '${Waves.FAILED}' for a shelf that fell apart or hangs below the last step down, or '${Waves.ABOVE}' for one curled above the last step up), under the conditions they were printed at, from the plate's g-code (the layer height, the bore, the band and the nozzle temperature and fan the shelves printed at, the waves' spacing, fronts, bead width, and speed, the gauge, which shelves have a control, the filament and tool: leave them as they are). Fill it in, then turn it into the filament's wave overhang reach (and, with a control, droop share) with `calibrate filament values`."
 
     override fun run() {
         val text = try { FilamentRecord.blank(java.nio.file.Files.readString(plate), plate.fileName.toString(), MadeBy.dateOf(plate)) }
@@ -50,7 +50,7 @@ class FilamentPlateValuesCommand : FilamentValuesCommand("filament plate") {
     private val sheet by argument("READINGS", help = "the filled-in readings sheet, as `plymeld calibrate filament readings` wrote it").path(mustExist = true)
 
     override fun help(context: com.github.ajalt.clikt.core.Context) =
-        "Turn a filled-in filament plate sheet into values: so far the wave overhangs' reach (the longest-reaching waved shelf that held with its free edge within ${Waves.HELD_STEPS} gauge step of its underside either way, a sag or a curl, every shorter one holding too; refused when none held or the readings are out of order) and droop share (the waved shelf's steps down at the reach over the as-laid control's, at most 1, a curl no droop: the control at the reach, else the longest at a shorter reach, an upper bound; not written where no shelf at or below the reach has a control, as on a plate made without --wave-controls; a control that failed counted as the gauge's full range down, an upper bound). Where every waved shelf held, it prints the next plate's command: the wave shelves alone from the longest that held to three times it (--wave-reaches), or the longest of those that fit the bed. Writes them as the filament's (hardware.filament.<key>.technique.wave_overhang.reach, .droop_share) into the config file that defines it, the plate, its conditions (the layer height, the bore, the band and the nozzle temperature and fan the shelves printed at, the waves' spacing, bead width, and speed, as the sheet carries them), the readings, and the largest curl within the reach in the comment above them (a sheet of a plate whose gauge reads down only is read as steps down, the comment saying a curl was not read); refused when the sheet's conditions are missing or disagree with themselves (write the sheet again from the plate's g-code), or --tool is not the plate's; prints the change, checks it, writes it, and records it for `plymeld journal --undo`."
+        "Turn a filled-in filament plate sheet into values: so far the wave overhangs' reach (the longest-reaching waved shelf that held with its free edge within ${Waves.HELD_STEPS} gauge step of its underside either way, a sag or a curl, every shorter one holding too; refused when none held or the readings are out of order) and droop share (the waved shelf's steps down at the reach over the as-laid control's, at most 1, a curl no droop: the control at the reach, else the longest at a shorter reach, an upper bound; not written where no shelf at or below the reach has a control, as on a plate made without --wave-controls; a control that failed counted as the gauge's full range down, an upper bound). Where every waved shelf held, it prints the next plate's command: the wave shelves alone from the longest that held to three times it (--wave-reaches), or the longest of those that fit the bed. Writes them as the filament's (hardware.filament.<key>.technique.wave_overhang.reach, .droop_share) into the config file that defines it, the plate, its conditions (the layer height, the bore, the band and the nozzle temperature and fan the shelves printed at, the waves' spacing, fronts, bead width, and speed, as the sheet carries them), the readings, and the largest curl within the reach in the comment above them (a sheet of a plate whose gauge reads down only is read as steps down, the comment saying a curl was not read); refused when the sheet's conditions are missing or disagree with themselves (write the sheet again from the plate's g-code), or --tool is not the plate's; prints the change, checks it, writes it, and records it for `plymeld journal --undo`."
 
     override fun run() {
         val r = try { FilamentRecord.values(java.nio.file.Files.readString(sheet), sheet.fileName.toString()) }
@@ -162,13 +162,28 @@ object FilamentRecord {
         /** Whether the gauge reads down only (a plate from before its steps up): the sheet's readings are then steps down. */
         val downOnly: Boolean get() = upSteps == null
         fun f(k: String): String = fields.getValue(k)
+        /** Whether the plate's conditions do not say how the fronts were laid (a plate from before they did): each a path of its own, all one way. */
+        val frontsBefore: Boolean get() = "fronts" !in fields
+        /** How the fronts were laid, said. */
+        val fronts: String get() = if (frontsBefore) FRONTS_BEFORE else f("fronts") + (if (f("front_spacing") == AT_SPACING) "" else ", ${f("front_spacing")}")
         /** The conditions as the values' comment says them: the layer height and the bore, then the wave_shelves condition. */
         val said: String get() = "layer.height ${f("layer_height")}, bore ${f("bore")}" +
-            (if (boreFromBead) " (the beads' width: the plate's conditions name no bore, and its waves were laid the bore wide)" else "") + "; $line"
+            (if (boreFromBead) " (the beads' width: the plate's conditions name no bore, and its waves were laid the bore wide)" else "") +
+            (if (frontsBefore) "; the waves' fronts $FRONTS_BEFORE" else "") + "; $line"
     }
 
+    /** How a plate whose conditions do not say so laid its waves' fronts. */
+    const val FRONTS_BEFORE = "separate, all laid one way (the plate's conditions do not say: a plate from before they did)"
+
     /** The read-only fields of a sheet's [waves] table, the conditions the shelves were printed at, in the sheet's order. */
-    val CONDITIONS = listOf("layer_height", "bore", "band", "temperature", "fan", "spacing", "bead", "speed", "steps_down", "steps_up", "step", "controls")
+    val CONDITIONS = listOf("layer_height", "bore", "band", "temperature", "fan", "spacing", "fronts", "front_spacing", "bead", "speed", "steps_down", "steps_up", "step", "controls")
+    /**
+     * The fields of how the waves' fronts were laid: joined or separate, and the shelves whose fronts lie closer than the
+     * spacing with how far apart (or [AT_SPACING]: none). A plate from before its conditions said so has neither
+     * ([PlateWaves.frontsBefore]).
+     */
+    val FRONTS = listOf("fronts", "front_spacing")
+    const val AT_SPACING = "the spacing"
     /** The same of a plate from before its gauge read up: its steps down only (and every shelf with a control). */
     val CONDITIONS_DOWN_ONLY = listOf("layer_height", "bore", "band", "temperature", "fan", "spacing", "bead", "speed", "steps", "step")
     /** A shelf's readings in the sheet: where the waved shelf's free edge stands, and the control's (down or up from the gauge's 0; a shelf without a control has none). */
@@ -192,6 +207,8 @@ object FilamentRecord {
         // its steps up ("gauge <n> steps of <s> mm down (...) and <u> up"); a plate from before its gauge read up has none
         val up = Regex("""gauge \d+ steps of [0-9.]+ mm down \([^)]*\) and (\d+) up""").find(line)?.groupValues?.get(1)
         val sp = need("""waves spacing ([0-9.]+) mm""", "waves' spacing", "waves spacing <s> mm")
+        // how the fronts were laid ("waves spacing <s> mm, fronts joined (laid <s> mm apart at <r> mm, ...)"); a plate from before gives none
+        val fr = Regex("""waves spacing [0-9.]+ mm, fronts (joined|separate)(?: \(laid ([^)]+)\))?""").find(line)
         val bead = need("""(?:^|, )bead ([0-9.]+) mm""", "bead width", "bead <w> mm")
         val speed = need("""line\.area [0-9.]+ mm2, ([0-9.]+) mm/s""", "waves' speed", "line.area <a> mm2, <v> mm/s")
         val bore = Regex("""(?:^|, )bore ([0-9.]+) mm""").find(line)?.groupValues?.get(1)
@@ -208,15 +225,18 @@ object FilamentRecord {
             some != null -> reaches.map { r -> some.any { Math.abs(it - r) < 1e-9 } }
             else -> reaches.map { true }
         }
-        val fields = linkedMapOf(
+        val fields = LinkedHashMap(linkedMapOf(
             "layer_height" to "$layer mm", "bore" to "${bore ?: bead.groupValues[1]} mm",
             "band" to b.groupValues[1], "temperature" to "${b.groupValues[2]} C", "fan" to "${b.groupValues[3]} %",
-            "spacing" to "${sp.groupValues[1]} mm", "bead" to "${bead.groupValues[1]} mm", "speed" to "${speed.groupValues[1]} mm/s")
+            "spacing" to "${sp.groupValues[1]} mm") + (if (fr == null) emptyMap() else mapOf("fronts" to fr.groupValues[1], "front_spacing" to fr.groupValues[2].ifEmpty { AT_SPACING })) + linkedMapOf(
+            "bead" to "${bead.groupValues[1]} mm", "speed" to "${speed.groupValues[1]} mm/s"))
+        // (a gauge that reads down only is from before the fronts were said)
+        if (up == null && fr != null) throw IllegalArgumentException("$where: the wave shelves' conditions say how the fronts were laid on a gauge that reads down only: not a plate plymeld made")
         if (up != null) { fields["steps_down"] = g.groupValues[1]; fields["steps_up"] = up } else fields["steps"] = g.groupValues[1]
         fields["step"] = "${g.groupValues[2]} mm"
         if (up != null) fields["controls"] = controlsSaid(reaches, controls)
         else if (controls.any { !it }) throw IllegalArgumentException("$where: the wave shelves' conditions leave controls out on a gauge that reads down only: not a plate plymeld made")
-        check(fields.keys.toList() == (if (up != null) CONDITIONS else CONDITIONS_DOWN_ONLY))
+        check(fields.keys.toList() == (if (up == null) CONDITIONS_DOWN_ONLY else if (fr == null) CONDITIONS - FRONTS else CONDITIONS))
         return PlateWaves(reaches, line, plateLine, fields, boreFromBead = bore == null, ownConditions = own != null, upSteps = up?.toInt(), controls = controls)
     }
 
@@ -289,6 +309,7 @@ object FilamentRecord {
         }
         sb.append("# The [waves] table's lines before the shelves are the conditions the shelves were printed at, from the plate's g-code (its conditions, and\n")
         sb.append("# read off them: ${wv.fields.keys.joinToString(", ")}" + (if (wv.boreFromBead) "; the bore is the beads' width, as the plate's conditions name no bore" else "") +
+            (if (wv.frontsBefore) "; the waves' fronts $FRONTS_BEFORE" else "") +
             "), and the filament and tool above: leave them as they are. `values` writes them beside the values, and refuses a sheet whose conditions disagree with themselves or are missing.\n")
         sb.append("plate = \"${q("$fileName, ${made?.let { "made by $it, " } ?: ""}filament ${fil.groupValues[1]}, tool ${fil.groupValues[2]}, build plate ${fil.groupValues[3]}")}\"\n")
         sb.append("filament = \"${fil.groupValues[1]}\"\ntool = \"${fil.groupValues[2]}\"\n")
@@ -337,7 +358,7 @@ object FilamentRecord {
         val cond = top("waves", "conditions"); val plateCond = top("waves", "plate_conditions")
         val parsed = if (cond != null && plateCond != null) try { plateWaves(cond, plateCond, name) }
             catch (e: IllegalArgumentException) { throw IllegalArgumentException("${e.message}: the conditions are the plate's; $again") } else null
-        val missing = (listOf("conditions", "plate_conditions") + (if (parsed?.downOnly == true) CONDITIONS_DOWN_ONLY else CONDITIONS)).filter { top("waves", it) == null }
+        val missing = (listOf("conditions", "plate_conditions") + (parsed?.fields?.keys ?: CONDITIONS)).filter { top("waves", it) == null }
         if (missing.isNotEmpty()) throw IllegalArgumentException("$name: its [waves] table does not carry the conditions the shelves were printed at " +
             "(no ${missing.joinToString()} line${if (missing.size > 1) "s" else ""}): $again")
         val wv = parsed!!
@@ -502,7 +523,7 @@ object FilamentRecord {
         val band = if (wv.ownConditions) "Measured at ${wv.f("temperature")}, fan ${wv.f("fan")}, a slice's wave overhangs' (the filament's print temperature and part fan), in band ${wv.band}; the plate's other bands carry no wave shelves."
             else "Measured at band ${wv.band}'s ${wv.f("temperature")}, fan ${wv.f("fan")} (a plate from before the shelves printed at a slice's conditions: the band nearest the filament's print temperature with room for the gauge); the plate's other bands carry no wave shelves."
         val report = listOf("filament plate values from ${sh.plate}:", "  ${reachWhy[0]}", "  $curl", "  ${droopWhy[0]}", "  $band",
-            "  Printed at layer.height ${wv.f("layer_height")}, bore ${wv.f("bore")}${if (wv.boreFromBead) " (the beads' width)" else ""}, waves ${wv.f("spacing")} apart, ${wv.f("bead")} beads at ${wv.f("speed")}.")
+            "  Printed at layer.height ${wv.f("layer_height")}, bore ${wv.f("bore")}${if (wv.boreFromBead) " (the beads' width)" else ""}, waves ${wv.f("spacing")} apart, their fronts ${wv.fronts}, ${wv.f("bead")} beads at ${wv.f("speed")}.")
         val next = if (all) Waves.nextReaches(Math.round(at.reachMm * 1000)).map { it / 1000.0 } else null
         return Result(sh.plate, sh.filament, sh.tool, wv.said, readings, readingsForm, at.reachMm, reachWhy + curl + band, share, droopWhy + band, curl, report, next)
     }

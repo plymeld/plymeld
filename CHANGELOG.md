@@ -11,6 +11,12 @@ section the release's version and date.
 
 ### Added
 
+- A wave overhang's consecutive fronts are laid back and forth as one path: at a front's end a short extruded link beside
+  the overhang's edge leads to the next front, laid the other way, with no stop, retraction, or lift between them. Where
+  the ends do not meet (a front splits, merges, or closes on itself, or the edge leans more than 45 degrees to the
+  fronts), the path ends and the next front starts another, always after the fronts it leans on.
+  `plan.technique.wave_overhang.fronts` = `"joined"`, the default, or `"separate"`, each front a path of its own as
+  before; not yet measured against each other. The filament plate's waved shelves follow the setting.
 - No comment line plymeld writes into g-code is longer than the machine's cap, `hardware.machine.<key>.gcode.comment.max`
   (160 characters unless set): some printers' firmware reads lines into a buffer of fixed size, which a long comment may
   overrun. A longer comment (a value in the source block, a calibration plate's conditions, a long model name) is
@@ -37,8 +43,8 @@ section the release's version and date.
   the sheet to fill in (per reach: whether the waved shelf held, and where each shelf's free edge stands on its gauge,
   `0`, `2 down`, `1 up`, `failed`, or `above`, read from the front at the shelves' height), under the conditions the
   shelves were printed at, from the plate's g-code (the layer height, the bore, the band and the nozzle temperature and
-  fan the shelves printed at, the waves' spacing, bead width, and speed, the gauge, which shelves have a control, the
-  filament and tool), and `calibrate filament values` turns it into the filament's wave-overhang reach
+  fan the shelves printed at, the waves' spacing, bead width, and speed, whether their fronts were joined and how far
+  apart they lay, the gauge, which shelves have a control, the filament and tool), and `calibrate filament values` turns it into the filament's wave-overhang reach
   (`hardware.filament.<key>.technique.wave_overhang.reach`: the longest waved shelf within one step either way, every
   shorter one too) and, where a shelf at or below the reach has a control, its droop share (`.droop_share`, from the
   longest such control, an upper bound where it is shorter than the reach; without one, values says so and names
@@ -219,6 +225,12 @@ section the release's version and date.
 
 ### Fixed
 
+- A wave overhang's fronts no longer lay more plastic than the strip each covers. The last front lay as close to the one
+  before as the overhang's edge left it, with a whole bead's plastic: up to several times the others' along the free
+  edge. Where that edge is equally far out all along, the fronts are now spaced evenly, a little closer than
+  `plan.technique.wave_overhang.spacing`, so the last lands on the edge and all lay the same per area; elsewhere a
+  bead is thinner by as much as its strip is narrower. A bead no longer turns back on itself at its ends, laying a
+  short stretch twice. The filament plate's check holds each waved front to its strip.
 - The filament plate's first layer prints at the filament's first-layer temperature (`temperature.first_layer`, or
   `plan.mechanism.temperature.first_layer` where a plan sets one, as a slice's first layer does), as every other
   calibration plate's does; the bases above it heat toward band 1's temperature as they print, and the head parks and

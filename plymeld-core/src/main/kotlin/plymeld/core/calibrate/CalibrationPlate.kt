@@ -778,7 +778,7 @@ object PlateGeometry {
 }
 
 /**
- * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "firsttemp": the first layer at band 0's temperature, not the first layer's; "band1wait": band 0's temperature set at its first layer without a wait (M104); "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "shelfrings": the shelves' upper layers in concentric rings to the middle, every layer alike, not as a slice lays them; "shelfparallel": each of those layers laid as the one above the waves, so their fill does not cross; "gaugeflat": the wave gauges left uncut; "gaugewide": their up-steps as wide as their steps down (no shoulder at the shelves' underside); "gaugedown": the gauges ending at the shelves' underside (no up-steps, the plate's height left as it is); "wavepairgap": the wave pairs as close as a pair's own shelves and gauge; "wavelabel": wave pair 1's labels left out; "wavemark": its W and C swapped (its W a C where it has no control); "wavereach": it labeled with the last pair's reach; "wavecontrol": every wave pair's control laid, whether the spec gives it one or not; "waveband": the wave shelves at their band's temperature and fan, not their own; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
+ * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "firsttemp": the first layer at band 0's temperature, not the first layer's; "band1wait": band 0's temperature set at its first layer without a wait (M104); "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "wavesoneway": the waved shelves' fronts each a path of its own, all laid the same way, a retraction between each two; "shelfrings": the shelves' upper layers in concentric rings to the middle, every layer alike, not as a slice lays them; "shelfparallel": each of those layers laid as the one above the waves, so their fill does not cross; "gaugeflat": the wave gauges left uncut; "gaugewide": their up-steps as wide as their steps down (no shoulder at the shelves' underside); "gaugedown": the gauges ending at the shelves' underside (no up-steps, the plate's height left as it is); "wavepairgap": the wave pairs as close as a pair's own shelves and gauge; "wavelabel": wave pair 1's labels left out; "wavemark": its W and C swapped (its W a C where it has no control); "wavereach": it labeled with the last pair's reach; "wavecontrol": every wave pair's control laid, whether the spec gives it one or not; "waveband": the wave shelves at their band's temperature and fan, not their own; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
  * first layer's ordinary lines at the plate's own width, not the first layer's; "tubefirst": one tube's first layer at the
  * first layer's width, not its own; the melt test's: "meltmidfast": the MID surface at the FAST speed; "meltwidth": band 1's
  * FAST strip 3 0.05 mm wider than the plate's line width; "meltheight": that strip 0.04 mm above its thickness; "melt2read":
@@ -1022,12 +1022,11 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
                 } else if (layer == firstShelf) {
                     // the spine less the controls' lines' strip on it (they reach two of their widths onto it)
                     for (piece in spinePieces(controlsOnly = true)) for (ring in squareRings(piece, maxRings = spineRings(piece, lw), lw = lw)) out += extrude("Outer wall", ring, true, top, spine, lw)
-                    val beads = shelfBeads
                     for (k in wv.reachesUm.indices) {
                         if ("nowaves" in without) out += extrude("Bridge", asLaidPath(k, shelfX(k, waved = true)), false, top,
                             Exact("waves ${k + 1}", doubleArrayOf(wv.lineSpeed), wv.accel, wv.lineFlow, spec.retractMm), wv.lineUm)
-                        else for (b in beads[k]) out += Extrude("Wave overhang", moved(b.xy), b.closed, top, wv.params.beadUm, h, tool = spec.tool,
-                            ePerMmOverride = wv.beadAreaMm2 / spec.filamentMm2, exact = Exact("waves ${k + 1}", doubleArrayOf(wv.waveSpeed), wv.accel, 1.0, spec.retractMm))
+                        else for (b in inOrder(shelfBeads[k])) out += Extrude("Wave overhang", b.xy, b.closed, top, wv.params.beadUm, h, tool = spec.tool,
+                            ePerMmOverride = wv.beadAreaMm2 / spec.filamentMm2, exact = Exact("waves ${k + 1}", doubleArrayOf(wv.waveSpeed), wv.accel, 1.0, spec.retractMm), flowShares = b.flowShares)
                         if (layControl(k)) out += extrude("Bridge", asLaidPath(k, shelfX(k, waved = false)), false, top,
                             Exact("as laid ${k + 1}", doubleArrayOf(wv.lineSpeed), wv.accel, wv.lineFlow, spec.retractMm), wv.lineUm)
                     }
@@ -1557,12 +1556,37 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
     private val shelfBeads: List<List<plymeld.core.WaveFronts.Bead>> by lazy {
         val wv = spec.waves!!
         fun poly(b: LongArray) = Polygon(longArrayOf(b[0], b[1], b[2], b[1], b[2], b[3], b[0], b[3]))
-        val beads = plymeld.core.WaveFronts.overhangBeads(wv.reachesUm.indices.map { poly(overAir(it, waved = true)) }, waveSpines().map(::poly), wv.params)
+        val params = if ("wavesoneway" !in without) wv.params else wv.params.let { p -> plymeld.core.WaveFronts.Params(p.spacingUm, p.overlapUm, p.minNeckUm, p.minAreaMm2, beadUm = p.beadUm, joined = false) }
+        val beads = plymeld.core.WaveFronts.overhangBeads(wv.reachesUm.indices.map { poly(overAir(it, waved = true)) }, waveSpines().map(::poly), params)
         wv.reachesUm.indices.map { k ->
             val (a, b) = shelfX(k, waved = true)
             beads.filter { bd -> val n = bd.xy.size / 2; val mx = (0 until n).sumOf { bd.xy[2 * it] } / n; mx in a..b }
         }
     }
+    /**
+     * A waved shelf's [beads] placed on the bed, in the order and direction a slice lays them (the planner's rule): joined
+     * fronts as the generator makes them; separate ones ordered for the least travel, from the spine, so each starts beside
+     * where the last ended and the short travel between them needs no retraction. The control "wavesoneway": each front a
+     * path of its own, all laid the same way.
+     */
+    private fun inOrder(beads: List<plymeld.core.WaveFronts.Bead>): List<ToolPath> {
+        val wv = spec.waves!!
+        val paths = beads.map { ToolPath(Feature.WAVE, moved(it.xy), it.closed, wv.params.beadUm, h, flowShares = it.shares) }
+        return if (wv.params.joined || paths.isEmpty() || "wavesoneway" in without) paths
+            else Ordering.order(paths, paths[0].xy[0], paths[0].xy[1], freeUm = wv.job.retractMinTravelMm * 1000)
+    }
+
+    /**
+     * How far apart waved shelf [k]'s fronts lie as laid (µm): the wave spacing, or closer where the shelf's reach is not a
+     * whole number of them, so the last lands on its free edge ([plymeld.core.WavePaths]); the spacing where it has one front.
+     */
+    fun frontSpacingUm(k: Int): Double {
+        val ys = java.util.TreeSet<Double>()
+        for (b in shelfBeads[k]) for (q in 0 until b.xy.size / 2 - 1)
+            if (Math.abs(b.xy[2 * q + 2] - b.xy[2 * q]) > PlateGeometry.shelfW / 2) ys += (b.xy[2 * q + 1] + b.xy[2 * q + 3]) / 2.0
+        return if (ys.size < 2) spec.waves!!.params.spacingUm.toDouble() else (ys.last() - ys.first()) / (ys.size - 1)
+    }
+
     /**
      * How many [lw] µm rings a piece of the spine holds, each loop's far side at least a bead spacing from its near one: as
      * many as fit, so the walls and the line between them that a slice runs along the spine on the layers above the shelves'
@@ -1726,7 +1750,7 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
             when (st) {
                 is LayerStart -> LayerStart(st.index, st.zUm + delta, if (st.index == 0) spec.firstLayerUm else st.heightUm, st.objectLayer, st.archedBridge, st.printTemp)
                 is Extrude -> if (st.zUm != h) st.raised(delta) else Extrude(st.feature, st.xy, st.closed, st.zUm + delta, st.widthUm, spec.firstLayerUm, st.tool,
-                    st.overhangShare, st.ePerMmOverride, st.retractBefore, st.widths, st.exact, st.zs, st.heights, st.via)
+                    st.overhangShare, st.ePerMmOverride, st.retractBefore, st.widths, st.exact, st.zs, st.heights, st.via, flowShares = st.flowShares)
                 is plymeld.program.LiftTo -> plymeld.program.LiftTo(st.zUm + delta)
                 else -> st
             }

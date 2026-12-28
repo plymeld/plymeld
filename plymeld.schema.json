@@ -4398,7 +4398,7 @@
               "additionalProperties": false,
               "properties": {
                 "spacing": {
-                  "description": "how far each front of a wave overhang lies from the last: the beads' center spacing, under a line width so each bead leans on the one before (the sources: about 0.35 mm for a 0.4 mm nozzle) — a length (mm); or a formula (= ...)",
+                  "description": "how far each front of a wave overhang lies from the last, at most: the beads' center spacing, under a line width so each bead leans on the one before (the sources: about 0.35 mm for a 0.4 mm nozzle). Where the free edge lies equally far from the supported material all along, the fronts are spaced evenly, a little closer than this, so the last one lands on the edge — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -4442,13 +4442,20 @@
                   "additionalProperties": false,
                   "properties": {
                     "area": {
-                      "description": "the plastic per mm of a wave bead, as the bead's cross-section: laid in the air with nothing to squash it against, the layer height does not set it (the sources: 0.16 mm² for a 0.4 mm nozzle) — a area (mm2); or a formula (= ...)",
+                      "description": "the plastic per mm of a wave bead, as the bead's cross-section: laid in the air with nothing to squash it against, the layer height does not set it (the sources: 0.16 mm² for a 0.4 mm nozzle). This much on a strip one spacing wide: a bead whose strip is narrower (a front the overhang's edge stops short of the spacing) carries that share of it — a area (mm2); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
                       ]
                     }
                   }
+                },
+                "fronts": {
+                  "description": "how a wave overhang's fronts follow one another: joined = back and forth, as one path: from a front's end a short link beside the overhang's edge, extruded, to the near end of the next front, which is laid the other way, with no stop, retraction, or lift between them; where the ends are further apart than a front one spacing on along an edge leaning 45 degrees, where a front splits or merges, closes on itself, or the link would leave the overhang, the path ends and the next front starts another; every path after those it leans on. separate = each front a path of its own, in the order that travels least. Bundled: joined, chosen for its fewer stops along the overhang's edge; not yet measured against separate",
+                  "enum": [
+                    "joined",
+                    "separate"
+                  ]
                 },
                 "speed": {
                   "description": "every wave bead at this speed (the sources: about 2 mm/s; over about 5 the bead no longer holds) — a speed (mm/s); or a formula (= ...)",
@@ -6654,7 +6661,7 @@
               "additionalProperties": false,
               "properties": {
                 "spacing": {
-                  "description": "how far each front of a wave overhang lies from the last: the beads' center spacing, under a line width so each bead leans on the one before (the sources: about 0.35 mm for a 0.4 mm nozzle) — a length (mm); or a formula (= ...)",
+                  "description": "how far each front of a wave overhang lies from the last, at most: the beads' center spacing, under a line width so each bead leans on the one before (the sources: about 0.35 mm for a 0.4 mm nozzle). Where the free edge lies equally far from the supported material all along, the fronts are spaced evenly, a little closer than this, so the last one lands on the edge — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -6698,13 +6705,20 @@
                   "additionalProperties": false,
                   "properties": {
                     "area": {
-                      "description": "the plastic per mm of a wave bead, as the bead's cross-section: laid in the air with nothing to squash it against, the layer height does not set it (the sources: 0.16 mm² for a 0.4 mm nozzle) — a area (mm2); or a formula (= ...)",
+                      "description": "the plastic per mm of a wave bead, as the bead's cross-section: laid in the air with nothing to squash it against, the layer height does not set it (the sources: 0.16 mm² for a 0.4 mm nozzle). This much on a strip one spacing wide: a bead whose strip is narrower (a front the overhang's edge stops short of the spacing) carries that share of it — a area (mm2); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
                       ]
                     }
                   }
+                },
+                "fronts": {
+                  "description": "how a wave overhang's fronts follow one another: joined = back and forth, as one path: from a front's end a short link beside the overhang's edge, extruded, to the near end of the next front, which is laid the other way, with no stop, retraction, or lift between them; where the ends are further apart than a front one spacing on along an edge leaning 45 degrees, where a front splits or merges, closes on itself, or the link would leave the overhang, the path ends and the next front starts another; every path after those it leans on. separate = each front a path of its own, in the order that travels least. Bundled: joined, chosen for its fewer stops along the overhang's edge; not yet measured against separate",
+                  "enum": [
+                    "joined",
+                    "separate"
+                  ]
                 },
                 "speed": {
                   "description": "every wave bead at this speed (the sources: about 2 mm/s; over about 5 the bead no longer holds) — a speed (mm/s); or a formula (= ...)",
@@ -8878,7 +8892,7 @@
               "additionalProperties": false,
               "properties": {
                 "spacing": {
-                  "description": "how far each front of a wave overhang lies from the last: the beads' center spacing, under a line width so each bead leans on the one before (the sources: about 0.35 mm for a 0.4 mm nozzle) — a length (mm); or a formula (= ...)",
+                  "description": "how far each front of a wave overhang lies from the last, at most: the beads' center spacing, under a line width so each bead leans on the one before (the sources: about 0.35 mm for a 0.4 mm nozzle). Where the free edge lies equally far from the supported material all along, the fronts are spaced evenly, a little closer than this, so the last one lands on the edge — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -8922,13 +8936,20 @@
                   "additionalProperties": false,
                   "properties": {
                     "area": {
-                      "description": "the plastic per mm of a wave bead, as the bead's cross-section: laid in the air with nothing to squash it against, the layer height does not set it (the sources: 0.16 mm² for a 0.4 mm nozzle) — a area (mm2); or a formula (= ...)",
+                      "description": "the plastic per mm of a wave bead, as the bead's cross-section: laid in the air with nothing to squash it against, the layer height does not set it (the sources: 0.16 mm² for a 0.4 mm nozzle). This much on a strip one spacing wide: a bead whose strip is narrower (a front the overhang's edge stops short of the spacing) carries that share of it — a area (mm2); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
                       ]
                     }
                   }
+                },
+                "fronts": {
+                  "description": "how a wave overhang's fronts follow one another: joined = back and forth, as one path: from a front's end a short link beside the overhang's edge, extruded, to the near end of the next front, which is laid the other way, with no stop, retraction, or lift between them; where the ends are further apart than a front one spacing on along an edge leaning 45 degrees, where a front splits or merges, closes on itself, or the link would leave the overhang, the path ends and the next front starts another; every path after those it leans on. separate = each front a path of its own, in the order that travels least. Bundled: joined, chosen for its fewer stops along the overhang's edge; not yet measured against separate",
+                  "enum": [
+                    "joined",
+                    "separate"
+                  ]
                 },
                 "speed": {
                   "description": "every wave bead at this speed (the sources: about 2 mm/s; over about 5 the bead no longer holds) — a speed (mm/s); or a formula (= ...)",

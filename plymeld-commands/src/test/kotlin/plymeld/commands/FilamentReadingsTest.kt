@@ -158,6 +158,27 @@ class FilamentReadingsTest : StringSpec({
         FilamentRecord.values(filled(blank) { k -> if (k <= 3) Triple("yes", "1 down", "") else Triple("no", F, "") }, "readings.toml").conditions shouldNotContain "the beads' width"
     }
 
+    "the sheet carries how the waves' fronts were laid and how far apart, where closer than the spacing; a plate from before reads as separate fronts laid one way" {
+        blank shouldContain "\nfronts = \"joined\"\n"
+        // 4 mm out from a first front 0.3 mm out, 3.7 mm over 11 steps of at most 0.35 mm: about 0.336 mm each
+        val at = Regex("\nfront_spacing = \"([0-9.]+) mm apart at 4 mm[^\"]*\"\n").find(blank)
+        withClue(blank.lines().filter { it.startsWith("front") }) { (at != null) shouldBe true }
+        at!!.groupValues[1].toDouble() shouldBe (3.7 / 11 plusOrMinus 0.002)
+        val read = { sheet: String -> FilamentRecord.values(filled(sheet) { k -> if (k <= 3) Triple("yes", "1 down", "") else Triple("no", F, "") }, "readings.toml") }
+        read(blank).conditions shouldContain "fronts joined (laid ${at.groupValues[1]} mm apart at 4 mm"
+        read(blank).conditions shouldNotContain "all laid one way"
+        shouldThrow<IllegalArgumentException> { read(blank.replace("\nfronts = \"joined\"\n", "\nfronts = \"separate\"\n")) }.message!! shouldContain "fronts is 'separate'"
+        // a plate from before: its conditions say nothing of the fronts, so neither does the sheet's table
+        val before = plymeld.gcode.CommentLines.join(gcode).replace(Regex(", fronts joined(?: \\([^)]*\\))?"), "")
+        before shouldNotContain "fronts joined"
+        val sheet = FilamentRecord.blank(before, "before.gcode")
+        sheet shouldNotContain "\nfronts = "
+        sheet shouldNotContain "\nfront_spacing = "
+        sheet.replace("\n# ", " ") shouldContain "the waves' fronts separate, all laid one way"
+        read(sheet).conditions shouldContain "the waves' fronts separate, all laid one way"
+        read(sheet).report.any { it.contains("separate, all laid one way") } shouldBe true
+    }
+
     "refused: a sheet whose conditions are missing, or edited to disagree with themselves" {
         val good = filled { k -> if (k <= 3) Triple("yes", "1 down", "4 down") else Triple("no", F, F) }
         FilamentRecord.values(good, "readings.toml").reachMm shouldBe (12.0 plusOrMinus 1e-9)
