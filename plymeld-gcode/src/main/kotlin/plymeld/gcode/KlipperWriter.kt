@@ -935,7 +935,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     // Z and thickness per vertex (a scarf seam's ramp on the seam plate, Scarf.extrudes) lays each segment from the
                     // mean of its ends' thickness and rises with its Z, as the writer's own paths do. A path with its own filament
                     // per mm (Extrude.ePerMmOverride: a wave bead's own section, nothing to squash it against, as the planner lays
-                    // one) lays that, times its flow ratio
+                    // one) lays that, times its flow ratio; each segment times its own share (Extrude.flowShares)
                     val wx = p.widthUm / 1000.0
                     fun eOf(hUm: Double) = hUm / 1000.0 * (wx - hUm / 1000.0 * (1 - Math.PI / 4)) / filamentArea * ex.flowRatio
                     val ePerMmX = p.ePerMmOverride?.let { it * ex.flowRatio } ?: eOf(p.heightUm.toDouble())
@@ -948,7 +948,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                         val nx = p.xy[2 * idx] / 1000.0; val ny = p.xy[2 * idx + 1] / 1000.0
                         val len = Math.hypot(nx - x, ny - y)
                         val nz = p.zs?.let { it[idx] / 1000.0 } ?: z
-                        val eMm = p.heights?.let { hs -> eOf((hs[k - 1] + hs[idx]) / 2.0) } ?: ePerMmX
+                        val eMm = p.heights?.let { hs -> eOf((hs[k - 1] + hs[idx]) / 2.0) } ?: ePerMmX * (p.flowShares?.get(k - 1) ?: 1.0)
                         if (len > 0 || nz != z) out.write("G1 X${n(nx)} Y${n(ny)}" + (if (nz != z) " Z${n(nz)}" else "") + " E${e(len * eMm)}\n")
                         x = nx; y = ny; z = nz
                     }
@@ -989,7 +989,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // widest and thickest (widthUm, heightUm). A path with its own flow (ironing) keeps it: the bead model does
                 // not apply to it (an arched bridge's ironed top layer follows the arch, so carries thicknesses, and
                 // was laid a whole line's plastic from them, about 36 times its flow)
-                val segE = if (p.ePerMmOverride != null || (p.widths == null && p.heights == null)) null else {
+                val beadE = if (p.ePerMmOverride != null || (p.widths == null && p.heights == null)) null else {
                     val fl = s.flowRatio * featureFlow(p.feature) * scarfFlow
                     val ws = p.widths; val hs = p.heights
                     DoubleArray(count) { k ->
@@ -998,6 +998,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                         h * (w - h * (1 - Math.PI / 4)) / filamentArea * fl
                     }
                 }
+                // each segment's own share of it (Extrude.flowShares: a wave bead where its strip is narrower than the spacing)
+                val shares = p.flowShares
+                val segE = if (shares == null) beadE else DoubleArray(count) { k -> (beadE?.get(k) ?: ePerMm) * shares[k] }
                 // the path's length seen from above, for the restore spread over its start and the coasting at its end
                 val pathMm = if (s.returnDistanceMm == null && s.coastMm == null) 0.0 else (1..count).sumOf { k ->
                     val a = k - 1; val b = k % m
@@ -1065,23 +1068,26 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     // has over-air shares only where layers follow an arch's underside (its first layer over the hollow)
                     return fk to (if (over && (fanOnHere || first)) Math.max(layerFan, ps.overhangFanPct) else layerFan)
                 }
-                if (s.arcFitting && !ownEnds && !segCaps && p.overhangShare != null && segE == null && !p.curved && count >= 3) {
+                if (s.arcFitting && !ownEnds && !segCaps && (p.overhangShare != null || shares != null) && beadE == null && !p.curved && count >= 3) {
                     // Arc fitting on a wall with overhang shares (every outer wall above the first layer has them,
-                    // so none was ever fitted): the wall in runs of segments that print at one speed and fan, each run
-                    // fitted on its own, the speed and fan changed between runs as segment by segment
+                    // so none was ever fitted), and on a wave overhang's fronts joined or thinner in part (flow shares): the path
+                    // in runs of segments that print at one speed, fan and flow, each run fitted on its own, the speed and fan
+                    // changed between runs as segment by segment
+                    fun ofSegment(k: Int): Pair<String, Double> = if (p.overhangShare != null) segSpeedFan(k) else f(ownSpeed(k) ?: baseSpeed) to layerFan
                     var a = 0
                     while (a < count) {
-                        val sf = segSpeedFan(a)
+                        val sf = ofSegment(a)
+                        val runE = ePerMm * (shares?.get(a) ?: 1.0)
                         var b = a
-                        while (b + 1 < count && segSpeedFan(b + 1) == sf) b++
+                        while (b + 1 < count && ofSegment(b + 1) == sf && (shares == null || shares[b + 1] == shares[a])) b++
                         fanTo(sf.second)
                         if (sf.first != curF) { out.write("G1 F${sf.first}\n"); curF = sf.first }
                         val pts = DoubleArray(2 * (b - a + 2))
                         for (k in a..b + 1) { val idx = k % m; pts[2 * (k - a)] = p.xy[2 * idx] / 1000.0; pts[2 * (k - a) + 1] = p.xy[2 * idx + 1] / 1000.0 }
                         for (mv in ArcFit.fit(pts, s.resolutionUm / 1000.0, minLengthMm = s.arcSegmentMm ?: 0.0)) {
                             when (mv) {
-                                is ArcFit.Line -> { val len = Math.hypot(mv.x - x, mv.y - y); if (len > 0) out.write("G1 X${n(mv.x)} Y${n(mv.y)} E${e(len * ePerMm)}\n") }
-                                is ArcFit.Arc -> out.write("${if (mv.cw) "G2" else "G3"} X${n(mv.x)} Y${n(mv.y)} I${n(mv.cx - x)} J${n(mv.cy - y)} E${e(mv.length * ePerMm)}\n")
+                                is ArcFit.Line -> { val len = Math.hypot(mv.x - x, mv.y - y); if (len > 0) out.write("G1 X${n(mv.x)} Y${n(mv.y)} E${e(len * runE)}\n") }
+                                is ArcFit.Arc -> out.write("${if (mv.cw) "G2" else "G3"} X${n(mv.x)} Y${n(mv.y)} I${n(mv.cx - x)} J${n(mv.cy - y)} E${e(mv.length * runE)}\n")
                             }
                             x = mv.x; y = mv.y
                         }

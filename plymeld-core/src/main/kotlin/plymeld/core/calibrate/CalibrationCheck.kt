@@ -155,10 +155,12 @@ object CalibrationCheck {
                 val wantW = widthUm(spec, mv.cell, z)
                 // its thickness: a melt strip's own, the first layer's on the first layer (CalibrationSpec.firstLayerUm), every other line the layer's
                 val wantH = meltStrip(mv.cell)?.let { stripHeightUm(spec, it[2]) } ?: (if (z == spec.layerUm) spec.firstLayerUm else spec.layerUm)
-                // a wave bead: its own section (plan.technique.wave_overhang.line.area), nothing to squash it against
+                // a wave bead: its own section (plan.technique.wave_overhang.line.area), nothing to squash it against; less where its
+                // strip is narrower than the spacing, or a link joins two fronts (waveStrips holds each front to its strip)
                 val expectE = if (mv.cell.startsWith("waves ")) spec.waves!!.beadAreaMm2 / spec.filamentMm2 * pv.flowRatio
                     else MeltTerraces.bead(wantW, wantH) / spec.filamentMm2 * pv.flowRatio
-                if (Math.abs(mv.e / mv.lenMm - expectE) > expectE * 0.01 + 2e-5 / mv.lenMm) bad("z ${z / 1000.0} '${mv.cell}': ${fmt(mv.e / mv.lenMm, 5)} mm of filament per mm, not ${fmt(expectE, 5)} (a ${wantW / 1000.0} mm line ${wantH / 1000.0} mm thick, flow ratio ${pv.flowRatio})")
+                val offE = (mv.e / mv.lenMm - expectE).let { if (mv.cell.startsWith("waves ") && it < 0) 0.0 else Math.abs(it) }
+                if (offE > expectE * 0.01 + 2e-5 / mv.lenMm) bad("z ${z / 1000.0} '${mv.cell}': ${fmt(mv.e / mv.lenMm, 5)} mm of filament per mm, not ${fmt(expectE, 5)} (a ${wantW / 1000.0} mm line ${wantH / 1000.0} mm thick, flow ratio ${pv.flowRatio})")
                 if (Math.abs(mv.widthMm - wantW / 1000.0) > 5e-4 || mv.widthMm.isNaN()) bad("z ${z / 1000.0} '${mv.cell}': declared ${fmt(mv.widthMm, 3)} mm wide, not ${fmt(wantW / 1000.0, 3)}")
                 if (Math.abs(mv.accel - pv.accel) > 0.5) bad("z ${z / 1000.0} '${mv.cell}': acceleration ${fmt(mv.accel)}, not ${fmt(pv.accel)}")
                 if (!pv.speed.isNaN() && Math.abs(mv.fMmMin / 60 - pv.speed) > 1.0 / 60 + 1e-9) bad("z ${z / 1000.0} '${mv.cell}': ${fmt(mv.fMmMin / 60, 2)} mm/s, not ${fmt(pv.speed, 2)}")
@@ -285,7 +287,7 @@ object CalibrationCheck {
             }
             // the bases' layers hold no test (the bases are checked on their own, below)
             if (zUm <= spec.baseLayers * spec.layerUm) continue
-            val ss = segs.map { Seg(it.cell, it.x0, it.y0, it.x1, it.y1, it.speed) }
+            val ss = segs.map { Seg(it.cell, it.x0, it.y0, it.x1, it.y1, it.speed, zUm, it.flow) }
             ledgeGeometry(spec, zUm, ss, ::bad)
             bridgeGeometry(spec, zUm, ss, ::bad, bridgeRow, decksLaid)
             ringGeometry(spec, zUm, ss, ::bad)
@@ -1084,6 +1086,7 @@ object CalibrationCheck {
             fun extent(ss: List<Seg>, hw: Double) = doubleArrayOf(ss.minOf { minOf(it.x0, it.x1) } - hw, ss.minOf { minOf(it.y0, it.y1) } - hw, ss.maxOf { maxOf(it.x0, it.x1) } + hw, ss.maxOf { maxOf(it.y0, it.y1) } + hw)
             val a = extent(waved, bw / 2); val c = extent(ctl, lu / 2)
             val tol = 0.05
+            waveStrips(wv, k, front, waved, zs, bad)
             if (Math.abs(front - a[1] - depths[k]) > tol) bad("$zs: waved shelf ${k + 1} reaches ${fmt(front - a[1], 2)} mm in front of the spine, not ${fmt(depths[k], 2)}")
             if (Math.abs(front - c[1] - depths[k]) > tol) bad("$zs: as-laid shelf ${k + 1} reaches ${fmt(front - c[1], 2)} mm in front of the spine, not ${fmt(depths[k], 2)}")
             if (Math.abs(a[2] - a[0] - sw) > tol) bad("$zs: waved shelf ${k + 1} is ${fmt(a[2] - a[0], 2)} mm wide, not ${fmt(sw, 2)}")
@@ -1100,6 +1103,23 @@ object CalibrationCheck {
                     if (Math.abs(gap - want) > tol) bad("$zs: wave pair ${k + 2} starts ${fmt(gap, 2)} mm right of pair ${k + 1}, not ${fmt(want, 2)} (the plate's gap between groups, so each pair reads as one)")
                 }
             }
+        }
+    }
+
+    /**
+     * Waved shelf [k]'s fronts, its lines across its width out from the spine's front face ([front]), from the g-code: each
+     * carries the plastic of the strip it adds, from the front before it (the first from its overlap with the spine): the
+     * bead's section for a strip one spacing wide, no more on a narrower one.
+     */
+    private fun waveStrips(wv: Waves, k: Int, front: Double, waved: List<Seg>, zs: String, bad: (String) -> Unit) {
+        val spacing = wv.params.spacingUm / 1000.0
+        var last = front + wv.params.overlapUm / 1000.0 + wv.params.beadUm / 2000.0
+        // the g-code's rounding of a line's plastic is far below this; the kernel rounds a front's place to a few hundredths
+        for (s in waved.filter { Math.abs(it.x1 - it.x0) > PlateGeometry.shelfW / 2000.0 }.sortedByDescending { it.y0 + it.y1 }) {
+            val y = (s.y0 + s.y1) / 2; val strip = last - y; last = y
+            val want = wv.beadAreaMm2 * minOf(1.0, strip / spacing); val got = s.flow / s.speed
+            if (Math.abs(got - want) > wv.beadAreaMm2 * 0.1)
+                bad("$zs: waved shelf ${k + 1}'s front ${fmt(front - y, 2)} mm out lays ${fmt(got, 3)} mm2 a mm on a strip ${fmt(strip, 2)} mm wide, not ${fmt(want, 3)} (${fmt(wv.beadAreaMm2, 3)} on ${fmt(spacing, 2)} mm)")
         }
     }
 

@@ -4773,3 +4773,59 @@ order (a 3DBenchy slice gains 21 continuation lines, the two-filament 3DBenchy 8
 file from before reads back the same through every reader. A command line may still be longer than 160 characters
 (exclude-object's outline, and the object markers of a model with a long file name); a cap for commands is left for a
 decision of its own.
+
+## 114. A wave overhang's fronts lay the plastic of their strips, and are joined back and forth into one path (2026-12-28)
+
+**Context.** A wave overhang grows from its anchor by fronts one spacing apart, each new edge laid as a bead of one
+section (`plan.technique.wave_overhang.line.area`). Two rules were missing. The overhang's edge cuts the last front
+short, anywhere from a spacing to nothing past the one before, and its bead still carried the whole section: on a shelf
+6 mm out at a 0.35 mm spacing the last strip is 0.1 mm wide, so the free edge got about three and a half times the
+plastic per area of the rest. And each front was a path of its own, so every front stops and starts at the overhang's sides; where a
+retraction and a lift come between them, as between a calibration plate's paths, every one of them lands there too.
+
+**Decision.**
+
+- One generator, `WavePaths`, for what the planner lays and what the filament plate's waved shelves are laid with. A
+  waved bridge's first layer (`plan.technique.bridge.first_layer`) keeps its own beads, order, and spacing: its fronts
+  meet in the span, where an even spacing along the surface already exists.
+- Plastic by the strip. A bead's section is the plastic of a strip one spacing wide. The strip each stretch of a bead
+  adds is measured from the front before it (the first front's from where its bead reaches back over the anchor), and the
+  stretch carries that share of the section, at most all of it. A stretch that adds nothing at an open bead's end is not
+  laid.
+- Even spacing where it applies. Where every front but the last is a whole spacing from the one before all along it, and
+  the last the same short strip all along, the free edge is equally far from the anchor: the piece is grown again with
+  the step that spreads the distance over the same count of fronts, the fewest that keep it within the spacing. The last
+  front then lands on the edge and all carry the same share. Any other piece keeps the spacing, its beads thinner where
+  the edge cuts them short.
+- Joined fronts. `plan.technique.wave_overhang.fronts` = `"joined"` (bundled) lays a front, a straight link to the near
+  end of the next, and that front the other way. The link runs half a bead inside the overhang's edge, starts on the
+  bead just laid, and carries the plastic of the half bead between the beads' ends and the edge; a bead's own run along
+  that edge is left out where a link lies in its place. Two fronts are joined when each leans on, or is leaned on by,
+  only the other, neither closes on itself, their ends are at most the square root of two spacings apart (an edge
+  leaning 45 degrees to the fronts), and the link stays inside the overhang. Otherwise the path ends.
+- Order. A piece's first front is laid as its outline runs, the overhang on its left, and starts at that end; every later path after the
+  paths it leans on, the nearest first, from its nearer end. A piece's paths do not depend on the overhang's other
+  pieces, so a plate's shelf is the one a slice lays.
+- `"separate"` keeps each front a path of its own, ordered for the least travel as any fill, with the strip rule above.
+- What reads a joined path. It is one path with a share of its plastic per segment (`flowShares`, on the planner's and
+  the program's path), so one start, one restart, one retraction at most, and no travel over air inside it: the
+  prediction, the retraction and restart counts, and the string measure see that with no rule of their own. Arcs are
+  fitted run by run of equal plastic, so a joined path keeps the arcs its fronts have; a calibration plate's paths have
+  none, as before. The pre-print check reads where beads lie, not how they are ordered; the filament plate's own check
+  now holds each waved front to its strip.
+
+**Rejected.** Dropping a last front that adds little: the free edge would end short of the model by up to a spacing.
+Spreading the last two fronts only: two strips of another width where one step for all does it. Scaling the last bead
+alone on an even shelf: a thin bead at the free edge, the one that shows. A link along the outline's own curve: over
+one spacing it differs from a straight one by less than the check's tolerance. Joining past 45 degrees: the link would
+be a bead of its own over air. `"separate"` as the default: the stops along the edge are what joining takes away.
+
+**Consequences.** On that shelf the last strip's plastic per area goes from about 3.5 times the others' to the same as
+theirs, and its 18 paths become 1. A slice's separate fronts already alternated where that travels least, so there a
+joined path saves the restarts and hops at the ends; on the calibration plate it saves a retraction and a lift per
+front. Ordering for the least travel can lay a separate front before the one it leans on where fronts split; joined
+paths never are. `"joined"` against `"separate"` is not yet measured in print. WavePathsTest holds the strips, the
+joints, the fall-backs, and the order on small regions, with the fixed spacing and a whole bead on each front as its
+failing control; WaveOverhangFrontsTest the same through `plymeld slice`, with `"separate"` as the control and the
+sample toolpath (docs/renders/technique_wave_overhang_fronts.png); WaveShelvesTest the plate's shelves against a
+slice's and its check against another spacing's.

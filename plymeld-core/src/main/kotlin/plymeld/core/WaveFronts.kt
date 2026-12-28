@@ -28,6 +28,8 @@ object WaveFronts {
         val maxFronts: Int = 2000,
         /** The bead's width (µm); 0 = not known (the exploration: the first front reaches overlap + spacing). */
         val beadUm: Long = 0,
+        /** A wave overhang's consecutive fronts joined into one path back and forth where their ends meet ([WavePaths]); false: each front its own path. */
+        val joined: Boolean = false,
     ) {
         /** How far the first front reaches from the anchor's edge: one bead less the overlap, so the first bead's inner edge lies [overlapUm] over the anchor. */
         val firstUm: Long get() = if (beadUm > 0) beadUm - overlapUm else overlapUm + spacingUm
@@ -42,11 +44,19 @@ object WaveFronts {
      */
     fun grow(overhang: List<Polygon>, anchor: List<Polygon>, p: Params): List<Front> {
         if (overhang.isEmpty() || anchor.isEmpty()) return emptyList()
-        // a neck of the overhang narrower than the limit is cut once, up front: the region is opened by half the neck and
-        // closed back (what lies beyond a cut neck is then out of the fronts' reach, below); a front itself is one spacing
-        // wide, narrower than any neck, so the cut cannot be applied to the fronts
-        val region = if (p.minNeckUm <= 0) overhang else
-            Booleans.intersection(Offset.offset(Offset.offset(overhang, -p.minNeckUm / 2, Offset.Join.MITER), p.minNeckUm / 2, Offset.Join.MITER), overhang)
+        return growFrom(region(overhang, p), Offset.offset(anchor, p.firstUm, Offset.Join.ROUND), p.spacingUm, p)
+    }
+
+    /**
+     * What the fronts may fill of [overhang]: a neck narrower than [Params.minNeckUm] is cut once, up front: the region is
+     * opened by half the neck and closed back (what lies beyond a cut neck is then out of the fronts' reach); a front itself
+     * is one spacing wide, narrower than any neck, so the cut cannot be applied to the fronts.
+     */
+    fun region(overhang: List<Polygon>, p: Params): List<Polygon> = if (p.minNeckUm <= 0) overhang else
+        Booleans.intersection(Offset.offset(Offset.offset(overhang, -p.minNeckUm / 2, Offset.Join.MITER), p.minNeckUm / 2, Offset.Join.MITER), overhang)
+
+    /** The fronts filling [region]: the first where [first] (the anchor offset by [Params.firstUm]) covers it, each next [stepUm] further. */
+    fun growFrom(region: List<Polygon>, first: List<Polygon>, stepUm: Long, p: Params): List<Front> {
         val out = ArrayList<Front>()
         var covered: List<Polygon> = emptyList()
         var coveredMm2 = 0.0
@@ -55,8 +65,7 @@ object WaveFronts {
             // the FRONT, not the anchor, is Huygens' rule: the wave goes round a corner or a hole from the beads already
             // laid, and never reaches a place its neighbor was clipped away from (an offset of the anchor alone would
             // reach straight across a hole to points no bead supports)
-            val next = Booleans.intersection(Offset.offset(if (covered.isEmpty()) anchor else covered,
-                if (covered.isEmpty()) p.firstUm else p.spacingUm, Offset.Join.ROUND), region)
+            val next = Booleans.intersection(if (covered.isEmpty()) first else Offset.offset(covered, stepUm, Offset.Join.ROUND), region)
             val area = next.sumOf { it.signedAreaMm2() }
             val added = area - coveredMm2
             if (added < p.minAreaMm2) break
@@ -68,22 +77,17 @@ object WaveFronts {
 
     /**
      * A wave overhang's parameters from the job's settings (plan.technique.wave_overhang: spacing, overlap, neck.min,
-     * area.min; the bead the tool's bore wide): what the planner grows a wave overhang with, and what the filament plate's
-     * waved shelves are grown with (one source for both).
+     * area.min, fronts; the bead the tool's bore wide): what the planner grows a wave overhang with, and what the filament
+     * plate's waved shelves are grown with (one source for both).
      */
-    fun overhangParams(s: plymeld.model.SliceSettings) = Params(s.waveSpacingUm, s.waveOverlapUm, s.waveMinNeckUm, s.waveMinAreaMm2, beadUm = s.nozzleDiameterUm)
+    fun overhangParams(s: plymeld.model.SliceSettings) =
+        Params(s.waveSpacingUm, s.waveOverlapUm, s.waveMinNeckUm, s.waveMinAreaMm2, beadUm = s.nozzleDiameterUm, joined = s.waveFrontsJoined)
 
     /**
-     * A wave overhang's beads (one hanging off one side, not a waved bridge), front by front from the anchor out: the fronts'
-     * beads ([beads]: the overhang's holes its own, a bead along the middle where fronts close in on themselves, at the
-     * fronts' least area), beads of one point left out. The one generator the planner lays a wave overhang with and the
-     * filament plate lays its waved shelves with.
+     * A wave overhang's paths (one hanging off one side, not a waved bridge) in the order to lay them ([WavePaths.lay]): the
+     * one generator the planner lays a wave overhang with and the filament plate lays its waved shelves with.
      */
-    fun overhangBeadsOf(fronts: List<Front>, anchor: List<Polygon>, p: Params): List<Bead> =
-        beads(fronts, anchor, p.beadUm, overhang = null, meetMinAreaMm2 = p.minAreaMm2).flatten().filter { it.xy.size >= 4 }
-
-    /** [overhangBeadsOf] the fronts grown over [overhang] from [anchor] ([grow]). */
-    fun overhangBeads(overhang: List<Polygon>, anchor: List<Polygon>, p: Params): List<Bead> = overhangBeadsOf(grow(overhang, anchor, p), anchor, p)
+    fun overhangBeads(overhang: List<Polygon>, anchor: List<Polygon>, p: Params): List<Bead> = WavePaths.lay(overhang, anchor, p).beads
 
     /** The bead paths of the fronts as loops: each front's boundary inset by half a bead (the exploration's view). */
     fun paths(fronts: List<Front>, overhang: List<Polygon>, beadUm: Long): List<List<Polygon>> =
@@ -96,8 +100,11 @@ object WaveFronts {
         return fronts.last().loops.sumOf { it.signedAreaMm2() } / total
     }
 
-    /** One bead: its center line (x y ... µm), closed when it runs all the way round (a cap over a pillar). */
-    class Bead(val xy: LongArray, val closed: Boolean)
+    /**
+     * One bead: its center line (x y ... µm), closed when it runs all the way round (a cap over a pillar). [shares]: each
+     * segment's plastic as a share of the bead's section (the segment from vertex k the k-th); null = the whole section throughout.
+     */
+    class Bead(val xy: LongArray, val closed: Boolean, val shares: DoubleArray? = null)
 
     /**
      * The beads the fronts are laid as: each front's new edge, the part of its boundary that is not on the front before
@@ -132,25 +139,7 @@ object WaveFronts {
             for (loop in f.loops) {
                 val hole = loop.signedAreaMm2() <= 0
                 if (hole && overhang == null) continue   // a hole in the covered region: its edge is the overhang's hole, not a front
-                val n = loop.size
-                val advancing = BooleanArray(n) { e ->
-                    val j = (e + 1) % n
-                    val mx = (loop.x(e) + loop.x(j)) / 2; val my = (loop.y(e) + loop.y(j)) / 2
-                    distToEdges(mx, my, prev) > TOL_UM && (!hole || distToEdges(mx, my, overhang!!) > TOL_UM)
-                }
-                if (advancing.all { it }) { beads += Bead(inward(loop, 0, n, true, beadUm / 2), true); continue }
-                if (advancing.none { it }) continue
-                // runs of advancing edges, starting after a non-advancing one so no run is split at index 0
-                val start = (0 until n).first { !advancing[it] }
-                var e = start
-                repeat(n) { _ ->
-                    val k = (e + 1) % n
-                    if (advancing[k] && !advancing[e]) {
-                        var len = 0; while (advancing[(k + len) % n]) len++
-                        beads += Bead(inward(loop, k, len, false, beadUm / 2), false)
-                    }
-                    e = k
-                }
+                for ((from, count, closed) in newEdges(loop, prev, if (hole) overhang else null)) beads += Bead(inward(loop, from, count, closed, beadUm / 2), closed)
             }
             val kept = beads.filter(::inside)
             // where fronts close in on themselves (a slot between two sides of the anchor, fronts from both meeting), the
@@ -164,6 +153,33 @@ object WaveFronts {
         return out
     }
 
+    /** A run of a loop's edges: [count] of them from edge [from] on; [closed]: all the way round. */
+    internal data class EdgeRun(val from: Int, val count: Int, val closed: Boolean)
+
+    /** The runs of [loop]'s edges that are new: their middles off the edges of [prev] (the front before) and of [outline] (when given), in the loop's order. */
+    internal fun newEdges(loop: Polygon, prev: List<Polygon>, outline: List<Polygon>?): List<EdgeRun> {
+        val n = loop.size
+        val advancing = BooleanArray(n) { e ->
+            val j = (e + 1) % n
+            val mx = (loop.x(e) + loop.x(j)) / 2; val my = (loop.y(e) + loop.y(j)) / 2
+            distToEdges(mx, my, prev) > TOL_UM && (outline == null || distToEdges(mx, my, outline) > TOL_UM)
+        }
+        if (advancing.all { it }) return listOf(EdgeRun(0, n, true))
+        if (advancing.none { it }) return emptyList()
+        val out = ArrayList<EdgeRun>()
+        // runs of advancing edges, starting after a non-advancing one so no run is split at index 0
+        var e = (0 until n).first { !advancing[it] }
+        repeat(n) { _ ->
+            val k = (e + 1) % n
+            if (advancing[k] && !advancing[e]) {
+                var len = 0; while (advancing[(k + len) % n]) len++
+                out += EdgeRun(k, len, false)
+            }
+            e = k
+        }
+        return out
+    }
+
     /**
      * Beads along the middle of the pieces of [added] (what a front adds) that [laid] (the beads of this front and the one
      * before) leaves unlaid: a piece wider than a bead (a front's band is a step wide, under a bead), with more than
@@ -171,7 +187,7 @@ object WaveFronts {
      * nothing, read between its two points farthest apart. A piece too round to have a middle line (shorter than a bead)
      * gets none.
      */
-    private fun meeting(added: List<Polygon>, laid: List<Bead>, beadUm: Long, minAreaMm2: Double): List<Bead> {
+    internal fun meeting(added: List<Polygon>, laid: List<Bead>, beadUm: Long, minAreaMm2: Double): List<Bead> {
         if (added.isEmpty()) return emptyList()
         val out = ArrayList<Bead>()
         val segs = laid.flatMap { b -> val n = b.xy.size / 2
@@ -236,7 +252,7 @@ object WaveFronts {
      * [byUm] toward the loop's inside along the mean of its edges' inward normals (the loop is counter-clockwise: inside is
      * to the left of each edge).
      */
-    private fun inward(loop: Polygon, from: Int, count: Int, closed: Boolean, byUm: Long): LongArray {
+    internal fun inward(loop: Polygon, from: Int, count: Int, closed: Boolean, byUm: Long): LongArray {
         val n = loop.size
         val m = if (closed) n else count + 1   // vertices: an open run of k edges has k + 1
         val xy = LongArray(2 * m)

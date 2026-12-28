@@ -48,7 +48,8 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
                 * Laid in this order among its feature's paths on the layer, each as generated, never reversed; -1 = ordered for
                 * travel. A ring pattern's rings (concentric-inside-out, concentric-outside-in): every ring in one direction, the
                 * rings in order (ordered for travel, half of a top's circle arcs would be reversed and the rings laid in
-                * bands of opposite direction and order, two visibly different kinds of arc on one top).
+                * bands of opposite direction and order, two visibly different kinds of arc on one top). A wave overhang's joined
+                * fronts ([WavePaths]): each path after those it leans on.
                 */
                val sequence: Int = -1,
                /**
@@ -68,7 +69,12 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
                 */
                val wall: Int = -1,
                /** A scarf seam's ramp's longest step (µm; plan.technique.scarf_seam.step). */
-               val scarfStepUm: Long = 1000) {
+               val scarfStepUm: Long = 1000,
+               /**
+                * Each segment's plastic as a share of the path's own ([ePerMmOverride]), segment k from vertex k: a wave overhang's
+                * bead where the strip it lays is narrower than its spacing ([WavePaths]). null = the path's own throughout.
+                */
+               val flowShares: DoubleArray? = null) {
     /**
      * The same open path run end to start, every per-vertex field reversed with it. Rebuilding a
      * path field by field once dropped [widths]: a reversed center line printed at its widest
@@ -80,7 +86,22 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
         val m = xy.size / 2
         val r = LongArray(xy.size)
         for (k in 0 until m) { r[2 * k] = xy[2 * (m - 1 - k)]; r[2 * k + 1] = xy[2 * (m - 1 - k) + 1] }
-        return ToolPath(feature, r, false, widthUm, heightUm, null, ePerMmOverride, retractBefore, widths?.reversedArray(), raiseUm = raiseUm, waveFill = waveFill, climbFrom = climbFrom, afterLayer = afterLayer, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall)
+        return ToolPath(feature, r, false, widthUm, heightUm, null, ePerMmOverride, retractBefore, widths?.reversedArray(), raiseUm = raiseUm, waveFill = waveFill, climbFrom = climbFrom, afterLayer = afterLayer, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, flowShares = flowShares?.reversedArray())
+    }
+
+    /**
+     * [flowShares] on [on], this path's polyline with vertices added along it (split at a curved surface's bends): each new
+     * segment takes the share of the segment it lies on.
+     */
+    fun flowSharesOn(on: LongArray): DoubleArray? {
+        val own = flowShares ?: return null
+        val m = xy.size / 2; val n = on.size / 2
+        var k = 0
+        return DoubleArray(if (closed) n else n - 1) { i ->
+            // past this path's next vertex once the split polyline has reached it
+            while (k + 1 < m && i > 0 && on[2 * i] == xy[2 * (k + 1)] && on[2 * i + 1] == xy[2 * (k + 1) + 1]) k++
+            own[minOf(k, own.size - 1)]
+        }
     }
 
     /**
@@ -89,7 +110,7 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
      * no wall, a hop-only one lifted over the wall), which held for the travel it was planned with.
      */
     fun retracted(): ToolPath = if (retractBefore && !speck && !hopOnly) this else ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, true, widths, scarfUm, scarfStart,
-        raiseUm, waveFill, climbFrom, afterLayer, false, sequence, false, false, wall, scarfStepUm)
+        raiseUm, waveFill, climbFrom, afterLayer, false, sequence, false, false, wall, scarfStepUm, flowShares)
 
     /**
      * The same closed loop started at its point nearest (x, y) (µm), a new vertex there when it falls inside an edge (the
@@ -121,8 +142,9 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
             val r = LongArray(xy.size) { q -> xy[(2 * k + q) % xy.size] }
             val w = widths?.let { a -> LongArray(m) { a[(k + it) % m] } }
             val sh = overhangShare?.let { a -> IntArray(a.size) { a[(k + it) % a.size] } }
+            val fl = flowShares?.let { a -> DoubleArray(m) { a[(k + it) % m] } }
             return ToolPath(feature, r, true, widthUm, heightUm, sh, ePerMmOverride, retractBefore, w, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer,
-                islandHidden, sequence, speck, hopOnly, wall, scarfStepUm)
+                islandHidden, sequence, speck, hopOnly, wall, scarfStepUm, fl)
         }
         // m + 1 vertices: the new point, then vertex e + 1 .. around .. vertex e
         val r = LongArray(2 * (m + 1)); r[0] = px; r[1] = py
@@ -130,15 +152,16 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
         val w = widths?.let { a -> LongArray(m + 1) { q -> if (q == 0) Math.round(a[e] + t * (a[j] - a[e])) else a[(e + q) % m] } }
         // edge q runs from vertex q: edge 0 (the new point to e + 1) and edge m (e to the new point) are pieces of edge e
         val sh = overhangShare?.let { a -> IntArray(m + 1) { q -> if (q == 0 || q == m) a[e] else a[(e + q) % m] } }
+        val fl = flowShares?.let { a -> DoubleArray(m + 1) { q -> if (q == 0 || q == m) a[e] else a[(e + q) % m] } }
         return ToolPath(feature, r, true, widthUm, heightUm, sh, ePerMmOverride, retractBefore, w, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer,
-            islandHidden, sequence, speck, hopOnly, wall, scarfStepUm)
+            islandHidden, sequence, speck, hopOnly, wall, scarfStepUm, fl)
     }
 
     /** The same path with [retractBefore] set ([island]: cleared by [Planner.keepInIsland]). */
-    fun withRetract(retract: Boolean, island: Boolean = false) = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, retract, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden = island, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, scarfStepUm = scarfStepUm)
+    fun withRetract(retract: Boolean, island: Boolean = false) = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, retract, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden = island, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, scarfStepUm = scarfStepUm, flowShares = flowShares)
 
     /** The same path entered by a lifted travel without a retraction ([hopOnly]). */
-    fun withHop() = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, true, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden, sequence, speck, hopOnly = true, wall = wall, scarfStepUm = scarfStepUm)
+    fun withHop() = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, true, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden, sequence, speck, hopOnly = true, wall = wall, scarfStepUm = scarfStepUm, flowShares = flowShares)
 }
 
 /**
@@ -819,16 +842,19 @@ object Planner {
                     lastCovered = overAirAll
                     WaveStart.chevronRows(overAirAll, supports[0], supports[1], s.bridgeWaveChevronLeadUm, wp, s.bridgeWaveChevronMiddle)
                         .map { rows -> rows.map { r -> WaveFronts.Bead(r.xy, false).also { if (r.ownDirection) ownDirection += it } } }
+                } else if (!waveBridge) {
+                    // a wave overhang: the one generator (the filament plate's waved shelves are laid with it too)
+                    val laid = WavePaths.lay(firstRegion, growFrom, wp)
+                    lastCovered = laid.covered
+                    if (laid.beads.isEmpty()) emptyList() else listOf(laid.beads)
                 } else {
                     val fronts = if (chevron) WaveStart.chevronFronts(overAirAll, supports[0], supports[1],
                         s.bridgeWaveChevronLeadUm, wp, s.bridgeWaveChevronMiddle)   // unset: half the span
                         else WaveFronts.grow(firstRegion, growFrom, wp)
                     lastCovered = fronts.lastOrNull()?.loops ?: emptyList()
-                    // a wave overhang: the one generator (the filament plate's waved shelves are laid with it too)
-                    if (!waveBridge) WaveFronts.overhangBeadsOf(fronts, growFrom, wp).let { if (it.isEmpty()) emptyList() else listOf(it) }
                     // chevron fronts close in on themselves where the sides meet (the diamond): given the span, those rings are laid
                     // (a waved bridge orders its own beads by side: no bead along the middle where fronts meet)
-                    else WaveFronts.beads(fronts, growFrom, s.nozzleDiameterUm, overhang = if (chevron) overAirAll else null)
+                    WaveFronts.beads(fronts, growFrom, s.nozzleDiameterUm, overhang = if (chevron) overAirAll else null)
                 }
                 if (perFront.isEmpty()) return@run emptyList()
                 val fd = s.filamentDiameterMm
@@ -980,7 +1006,15 @@ object Planner {
                         seq + sides.flatMap { edges(it) } + sides.flatMap { g -> edges(g).map(::raised) }
                     }
                 }
-                for (b in ordered) if (b.xy.size >= 4) paths.add(ToolPath(Feature.WAVE, b.xy, b.closed, s.nozzleDiameterUm, h, null, ePerMm, raiseUm = if (b in raisedBeads) h else 0L))
+                // a wave overhang's fronts joined back and forth (plan.technique.wave_overhang.fronts) are laid in the order made,
+                // each path after those it leans on and never turned; separate, they are ordered for travel below
+                val inOrder = !waveBridge && wp.joined
+                for ((k, b) in ordered.withIndex()) if (b.xy.size >= 4) {
+                    // one share all along (evenly spaced fronts, a hair under the spacing) is the path's own plastic
+                    val even = b.shares?.let { a -> a[0].takeIf { v -> a.all { it == v } } }
+                    paths.add(ToolPath(Feature.WAVE, b.xy, b.closed, s.nozzleDiameterUm, h, null, ePerMm * (even ?: 1.0), raiseUm = if (b in raisedBeads) h else 0L,
+                        sequence = if (inOrder) k else -1, flowShares = if (even != null) null else b.shares))
+                }
                 // the lines across laid a second time over the first layer where its zones say (plan.technique.bridge.
                 // wave.second_pass.zones): each the other way to
                 // the line under it, from the zones' outer ends inward, the two sides in turn, a line at the middle last; laid
@@ -1615,6 +1649,7 @@ object Planner {
             val kb = LayerCache.Builder("order").text(sk).text(i).text(hs[i]).text(layerTopsUm[i]).text(endX).text(endY).polys(effOutlines[i]).polys(asPrinted[i]).polys(open)
             for (p in built[i].paths) {
                 kb.text(p.feature.ordinal).text(p.closed).text(p.widthUm).text(p.heightUm).text(p.ePerMmOverride).text(p.retractBefore).text(p.scarfUm).text(p.scarfStart).longs(p.xy)
+                p.sequence.let { if (it >= 0) kb.text("sequence").text(it) }; p.flowShares?.let { fs -> kb.text("flow").longs(LongArray(fs.size) { fs[it].toRawBits() }) }
                 p.widths?.let { kb.longs(it) }; p.overhangShare?.let { kb.longs(LongArray(it.size) { k -> it[k].toLong() }) }
             }
             val (orderedPaths, ex, ey) = LayerCache.get(kb.build(), { t: Triple<List<ToolPath>, Long, Long> -> LayerCache.bytesOfPaths(t.first) }, s) {
@@ -1678,7 +1713,7 @@ object Planner {
                 val o = if (s.bridgeFirstLayerWave && bridgeAnchors.isNotEmpty() && i == bridgeAnchors.keys.min() && g.all { it.feature == Feature.WAVE }) g
                     // a curved band's top laid uphill: its chains from the lowest start up, each as turned (low end first)
                     else if (g.all { !it.climbFrom.isNaN() }) g.sortedBy { it.climbFrom }
-                    // a ring pattern's rings as generated, then the rest of the group ordered for travel from where they end
+                    // a ring pattern's rings, and a wave overhang's joined fronts, as generated, then the rest of the group ordered for travel from where they end
                     else if (g.any { it.sequence >= 0 }) {
                         val rings = g.filter { it.sequence >= 0 }.sortedBy { it.sequence }
                         val rest = g.filter { it.sequence < 0 }

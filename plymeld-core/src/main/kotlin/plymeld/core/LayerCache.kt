@@ -75,5 +75,5 @@ object LayerCache {
     fun stats(): String = synchronized(map) { "layer cache: $hits hits, $misses misses, ${map.size} results, ${bytes shr 20} MB of ${maxBytes shr 20}" }
 
     fun bytesOfPolys(ps: List<Polygon>): Long = ps.sumOf { it.xy.size * 8L }
-    fun bytesOfPaths(ps: List<ToolPath>): Long = ps.sumOf { it.xy.size * 8L + (it.widths?.size ?: 0) * 8L + (it.overhangShare?.size ?: 0) * 4L }
+    fun bytesOfPaths(ps: List<ToolPath>): Long = ps.sumOf { it.xy.size * 8L + (it.widths?.size ?: 0) * 8L + (it.overhangShare?.size ?: 0) * 4L + (it.flowShares?.size ?: 0) * 8L }
 }

@@ -73,7 +73,7 @@ class WaveOverhangSliceTest : StringSpec({
     }
 
     /** Each feature's extruding moves, with their F (mm/min) and E per mm. */
-    class Move(val feature: String, val x: Double, val y: Double, val f: Double, val ePerMm: Double)
+    class Move(val feature: String, val x: Double, val y: Double, val f: Double, val ePerMm: Double, val length: Double)
     fun moves(g: String): List<Move> {
         val out = ArrayList<Move>()
         var feature = ""; var x = 0.0; var y = 0.0; var f = 0.0
@@ -83,7 +83,7 @@ class WaveOverhangSliceTest : StringSpec({
             fun v(c: Char) = Regex(" $c(-?[0-9.]+)").find(line)?.groupValues?.get(1)?.toDouble()
             val nx = v('X') ?: x; val ny = v('Y') ?: y; v('F')?.let { f = it }
             val e = v('E')
-            if (e != null && e > 0 && (nx != x || ny != y)) out += Move(feature, nx, ny, f, e / Math.hypot(nx - x, ny - y))
+            if (e != null && e > 0 && (nx != x || ny != y)) out += Move(feature, nx, ny, f, e / Math.hypot(nx - x, ny - y), Math.hypot(nx - x, ny - y))
             x = nx; y = ny
         }
         return out
@@ -100,7 +100,9 @@ class WaveOverhangSliceTest : StringSpec({
         // the technique's speed (2 mm/s = 120 mm/min) and flow: 0.16 mm2 of filament per mm, in E of a 1.75 mm filament
         waves.all { it.f == 120.0 } shouldBe true
         val ePerMm = 0.16 / (Math.PI * 1.75 * 1.75 / 4)
-        waves.all { Math.abs(it.ePerMm - ePerMm) < 0.02 * ePerMm } shouldBe true
+        // the fronts (the spacing divides the shelf: each a whole strip); the links between them less, nothing more
+        waves.filter { it.length > 5 }.all { Math.abs(it.ePerMm - ePerMm) < 0.02 * ePerMm } shouldBe true
+        waves.all { it.ePerMm < 1.02 * ePerMm } shouldBe true
         // about 8 mm / 0.35 mm of beads across the shelf: the distinct y of the beads' moves on a ledge along x
         val ys = waves.map { Math.round(it.y * 20) / 20.0 }.distinct().size
         println("wave overhang: %d bead moves, about %d bead rows, %.4f mm/mm".format(Locale.ROOT, waves.size, ys, waves[0].ePerMm))

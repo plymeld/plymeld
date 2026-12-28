@@ -937,7 +937,7 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
                         if ("nowaves" in without) out += extrude("Bridge", asLaidPath(k, shelfX(k, waved = true)), false, top,
                             Exact("waves ${k + 1}", doubleArrayOf(wv.lineSpeed), wv.accel, wv.lineFlow, spec.retractMm), wv.lineUm)
                         else for (b in beads[k]) out += Extrude("Wave overhang", moved(b.xy), b.closed, top, wv.params.beadUm, h, tool = spec.tool,
-                            ePerMmOverride = wv.beadAreaMm2 / spec.filamentMm2, exact = Exact("waves ${k + 1}", doubleArrayOf(wv.waveSpeed), wv.accel, 1.0, spec.retractMm))
+                            ePerMmOverride = wv.beadAreaMm2 / spec.filamentMm2, exact = Exact("waves ${k + 1}", doubleArrayOf(wv.waveSpeed), wv.accel, 1.0, spec.retractMm), flowShares = b.shares)
                         out += extrude("Bridge", asLaidPath(k, shelfX(k, waved = false)), false, top,
                             Exact("as laid ${k + 1}", doubleArrayOf(wv.lineSpeed), wv.accel, wv.lineFlow, spec.retractMm), wv.lineUm)
                     }
@@ -1582,7 +1582,7 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
             when (st) {
                 is LayerStart -> LayerStart(st.index, st.zUm + delta, if (st.index == 0) spec.firstLayerUm else st.heightUm, st.objectLayer, st.archedBridge, st.printTemp)
                 is Extrude -> Extrude(st.feature, st.xy, st.closed, st.zUm + delta, st.widthUm, if (st.zUm == h) spec.firstLayerUm else st.heightUm, st.tool,
-                    st.overhangShare, st.ePerMmOverride, st.retractBefore, st.widths, st.exact, st.zs, st.heights, st.via)
+                    st.overhangShare, st.ePerMmOverride, st.retractBefore, st.widths, st.exact, st.zs, st.heights, st.via, flowShares = st.flowShares)
                 is plymeld.program.LiftTo -> plymeld.program.LiftTo(st.zUm + delta)
                 else -> st
             }

@@ -179,6 +179,29 @@ class WaveShelvesTest : StringSpec({
             waves = Waves(depths, 0, 3, 5, WaveFronts.overhangParams(s), s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, 1.0, 60.0, 5000.0, SHELF_C, SHELF_FAN)) }.isSuccess shouldBe true
     }
 
+    "a waved shelf's joined fronts are one path with no retraction inside it (control: separate, a path and a retraction per front)" {
+        val p = WaveFronts.overhangParams(s)
+        val apart = specOf(waves(depths, WaveFronts.Params(p.spacingUm, p.overlapUm, p.minNeckUm, p.minAreaMm2, beadUm = p.beadUm, joined = false)))
+        val each = CalibrationPlate(apart).gcode(s, setup.foreignTemplateVars, "test")
+        /** Shelf 1's waves in [g]: their paths, and the retractions from the first's start to the control's. */
+        fun count(g: String): Pair<Int, Int> {
+            val part = g.substring(g.indexOf("; CELL: waves 1\n"), g.indexOf("; CELL: as laid 1\n"))
+            return Regex("; CELL: waves 1\n").findAll(part).count() to Regex("(?m)^G1 .*E-[0-9.]+").findAll(part).count()
+        }
+        // 4 mm out at a 0.35 mm spacing after the first front's 0.3 mm: 12 fronts
+        val (one, inside) = count(text); val (many, between) = count(each)
+        one shouldBe 1; many shouldBe 12
+        withClue("the retractions: joined $inside, separate $between") { (inside <= 1) shouldBe true; (between >= 11) shouldBe true }
+        CalibrationCheck.check(apart, each).shouldBeEmpty()
+    }
+
+    "each waved front lays its strip's plastic; control: read against another spacing, whose strips would carry less, is caught" {
+        val p = WaveFronts.overhangParams(s)
+        val wider = specOf(waves(depths, WaveFronts.Params(p.spacingUm + 60, p.overlapUm, p.minNeckUm, p.minAreaMm2, beadUm = p.beadUm, joined = p.joined)))
+        CalibrationCheck.check(wider, text).any { it.contains("on a strip") } shouldBe true
+        CalibrationCheck.check(spec, text).none { it.contains("on a strip") } shouldBe true
+    }
+
     "the waved shelves' beads are the ones a slice of the same spine and shelves lays (control: another spacing's are not)" {
         val (shelves, spine) = plate.waveInputs()
         fun placed(b: LongArray) = Polygon(longArrayOf(b[0] + 100_000, b[1] + 100_000, b[2] + 100_000, b[1] + 100_000, b[2] + 100_000, b[3] + 100_000, b[0] + 100_000, b[3] + 100_000))
@@ -201,7 +224,7 @@ class WaveShelvesTest : StringSpec({
         withClue("${laid.size} beads on the plate, ${sliced.size} in the slice") { laid.map(::key).sortedBy { it.toString() } shouldBe sliced.map(::key).sortedBy { it.toString() } }
         // control: the plate grown at another spacing lays other beads
         val p = WaveFronts.overhangParams(s)
-        val other = CalibrationPlate(specOf(waves(depths, WaveFronts.Params(p.spacingUm + 50, p.overlapUm, p.minNeckUm, p.minAreaMm2, beadUm = p.beadUm))))
+        val other = CalibrationPlate(specOf(waves(depths, WaveFronts.Params(p.spacingUm + 50, p.overlapUm, p.minNeckUm, p.minAreaMm2, beadUm = p.beadUm, joined = p.joined))))
         other.waveBeads().flatten().map(::key).sortedBy { it.toString() } shouldNotBe sliced.map(::key).sortedBy { it.toString() }
     }
 })
