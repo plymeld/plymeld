@@ -1,10 +1,12 @@
-# The g-code file's header and source block
+# The g-code file's header, source block, and long comments
 
 Every g-code file plymeld writes starts with a header and ends with a source block. Both are comment lines, so a
-printer skips them. This page is their format, for tools that read them.
+printer skips them. This page is their format, and the way every comment longer than the machine's cap is written, for
+tools that read them.
 
 Every line below starts with `; ` (semicolon, space). In the patterns, capitals stand for values; everything else is
-written exactly as shown.
+written exactly as shown. A line too long for the machine's cap is continued on the lines after it, and a reader joins
+them back first: see [Long comments](#long-comments).
 
 ## The header
 
@@ -94,7 +96,8 @@ In this order:
 5. One line per model file, in the order given: `; model = "NAME"  # BYTES bytes, sha256 HASH`. `NAME` is the file's
    name without its folder, `BYTES` its size, and `HASH` the SHA-256 of its contents in lowercase hex.
 6. `; config: COUNT values (...), sha256 HASH`: `COUNT` values follow in four groups. `HASH` is the SHA-256 of the
-   four groups' lines (headings included) as written here, each line ending in a newline, in UTF-8.
+   four groups' lines (headings included) as written here, each line joined back from its continuations and ending in
+   a newline, in UTF-8.
 7. The four groups, always all four and in this order, each a heading and then its values:
    - `; used, yours: N value(s)`: values the print read, from your config files or the command line;
    - `; used, plymeld's: N value(s)`: values the print read, from plymeld's own (bundled) config;
@@ -116,6 +119,28 @@ In this order:
 
 ### Reading it
 
-- Removing `; ` from the start of each value line in step 7 leaves a line of TOML. The same goes for the plan's
-  lines, which together make one TOML file.
+- With its continuations joined back ([Long comments](#long-comments)), removing `; ` from the start of each value
+  line in step 7 leaves a line of TOML. The same goes for the plan's lines, which together make one TOML file.
 - The block is the last part of the file. A tool finds it by its first and last lines.
+
+## Long comments
+
+No comment line plymeld writes is longer than the machine's cap, `hardware.machine.<key>.gcode.comment.max` (160
+characters unless the config sets another). Some printers' firmware reads a file's lines into a buffer of fixed size,
+and a longer line may overrun it. A comment longer than the cap (a value in the source block, a calibration plate's
+conditions, a long model name in an object's marker) is continued on the lines after it:
+
+```
+; KEY = "THE FIRST PART OF A LONG
+;+ VALUE, AND THE REST OF IT"  # SOURCE
+```
+
+- A line that starts with `;+` continues the line before it. It holds the characters that follow, exactly: the break
+  falls before a space, and that space is the first character after the `;+`.
+- To read the file, join each continuation back: take out every line break that is followed by `;+`, together with
+  the `;+`. This gives the comment as it was made, byte for byte (`sed -z 's/\n;+//g'` does it for a whole file).
+- A comment is broken at the last space that leaves the line within the cap, never in its leading `;` and the spaces
+  after it, so a `; KEY = VALUE` line's key stays whole. A word longer than the cap is cut where the cap falls.
+- Commands are never broken. The pre-print check refuses a file with a comment line longer than the cap, giving the
+  line's number and length.
+- A file written with no line over the cap, or before plymeld kept to one, has no `;+` lines and reads as it is.

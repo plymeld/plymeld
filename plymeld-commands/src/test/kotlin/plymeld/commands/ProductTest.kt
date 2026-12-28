@@ -304,7 +304,7 @@ class ProductTest : StringSpec({
     }
     fun slice(d: Path, cfs: List<String>, out: String): String {
         SliceCommand().parse(cfs.flatMap { listOf("-cf", d.resolve(it).toString()) } + listOf("-m", d.resolve("box.stl").toString(), "-o", d.resolve(out).toString()))
-        return Files.readString(d.resolve(out))
+        return plymeld.gcode.CommentLines.join(Files.readString(d.resolve(out)))   // its long comments joined back (docs/gcode-format.md, "Long comments")
     }
 
     // the g-code records each model it was made from : the file's SHA-256 in the source block, plymeld's geometry fingerprint in its plan part
@@ -422,7 +422,7 @@ class ProductTest : StringSpec({
         groupOf("hardware.filament.pla-mine.like") shouldBe SourceBlock.Group.USED_YOURS
         fun from(out: String, vararg more: String): String {
             SliceCommand().parse(listOf("--from", d.resolve("a.gcode").toString(), "-m", d.resolve("box.stl").toString(), "-o", d.resolve(out).toString()) + more)
-            return Files.readString(d.resolve(out))
+            return plymeld.gcode.CommentLines.join(Files.readString(d.resolve(out)))
         }
         gcode(from("again.gcode")) shouldBe gcode(first)
         // control: the same lines as a plain config file (and the plan): plymeld's stand-in counts as the user's and wins

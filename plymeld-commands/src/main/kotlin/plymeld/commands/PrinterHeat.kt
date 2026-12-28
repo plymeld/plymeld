@@ -87,7 +87,8 @@ class PrinterHeatCommand(
                 val (lo, hi) = range(c, key, tools.getValue(measured.first()))
                 val out = gcode!!
                 out.parent?.let { java.nio.file.Files.createDirectories(it) }
-                java.nio.file.Files.writeString(out, HeatMeasure.program(measured, lo, hi, settle, coolTime))
+                // written as every g-code file plymeld writes: each comment line within the machine's cap (CommentLines)
+                java.nio.file.Files.writeString(out, plymeld.gcode.CommentLines.wrap(HeatMeasure.program(measured, lo, hi, settle, coolTime), commentMax(c, key)))
                 echo("heat program for tool(s) ${measured.joinToString()} ($lo C to $hi C, then from ${HeatMeasure.halfway(lo, hi)} C) written to $out; send and start it on the printer, then run plymeld printer heat --watch")
                 return
             }
@@ -123,6 +124,11 @@ class PrinterHeatCommand(
         val s = plymeld.model.Catalog["hardware.machine.room.temperature"]
         return (s.default as Number).toDouble() to "hardware.machine.$machine.room.temperature unset: plymeld's default for a room; --ambient gives the printer's own"
     }
+
+    /** The machine's longest comment line (hardware.machine.<key>.gcode.comment.max), else the setting's default. */
+    private fun commentMax(c: Config, machine: String): Int =
+        c.entry(listOf("hardware", "machine", machine, "gcode", "comment", "max"))?.let { c.quantity(it, Dimension.COUNT, Site(machine = machine)).toInt() }
+            ?: (plymeld.model.Catalog["hardware.machine.gcode.comment.max"].default as Number).toInt()
 
     /** The temperatures to measure between: --from and --to, else the filament on [tool] (its temperature.idle and .print). */
     private fun range(c: Config, machine: String, tool: String): Pair<Int, Int> {

@@ -252,7 +252,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val b = plate.bounds()
         val apart = n(flows[1] - flows[0])
         say("melt plate: '${spool.material}' on tool ${toolN} of '${Resolver.resolve(setup, "hardware.machine.model").value}' (bed ${s.bedTempFirstC} C)")
@@ -322,7 +322,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val b = plate.bounds()
         say("flow plate: '${spool.material}' on tool $toolN of '${Resolver.resolve(setup, "hardware.machine.model").value}' (bed ${s.bedTempFirstC} C)")
         say("  base at the filament's own temperatures: ${s.nozzleTempFirstC} C on the first layer (temperature.first_layer), then ${s.nozzleTempC} C (temperature.print); " +
@@ -739,7 +739,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // each family's cost, by the g-code's cells; what no family owns is shared. They must add up to the plate's
         val costs = partCosts(text, spec, machineDesc, changeS, plymeld.core.Predict.limits(s), prediction)
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         say("$kind plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C): ${n(h / 1000.0)} mm layers, ${n(w / 1000.0)} mm lines " +
             "(on the first layer ${n(spec.firstWidthUm / 1000.0)} mm, plan.mechanism.adhesion.first_layer.line.width), flow ratio ${n(s.flowRatio)}")
         say("families: ${spec.parts.filter { it != Part.POST }.joinToString { it.key }}" + (if (kind != "filament") "" else Part.FILAMENT_TESTS.filter { it !in selected }.takeIf { it.isNotEmpty() }?.let { "; left out (--tests): ${it.joinToString { p -> p.key }}" } ?: ""))
@@ -1160,7 +1160,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val g = plymeld.core.calibrate.FirstLayerGeometry
         say("first-layer plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): one layer of tiles, one piece, a frame over their walls and a border round the base, part fan off, flow ratio ${n(s.flowRatio)}")
         say("columns (print order, coolest first, left to right): ${spec.tempsC.joinToString(", ") { "$it C" }}, each temperature raised on the base in front of its column")
@@ -1381,7 +1381,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val (cellTime, _) = plymeld.core.Predict.byCell(text, machineDesc, changeS, plymeld.core.Predict.limits(s))
         val ironS = cellTime?.filterKeys { it.startsWith("zone ") }?.values?.sum()
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         say("ironing plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): " +
             "one piece ${n(spec.pieceW / 1000.0)} x ${n(spec.pieceD / 1000.0)} mm with a ${n(brimMm)} mm brim: ${spec.slabs} slabs ${n(spec.slabW / 1000.0)} x ${n(spec.slabD / 1000.0)} x ${n(spec.topZ / 1000.0)} mm (${plymeld.core.calibrate.IroningGeometry.rows} per speed, a row of zones each) on a base of the first ${plymeld.core.calibrate.IroningGeometry.baseLayers} layers, the legend behind them " +
             "(${spec.layers} layers: the first ${n(spec.firstLayerUm / 1000.0)} mm, then ${n(h / 1000.0)} mm), ${n(w / 1000.0)} mm lines (the first layer ${n(spec.firstWidthUm / 1000.0)} mm), flow ratio ${n(s.flowRatio)}, the top and its ironing at $printC C (the filament's temperature.print)" +
@@ -1501,7 +1501,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val machineDesc = s.machineDescription
         val prediction = plymeld.core.Predict.gcode(text, machineDesc, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         say("seam plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): " +
             "one slab ${n(plateW)} x ${n(plateD)} mm (${plymeld.core.calibrate.SeamGeometry.slabLayers} layers: the first ${n(spec.firstLayerUm / 1000.0)} mm, then ${n(h / 1000.0)} mm) with ${spec.pieces.size} pieces ${n(plymeld.core.calibrate.SeamGeometry.piece / 1000.0)} mm across and ${n(spec.pieceLayers * h / 1000.0)} mm tall (${spec.pieceLayers} layers), " +
             "outer walls ${n(w / 1000.0)} mm, inner ${n(wi / 1000.0)} mm, flow ratio ${n(s.flowRatio)}, the pieces at $printC C (the filament's temperature.print)" +
@@ -1832,7 +1832,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val values = spec.walls.mapNotNull { it.value }.distinct().sorted()
         val lv = levelling(config, s)
         // one thing a line; each limit's setting cited once
@@ -2037,7 +2037,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val g = plymeld.core.calibrate.MotionGeometry
         say("motion plate for machine '$machineName' ($machineDesc), filament '${spool.material}' on tool $slotN, build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): " +
             "one cross-shaped tower ${n(3 * g.arm / 1000.0)} x ${n(3 * g.arm / 1000.0)} mm on a ${n(plateSize)} mm slab, ${spec.bands} bands of ${n(spec.bandLayers * h / 1000.0)} mm (${spec.layers} layers), " +

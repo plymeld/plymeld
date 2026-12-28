@@ -11,6 +11,14 @@ section the release's version and date.
 
 ### Added
 
+- No comment line plymeld writes into g-code is longer than the machine's cap, `hardware.machine.<key>.gcode.comment.max`
+  (160 characters unless set): some printers' firmware reads lines into a buffer of fixed size, which a long comment may
+  overrun. A longer comment (a value in the source block, a calibration plate's conditions, a long model name) is
+  continued on the lines after it, each starting `;+` and holding the characters that follow exactly, so joining them
+  back gives the comment as it was (docs/gcode-format.md, "Long comments"). Every command that reads plymeld's g-code
+  joins them back (`calibrate ... readings` and `values`, `render`, `render-plate`, `report`, `slice --from`, the
+  window), and reads a file from before as it is. The pre-print check refuses a comment line over the cap, naming the
+  line, its length, and the setting. Commands are not broken. Files differ from before only in those comment lines.
 - The filament plate's wave shelves (`calibrate filament --tests waves`, on the plate by default): one-sided shelves off
   a spine at stepped depths (a third to five thirds of `plan.technique.wave_overhang.reach`, 4 to 20 mm for the bundled
   12 mm; `--wave-depths` gives your own), each depth a pair on a piece of the spine of its own, 10 mm from the next: a

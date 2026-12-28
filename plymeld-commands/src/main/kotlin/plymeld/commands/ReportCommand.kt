@@ -55,7 +55,8 @@ class ReportCommand : ConfigCommand("report") {
             echo("report: the plan for ${models.size} model file(s) (plymeld plan)")
             run("plan.txt", listOf("plan") + cfg + models.flatMap { listOf("-m", it) })
         }
-        gcode?.let { g -> parts["gcode-header-and-source.txt"] = headerAndSource(Files.readAllLines(g)) }
+        // the file's long comments read joined back (plymeld.gcode.CommentLines), so a redaction below sees each whole
+        gcode?.let { g -> parts["gcode-header-and-source.txt"] = headerAndSource(plymeld.gcode.CommentLines.lines(Files.readString(g))) }
         if (printer) {
             echo("report: the printer's status (plymeld printer status)")
             run("printer-status.txt", listOf("printer", "status") + cfg)

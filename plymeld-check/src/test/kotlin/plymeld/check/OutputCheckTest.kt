@@ -144,6 +144,33 @@ class OutputCheckTest : StringSpec({
         GcodeCheck.check(file() + "; PLYMELD_SOURCE_BLOCK_START\n; note = \"NaN\"\n; PLYMELD_SOURCE_BLOCK_END\n", expect).shouldBeEmpty()
     }
 
+    "a comment line one character over the machine's cap is refused, by number, length, and setting; control: the same file under a cap of 200 passes" {
+        val f = file().replaceFirst("M109 S210\n", "M109 S210\n; " + "n".repeat(159) + "\n")         // a 161-character comment, line 4
+        GcodeCheck.commentLines(f.lineSequence(), 160) shouldBe listOf("line 4: a comment line 161 characters long, over the machine's cap of 160 " +
+            "(hardware.machine.<key>.gcode.comment.max): a printer's firmware may read lines into a buffer of fixed size, and stop at or misread a longer one")
+        GcodeCheck.commentLines(f.lineSequence(), 200).shouldBeEmpty()
+        // the same comment continued within the cap passes, and a command as long is not a comment line's to judge
+        GcodeCheck.commentLines(plymeld.gcode.CommentLines.wrap(f, 160).lineSequence(), 160).shouldBeEmpty()
+        GcodeCheck.commentLines(sequenceOf("G1 X1 Y1 ; " + "c".repeat(200)), 160).shouldBeEmpty()
+    }
+
+    "a file whose long comments are continued reads as the single-line one: a start template's long comment matched, a NaN in one caught; control: the continuations as comments of their own miss the template" {
+        val note = "; " + (1..40).joinToString(" ") { "step$it" }
+        val longStart = "M83\nG28\n$note\nM109 S210"
+        val longExpect = GcodeCheck.Expect(0.0, 0.0, 256.0, 256.0, 256.0, maxPrintSpeed = 300.0, maxTravelSpeed = 500.0, maxAccel = 10000.0,
+            retractLengths = setOf(0.8), startTemplate = longStart, endTemplate = end)
+        val single = file().replaceFirst(start, longStart)
+        val wrapped = plymeld.gcode.CommentLines.wrap(single, 160)
+        (wrapped != single) shouldBe true
+        GcodeCheck.check(single, longExpect).shouldBeEmpty()
+        GcodeCheck.check(wrapped, longExpect).shouldBeEmpty()
+        GcodeCheck.check(wrapped.replace("\n;+", "\n; +"), longExpect).any { it.contains("start template line") } shouldBe true
+        // a broken estimate in a long comment, its NaN on a continuation: caught as on one line
+        val nan = plymeld.gcode.CommentLines.wrap(file().replaceFirst("M109 S210\n", "M109 S210\n; " + "word ".repeat(40) + "reheat, NaN s of printing before the change\n"), 160)
+        nan.lines().any { it.startsWith(";+") && "NaN" in it } shouldBe true
+        GcodeCheck.check(nan, expect).any { it.contains("one of its estimates is broken") } shouldBe true
+    }
+
     "control: the start template's lines missing" {
         GcodeCheck.check(file().replaceFirst("G28\n", ""), expect).any { it.contains("start template line 'G28'") } shouldBe true
     }

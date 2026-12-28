@@ -57,7 +57,7 @@ object PlateIso {
             var x = Double.NaN; var y = Double.NaN; var z = 0.0; var w = 0.44; var cell = ""
             var tool = 0; var fan = 0; var layerZ = 0.0; var waitedSince = false; var accel = Double.NaN
             val target = HashMap<Int, Int>(); val waited = HashMap<Int, Int>()
-            for (raw in File(gcodePath).readLines()) {
+            for (raw in plymeld.gcode.CommentLines.lines(File(gcodePath).readText())) {
                 val line = raw.trim()
                 if (line.startsWith("; CELL: ")) { cell = line.removePrefix("; CELL: ").trim(); continue }
                 if (line == "; CELL END") { cell = ""; continue }

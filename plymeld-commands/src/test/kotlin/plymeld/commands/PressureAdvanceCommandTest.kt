@@ -72,7 +72,7 @@ class PressureAdvanceCommandTest : StringSpec({
         val made = fromFirst.map { runPrinted(it) }
         made.map { it.fileName.toString() }.all { it.endsWith("-fine.gcode") || it.endsWith("-confirm.gcode") } shouldBe true
         // each made with the first plate's own options (config, machine, tool, filament, build plate), not the defaults
-        fun madeWith(g: Path) = Files.readString(g).lines().single { it.startsWith("; made_with = ") }
+        fun madeWith(g: Path) = plymeld.gcode.CommentLines.join(Files.readString(g)).lines().single { it.startsWith("; made_with = ") }
         for (g in made) withClue(g.fileName) { madeWith(g) shouldBe madeWith(firstPlate) }
         // the fine plate it made, read, and its own suggestions
         val fine = values(fill(sheet(made.first { it.fileName.toString().endsWith("-fine.gcode") }), truth(0.0006)))
@@ -85,8 +85,8 @@ class PressureAdvanceCommandTest : StringSpec({
     }
 
     "the default first plate on a bed too short for the ceiling's walls: its top the highest value whose walls fit, said; a longer bed takes the ceiling (control); a lowest value that does not fit is refused" {
-        fun conditions(g: Path) = Files.readString(g).lines().filter { it.startsWith("; ") }
-        fun valuesOf(g: Path) = Regex("""; values = (.*) s""").find(Files.readString(g))!!.groupValues[1].split(", ").map { it.toDouble() }
+        fun conditions(g: Path) = plymeld.gcode.CommentLines.join(Files.readString(g)).lines().filter { it.startsWith("; ") }
+        fun valuesOf(g: Path) = Regex("""; values = (.*) s""").find(plymeld.gcode.CommentLines.join(Files.readString(g)))!!.groupValues[1].split(", ").map { it.toDouble() }
         // the sample's bed: 250 x 250 mm, the generic ceiling
         val g = plate(dir, "-cv", "hardware.tool.t1.calibrate.pressure_advance.max=1 s")
         val top = conditions(g).single { it.startsWith("; top = ") }
@@ -94,7 +94,7 @@ class PressureAdvanceCommandTest : StringSpec({
         top shouldContain "would need walls"
         (valuesOf(g).max() < 1.0) shouldBe true
         // the plate fits: its walls end inside the bed's 250 mm
-        val ys = Files.readString(g).lines().mapNotNull { Regex("""^G1 X[-0-9.]+ Y([-0-9.]+) E""").find(it)?.groupValues?.get(1)?.toDouble() }
+        val ys = plymeld.gcode.CommentLines.join(Files.readString(g)).lines().mapNotNull { Regex("""^G1 X[-0-9.]+ Y([-0-9.]+) E""").find(it)?.groupValues?.get(1)?.toDouble() }
         (ys.max() <= 250.0) shouldBe true
         // control: a bed long enough for the ceiling's walls takes the ceiling
         val long = plate(dir, "-cv", "hardware.tool.t1.calibrate.pressure_advance.max=1 s", "-cv", "hardware.machine.example-corexy.build.y=700 mm")
@@ -105,7 +105,7 @@ class PressureAdvanceCommandTest : StringSpec({
     }
 
     "the extruder's push: with a highest filament speed set, the first plate's top is the highest value whose corner from rest keeps within the share of it, said; unset, no push limit, said" {
-        fun conditions(g: Path) = Files.readString(g).lines().filter { it.startsWith("; ") }
+        fun conditions(g: Path) = plymeld.gcode.CommentLines.join(Files.readString(g)).lines().filter { it.startsWith("; ") }
         val limited = plate(dir, "-cv", "hardware.tool.t1.calibrate.pressure_advance.max=1 s", "-cv", "hardware.tool.t1.extrude.speed.max=20 mm/s")
         val c = conditions(limited)
         val top = c.single { it.startsWith("; top = ") }
@@ -134,7 +134,7 @@ class PressureAdvanceCommandTest : StringSpec({
         fun firstWidths(g: Path): Set<String> {
             // the width in force at each of the base's first-layer printing moves (a ;WIDTH: line stands until the next)
             val out = HashSet<String>(); var layer = -1; var cell = ""; var width = ""
-            for (l in Files.readString(g).lines()) {
+            for (l in plymeld.gcode.CommentLines.join(Files.readString(g)).lines()) {
                 if (l.startsWith(";LAYER_CHANGE") || l.startsWith("; CHANGE_LAYER")) layer++
                 if (l.startsWith("; CELL: ")) cell = l.removePrefix("; CELL: ")
                 if (l.startsWith(";WIDTH:") || l.startsWith("; LINE_WIDTH:")) width = l.substringAfter(":").trim()
@@ -142,7 +142,7 @@ class PressureAdvanceCommandTest : StringSpec({
             }
             return out
         }
-        fun stated(g: Path) = Regex("""; first_layer = ([0-9.]+) mm lines""").find(Files.readString(g))!!.groupValues[1]
+        fun stated(g: Path) = Regex("""; first_layer = ([0-9.]+) mm lines""").find(plymeld.gcode.CommentLines.join(Files.readString(g)))!!.groupValues[1]
         val c = Config(ConfigStack.load(listOf(dir.resolve("0*.toml").toString()), emptyList()), emptyList())
         val set = PressureAdvanceRecord.n(c.quantity(c.entry(listOf("plan", "mechanism", "adhesion", "first_layer", "line", "width"))!!, Dimension.LENGTH, Site(machine = "example-corexy", tool = "t1", filament = "pla-white")))
         val g = plate(dir)
@@ -154,18 +154,18 @@ class PressureAdvanceCommandTest : StringSpec({
     }
 
     "a bundled direct-drive model's toolhead gives the ceiling (0.2 s) and, on the Creator 5, the extruder's push limit; a tool's own ceiling wins" {
-        fun conditions(g: Path) = Files.readString(g).lines().filter { it.startsWith("; ") }
+        fun conditions(g: Path) = plymeld.gcode.CommentLines.join(Files.readString(g)).lines().filter { it.startsWith("; ") }
         val q2 = plate(dir, "-cv", "hardware.machine.example-corexy.build.y=700 mm")
         // the sample machine is a Q2 (model qidi-q2): its toolhead's ceiling, no push limit known
         conditions(q2).single { it.startsWith("; top = ") } shouldContain "toolhead.0.calibrate.pressure_advance.max, condition; `plymeld config` shows its evidence"
         // the evidence itself stays in the config: not in the conditions, nor the page
-        Files.readString(q2).substringAfter("; CALIBRATION_PLATE_START").substringBefore("; CALIBRATION_PLATE_END").contains("Bowden") shouldBe false
+        plymeld.gcode.CommentLines.join(Files.readString(q2)).substringAfter("; CALIBRATION_PLATE_START").substringBefore("; CALIBRATION_PLATE_END").contains("Bowden") shouldBe false
         Files.readString(q2.resolveSibling(q2.fileName.toString().removeSuffix(".gcode") + ".md")).contains("Bowden") shouldBe false
-        Regex("""; values = (.*) s""").find(Files.readString(q2))!!.groupValues[1].split(", ").map { it.toDouble() }.max() shouldBe (0.2 plusOrMinus 1e-9)
+        Regex("""; values = (.*) s""").find(plymeld.gcode.CommentLines.join(Files.readString(q2)))!!.groupValues[1].split(", ").map { it.toDouble() }.max() shouldBe (0.2 plusOrMinus 1e-9)
         conditions(q2).single { it.startsWith("; limits = ") } shouldContain "no push limit"
         // control: the tool's own ceiling wins over its toolhead's
         val own = plate(dir, "-cv", "hardware.machine.example-corexy.build.y=700 mm", "-cv", "hardware.tool.t1.calibrate.pressure_advance.max=0.3 s")
-        Regex("""; values = (.*) s""").find(Files.readString(own))!!.groupValues[1].split(", ").map { it.toDouble() }.max() shouldBe (0.3 plusOrMinus 1e-9)
+        Regex("""; values = (.*) s""").find(plymeld.gcode.CommentLines.join(Files.readString(own)))!!.groupValues[1].split(", ").map { it.toDouble() }.max() shouldBe (0.3 plusOrMinus 1e-9)
         // the Creator 5's four toolheads: the ceiling and the push limit, each with its line of the toolhead's evidence; the
         // Q2's no push limit
         val bundled = plymeld.config.Config(plymeld.config.ConfigStack(plymeld.config.ConfigFiles.bundled()), emptyList())
@@ -187,7 +187,7 @@ class PressureAdvanceCommandTest : StringSpec({
 
     "every wall's value is at its label's resolution (0.1 ms): a fine plate's even values and the first plate's ratio values" {
         for (g in listOf(plate(dir, "--bracket", "0.0123-0.0456"), plate(dir, "-cv", "hardware.tool.t1.calibrate.pressure_advance.max=0.1 s"))) {
-            val vs = Regex("""; wall \d+\.\d+ = ([0-9.]+) s""").findAll(Files.readString(g)).map { it.groupValues[1].toDouble() }.toList()
+            val vs = Regex("""; wall \d+\.\d+ = ([0-9.]+) s""").findAll(plymeld.gcode.CommentLines.join(Files.readString(g))).map { it.groupValues[1].toDouble() }.toList()
             (vs.size > 10) shouldBe true
             for (v in vs) withClue("$v s") { Math.abs(v * 10_000 - Math.round(v * 10_000)) shouldBe (0.0 plusOrMinus 1e-6) }
         }
@@ -195,7 +195,7 @@ class PressureAdvanceCommandTest : StringSpec({
 
     "the first plate's values: 0, then the tool's lowest to its ceiling, each a fixed ratio below the next; rows one place apart are accepted, two refused" {
         val g = plate(dir, "-cv", "hardware.tool.t1.calibrate.pressure_advance.max=0.2 s", "-cv", "hardware.tool.t1.calibrate.pressure_advance.min=0.004 s")
-        val vs = Regex("""; values = (.*) s""").find(Files.readString(g))!!.groupValues[1].split(", ").map { it.toDouble() }
+        val vs = Regex("""; values = (.*) s""").find(plymeld.gcode.CommentLines.join(Files.readString(g)))!!.groupValues[1].split(", ").map { it.toDouble() }
         vs.size shouldBe plymeld.core.calibrate.PressureAdvanceGeometry.values
         vs.first() shouldBe 0.0
         vs[1] shouldBe (0.004 plusOrMinus 1e-9)
@@ -222,13 +222,13 @@ class PressureAdvanceCommandTest : StringSpec({
         status shouldBe 0
         lines.count { "would need" in it } shouldBe 1
         // control: the same top's reason is in the plate's conditions and its page, once each
-        Files.readString(dir.resolve("said.gcode")).lines().count { "would need" in it } shouldBe 1
+        plymeld.gcode.CommentLines.join(Files.readString(dir.resolve("said.gcode"))).lines().count { "would need" in it } shouldBe 1
     }
 
     // a first plate read with its flip inside a bracket whose middle and half fall between the labels' tenths of a
     // millisecond (an odd number of them apart): its report's text and suggested lines
     fun units(v: Double) = Math.round(v * 10_000)
-    fun planned(p: Path) = Regex("""; values = (.*) s""").find(Files.readString(p))!!.groupValues[1].split(", ").map { it.toDouble() }
+    fun planned(p: Path) = Regex("""; values = (.*) s""").find(plymeld.gcode.CommentLines.join(Files.readString(p)))!!.groupValues[1].split(", ").map { it.toDouble() }
     val oddRead by lazy {
         val g = plate(dir)
         val vs = planned(g)
@@ -348,7 +348,7 @@ class PressureAdvanceCommandTest : StringSpec({
         }
         val first = d.resolve("first.gcode")
         run(0, "calibrate", "pressure-advance", *base, "-o", first.toString())
-        Files.readString(first) shouldContain filament
+        plymeld.gcode.CommentLines.join(Files.readString(first)) shouldContain filament
         // the tool's own limits, set on the command line under its key
         run(0, "calibrate", "pressure-advance", *base, "-cv", "hardware.tool.$tool.extrude.speed.max=60 mm/s", "-cv", "hardware.tool.$tool.calibrate.pressure_advance.max=0.15 s", "-o", d.resolve("own.gcode").toString())
         all.last().second.any { Regex("""hardware\.tool\.\S+\.extrude\.speed\.max""").containsMatchIn(it) } shouldBe true
@@ -393,7 +393,7 @@ class PressureAdvanceCommandTest : StringSpec({
         val (status, lines) = said(*range)
         status shouldBe 0
         val made = Regex("""^plate: ([0-9.]+) x ([0-9.]+) mm""").find(lines.first { it.startsWith("plate: ") })!!.groupValues.drop(1)
-        Files.readString(dir.resolve("said.gcode")).contains("lead-in 10 mm at") shouldBe true
+        plymeld.gcode.CommentLines.join(Files.readString(dir.resolve("said.gcode"))).contains("lead-in 10 mm at") shouldBe true
         val refusal = shouldThrow<IllegalArgumentException> { plate(dir, *range, "-cv", "hardware.machine.example-corexy.build.y=60 mm") }.message!!
         Regex("""it is ([0-9.]+) x ([0-9.]+) mm""").find(refusal)!!.groupValues.drop(1) shouldBe made
     }

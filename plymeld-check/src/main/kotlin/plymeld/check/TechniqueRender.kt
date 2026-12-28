@@ -105,7 +105,8 @@ object TechniqueRender {
         var fan = 0.0; var temp = Double.NaN; var obj: String? = null; var pendingLayer = false; var diameter = Double.NaN; var tool = 0
         val pauses = ArrayList<Int>()
         fun num(parts: List<String>, c: Char): Double? = parts.drop(1).firstOrNull { it.isNotEmpty() && it[0].uppercaseChar() == c }?.substring(1)?.toDoubleOrNull()
-        for (raw in gcode.lineSequence()) {
+        // a long comment (an object marker's name) continued on the lines after it, `;+`, read joined back (plymeld.gcode.CommentLines)
+        for (raw in plymeld.gcode.CommentLines.join(gcode.lineSequence())) {
             val line = raw.trim()
             if (line.isEmpty()) continue
             if (line[0] == ';') {

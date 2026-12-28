@@ -149,7 +149,8 @@ object FilamentRecord {
      * filament plate, has no test that reads back yet, or its conditions and its cells disagree.
      */
     fun blank(gcode: String, fileName: String, written: java.time.LocalDate? = null): String {
-        val lines = gcode.lines()
+        // a long comment continued on the lines after it (`;+`, plymeld.gcode.CommentLines) read joined back; an older file as it is
+        val lines = plymeld.gcode.CommentLines.lines(gcode)
         val start = lines.indexOf("; CALIBRATION_PLATE_START"); val end = lines.indexOf("; CALIBRATION_PLATE_END")
         require(start >= 0 && end > start) { "$fileName: no calibration conditions block (; CALIBRATION_PLATE_START ... _END): not a plate plymeld made" }
         val cond = lines.subList(start + 1, end)

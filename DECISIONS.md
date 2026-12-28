@@ -4722,3 +4722,54 @@ its first layer, and a first-layer window used at the first layer's temperature 
 used, the warning naming the first layer's temperature and its formula); FirstLayerWindowTest the warning's source for a
 setting, a plate's band, an option read through a formula, and the plan (controls: the window used where the temperature
 is inside it; the old wording and another source's not taken).
+
+## 113. No comment line plymeld writes is longer than the machine's cap; a longer one is continued on `;+` lines (2026-12-28)
+
+**Context.** plymeld's comments can grow long: the source block's values (a bundled machine model's notes run to 500
+characters, a toolhead's evidence to 1,700), the plan's explanations (to 560), a calibration plate's conditions (the
+filament plate's `; wave_shelves = ...` near 600, the first-layer plate's tiles 435, the ironing plate's pieces 443),
+and every line that names a model whose file name is long. Some printers' firmware reads a file's lines into a buffer of
+fixed size, and a line longer than it may stop the print or be misread. A comment is the one thing plymeld writes that
+nothing needs on one line: it is for people and plymeld's own readers, and its length depends on the user's names and
+values, not on the print.
+
+**Decision.**
+
+- The cap. A machine setting, `hardware.machine.<key>.gcode.comment.max` (a count of characters), bundled 160 for
+  every machine: a conservative size for such a buffer that keeps most comments on one line; a machine whose firmware
+  reads longer lines sets its own. At least 4 (a continuation's `;+` and two characters), else refused.
+- The form. A comment line longer than the cap is broken into its first stretch and continuation lines, each starting
+  `;+` and holding the characters that follow exactly: joining them back (every line break followed by `;+` taken out,
+  with the `;+`) gives the comment byte for byte. The break falls before the last space that leaves the line within the
+  cap, never in the leading `;` and the spaces after it (a `; key = value` line's key stays whole); a word longer than
+  the cap is cut where the cap falls. `;+` is a comment to any firmware. docs/gcode-format.md, "Long comments".
+- One definition. `CommentLines` (plymeld-gcode) wraps, joins, and finds lines over the cap; every file plymeld
+  writes goes through it as it is written (a slice and every calibration plate in `writeGcode`, the investigate
+  programs and the heat-measuring program through its writer), and the written text is held to the cap before it is
+  kept.
+- Every reader joins. The calibration readings and values (filament, first layer, motion, ironing, seams, pressure
+  advance, and the plate named in a values' comment), the source block (`slice --from`, `render`'s colors, `report`),
+  `render`'s index, `render-plate` and the technique renders, the pre-print check (its start and end templates, its
+  numbers, its header, the plates' object names), the check's g-code reader, the window's toolpaths, and
+  `tools/regress.sh` (which compares files joined back). A file with no `;+` lines (every file written before the cap)
+  reads as it is. The source block's fingerprint is of its lines joined back.
+- The check. The pre-print check refuses a file with a comment line longer than the cap, naming the line, its length,
+  the cap, and the setting.
+- Commands. Never broken, and not judged by this cap: a command has no continuation a firmware would read, and some are
+  long by nature (an exclude-object outline, `EXCLUDE_OBJECT_DEFINE ... POLYGON=[...]`, is 8,550 characters on the
+  3DBenchy), so a cap on them is a decision of its own about those commands.
+
+**Rejected.** A marker at the end of the line to be continued (a trailing `\`): a reader must look at every comment's
+end, and a comment that ends in the marker by chance is misread; a marker at the continuation's start is read where it
+stands. Dropping the space at the break (a word wrap for reading): the join could not give the comment back exactly.
+Cutting long comments short: the readers need them whole (the plates' conditions are read back). Shortening the
+comments themselves: their length comes from the user's names and values, so no wording keeps them within any cap.
+Wrapping or refusing commands by the same cap: it would refuse every slice with exclude-object on (its outline line),
+and a command cannot be continued.
+
+**Consequences.** On the sample slices and every calibration plate, files differ from before only in their comment
+lines over 160 characters: joined back, each is the file from before byte for byte, every command identical and in
+order (a 3DBenchy slice gains 21 continuation lines, the two-filament 3DBenchy 87; the melt and flow plates none). A
+file from before reads back the same through every reader. A command line may still be longer than 160 characters
+(exclude-object's outline, and the object markers of a model with a long file name); a cap for commands is left for a
+decision of its own.

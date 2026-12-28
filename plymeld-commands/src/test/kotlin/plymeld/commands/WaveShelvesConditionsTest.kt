@@ -67,7 +67,7 @@ class WaveShelvesConditionsTest : StringSpec({
         val lines = ArrayList<String>()
         val status = Commands.invoke(args + cfs.flatMap { listOf("-cf", it) } + own.flatMap { listOf("-cv", it) } + listOf("-o", out.toString()), { lines += it }, { lines += it })
         withClue(lines.joinToString("\n")) { status shouldBe 0 }
-        return Files.readString(out)
+        return plymeld.gcode.CommentLines.join(Files.readString(out))   // its long comments joined back
     }
     fun isShelf(c: String) = Regex("""^(waves|as laid) \d+$""").matches(c)
 
@@ -155,7 +155,7 @@ class WaveShelvesConditionsTest : StringSpec({
                 (own + window).flatMap { listOf("-cv", it) } + listOf("-o", out.toString()), { lines += it }, { lines += it })
             withClue(lines.joinToString("\n")) { status shouldBe 0 }
             // the messages as one text, their wrapped lines rejoined
-            return Files.readString(out) to lines.joinToString("\n").replace("\n  ", " ")
+            return plymeld.gcode.CommentLines.join(Files.readString(out)) to lines.joinToString("\n").replace("\n  ", " ")
         }
         // at the first layer's temperature: used, its height and speed the plate's first layer's, and no warning about it
         val (used, usedSaid) = plate(firstC)

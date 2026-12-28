@@ -64,7 +64,7 @@ abstract class FilamentValuesCommand(private val plateName: String) : ConfigComm
     }
 
     /** "PLATE, made by plymeld ..." for the comment, when --plate-gcode names the plate; null otherwise. */
-    protected fun madeBy(): String? = plateGcode?.let { p -> MadeBy.text(java.nio.file.Files.readAllLines(p), MadeBy.dateOf(p))?.let { "${p.fileName}, made by $it" } ?: p.fileName.toString() }
+    protected fun madeBy(): String? = plateGcode?.let { p -> MadeBy.text(plymeld.gcode.CommentLines.lines(java.nio.file.Files.readString(p)), MadeBy.dateOf(p))?.let { "${p.fileName}, made by $it" } ?: p.fileName.toString() }
 
     /**
      * [value] (a value or a formula) written at [path] in [t]'s file with [comment] above it, after checking that the file

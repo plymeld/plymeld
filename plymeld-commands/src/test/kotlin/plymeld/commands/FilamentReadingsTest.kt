@@ -9,6 +9,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import plymeld.config.Config
 import plymeld.config.ConfigStack
 import plymeld.config.Dimension
@@ -76,6 +77,14 @@ class FilamentReadingsTest : StringSpec({
         shouldThrow<IllegalArgumentException> { FilamentRecord.blank(gcode.replace("; wave_shelves = ", "; not_waves = "), "x.gcode") }.message!! shouldContain "none of the tests that read back"
         // control: a cell the conditions list, missing from the g-code
         shouldThrow<IllegalArgumentException> { FilamentRecord.blank(gcode.replace("; CELL: as laid 3", "; CELL: as laid 9"), "x.gcode") }.message!! shouldContain "disagree"
+    }
+
+    "the plate's long conditions are continued within the cap (`;+`) and read as on single lines; control: continuations read as comments of their own are not" {
+        val wave = gcode.lines().indexOfFirst { it.startsWith("; wave_shelves = ") }
+        gcode.lines()[wave + 1] shouldStartWith plymeld.gcode.CommentLines.CONTINUATION
+        plymeld.gcode.CommentLines.tooLong(gcode.lineSequence(), 160).isEmpty() shouldBe true
+        FilamentRecord.blank(plymeld.gcode.CommentLines.join(gcode), "waves.gcode") shouldBe blank
+        runCatching { FilamentRecord.blank(gcode.replace("\n;+", "\n; +"), "waves.gcode") }.getOrNull() shouldNotBe blank
     }
 
     "the sheet carries the conditions the shelves were printed at: the plate's layer height and bore, its band, the waves', the filament and tool" {
@@ -229,6 +238,8 @@ class FilamentReadingsTest : StringSpec({
                 "gauge 17 steps of 1 mm (every other one cut, the first under the shelves cut), bore 0.4 mm, waves spacing 0.35 mm, overlap 0.1 mm, neck.min 0.7 mm, bead 0.4 mm, " +
                 "line.area 0.16 mm2, 2 mm/s; as laid 0.4 mm bridge lines at flow 1, 30 mm/s; 5000 mm/s2",
             "; CALIBRATION_PLATE_END") + (1..5).flatMap { listOf("; CELL: waves $it", "; CELL: as laid $it") }).joinToString("\n")
+        // written before the comment cap: its conditions on single lines longer than 160 characters, read as they are
+        old.lines().any { it.length > 160 } shouldBe true
         val sheet = FilamentRecord.blank(old, "old.gcode")
         for (l in listOf("band = \"6\"", "temperature = \"205 C\"", "fan = \"100 %\"", "steps = \"17\"")) sheet shouldContain "\n$l\n"
         val r = FilamentRecord.values(filled(sheet) { k -> if (k <= 3) Triple("yes", "1", "4") else Triple("no", "past", "past") }, "readings.toml")

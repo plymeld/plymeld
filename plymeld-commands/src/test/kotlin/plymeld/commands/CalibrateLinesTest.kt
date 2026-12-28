@@ -3,7 +3,9 @@ package plymeld.commands
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -12,7 +14,9 @@ import java.nio.file.Path
  * filament, and a tool key of 40 characters or more: every line each prints within [OutputLines.WIDTH] (a path counted as
  * its file name, a line that is nothing but a command to run excepted), and every comment a `values` writes into the
  * config within the config files' width, each starting `# `. The pressure-advance plate's own refusals, its `values`, and
- * the plates its suggestions make are held to the same rule in PressureAdvanceReadingsTest.
+ * the plates its suggestions make are held to the same rule in PressureAdvanceReadingsTest. Every plate's g-code: no
+ * comment line longer than the machine's cap (bundled 160 characters), and each plate with a reader read alike with its
+ * long comments continued (`;+`) and joined back (control: a reader that does not join reads it otherwise).
  */
 class CalibrateLinesTest : StringSpec({
     val samples = Path.of("..", "test-models", "config").toAbsolutePath().normalize()
@@ -44,6 +48,24 @@ class CalibrateLinesTest : StringSpec({
             val over = all.flatMap { (args, lines) -> (OutputLines.overLong(lines) + OutputLines.badComments(lines.map { it.removePrefix("  ") })).map { "$args\n    ${it.length}: $it" } } +
                 Files.list(d).use { fs -> fs.toList() }.filter { it.fileName.toString().endsWith(".toml") }.flatMap { f -> OutputLines.badComments(Files.readString(f).lines()).map { "${f.fileName}\n    ${it.length}: $it" } }
             withClue(over.joinToString("\n")) { over.shouldBeEmpty() }
+            // every g-code file the commands wrote: no comment line longer than the machine's cap (bundled 160 characters)
+            val gcodes = Files.list(d).use { fs -> fs.toList() }.filter { it.fileName.toString().endsWith(".gcode") }
+            gcodes.shouldNotBeEmpty()
+            val tooLong = gcodes.flatMap { f -> plymeld.gcode.CommentLines.tooLong(Files.readString(f).lineSequence(), 160).map { (n, len) -> "${f.fileName}: line $n, $len characters" } }
+            withClue(tooLong.joinToString("\n")) { tooLong.shouldBeEmpty() }
+        }
+
+        /**
+         * The plate [name] (its long comments continued on `;+` lines, at least one) read by [read] as it is and joined back
+         * alike; control (where [readsContinued]: the sheet holds some part of a continued line past its first stretch): read
+         * by a reader that does not join (each continuation an ordinary comment), not alike.
+         */
+        fun readsAlike(name: String, readsContinued: Boolean = true, read: (String) -> Any) {
+            val g = text(name)
+            val joined = plymeld.gcode.CommentLines.join(g)
+            joined shouldNotBe g
+            read(g) shouldBe read(joined)
+            if (readsContinued) runCatching { read(g.replace("\n" + plymeld.gcode.CommentLines.CONTINUATION, "\n; +")) }.getOrNull() shouldNotBe read(joined)
         }
     }
 
@@ -53,6 +75,7 @@ class CalibrateLinesTest : StringSpec({
         // band, alike), and each band adds layers to the plate and to every control copy of it the command checks
         r.run("calibrate", "filament", *r.config, *r.model, "--temps", "200-205", "-o", r.out("filament.gcode"))
         r.check(1)
+        r.readsAlike("filament.gcode") { FilamentRecord.blank(it, "filament.gcode") }
     }
 
     "the pressure-advance plate and its sheet with long keys (its values in PressureAdvanceReadingsTest)" {
@@ -60,6 +83,7 @@ class CalibrateLinesTest : StringSpec({
         r.run("calibrate", "pressure-advance", *r.config, *r.model, "-o", r.out("pa.gcode"))
         r.run("calibrate", "pressure-advance", "readings", r.out("pa.gcode"), "-o", r.out("pa-readings.toml"))
         r.check(2)
+        r.readsAlike("pa.gcode") { PressureAdvanceRecord.blank(it, "pa.gcode") }
     }
 
     "the melt plate and its values with long keys: each column's reading the filament's expected maximum flow, as the plate says it" {
@@ -86,6 +110,7 @@ class CalibrateLinesTest : StringSpec({
         val blocks = Regex("""; block \d+ = (\d+) C""").findAll(r.text("first-layer.gcode")).map { it.groupValues[1] }.toList()
         r.run("calibrate", "first-layer", "values", *r.config, *r.journal, "--plate-gcode", r.out("first-layer.gcode"), *blocks.map { "$it=${tiles[2]},${tiles[1]}" }.toTypedArray())
         r.check(2)
+        r.readsAlike("first-layer.gcode") { t -> FirstLayerRecord.read(t, "first-layer.gcode").let { p -> listOf(p.filament, p.tool, p.buildPlate, p.speeds, p.heights, p.columns.map { it.tempC to it.printed }) } }
     }
 
     for ((kind, grade) in listOf("motion" to "hidden", "ironing" to "good", "seams" to "faint")) {
@@ -98,6 +123,8 @@ class CalibrateLinesTest : StringSpec({
                 if (l == "grade = \"?\"") "grade = \"$grade\"" else if (Regex("""^[0-9.]+ mm/s2\s""").containsMatchIn(l)) l.replace("?", grade) else l })
             r.run("calibrate", kind, "values", r.out("$kind-readings.toml"), "-o", r.out("$kind-values.toml"))
             r.check(3)
+            // the motion and ironing sheets read nothing past a continued line's first stretch: alike either way, no control
+            r.readsAlike("$kind.gcode", readsContinued = kind == "seams") { t -> when (kind) { "motion" -> MotionRecord.blank(t, "$kind.gcode"); "ironing" -> IroningRecord.blank(t, "$kind.gcode"); else -> SeamRecord.blank(t, "$kind.gcode") } }
         }
     }
 

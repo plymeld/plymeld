@@ -20,7 +20,7 @@ import javax.imageio.ImageIO
  */
 object BaseLayers {
     /** The base cells ("base <family>") of a plate's g-code, in the order they first appear. */
-    fun baseCells(gcodePath: Path): List<String> = File(gcodePath.toString()).readLines().asSequence()
+    fun baseCells(gcodePath: Path): List<String> = plymeld.gcode.CommentLines.lines(File(gcodePath.toString()).readText()).asSequence()
         .map { it.trim() }.filter { it.startsWith("; CELL: ") }
         .map { it.removePrefix("; CELL: ").removePrefix("adhesion:").trim() }.filter { it.startsWith("base ") }.distinct().toList()
 
@@ -32,7 +32,7 @@ object BaseLayers {
         val layers = java.util.TreeMap<Double, ArrayList<Mv>>()
         run {
             var cell: String? = null; var type = ""; var wd = 0.44; var x = Double.NaN; var y = Double.NaN; var z = 0.0; var path = 0
-            for (raw in File(gcodePath.toString()).readLines()) {
+            for (raw in plymeld.gcode.CommentLines.lines(File(gcodePath.toString()).readText())) {
                 val l = raw.trim()
                 if (l.startsWith("; CELL: ")) { cell = l.removePrefix("; CELL: ").removePrefix("adhesion:"); path++; continue }
                 if (l == "; CELL END") { cell = null; continue }

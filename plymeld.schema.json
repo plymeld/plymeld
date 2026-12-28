@@ -390,6 +390,19 @@
                   "pictures": {
                     "description": "the preview pictures its screen reads from the g-code file, as pixel sizes WIDTHxHEIGHT separated by commas (e.g. \"96x96, 300x300\"): plymeld draws the plate's parts into each and writes it as a PNG in a `; thumbnail begin` comment block near the top of the file; empty = no picture; unset = its model's (hardware.model.<key>.gcode.pictures)",
                     "type": "string"
+                  },
+                  "comment": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "max": {
+                        "description": "the longest comment line, in characters, plymeld writes into this machine's g-code files: a longer comment (a recorded setting, a calibration plate's conditions, a long object name) is continued on the lines after it, each starting `;+`, which plymeld's readers join back (docs/gcode-format.md); the pre-print check refuses a file with a longer comment line. Some printers' firmware reads a file's lines into a buffer of fixed size, which a long comment may overrun; unset = 160 (plymeld's default: a conservative cap for such a buffer) — a count; or a formula (= ...)",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    }
                   }
                 }
               },
