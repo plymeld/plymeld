@@ -4773,3 +4773,82 @@ order (a 3DBenchy slice gains 21 continuation lines, the two-filament 3DBenchy 8
 file from before reads back the same through every reader. A command line may still be longer than 160 characters
 (exclude-object's outline, and the object markers of a model with a long file name); a cap for commands is left for a
 decision of its own.
+
+## 114. The wave gauges read a curl as well as a sag; the shelves are named by their reach, and their controls are laid only where asked (2026-12-28)
+
+**Context.** Decision 110's gauge reads only down: its top is the shelves' underside, and a free edge is counted in
+steps below it. A longer waved shelf may curl up at its free edge as its beads cool and pull, and against a gauge that
+reads only down a curl reads 0, so a shelf that left the plane it was laid in counted as level and held. The rule's word
+for a shelf below the last step, "past", reads aloud as "passed", the opposite of what it says. The shelves were named
+by their "depth", a word that reads as a height, for what is an extent across the plate: how far each shelf reaches out
+from the spine, the same quantity as the filament's `plan.technique.wave_overhang.reach`. And every pair carried an
+as-laid control: a control is expected to fail at any reach waves are needed for, its loose strands may lie over or
+disturb the readings beside it, and it measures only the droop share, which the reach does not need. This replaces
+decision 110's gauge (a top level with the shelves' underside, read down), its reading ("a whole number, or past"), its
+reach and droop share rules where they read down only, its `--wave-depths`, and its pairs' control on every shelf; and
+decision 111's pairs' layout (the gauge between the shelves), their labels (a C in every pair), the wave shelves alone's
+top (the shelves' top), and the reading's "past".
+
+**Decision.**
+
+- Reach, not depth. A shelf's reach is how far it stands out from the spine; the filament's reach is the setting. The
+  option is `--wave-reaches`, the conditions line says `reaches ...`, the sheet's per-shelf field is `reach`, and the
+  page, labels, help, and messages say reach. A plate or sheet from before is still read: a conditions line saying
+  `depths` and a sheet's `depth` field read as the reaches.
+- The gauge reads both ways. Below the shelves' underside it steps down as before (5 steps of 1 mm on the sample
+  config); above it, the post is narrower (`PlateGeometry.gaugeUpW`, the gauge's width less the notch depth, centered)
+  and steps up `Waves.UP_STEPS` (2, `MIN_STEPS`: one for the held rule and one past it) with the same step and cut-back
+  convention, the first each way cut. Its 0 is the shoulder where the post narrows. The up-steps stand above the
+  shelves' top (on the wave shelves alone, the plate's top is the gauges'; on the full plate, where the shelves are on
+  the last band, above the bands' top, where nothing else stands). The downward range and the shelves' height are
+  unchanged.
+- The readings. Per shelf, where its free edge stands: `0`, `n down`, `n up`, `failed` (fell apart, or below the last
+  step down), or `above` (curled above the last step up). A bare count with no way is refused, never read either way. A
+  sheet of a plate whose gauge reads down only (its conditions say no steps up) is read as before, its counts as steps
+  down and its "past" as failed, and the values' comment says a curl was not read.
+- The reach. The longest waved shelf that held with its free edge within one step of its underside either way
+  (`Waves.HELD_STEPS`), every shorter one too; the out-of-order refusal names the reading that broke the order, a curl
+  among them. The comment records the largest curl within the reach, and at which shelves.
+- The controls. `--wave-controls none|all|<reaches>`, `none` by default; each listed reach must be one of the plate's,
+  or it is refused, naming them. A pair without a control is its waved shelf and its gauge, the gauge the pair's shelf
+  gap (3 mm) right of the shelf, its spine piece ending past the gauge; no C shelf and no C label. The conditions line
+  says which reaches have a control (`no as-laid controls`, `its as-laid control marked C`, or `... at 4, 8 mm only`); a
+  line from before that says none of these had a control at every reach. The sheet's `controls` field says the same, and
+  it has a control reading only for a shelf with a control (one on a shelf without is refused).
+- The droop share. Down only: a curl counts as no droop. It is read against the control at the reach where that shelf
+  has one; else against the longest control at a shorter reach, said as an upper bound (a shorter control sags less);
+  with no control at or below the reach, none is written, and `values` says so, naming `--wave-controls`. The reach is
+  written either way.
+- Longer reaches. The default reaches stay a third to five thirds of the filament's reach. Where every waved shelf held,
+  `values` (and `--dry-run`) prints the next plate's command: the wave shelves alone with `--wave-reaches` from the
+  longest that held times 1, 1.5, 2, 2.5, and 3, or, where those do not fit the bed, the longest set of them that does,
+  said. `--wave-reaches` stays free-form.
+- The check. It reads the up-steps (narrower, to their own top) and a control's presence against the spec: a control
+  laid where the spec gives none is reported, and a pair without one is checked for its gauge's place and its W alone.
+  Above the bands' top it accepts only the gauges. New controls on the plate: the up-steps as wide as the steps down
+  (`gaugewide`), the gauges ending at the underside (`gaugedown`), and, where some pair has no control, every control
+  laid (`wavecontrol`); `wavedepth` is renamed `wavereach`.
+
+**Rejected.** A signed count (`-2`, `+1`): a minus sign is easy to miss on a sheet and in speech; the words say which
+way. Two fields per shelf (steps and way): a pair that can disagree with itself, where one value does not. A longer
+downward range or taller shelves, to read more: the range already reads past the held rule, and the shelves' height is
+the plate's slab. Longer default reaches (once to three times the filament's reach): a first plate is for finding the
+reach near the setting; past it, values gives the next plate from what held. `all` as the default for the controls: the
+reach needs none, and the controls cost more than a quarter of the plate's width and may spoil the readings beside them. Reading a curl as held at any height: a shelf that left the plane it was laid in is not what the planner should
+lay a face with. "Depth" with "reach" beside it: two words for one quantity.
+
+**Consequences.** On the sample config the wave shelves alone (now no controls by default) go from 191 x 61 mm, 31
+layers, about 30.1 min, and 3.92 m of filament to 136.1 x 61 mm, 38 layers (the up-steps' 7 layers), 26.0 min, and 2.76
+m; with `--wave-controls all`, 191 x 61 mm, 31.1 min, and 3.94 m; with the filament's reach at 20 mm (reaches 6.7 to
+33.3 mm, no controls), 139.4 x 74.3 mm, 36.1 min, and 3.39 m (plymeld's predictions). WaveShelvesTest (plymeld-check)
+holds the up-steps (narrower above the underside, to their own top; controls: as wide, or left out, caught), the none,
+some, and all layouts (geometry, cells, labels; controls: every control laid where the spec gives some none, a plate
+with controls read as one without, a W swapped for a C on a pair with no control), and the shelves on the last band
+(only the gauges above the bands' top). FilamentReadingsTest (plymeld-commands) holds the sheet per layout, the
+readings' words and refusals (a count with no way, more steps than the gauge has either way, "past" on a sheet of this
+form), the reach rule either way (a curl two steps up fails the reach as a sag two steps down does, where a down-only
+reading passed it; a step up is within and recorded), each droop-share case (at the reach, from a shorter control as an
+upper bound, none written and said), the `--wave-controls` refusal, the next plate's command (control: a shallower bed
+gives the longest that fit; a shelf that failed gives none), and a plate and sheet from before (`depths`, `depth`,
+"past"). WaveShelvesConditionsTest holds the wave shelves alone's top to the gauges' (only the gauges above the shelves'
+top).

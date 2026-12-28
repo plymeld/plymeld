@@ -20,20 +20,30 @@ section the release's version and date.
   window), and reads a file from before as it is. The pre-print check refuses a comment line over the cap, naming the
   line, its length, and the setting. Commands are not broken. Files differ from before only in those comment lines.
 - The filament plate's wave shelves (`calibrate filament --tests waves`, on the plate by default): one-sided shelves off
-  a spine at stepped depths (a third to five thirds of `plan.technique.wave_overhang.reach`, 4 to 20 mm for the bundled
-  12 mm; `--wave-depths` gives your own), each depth a pair on a piece of the spine of its own, 10 mm from the next: a
-  shelf laid with wave overhangs as a slice lays them (marked W on the base) and its control laid as laid (marked C),
-  with a stepped gauge between them and the depth raised in front of it. The shelves print at the nozzle temperature
-  and part fan a slice lays wave overhangs at (the filament's print temperature, or `--print-temp`, and its part fan),
-  in the band nearest that temperature with room for the gauge under them; the wave shelves alone are one band at those
-  conditions, with no ruler post, and end at the shelves' top. `calibrate filament readings` writes the sheet to fill
-  in (per depth: whether the waved shelf held, and how many gauge steps each shelf's free edge hangs, read from the
-  front at the shelves' height), under the conditions the shelves were printed at, from the plate's g-code (the layer
-  height, the bore, the band and the nozzle temperature and fan the shelves printed at, the waves' spacing, bead width,
-  and speed, the filament and tool), and `calibrate filament values` turns it into the filament's wave-overhang reach
-  and droop share (`hardware.filament.<key>.technique.wave_overhang.reach` and `.droop_share`), with the plate, those
-  conditions, and the readings in the comment; a sheet whose conditions are missing or edited is refused. Undone with
-  `plymeld journal --undo`. The plate's page says how to read them, with a picture of a pair from the front.
+  a spine at stepped reaches (a third to five thirds of the filament's reach, `plan.technique.wave_overhang.reach`, 4 to
+  20 mm for the bundled 12 mm; `--wave-reaches` gives your own), each reach a pair on a piece of the spine of its own,
+  10 mm from the next: a shelf laid with wave overhangs as a slice lays them (marked W on the base) and a stepped gauge
+  right of it, the reach raised in front of the gauge. The gauge reads both ways: 5 steps down below the shelves'
+  underside and 2 up above it, where the post is narrower, its 0 the shoulder between them, so a shelf whose free edge
+  curls up reads as a curl, not as level. An as-laid control (marked C, right of the gauge) is laid only where
+  `--wave-controls` asks (`none` by default, `all`, or a list of the plate's reaches): a control is expected to fail at
+  any reach waves are needed for, and its loose strands may disturb the readings beside it. The shelves print at the
+  nozzle temperature and part fan a slice lays wave overhangs at (the filament's print temperature, or `--print-temp`,
+  and its part fan), in the band nearest that temperature with room for the gauge under them; the wave shelves alone are
+  one band at those conditions, with no ruler post, and end at the gauges' top. `calibrate filament readings` writes
+  the sheet to fill in (per reach: whether the waved shelf held, and where each shelf's free edge stands on its gauge,
+  `0`, `2 down`, `1 up`, `failed`, or `above`, read from the front at the shelves' height), under the conditions the
+  shelves were printed at, from the plate's g-code (the layer height, the bore, the band and the nozzle temperature and
+  fan the shelves printed at, the waves' spacing, bead width, and speed, the gauge, which shelves have a control, the
+  filament and tool), and `calibrate filament values` turns it into the filament's wave-overhang reach
+  (`hardware.filament.<key>.technique.wave_overhang.reach`: the longest waved shelf within one step either way, every
+  shorter one too) and, where a shelf at or below the reach has a control, its droop share (`.droop_share`, from the
+  longest such control, an upper bound where it is shorter than the reach; without one, values says so and names
+  `--wave-controls`), with the plate, those conditions, the readings, and the largest curl within the reach in the
+  comment; a sheet whose conditions are missing or edited is refused. Where every waved shelf held, values prints the
+  next plate's command, the wave shelves alone from the longest that held to three times it, or the longest of those
+  that fit the bed. Undone with `plymeld journal --undo`. The plate's page says how to read them, with a picture of a
+  pair from the front.
 - The pre-print check reads whether support stands: a support or interface line with nothing laid under it within the
   filament's overhang step (support, the model, or the bed), read from the bed up, so a line on support that stands on
   nothing stands on nothing too; a stretch held at both ends no longer than `plan.support.spacing` counts as a bridge.

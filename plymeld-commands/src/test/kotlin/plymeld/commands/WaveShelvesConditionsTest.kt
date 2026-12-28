@@ -3,6 +3,7 @@ package plymeld.commands
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -14,7 +15,8 @@ import java.nio.file.Path
  * config (its filament's print temperature and part fan set apart from every band's) lays its wave overhang at a nozzle
  * temperature and part fan read from its g-code, and the plate's waved shelves and their controls print at the same, read
  * from the plate's g-code; the control, the post beside them on the same layers, at its band's, which differ. The wave
- * shelves alone: one temperature from the bases' top to the last layer, the plate's top the shelves' top, no ruler post.
+ * shelves alone: one temperature from the bases' top to the last layer, the plate's top the gauges' (their steps up above
+ * the shelves' top, nothing else there), no ruler post.
  * Every plate's first layer, the bands' and the shelves' alike, at the filament's first-layer temperature (the sample's:
  * the print temperature + 5 C), and what follows it at its own, waited for before the first layer that is read.
  */
@@ -85,9 +87,10 @@ class WaveShelvesConditionsTest : StringSpec({
     }
 
     "the plate's wave shelves print at the slice's wave overhangs' temperature and fan; the post beside them at its band's (control)" {
-        val text = run(listOf("calibrate", "filament", "--tests", "waves,overhangs", "--temps", "195-215"))
+        val text = run(listOf("calibrate", "filament", "--tests", "waves,overhangs", "--temps", "195-215", "--wave-controls", "all"))
         val ms = moves(text)
         val shelves = ms.filter { isShelf(it.cell) }
+        shelves.any { it.cell.startsWith("as laid ") } shouldBe true
         shelves.shouldNotBeEmpty()
         shelves.map { it.tempC }.distinct() shouldBe sliceTemp
         shelves.map { Math.round(it.fanPct) }.distinct() shouldBe sliceFan
@@ -104,7 +107,7 @@ class WaveShelvesConditionsTest : StringSpec({
     /** The moves on the plate's first layer (its lowest z) and those above it. */
     fun firstAndRest(ms: List<Move>): Pair<List<Move>, List<Move>> { val z0 = ms.minOf { it.z }; return ms.partition { it.z == z0 } }
 
-    "the wave shelves alone: the first layer at the filament's first-layer temperature, then one temperature, the slice's, to the last layer; the plate's top the shelves'; no ruler post" {
+    "the wave shelves alone: the first layer at the filament's first-layer temperature, then one temperature, the slice's, to the last layer; the plate's top the gauges'; no ruler post" {
         val text = run(listOf("calibrate", "filament", "--tests", "waves"))
         val ms = moves(text).filter { it.cell != "prime line" }
         val (first, rest) = firstAndRest(ms)
@@ -114,7 +117,11 @@ class WaveShelvesConditionsTest : StringSpec({
         text shouldContain "the layers above it heating to band 1's 207 C, waited for (M109) with the head parked before band 1's first layer"
         ms.filter { isShelf(it.cell) }.map { Math.round(it.fanPct) }.distinct() shouldBe sliceFan
         ms.none { it.cell == "post" } shouldBe true
-        ms.maxOf { it.z } shouldBe ms.filter { it.cell == "wave shelf" || isShelf(it.cell) }.maxOf { it.z }
+        // the gauges' steps up stand above the shelves' top (two steps of 1 mm above their 3-layer underside: 1.4 mm higher), and nothing else does
+        val shelfTop = ms.filter { it.cell == "wave shelf" || isShelf(it.cell) }.maxOf { it.z }
+        ms.maxOf { it.z } shouldBe ms.filter { it.cell == "wave gauge" }.maxOf { it.z }
+        (ms.maxOf { it.z } - shelfTop) shouldBe (1.4 plusOrMinus 1e-6)
+        ms.filter { it.z > shelfTop + 1e-6 }.map { it.cell }.toSet() shouldBe setOf("wave gauge")
         // control: the plate with another test beside them has its post, and bands of other temperatures; its first layer the same
         val both = moves(run(listOf("calibrate", "filament", "--tests", "waves,overhangs", "--temps", "195-215"))).filter { it.cell != "prime line" }
         both.any { it.cell == "post" } shouldBe true

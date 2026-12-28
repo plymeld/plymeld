@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import plymeld.core.Feature
@@ -14,6 +15,7 @@ import plymeld.core.calibrate.CalibrationCheck
 import plymeld.core.calibrate.CalibrationPlate
 import plymeld.core.calibrate.CalibrationSpec
 import plymeld.core.calibrate.PathValues
+import plymeld.core.calibrate.PlateGeometry
 import plymeld.core.calibrate.Waves
 import plymeld.geom.Polygon
 import plymeld.geom.Booleans
@@ -22,9 +24,11 @@ import plymeld.model.SliceSettings
 
 /**
  * The filament plate's wave shelves (Waves): the plate as generated passes its read-back check, which catches the waved
- * shelves laid as laid, the gauges left uncut, and the plate read against shelves of other depths (a reference independent of
- * the plate: the check's own figures); and the waved shelves' beads are the ones a slice lays for the same spine and shelves
- * (the planner's wave overhang, through the one generator), with the control that a plate grown at another spacing is not.
+ * shelves laid as laid, the gauges left uncut, their up-steps as wide as their steps down or left out, a control laid where
+ * the spec gives none, and the plate read against shelves of other reaches (a reference independent of the plate: the
+ * check's own figures); with every shelf's control, none, or some; and the waved shelves' beads are the ones a slice lays
+ * for the same spine and shelves (the planner's wave overhang, through the one generator), with the control that a plate
+ * grown at another spacing is not.
  */
 class WaveShelvesTest : StringSpec({
     // wave overhangs on (the test plan lays undersides as laid), support off (the planner grows waves whatever their reach)
@@ -35,8 +39,10 @@ class WaveShelvesTest : StringSpec({
     // the shelves' own conditions (a slice's wave overhangs'), unlike their band's (band 2: 200 C, fan 100 %), so the plate
     // switches to them for the shelves
     val SHELF_C = 203; val SHELF_FAN = 70.0
-    fun waves(depths: LongArray, params: WaveFronts.Params = WaveFronts.overhangParams(s), tempC: Int = SHELF_C, fanPct: Double = SHELF_FAN) =
-        Waves(depths, 1, 3, 5, params, s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, s.flowRatio * s.bridgeFlow, 60.0, 5000.0, tempC, fanPct)
+    // every shelf with its control unless [controls] says otherwise (the plates' own default is none: tested below)
+    fun waves(depths: LongArray, params: WaveFronts.Params = WaveFronts.overhangParams(s), tempC: Int = SHELF_C, fanPct: Double = SHELF_FAN,
+              controls: BooleanArray = BooleanArray(depths.size) { true }, band: Int = 1) =
+        Waves(depths, band, 3, 5, params, s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, s.flowRatio * s.bridgeFlow, 60.0, 5000.0, tempC, fanPct, controls)
     fun specOf(wv: Waves) = CalibrationSpec(0, "test", bands, h, w, 1.75,
         adhesion = PathValues(40.0, 5000.0, 1.0, 0.8), frame = PathValues(100.0, 5000.0, 1.0, 0.8),
         melt = null, flowRatio = 1.0, retractMm = 0.8, originXUm = 100_000, originYUm = 100_000, waves = wv)
@@ -91,6 +97,57 @@ class WaveShelvesTest : StringSpec({
     /** The x range (mm) of [cell]'s moves in [ms] (the lines' centers). */
     fun xRange(ms: List<Mv>, cell: String) = ms.filter { it.cell == cell }.let { c -> c.minOf { minOf(it.x0, it.x1) } to c.maxOf { maxOf(it.x0, it.x1) } }
 
+    "the gauges read up too: above the shelves' underside narrower (the shoulder their 0), two steps; controls: as wide, or ending at the underside, are caught" {
+        val wv = spec.waves!!
+        val first = wv.firstLayer(bands, h)
+        Waves.UP_STEPS shouldBe Waves.MIN_STEPS
+        wv.gaugeEnd(bands, h) shouldBe first + Waves.UP_STEPS * wv.stepLayers
+        // the gauges' widths below and above the underside, from the g-code: one gauge's x extent on a layer
+        val ms = moves(text)
+        fun width(z: Long): Double { val g = ms.filter { it.cell == "wave gauge" && it.zUm == z }.sortedBy { minOf(it.x0, it.x1) }
+            val first1 = g.takeWhile { minOf(it.x0, it.x1) <= minOf(g[0].x0, g[0].x1) + 2.5 }
+            return first1.maxOf { maxOf(it.x0, it.x1) } - first1.minOf { minOf(it.x0, it.x1) } }
+        val below = width(first * h); val above = width((first + 1) * h)
+        withClue("below $below, above $above") { (below - above) shouldBe (1.0 plusOrMinus 0.01) }
+        // the up-steps rise above the shelves' top (3 layers) to their own: 10 layers above the underside
+        ms.filter { it.cell == "wave gauge" }.maxOf { it.zUm } shouldBe (first + Waves.UP_STEPS * wv.stepLayers) * h
+        for ((c, what) in listOf("gaugewide" to "narrower above it", "gaugedown" to "wave gauges, not"))
+            withClue(c) { CalibrationCheck.check(spec, CalibrationPlate(spec, without = setOf(c)).gcode(s, setup.foreignTemplateVars, "test")).any { it.contains(what) } shouldBe true }
+    }
+
+    "controls can be left out: none (the plates' default), or some; a control laid where the spec gives none is caught" {
+        val none = specOf(waves(depths, controls = BooleanArray(depths.size)))
+        val noneText = CalibrationPlate(none).gcode(s, setup.foreignTemplateVars, "test")
+        CalibrationCheck.check(none, noneText).shouldBeEmpty()
+        for (k in 1..depths.size) { noneText.contains("; CELL: waves $k") shouldBe true; noneText.contains("; CELL: as laid $k") shouldBe false }
+        // narrower: each pair the waved shelf and its gauge only
+        val b0 = CalibrationPlate(spec).bounds(); val b1 = CalibrationPlate(none).bounds()
+        withClue("all ${b0.toList()}, none ${b1.toList()}") { ((b0[2] - b0[0]) - (b1[2] - b1[0])) shouldBe depths.size * (PlateGeometry.shelfGap + PlateGeometry.shelfW) }
+        // some: a control at 8 mm only
+        val some = specOf(waves(depths, controls = booleanArrayOf(false, true, false)))
+        val someText = CalibrationPlate(some).gcode(s, setup.foreignTemplateVars, "test")
+        CalibrationCheck.check(some, someText).shouldBeEmpty()
+        someText.contains("; CELL: as laid 2") shouldBe true
+        someText.contains("; CELL: as laid 1") shouldBe false; someText.contains("; CELL: as laid 3") shouldBe false
+        // controls: every control laid where the spec gives some none; the plate with controls read as one without
+        for (sp in listOf(none, some)) withClue(sp.waves!!.controls.toList()) {
+            CalibrationCheck.check(sp, CalibrationPlate(sp, without = setOf("wavecontrol")).gcode(s, setup.foreignTemplateVars, "test")).any { it.contains("no control") } shouldBe true
+        }
+        CalibrationCheck.check(none, text).any { it.contains("no control") } shouldBe true
+        // a pair without a control has no C: its W swapped for a C is caught
+        CalibrationCheck.check(none, CalibrationPlate(none, without = setOf("wavemark")).gcode(s, setup.foreignTemplateVars, "test")).any { it.contains("'wave label 1': not the labels") } shouldBe true
+    }
+
+    "the shelves on the plate's last band: the gauges' up-steps rise above the bands' top, the plate that much taller, and it passes its check" {
+        val top = specOf(waves(depths, band = bands.size - 1))
+        top.topUm shouldBe (top.waves!!.gaugeEnd(bands, h) * h)
+        withClue("${top.topUm} over ${top.bandsTopUm}") { (top.topUm > top.bandsTopUm) shouldBe true }
+        val g = CalibrationPlate(top).gcode(s, setup.foreignTemplateVars, "test")
+        CalibrationCheck.check(top, g).shouldBeEmpty()
+        // above the bands' top only the gauges
+        moves(g).filter { it.zUm > top.bandsTopUm }.map { it.cell.removePrefix("adhesion:") }.toSet() shouldBe setOf("wave gauge")
+    }
+
     "the pairs read as groups: each pair on a spine piece of its own, its shelves and gauge close together, more than three times that gap between pairs (control: as close, one spine)" {
         fun gaps(g: String): Pair<List<Double>, List<Double>> {
             val ms = moves(g)
@@ -131,7 +188,7 @@ class WaveShelvesTest : StringSpec({
         CalibrationCheck.check(spec, close).any { it.contains("wave pair 2 starts") } shouldBe true
     }
 
-    "every pair is labeled on the base in front of it: its depth, W before the waved shelf, C before the control (controls: left out, swapped, another depth)" {
+    "every pair is labeled on the base in front of it: its reach, W before the waved shelf, C before the control (controls: left out, swapped, another reach)" {
         val ms = moves(text)
         val atShelf = ms.filter { it.zUm == (spec.waves!!.firstLayer(bands, h) + 1) * h }
         for (k in 1..depths.size) {
@@ -143,14 +200,14 @@ class WaveShelvesTest : StringSpec({
             val gaugeFront = ms.filter { it.cell == "wave gauge" }.minOf { minOf(it.y0, it.y1) }
             lb.all { maxOf(it.y0, it.y1) < gaugeFront } shouldBe true
         }
-        for ((c, what) in listOf("wavelabel" to "no 'wave label 1' cell", "wavemark" to "'wave label 1': not the labels", "wavedepth" to "'wave label 1': not the labels"))
+        for ((c, what) in listOf("wavelabel" to "no 'wave label 1' cell", "wavemark" to "'wave label 1': not the labels", "wavereach" to "'wave label 1': not the labels"))
             withClue(c) { CalibrationCheck.check(spec, CalibrationPlate(spec, without = setOf(c)).gcode(s, setup.foreignTemplateVars, "test")).any { it.contains(what) } shouldBe true }
     }
 
     "the shelves print at their own conditions (a slice's wave overhangs'), the band's around them; control: at the band's is caught" {
         val ms = moves(text)
         val own = spec.waves!!.ownLayers(bands, h).map { (it + 1) * h }.toSet()
-        val shelfCells = ms.filter { it.zUm in own && (it.cell.startsWith("waves ") || it.cell.startsWith("as laid ") || it.cell == "wave shelf" || it.cell == "wave spine") }
+        val shelfCells = ms.filter { it.zUm in own && (it.cell.startsWith("waves ") || it.cell.startsWith("as laid ") || it.cell == "wave shelf" || it.cell == "wave spine" || it.cell == "wave gauge") }
         shelfCells.shouldNotBeEmpty()
         withClue(shelfCells.map { "${it.cell} ${it.tempC} ${it.fanPct}" }.distinct()) { shelfCells.all { it.tempC == SHELF_C && Math.abs(it.fanPct - SHELF_FAN) < 0.5 } shouldBe true }
         // the post beside them on the same layers, and the layer after, at the band's (200 C, fan 100 %)
@@ -163,7 +220,7 @@ class WaveShelvesTest : StringSpec({
         CalibrationCheck.check(same, CalibrationPlate(same).gcode(s, setup.foreignTemplateVars, "test")).shouldBeEmpty()
     }
 
-    "control: the plate read against shelves of other depths is caught" {
+    "control: the plate read against shelves of other reaches is caught" {
         CalibrationCheck.check(specOf(waves(longArrayOf(4_000, 8_000, 13_000))), text).any { it.contains("in front of the spine") } shouldBe true
     }
 

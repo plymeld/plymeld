@@ -62,7 +62,7 @@ object PlateInstructions {
     /** The item a family's base notch stands in front of ([CalibrationPlate.notchX]), in the page's words. */
     fun firstItem(p: Part): String = when (p) {
         Part.MELT -> "the FAST surface (the machine's print speed)"; Part.OVERHANGS -> "ledge 1 (the lowest share)"; Part.BRIDGES -> "span 1 (the shortest)"
-        Part.WAVES -> "waved shelf 1 (the shallowest)"; Part.FIT -> "hole 1 (the smallest)"; Part.LINE_WIDTH -> "tube 1 (the narrowest line)"
+        Part.WAVES -> "waved shelf 1 (the shortest reach)"; Part.FIT -> "hole 1 (the smallest)"; Part.LINE_WIDTH -> "tube 1 (the narrowest line)"
         Part.STRINGING -> "post 1 (hop 1 starts there)"; Part.POST -> "none"
     }
 
@@ -196,6 +196,12 @@ object PlateInstructions {
         val wvFirst = wv?.firstLayer(spec.bands, spec.layerUm)
         val wvSteps = wv?.steps(spec.bands, spec.layerUm, spec.baseLayers)
         val wvStepMm = wv?.let { it.stepLayers * spec.layerUm / 1000.0 }
+        // the shelves with an as-laid control beside them: none, some, or all
+        val wvCtl = wv?.let { w -> w.reachesUm.indices.filter { w.hasControl(it) } } ?: emptyList()
+        val wvAllCtl = wv != null && wvCtl.size == wv.reachesUm.size
+        val wvCtlAt = wv?.let { w -> wvCtl.joinToString(", ") { n(w.reachesUm[it] / 1000.0, 1) } + " mm" }
+        // why a plate leaves the controls out by default, said where the page names them
+        val wvCtlWhy = "a control is expected to fail at any reach waves are needed for, and its loose strands may disturb the readings beside it; the controls are for measuring the droop share (`--wave-controls`)"
         // the band the fit block stands in (on its pedestal)
         val ftBand = ft?.let { spec.readBand((it.fromLayer + 1) * spec.layerUm) }
         fun bandText(b: Band?) = b?.let { "band ${it.index + 1} (${it.tempC} C, fan ${n(it.fanPct, 0)} %)" } ?: "no read band"
@@ -213,7 +219,8 @@ object PlateInstructions {
             listOfNotNull(if (m != null) "**how fast this filament melts at each temperature** (the terraced melt test)" else null,
                 if (lg != null) "**how far an overhang holds at each temperature and fan** (the ledges)" else null,
                 if (br != null) "**how far a bridge spans, and at which bridge flow**, at each temperature and fan (the bridges)" else null,
-                if (wv != null) "**how far a wave overhang holds out, and how much it droops against the same shelf laid as laid**, at the temperature and fan a slice lays wave overhangs at, $wvConditions (the wave shelves)" else null,
+                if (wv != null) (if (wvCtl.isEmpty()) "**how far a wave overhang holds out**" else "**how far a wave overhang holds out, and how much it droops against the same shelf laid as laid**") +
+                    ", at the temperature and fan a slice lays wave overhangs at, $wvConditions (the wave shelves)" else null,
                 if (st != null) "**how much retraction stops stringing** at each temperature (the ring)" else null,
                 if (tb != null) "**the narrowest and widest line this nozzle lays well** (the tubes)" else null,
                 if (ft != null) "**the clearance a fit needs** (the holes and the peg)" else null).let { if (it.size > 1) it.dropLast(1).joinToString(", ") + " and " + it.last() else it.joinToString() } + ".")
@@ -363,18 +370,25 @@ object PlateInstructions {
         }
         if (wv != null) {
             l()
-            l("- **The wave shelves** (${where(plate, Part.WAVES)}) are a row of ${wv.depthsUm.size} pairs of one-sided shelves, **the shallowest on the left**, cantilevered off the front of a **spine** with nothing under them down to the base. " +
-                "Each pair is an object of its own, on a piece of the spine: its two shelves and the gauge between them ${n(PlateGeometry.shelfGap / 1000.0, 0)} mm apart, the next pair ${n(PlateGeometry.wavePairGap / 1000.0, 0)} mm away. " +
-                "In each pair the **left shelf is laid with wave overhangs** (its first layer grown from the spine outward in beads, by the same generator a slice uses, with the job's wave settings), the **right one is its control, laid as laid** (bridge lines outward from the spine, no waves, no support). " +
-                "Both are ${wv.shelfLayers} layers thick, their underside at z ${n(wvFirst!! * spec.layerUm / 1000.0, 2)} mm, printed at $wvConditions: the filament's print temperature and its part fan, the conditions a slice lays wave overhangs at" +
+            l("- **The wave shelves** (${where(plate, Part.WAVES)}) are a row of ${wv.reachesUm.size} pairs of one-sided shelves, **the shortest reach on the left**, cantilevered off the front of a **spine** with nothing under them down to the base: a shelf's **reach** is how far it stands out from the spine, as the filament's reach (the setting) is how far a wave overhang holds out. " +
+                "Each pair is an object of its own, on a piece of the spine: its shelves and its gauge ${n(PlateGeometry.shelfGap / 1000.0, 0)} mm apart, the next pair ${n(PlateGeometry.wavePairGap / 1000.0, 0)} mm away. " +
+                "In each pair the **left shelf is laid with wave overhangs** (its first layer grown from the spine outward in beads, by the same generator a slice uses, with the job's wave settings), the gauge right of it" +
+                (if (wvCtl.isEmpty()) "; **no pair has an as-laid control** ($wvCtlWhy). "
+                    else "; ${if (wvAllCtl) "in every pair" else "in the pairs at $wvCtlAt"} the **right one is its control, laid as laid** (bridge lines outward from the spine, no waves, no support), right of the gauge" +
+                        (if (wvAllCtl) ". " else "; the others have none ($wvCtlWhy). ")) +
+                "Every shelf is ${wv.shelfLayers} layers thick, their underside at z ${n(wvFirst!! * spec.layerUm / 1000.0, 2)} mm, printed at $wvConditions: the filament's print temperature and its part fan, the conditions a slice lays wave overhangs at" +
                 (if (oneBand) ", the plate's one temperature." else " (in ${bandText(wvBand)}, the band nearest that temperature with room under them for the gauge; " +
                     (if (wvSwitch) "on their layers they print last, after the head parks and waits for their temperature; the band's other tests print at the band's)." else "the band's own).")))
-            l("- **The labels**, raised on the base in front of the pairs: in the front row each pair's **depth** (mm), lined up with its gauge; behind it **${Waves.WAVED}** in front of the waved shelf and **${Waves.CONTROL}** in front of the control.")
-            l("- **The gauge** between the two shelves of a pair is a post standing on the base, its back face in the plane of the shelves' free edges, its top at their underside. Its front face is cut in **steps of ${n(wvStepMm!!, 1)} mm** (${wv.stepLayers} layers) down from the top, every other one cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm, the first one under the shelves cut: ${wvSteps} steps.")
+            l("- **The labels**, raised on the base in front of the pairs: in the front row each pair's **reach** (mm), lined up with its gauge; behind it **${Waves.WAVED}** in front of the waved shelf" +
+                (if (wvCtl.isEmpty()) "." else " and **${Waves.CONTROL}** in front of the control${if (wvAllCtl) "" else " (where there is one)"}."))
+            l("- **The gauge** right of a pair's waved shelf (between its two shelves where it has a control) is a post standing on the base, its back face in the plane of the shelves' free edges. It reads both ways from the shelves' underside as laid, its **0**: " +
+                "below it the post is ${n(PlateGeometry.gaugeW / 1000.0, 0)} mm wide, above it ${n(PlateGeometry.gaugeUpW / 1000.0, 0)} mm, so **0 is the shoulder** on both sides of the post. " +
+                "Its front face is cut in **steps of ${n(wvStepMm!!, 1)} mm** (${wv.stepLayers} layers) each way from the shoulder, every other one cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm, the first one each way cut: " +
+                "${wvSteps} steps down and ${Waves.UP_STEPS} up (above the shelves' top the post stands alone).")
             l()
-            l("| shelf pair (from the left) | depth (mm) |")
-            l("|---|---|")
-            for ((k, d) in wv.depthsUm.withIndex()) l("| ${k + 1} | ${n(d / 1000.0, 1)} |")
+            l("| shelf pair (from the left) | reach (mm) | as-laid control |")
+            l("|---|---|---|")
+            for ((k, d) in wv.reachesUm.withIndex()) l("| ${k + 1} | ${n(d / 1000.0, 1)} | ${if (wv.hasControl(k)) "yes" else "no"} |")
         }
         if (ft != null) {
             l()
@@ -408,7 +422,8 @@ object PlateInstructions {
             val b = spec.bands[0]; val up = (spec.firstLayerUm - spec.layerUm) / 1000.0
             l("One band, z ${n(b.fromUm / 1000.0 + up, 1)}-${n(b.readToUm / 1000.0 + up, 1)} mm, at ${b.tempC} C, part fan ${n(b.fanPct, 0)} %, from the bases to the top: no temperature steps, so no settling layers and no ruler post to tell bands apart." +
                 (if (firstOwn) " The first layer prints at ${spec.firstTempC} C, the filament's first-layer temperature; the bases above it go to ${b.tempC} C as they print, and the head parks in front of the plate and waits for it before the band's first layer." else "") +
-                (if (wv != null) " It is as tall as the lowest band the filament plate lays the wave shelves in, so their gauge reads as far down as there." else ""))
+                (if (wv != null) " It is as tall as the lowest band the filament plate lays the wave shelves in, so their gauge reads as far down as there." +
+                    (if (spec.topUm > b.readToUm) " Above it only the gauges' steps up stand, at the same temperature and fan, to z ${n(spec.topUm / 1000.0 + up, 1)} mm." else "") else ""))
         } else {
             l("## The bands")
             l()
@@ -492,32 +507,47 @@ object PlateInstructions {
         if (wv != null) {
             l("## How to read the wave shelves")
             l()
-            l("**Look from the front, the gauges' side, with your eye at the shelves' height: not from above.** From above a sagging shelf looks the same as a level one; from the front its free edge shows against the gauge beside it.")
+            l("**Look from the front, the gauges' side, with your eye at the shelves' height: not from above.** From above a sagging or curling shelf looks the same as a level one; from the front its free edge shows against the gauge beside it.")
             l()
-            l("- **Which is which**: each depth is a **pair**, ${n(PlateGeometry.wavePairGap / 1000.0, 0)} mm from the next, **the shallowest pair at the left**; its depth is raised on the base in front of it, lined up with its gauge. In each pair the shelf **left of the gauge is the waved one** (marked **${Waves.WAVED}** on the base), the shelf **right of it the as-laid control** (marked **${Waves.CONTROL}**).")
-            l("- **The gauge's steps**: its top is level with the shelves' underside as laid, so a shelf that does not sag has its free edge level with the gauge's top. Down from the top its front face steps ${n(wvStepMm!!, 1)} mm at a time (${wvSteps} steps), every other step cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm, so each step is told from the next.")
-            l("- **Sight each shelf's free edge against the gauge beside it** and count the steps down from the top: **0** level with the top, **1** within the first step, and so on. Below the gauge's last step, or a shelf that fell apart: **${Waves.PAST}**. A light behind the plate helps.")
+            l("- **Which is which**: each reach is a **pair**, ${n(PlateGeometry.wavePairGap / 1000.0, 0)} mm from the next, **the shortest reach at the left**; its reach is raised on the base in front of it, lined up with its gauge. In each pair the shelf **left of the gauge is the waved one** (marked **${Waves.WAVED}** on the base)" +
+                (if (wvCtl.isEmpty()) "; there are no as-laid controls on this plate." else ", the shelf **right of it the as-laid control** (marked **${Waves.CONTROL}**)${if (wvAllCtl) "" else ", in the pairs at $wvCtlAt"}."))
+            l("- **The gauge's steps**: its **0** is the **shoulder** where the post narrows, level with the shelves' underside as laid, so a shelf that neither sags nor curls has the underside of its free edge level with the shoulder. " +
+                "Below the shoulder the post is full width: its steps **down** (${wvSteps}); above it the post is narrower: its steps **up** (${Waves.UP_STEPS}). " +
+                "Each step is ${n(wvStepMm!!, 1)} mm, every other step cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm, the first each way cut, so each step is told from the next and the steps read the same way up as down.")
+            l("- **Sight the underside of each shelf's free edge against the gauge beside it** and count the steps from the shoulder, saying which way: **0** level with it; a shelf that **sags**, **1 down** within the first step below it, **2 down** within the second, and so on; " +
+                "a free edge that **curls up** as it cools, **1 up** within the first step above the shoulder, **2 up** within the second. A shelf that fell apart, or whose free edge hangs below the gauge's last step down: **${Waves.FAILED}**; a free edge curled above its last step up: **${Waves.ABOVE}**. " +
+                "A light behind the plate helps: the shoulder shows in the gauge's outline.")
             l()
             l("For **each pair**:")
             l()
             l("1. **The waved shelf (${Waves.WAVED}) held** (yes or no): it stands, joined to the spine, its beads laid side by side. A shelf that broke off, or whose beads parted or hang in loops, did not hold.")
-            l("2. **How many steps down** the waved shelf's free edge hangs (0 to ${wvSteps}, or ${Waves.PAST}).")
-            l("3. The same count for the **as-laid control (${Waves.CONTROL})**.")
+            l("2. **Where the waved shelf's free edge stands**: 0, or its steps and which way (0 to ${wvSteps} ${Waves.DOWN}, 0 to ${Waves.UP_STEPS} ${Waves.UP}: \"2 ${Waves.DOWN}\", \"1 ${Waves.UP}\"), or ${Waves.FAILED} (below the last step down, or fallen apart) or ${Waves.ABOVE} (above the last step up).")
+            if (wvCtl.isNotEmpty()) l("3. The same for the **as-laid control (${Waves.CONTROL})**${if (wvAllCtl) "" else ", where the pair has one"}.")
             l()
-            l("| shelf pair | depth (mm) | waved held | waved: steps down | as laid: steps down | notes |")
-            l("|---|---|---|---|---|---|")
-            for ((k, d) in wv.depthsUm.withIndex()) l("| ${k + 1} | ${n(d / 1000.0, 1)} |  |  |  |  |")
+            if (wvCtl.isEmpty()) {
+                l("| shelf pair | reach (mm) | waved held | waved: steps, down or up | notes |")
+                l("|---|---|---|---|---|")
+                for ((k, d) in wv.reachesUm.withIndex()) l("| ${k + 1} | ${n(d / 1000.0, 1)} |  |  |  |")
+            } else {
+                l("| shelf pair | reach (mm) | waved held | waved: steps, down or up | as laid: steps, down or up | notes |")
+                l("|---|---|---|---|---|---|")
+                for ((k, d) in wv.reachesUm.withIndex()) l("| ${k + 1} | ${n(d / 1000.0, 1)} |  |  | ${if (wv.hasControl(k)) "" else "(no control)"} |  |")
+            }
             l()
-            l("`plymeld calibrate filament readings ${info.gcodeName} -o readings.toml` writes this table as a sheet to fill in, under the conditions the shelves were printed at (the layer height, the bore, the band and the nozzle temperature and fan the shelves printed at, the waves' spacing, bead width, and speed, the filament and tool: read from this plate's g-code, to leave as they are); `plymeld calibrate filament values readings.toml` turns it into the wave overhangs' reach and droop share, written as this filament's (`hardware.filament.<key>.technique.wave_overhang.reach`, `.droop_share`), with this plate, those conditions, and its readings in the comment.")
+            l("`plymeld calibrate filament readings ${info.gcodeName} -o readings.toml` writes this table as a sheet to fill in, under the conditions the shelves were printed at (the layer height, the bore, the band and the nozzle temperature and fan the shelves printed at, the waves' spacing, bead width, and speed, the filament and tool: read from this plate's g-code, to leave as they are); `plymeld calibrate filament values readings.toml` turns it into the wave overhangs' reach (and, with a control at or below it, the droop share), written as this filament's (`hardware.filament.<key>.technique.wave_overhang.reach`, `.droop_share`), with this plate, those conditions, its readings, and the largest curl within the reach in the comment.")
             l()
             l("### What the wave results mean (decided before printing)")
             l()
-            l("- **The reach** is the deepest waved shelf that held with its free edge within ${Waves.HELD_STEPS} step of its underside, every shallower one holding too. Every shelf holding gives the deepest as a bound (\"at least\"): a plate with deeper shelves (`--wave-depths`) reads further.")
-            l("- **No waved shelf holds**, even the shallowest: the reach is below the shallowest depth on this plate; nothing is written, and a plate with shallower shelves measures it.")
-            l("- **A deeper waved shelf holds where a shallower one did not**: out of order, not a reach; the values command refuses it. Look again, or print the plate again.")
-            l("- **The droop share** is the waved shelf's steps down over the as-laid control's at the reach's depth (at most 1): 0 when the waves hold the shelf level, 1 when they do no better than as laid. A control past the gauge counts as the gauge's full ${wvSteps} steps, so the share is then an upper bound.")
-            l("- **Neither shelf hangs at the reach's depth**: there is no droop to share; the droop share is not written.")
-            l("- **The as-laid controls hold as well as the waves**: waves gain nothing over bridge lines here (droop share 1 where they hang alike; none written where neither hangs at all, nothing to share).")
+            l("- **The reach** is the longest-reaching waved shelf that held with its free edge within ${Waves.HELD_STEPS} step of its underside **either way** (a sag or a curl), every shorter one holding too. Every shelf holding gives the longest as a bound (\"at least\"): a plate of longer shelves reads further, and `values` then gives its command, the wave shelves alone from the longest that held to three times it (`--wave-reaches`; the longest of those that fit the bed).")
+            l("- **Deeper waved shelves curl up** at their free edge (read up): a shelf curled more than ${Waves.HELD_STEPS} step stands, but its face is not laid flat, so it is out of the reach as a sag of more than a step is. The values' comment records the largest curl within the reach.")
+            l("- **No waved shelf holds**, even the shortest: the reach is below the shortest shelf's on this plate; nothing is written, and a plate of shorter shelves measures it.")
+            l("- **A longer waved shelf holds where a shorter one did not**: out of order, not a reach; the values command refuses it. Look again, or print the plate again.")
+            l("- **The droop share** is the waved shelf's steps down at the reach over the as-laid control's (at most 1; a curl counts as no droop): 0 when the waves hold the shelf level, 1 when they do no better than as laid. It is read against the control at the reach; where that shelf has none, against the longest control at a shorter reach, which sags less, so the share is then an upper bound; with no control at or below the reach it is not written (the reach still is). A control that failed (below the gauge's last step down, or fallen apart) counts as its full ${wvSteps} steps, so the share is then an upper bound too.")
+            if (wvCtl.isEmpty()) l("- **This plate has no controls**, so `values` writes the reach and no droop share; a plate with `--wave-controls` measures it.")
+            else {
+                l("- **Neither shelf hangs at the reach**: there is no droop to share; the droop share is not written.")
+                l("- **The as-laid controls hold as well as the waves**: waves gain nothing over bridge lines here (droop share 1 where they hang alike; none written where neither hangs at all, nothing to share).")
+            }
             l()
         }
         if (ft != null) {
@@ -734,20 +764,21 @@ object PlateInstructions {
                 g.drawString(label, xl, (py(oy + (y0 + y1) / 2) + g.font.size / 3).toInt())
             }
         }
-        // the wave shelves: each pair's depth behind the spine; which shelf is which
+        // the wave shelves: each pair's reach behind the spine; which shelf is which
         spec.waves?.let { wvs ->
             g.font = Font("SansSerif", Font.PLAIN, 12); g.color = Color(20, 20, 20)
             val back = plate.waveSpineY + PlateGeometry.waveSpineD
-            for (k in wvs.depthsUm.indices) {
-                val (a, _) = plate.shelfX(k, waved = true); val (_, b2) = plate.shelfX(k, waved = false)
-                val label = "${n(wvs.depthsUm[k] / 1000.0, 1)} mm"
+            for (k in wvs.reachesUm.indices) {
+                val (a, _) = plate.shelfX(k, waved = true); val b2 = if (wvs.hasControl(k)) plate.shelfX(k, waved = false).second else plate.gaugeBox(k, cut = false)[2]
+                val label = "${n(wvs.reachesUm[k] / 1000.0, 1)} mm"
                 g.drawString(label, (px(ox + (a + b2) / 2) - g.fontMetrics.stringWidth(label) / 2).toInt(), (py(oy + back) - 10).toInt())
             }
-            // which is which, behind the depths (in front of the pairs the raised labels say it on the plate)
+            // which is which, behind the reaches (in front of the pairs the raised labels say it on the plate)
             g.font = Font("SansSerif", Font.BOLD, 14); g.color = Color(60, 150, 90)
             val tx = px(ox + plate.shelfX(0, waved = true).first).toInt(); val ty = (py(oy + back) - 46).toInt()
             g.drawString("wave shelves: ${Waves.WAVED} = waved (left of each gauge)", tx, ty)
-            g.color = Color(200, 140, 60); g.drawString("${Waves.CONTROL} = as laid (right of it)", tx, ty + 18)
+            g.color = Color(200, 140, 60)
+            g.drawString(if (wvs.reachesUm.indices.none { wvs.hasControl(it) }) "no as-laid controls (--wave-controls)" else "${Waves.CONTROL} = as laid (right of it)", tx, ty + 18)
         }
         // the fit test: each hole's clearance above the block, the peg's size beside it
         spec.fit?.let { fts ->
@@ -824,7 +855,8 @@ object PlateInstructions {
         }
         // front view of the post: its notches by band
         val fx = 120; val fy = 1000; val fh = 360
-        val top = spec.topUm.toDouble()
+        // the post's height: the bands' (the wave gauges' up-steps may rise above it)
+        val top = spec.bandsTopUm.toDouble()
         val ps = fh / top
         val postW = 220
         g.color = Color.BLACK; g.font = Font("SansSerif", Font.BOLD, 22)
@@ -854,53 +886,75 @@ object PlateInstructions {
 
     /**
      * A wave pair from the front, drawn into the picture's lower part from [x0]: the gauge's front face (its steps to
-     * scale, the cut-back ones darker), the waved shelf (W) left of it and the as-laid control (C) right of it at the
-     * gauge's top, and the reading beside the steps: 0 at the top (level with the shelves' underside as laid), each step's
-     * number, "past" below the last.
+     * scale, the cut-back ones darker), full width below the shelves' underside and narrower above it (the shoulder, its
+     * 0); the waved shelf (W) left of it and, on a plate with controls, the as-laid control (C) right of it, each outlined
+     * where it was laid and drawn as an example reading: W's free edge curled up into the first step up, C's sagged into
+     * the second step down; and
+     * the readings beside the steps: 0 at the shoulder, each step's count and way, "failed" below the last step down, "above" above the last step up.
      */
     private fun gaugeFromFront(g: java.awt.Graphics2D, spec: CalibrationSpec, x0: Int) {
         val wv = spec.waves!!; val h = spec.layerUm
         val steps = wv.steps(spec.bands, h, spec.baseLayers)
         val stepUm = wv.stepLayers * h
         val gaugeUm = (wv.firstLayer(spec.bands, h) - spec.baseLayers) * h
+        val upUm = Waves.UP_STEPS * stepUm
         val shelfUm = wv.shelfLayers * h
         val fy = 1000; val fh = 330
-        val gw = PlateGeometry.gaugeW; val sw = PlateGeometry.shelfW; val sg = PlateGeometry.shelfGap
+        val gw = PlateGeometry.gaugeW; val gu = PlateGeometry.gaugeUpW; val sw = PlateGeometry.shelfW; val sg = PlateGeometry.shelfGap
         // one scale both ways (mm to px), so the steps and the shelves keep their shape; at most 18 px a mm, the pair and its
         // readings within the picture's width
-        val sc = minOf(18.0, fh.toDouble() / ((gaugeUm + shelfUm) / 1000.0 + 1.0), (1800 - 40 - 240 - x0) / ((2 * sw + 2 * sg + gw) / 1000.0)) / 1000.0
+        val sc = minOf(18.0, fh.toDouble() / ((gaugeUm + maxOf(upUm, shelfUm + stepUm)) / 1000.0 + 1.0), (1800 - 40 - 240 - x0) / ((2 * sw + 2 * sg + gw) / 1000.0)) / 1000.0
         val gx = x0 + Math.round((sw + sg) * sc).toInt()
         val zBase = fy + fh
         fun pz(z: Long) = zBase - z * sc
+        fun rect(x: Double, z0: Long, wUm: Long, z1: Long) = java.awt.geom.Rectangle2D.Double(x, pz(z1), wUm * sc, pz(z0) - pz(z1))
         g.color = Color.BLACK; g.font = Font("SansSerif", Font.BOLD, 22)
         g.drawString("A wave pair from the front: read its gauge", x0, fy - 30)
-        // the gauge's steps from the base's top up to the shelves' underside, the first under the shelves cut, alternate ones after
+        // the gauge's steps down from the shelves' underside to the base's top, the first under the shelves cut, alternate ones after
         for (j in 1..steps) {
-            val zTop = gaugeUm - (j - 1) * stepUm; val zBot = gaugeUm - j * stepUm
             g.color = if (j % 2 == 1) Color(130, 130, 140) else Color(185, 185, 192)
-            g.fill(java.awt.geom.Rectangle2D.Double(gx.toDouble(), pz(zTop), gw * sc, pz(zBot) - pz(zTop)))
+            g.fill(rect(gx.toDouble(), gaugeUm - j * stepUm, gw, gaugeUm - (j - 1) * stepUm))
         }
         // below the whole steps, what is left of the gauge down to the base (not read)
         val rest = gaugeUm - steps * stepUm
-        if (rest > 0) { g.color = Color(205, 205, 212); g.fill(java.awt.geom.Rectangle2D.Double(gx.toDouble(), pz(rest), gw * sc, pz(0) - pz(rest))) }
-        // the base and the two shelves at the gauge's top
+        if (rest > 0) { g.color = Color(205, 205, 212); g.fill(rect(gx.toDouble(), 0, gw, rest)) }
+        // the steps up, the post narrower (centered): the shoulder at the shelves' underside is the gauge's 0
+        val ux = gx + (gw - gu) / 2 * sc
+        for (j in 1..Waves.UP_STEPS) {
+            g.color = if (j % 2 == 1) Color(130, 130, 140) else Color(185, 185, 192)
+            g.fill(rect(ux, gaugeUm + (j - 1) * stepUm, gu, gaugeUm + j * stepUm))
+        }
+        // the base; each shelf outlined where it was laid (its underside at the shoulder), and filled as an example reading:
+        // the waved shelf's free edge curled half a step up (1 up), the control's sagged one and a half steps down (2 down)
         g.color = Color(222, 222, 228); g.fill(java.awt.geom.Rectangle2D.Double(x0.toDouble(), pz(0), (2 * sw + 2 * sg + gw) * sc, 8.0))
-        g.color = Color(60, 150, 90); g.fill(java.awt.geom.Rectangle2D.Double(x0.toDouble(), pz(gaugeUm + shelfUm), sw * sc, pz(gaugeUm) - pz(gaugeUm + shelfUm)))
         val cx = gx + Math.round((gw + sg) * sc).toInt()
-        g.color = Color(200, 140, 60); g.fill(java.awt.geom.Rectangle2D.Double(cx.toDouble(), pz(gaugeUm + shelfUm), sw * sc, pz(gaugeUm) - pz(gaugeUm + shelfUm)))
+        val curl = gaugeUm + stepUm / 2; val sag = gaugeUm - 3 * stepUm / 2
+        val waved = Color(60, 150, 90); val laid = Color(200, 140, 60)
+        g.color = waved; g.fill(rect(x0.toDouble(), curl, sw, curl + shelfUm))
+        val hasCtl = wv.reachesUm.indices.any { wv.hasControl(it) }
+        if (hasCtl) { g.color = laid; g.fill(rect(cx.toDouble(), sag, sw, sag + shelfUm)) }
+        g.stroke = BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(6f, 4f), 0f)
+        g.color = waved; g.draw(rect(x0.toDouble(), gaugeUm, sw, gaugeUm + shelfUm))
+        if (hasCtl) { g.color = laid; g.draw(rect(cx.toDouble(), gaugeUm, sw, gaugeUm + shelfUm)) }
+        g.stroke = BasicStroke(1f)
         g.font = Font("SansSerif", Font.BOLD, 16)
-        g.color = Color(60, 150, 90); g.drawString("${Waves.WAVED}: waved", x0, (pz(gaugeUm + shelfUm) - 8).toInt())
-        g.color = Color(200, 140, 60); g.drawString("${Waves.CONTROL}: as laid", cx, (pz(gaugeUm + shelfUm) - 8).toInt())
+        g.color = waved; g.drawString("${Waves.WAVED}: waved", x0, (pz(curl + shelfUm) - 26).toInt()); g.drawString("curled: 1 ${Waves.UP}", x0, (pz(curl + shelfUm) - 8).toInt())
+        if (hasCtl) { g.color = laid; g.drawString("${Waves.CONTROL}: as laid", cx, (pz(sag) + 20).toInt()); g.drawString("sagged: 2 ${Waves.DOWN}", cx, (pz(sag) + 38).toInt()) }
         // the readings beside the steps, right of the control
         g.font = Font("SansSerif", Font.PLAIN, 14); g.color = Color.BLACK
         val rx = cx + Math.round(sw * sc).toInt() + 16
-        g.stroke = BasicStroke(1f)
+        fun mid(z0: Long, z1: Long) = ((pz(z0) + pz(z1)) / 2 + 5).toInt()
         g.drawLine(gx, pz(gaugeUm).toInt(), rx - 4, pz(gaugeUm).toInt())
-        g.drawString("0: level with the top", rx, (pz(gaugeUm) - 4).toInt())
-        for (j in 1..steps) g.drawString("$j", rx, (pz(gaugeUm - (j - 1) * stepUm) + (pz(gaugeUm - j * stepUm) - pz(gaugeUm - (j - 1) * stepUm)) / 2 + 5).toInt())
-        g.drawString("${Waves.PAST}: below the last step", rx, (pz(gaugeUm - steps * stepUm) + 18).toInt())
-        g.drawString("Each free edge against its gauge, steps down from the top;", x0, fy + fh + 26)
-        g.drawString("steps of ${n(stepUm / 1000.0, 1)} mm to scale, the darker cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm.", x0, fy + fh + 44)
+        g.drawString("0: the shoulder", rx, (pz(gaugeUm) + 5).toInt())
+        g.font = Font("SansSerif", Font.PLAIN, 12)
+        for (j in 1..Waves.UP_STEPS) g.drawString("$j ${Waves.UP}", rx, mid(gaugeUm + (j - 1) * stepUm, gaugeUm + j * stepUm) - (if (j == 1) 4 else 0))
+        g.drawString("${Waves.ABOVE}: above the last step up", rx, (pz(gaugeUm + upUm) - 6).toInt())
+        for (j in 1..steps) g.drawString("$j ${Waves.DOWN}", rx, mid(gaugeUm - (j - 1) * stepUm, gaugeUm - j * stepUm) + (if (j == 1) 4 else 0))
+        g.drawString("${Waves.FAILED}: below the last step down", rx, (pz(gaugeUm - steps * stepUm) + 18).toInt())
+        g.font = Font("SansSerif", Font.PLAIN, 14)
+        g.drawString("Each free edge's underside against its gauge, steps up or down", x0, fy + fh + 26)
+        g.drawString("from the shoulder (dashed: the shelves as laid); steps of ${n(stepUm / 1000.0, 1)} mm", x0, fy + fh + 44)
+        g.drawString("to scale, the darker cut back ${n(PlateGeometry.notchDepth / 1000.0, 0)} mm, the first each way cut.", x0, fy + fh + 62)
     }
 
     /**

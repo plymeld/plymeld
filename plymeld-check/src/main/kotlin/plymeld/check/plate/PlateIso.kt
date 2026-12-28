@@ -137,7 +137,7 @@ object PlateIso {
         // (lazy: each plate kind reads only its own page's tables)
         val ledges by lazy { table("ledge (from the left)") }; val spans by lazy { table("span (from the left)") }
         val holes by lazy { table("hole (from the left)") }; val tubes by lazy { table("tube (from the left)") }
-        val shelves by lazy { table("shelf pair (from the left) | depth") }
+        val shelves by lazy { table("shelf pair (from the left) | reach") }
         val hops by lazy { table("hop (gap") }
         val tileRows by lazy { table("row (from the front) | speed") }
         // the page's bands table: the first table under its "## The bands" heading (with a notch column where the plate has the post);
@@ -181,7 +181,7 @@ object PlateIso {
             c == "wave shelf" -> "waves" to "shelves"
             c.matches(Regex("waves \\d+")) -> "waves" to "waved"
             c.matches(Regex("as laid \\d+")) -> "waves" to "as laid"
-            // each pair's labels, raised on its base: its depth, W and C
+            // each pair's labels, raised on its base: its reach, W and (where it has a control) C
             c.matches(Regex("wave label \\d+")) -> "waves" to "labels"
             c == "fit block" -> "fit" to "block"
             c == "pedestal" -> "fit" to "pedestal"        // the fit block's (checked below: it lies under the block)
@@ -231,12 +231,15 @@ object PlateIso {
                 "decks: " + decks.substringBefore(";") + ", one pair at the top of each band, terraced: band 1's at the very front and back, each higher band's one deck further in (every deck a step of its own from above)"), listOf("piers", "decks"))
             "waves" -> Region("Wave shelves", Color(60, 150, 90), withBases(key, listOf(
                 measure("the wave shelves"),
-                "${shelves.size} pairs of one-sided shelves " + arrow(shelves.first()[1], shelves.last()[1]) + " mm deep, " + mdHas("the shallowest on the left").replace("**", "") +
-                    ": in each " + mdHas("**left shelf is laid with wave overhangs**").replace("**", "") + ", the " + mdHas("**right one is its control, laid as laid**").replace("**", ""),
-                "between them a gauge, its steps " + mdHas("every other one cut back") + ", read " + mdHas("**Look from the front, the gauges' side, with your eye at the shelves' height: not from above.**").replace("**", "")
-                    .removePrefix("Look ").removeSuffix(".").replaceFirstChar { it.lowercase() } + ", as how many steps the free edge hangs",
-                "on the base in front: each pair's depth, " + (Regex("""\*\*(\w)\*\* in front of the waved shelf and \*\*(\w)\*\* in front of the control""").find(md)
-                    ?: error("no wave pairs' labels in the .md page")).let { "${it.groupValues[1]} before the waved shelf, ${it.groupValues[2]} before the control" })), listOf("waved", "as laid", "labels"))
+                "${shelves.size} pairs of one-sided shelves reaching " + arrow(shelves.first()[1], shelves.last()[1]) + " mm, " + mdHas("the shortest reach on the left").replace("**", "") +
+                    ": in each pair the " + mdHas("**left shelf is laid with wave overhangs**").replace("**", "") + ", " +
+                    (if (md.contains("**no pair has an as-laid control**")) mdHas("**no pair has an as-laid control**").replace("**", "")
+                        else "the " + mdHas("**right one is its control, laid as laid**").replace("**", "") + " (at " + shelves.filter { it[2] == "yes" }.joinToString(", ") { it[1] } + " mm)"),
+                (if (md.contains("**no pair has an as-laid control**")) "right of it a gauge" else "between the two a gauge") + ", its steps " + mdHas("every other one cut back") + ", read " + mdHas("**Look from the front, the gauges' side, with your eye at the shelves' height: not from above.**").replace("**", "")
+                    .removePrefix("Look ").removeSuffix(".").replaceFirstChar { it.lowercase() } + ", as how many steps the free edge stands down or up from its 0",
+                "on the base in front: each pair's reach, " + (Regex("""\*\*(\w)\*\* in front of the waved shelf(?: and \*\*(\w)\*\* in front of the control)?""").find(md)
+                    ?: error("no wave pairs' labels in the .md page")).let { "${it.groupValues[1]} before the waved shelf" + (if (it.groupValues[2].isEmpty()) "" else ", ${it.groupValues[2]} before the control") })),
+                if (segs.any { it.cell.startsWith("as laid ") }) listOf("waved", "as laid", "labels") else listOf("waved", "labels"))
             "fit" -> Region("Fit test", Color(150, 100, 45), listOf(
                 measure("the holes and the peg"),
                 "${holes.size} blind holes " + arrow(holes.first()[1], holes.last()[1]) + " mm (clearance " + arrow(holes.first()[2], holes.last()[2]) +
