@@ -64,7 +64,8 @@ class TechniquePlan(val bands: List<Banded>,
     }) + heightNote + supportNote
     val short: String get() = (if (single != null) bands[0].short else bands.joinToString("+") { it.short }) + (layerHeightMm?.let { "@" + Control.fmt(it) } ?: "") + (support?.short ?: "")
     private val heightNote: String get() = if (layerHeightMm == null || followsThroughout) "" else ", flat layers ${Control.fmt(layerHeightMm)} mm"
-    private val supportNote: String get() = support?.let { s -> if (s.any) "; support under ${s.spots.size} spot(s)" + (if (s.locked.isNotEmpty()) " (${s.locked.size} locked)" else "") else "; no support" } ?: ""
+    private val supportNote: String get() = support?.let { s -> val laid = s.laid; val locked = laid.count { it.locked }
+        if (laid.isNotEmpty()) "; support under ${laid.size} spot(s)" + (if (locked > 0) " ($locked locked)" else "") else "; no support" } ?: ""
     /** The same bands with the flat bands of one height [h] mm thick (none when every band follows the surfaces: the height would mean nothing). */
     fun at(h: Double?) = TechniquePlan(bands, if (followsThroughout) null else h, curvedDepthAuto, support, inserts, islands, regions, waves)
     /** The same plan with support [s] beside it. */
@@ -93,7 +94,7 @@ class TechniquePlan(val bands: List<Banded>,
             })
     } + support?.spots.orEmpty().map { s ->
         Coordination.Portion(Coordination.Volume.Under(s.region, s.standsOn), Coordination.Step.DEPOSIT, PrintTechnique.SUPPORT, null,
-            (if (s.locked) "locked spot '${s.id}': every downward face in it supported" else "the faces too steep to hold themselves up in it supported") +
+            (if (s.locked) "locked spot '${s.id}': ${Support.facesOf(s.needed)} supported" else "the faces too steep to hold themselves up in it supported") +
                 ", a column %.2f mm tall".format(Locale.ROOT, s.columnMm), s.order)
     }
 
