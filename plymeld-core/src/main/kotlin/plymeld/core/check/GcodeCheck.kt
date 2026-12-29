@@ -307,7 +307,7 @@ object GcodeCheck {
                             val zaaOff = if (zaaLine) e.zaa.off(x, y, z, nx, ny, nz, layerZ - layerH, layerZ) else null
                             val onZaa = zaaLine && zaaOff == null
                             zaaMove = zaaLine
-                            // a ramp's line starts where a Z move alone left the nozzle: it too no lower than the ramp's lowest
+                            // a ramp's line starts where the travel onto it, or a Z move alone, left the nozzle: it too no lower than the ramp's lowest
                             if (!scarfLow.isNaN() && z < scarfLow - 1e-6 && !onZaa) bad(ln, "an outer wall line starting at Z${fmt(z, 3)}, under a scarf ramp's lowest ${fmt(scarfLow, 3)} on the layer at ${fmt(layerZ, 3)}")
                             // a wave bead laid one layer above its own (a second waved layer laid with the first) at that layer's height
                             val onAbove = feature == "Wave overhang, layer above" && !printZ.isNaN() && Math.abs(nz - (printZ + layerH)) <= 1.5 * Z_STEP ||   // warped back, the layer above lands within the file's Z step of it

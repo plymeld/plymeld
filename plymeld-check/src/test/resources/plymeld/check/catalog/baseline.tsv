@@ -509,7 +509,7 @@ cornered post	scarf seams	sweep.Internal solid infill.lines	63
 cornered post	scarf seams	sweep.Internal solid infill.reversed_lines	0
 cornered post	scarf seams	sweep.Top surface.lines	32
 cornered post	scarf seams	sweep.Top surface.reversed_lines	0
-cornered post	scarf seams	time_s	278.2
+cornered post	scarf seams	time_s	277.3
 deep lens	base	check.problems	0
 deep lens	base	feature.Brim.length_mm	171.48
 deep lens	base	feature.Brim.paths	10
@@ -2198,7 +2198,7 @@ smooth cylinder	scarf seams	sweep.Internal solid infill.lines	81
 smooth cylinder	scarf seams	sweep.Internal solid infill.reversed_lines	0
 smooth cylinder	scarf seams	sweep.Top surface.lines	40
 smooth cylinder	scarf seams	sweep.Top surface.reversed_lines	0
-smooth cylinder	scarf seams	time_s	266.8
+smooth cylinder	scarf seams	time_s	266.1
 speck beside a part	base	check.problems	0
 speck beside a part	base	feature.Bottom surface.length_mm	599.94
 speck beside a part	base	feature.Bottom surface.paths	6
@@ -2470,7 +2470,7 @@ teeth under a second part	scarf seams	strings.unretracted_travels	86
 teeth under a second part	scarf seams	strings.visible_restarts	51
 teeth under a second part	scarf seams	sweep.Top surface.lines	29
 teeth under a second part	scarf seams	sweep.Top surface.reversed_lines	0
-teeth under a second part	scarf seams	time_s	275.2
+teeth under a second part	scarf seams	time_s	274.6
 tip inside a second part	base	check.problems	0
 tip inside a second part	base	feature.Bottom surface.length_mm	62.73
 tip inside a second part	base	feature.Bottom surface.paths	2

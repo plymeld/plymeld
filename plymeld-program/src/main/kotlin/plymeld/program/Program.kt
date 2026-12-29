@@ -112,6 +112,9 @@ class Extrude(
         return sum + Math.hypot(xy[0] / 1000.0 - ax, xy[1] / 1000.0 - ay)
     }
 
+    /** Whether this is a scarf seam's ramp, its bead growing from thin to the layer's; its closing pass, laid over it, thins. */
+    val scarfRamp: Boolean get() = scarf && heights != null && heights.first() < heights.last()
+
     /** Whether any vertex leaves the path's single Z or thickness: a curved layer's path. */
     val curved: Boolean get() = zs != null || heights != null
 

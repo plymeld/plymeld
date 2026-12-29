@@ -146,6 +146,11 @@ section the release's version and date.
 
 ### Changed
 
+- The nozzle no longer stops over the start of a scarf seam to come down to it. A scarf's ramp starts below the layer's
+  top, and the nozzle was lowered there by a move of its own, standing still over the thinnest gap of the layer with
+  pressure still in it, which may leave a blob where the seam starts. It now goes down during the travel onto the
+  ramp's first point, or, after a retracted travel, during the short move onto it from where the retraction was restored
+  inside the wall. Every slice with scarf seams changes in these moves and in no other; slices without are unchanged.
 - The seam plate (`plymeld calibrate seams`) lays its scarf seams at a slice's speed: the ramp and the ramp laid again at
   `plan.technique.scarf_seam.speed` and `.flow`, in steps no longer than `.step`. Both were laid at the outer walls'
   speed, whatever those settings said, so the plate graded another scarf than a slice prints. The plate's check, page, and
