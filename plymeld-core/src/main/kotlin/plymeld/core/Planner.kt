@@ -698,9 +698,10 @@ object Planner {
             // ends: between two pillars, a hole's roof) stays a bridge; only what hangs off one side is grown as waves
             val held = heldUnder(i)
             val bw0 = s.nozzleDiameterUm
+            val under = plymeld.geom.PointLocator(anchor)
             overAir = Polygons.group(overAir).filter { (o, hs0) ->
                 val piece = listOf(o) + hs0
-                (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, anchor, Walls.spacing(bw0, hs[i]), bw0)
+                (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, under, Walls.spacing(bw0, hs[i]), bw0)
             }.flatMap { (o, hs0) -> listOf(o) + hs0 }
             // the one generator (the filament plate's waved shelves are laid with it too)
             if (overAir.isEmpty()) null else WavePaths.lay(overAir, anchor, WaveFronts.overhangParams(s)).takeIf { it.beads.isNotEmpty() }

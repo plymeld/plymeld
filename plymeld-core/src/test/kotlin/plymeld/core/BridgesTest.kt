@@ -92,4 +92,35 @@ class BridgesTest : StringSpec({
         val wide = listOf(rect(0, 8_000, 40_000, 22_000))
         (Bridges.bestAngle(wide, emptyList(), 377, 400) == Bridges.bestAngle(bridge, emptyList(), 377, 400)) shouldBe false
     }
+
+    // The span test leaves an angle at its first line not held and the search at the first angle holding all of them; the
+    // full scoring of every angle (its best score 1) is what it must agree with, on random areas over random supports.
+    "whether an area is a span is what the full scoring of every angle says, of random areas over random supports" {
+        val r = java.util.Random(5)
+        fun blob(cx: Double, cy: Double, radius: Double): Polygon {
+            val n = 5 + r.nextInt(30); val waves = 2 + r.nextInt(4); val depth = r.nextDouble() * 0.5
+            return Polygon(LongArray(2 * n) { k -> val a = 2 * Math.PI * (k / 2) / n; val q = radius * (1 + depth * Math.sin(waves * a))
+                Math.round(if (k % 2 == 0) cx + q * Math.cos(a) else cy + q * Math.sin(a)) })
+        }
+        var spans = 0; var wrongAtOneEnd = 0
+        repeat(300) { i ->
+            val below = plymeld.geom.Booleans.normalize(List(1 + r.nextInt(5)) { blob(r.nextDouble() * 20_000, r.nextDouble() * 20_000, 2_000 + r.nextDouble() * 5_000) })
+            val air = plymeld.geom.Booleans.difference(listOf(blob(10_000.0, 10_000.0, 2_000 + r.nextDouble() * 7_000)), below)
+            for ((o, hs) in plymeld.geom.Polygons.group(air)) {
+                val piece = listOf(o) + hs
+                val under = plymeld.geom.PointLocator(below)
+                val full = Bridges.best(piece, under, 377, 400, false).second >= 1.0 - 1e-9
+                io.kotest.assertions.withClue("case $i: $piece over $below") { Bridges.spanned(piece, below, 377, 400) shouldBe full }
+                if (full) spans++
+                // control: a search that takes a line held at ONE end for held is told apart
+                val oneEnd = (0 until 36).any { k -> val segs = plymeld.geom.Hatch.lines(piece, 5.0 * k, 377)
+                    segs.isNotEmpty() && (0 until segs.size / 4).all { l -> val m = 4 * l
+                        val len = Math.hypot((segs[m + 2] - segs[m]).toDouble(), (segs[m + 3] - segs[m + 1]).toDouble()); val u = (segs[m + 2] - segs[m]) / len; val v = (segs[m + 3] - segs[m + 1]) / len
+                        under.contains(Math.round(segs[m] - u * 400), Math.round(segs[m + 1] - v * 400)) } }
+                if (oneEnd != full) wrongAtOneEnd++
+            }
+        }
+        (spans > 20) shouldBe true
+        (wrongAtOneEnd > 20) shouldBe true
+    }
 })
