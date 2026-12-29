@@ -27,6 +27,10 @@ close_gaps = "= tool.bore / 8"                 # gaps narrower than a quarter of
 # around, a plain round wall's seams stayed in line wherever a feature first put them, up the front face too
 [plan]
 view_from = "front"
+# the least gap between objects plymeld lays out on the bed: room for fingers or a scraper to take one piece off without
+# touching the next. plymeld's choice, not a measurement. What keeps the objects' lines and brims apart (a wall line's
+# width, and twice a brim's reach) still holds where it is wider; "0 mm" gives that alone, for the most pieces on a bed
+objects.gap = "5 mm"
 
 # ---- flat layers: the layer height where they keep one height
 # the layer height is DECIDED (the search tries method.search.layer.heights across the tool's range);

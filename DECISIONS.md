@@ -5203,3 +5203,33 @@ little where the quick scores are far off: a finalist that surprises raises C, a
 counts the slices asked for, with a trailing candidate, a large correction, the rule off, and one candidate;
 SearchRepeatsTest plans a job twice, and on a clock that jumps an hour at each reading, to the same plan file, and under
 a time limit on that clock to another, which says it was cut short.
+
+## 128. Objects are arranged at least 5 mm apart, a setting, and never closer than their lines and brims allow (2026-12-29)
+
+Amends 103 on when a plan file carries the gap.
+
+**Context.** With `plan.objects.gap` unset, objects were laid out one outer-wall width apart, about half a millimeter. That
+keeps their walls from fusing and leaves no room to get a finger or a scraper between two pieces, so taking one off pushes on
+the next. With brims the gap took no account of them: neighbors' brims ran into each other, one sheet to cut apart.
+
+**Decision.** The gap is the larger of two lengths.
+
+- What keeps the objects apart on the bed, worked out from settings that exist: the widest outer-wall line, and with a brim
+  twice the widest brim's reach (its width and its gap). Nothing sets the layout closer than this.
+- `plan.objects.gap`, bundled 5 mm: room to take one piece off without touching the next. The number is plymeld's choice, not a
+  measurement. 0 leaves the first length alone.
+
+One at a time, the head's reach is a third length, and the largest holds. A placement kept as given is not arranged, so the
+setting does not judge it. The purge tower keeps its own gap (`plan.mechanism.purge.tower.gap`), and calibration plates their own
+spacing. Where the objects do not fit at the setting's gap but do at the closest one, the refusal says so and names the
+setting; it does not say so where lowering it would not help. A plan file always writes the gap: it is a value like any
+other now, and what the lines and brims need is still worked out by the slice.
+
+**Rejected.** A new setting beside `plan.objects.gap`: two names for one length. Closing the gap by itself when the
+objects do not fit: the pieces would come out hard to take apart with nothing asked. Adding the 5 mm to what the lines and
+brims need: it costs bed with every brim, where the pieces themselves are already farther apart than the setting asks.
+
+**Consequences.** Fewer pieces fit on a bed by default, and a plate that just fitted is refused until the gap is lowered. Travels
+between objects are longer. A plan file of several objects written without a gap is refused by 103's check, as its objects would be laid
+elsewhere. One object prints as before. ObjectsGapTest holds the default, 0, a brim wider than the setting, the refusal
+and its control, and what a change of the gap re-runs.

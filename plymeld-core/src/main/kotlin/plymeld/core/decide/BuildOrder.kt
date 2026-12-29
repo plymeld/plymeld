@@ -89,6 +89,8 @@ class JobFacts(
     val brimReachMm: Double = 0.0,
     /** The widest outer wall line of the objects (mm): a section left open ends its lines on its box's sides, half of this beyond them. */
     val wallWidthMm: Double = togetherGapMm,
+    /** The gap the objects' lines and brims need, under which [togetherGapMm] never is (mm); where that is wider, plan.objects.gap made it so and can be lowered to this. */
+    val closestGapMm: Double = togetherGapMm,
 )
 
 private fun tiersFact(i: Int, h: Toolhead?) = "toolhead ${i + 1}: " + if (h == null) "no geometry described" else
@@ -136,7 +138,7 @@ object TechniqueDecision {
 
 /**
  * Step 3b — the object order on the plate. TOGETHER merges each object's own layers by height (whatever its techniques)
- * and needs a gap so objects do not fuse (brims may merge). ONE_AT_A_TIME
+ * and needs a gap so objects and their brims do not fuse, wider where plan.objects.gap asks for room. ONE_AT_A_TIME
  * needs for EACH toolhead used its
  * outline seen from below (the UNDERSIDE tier; else its clearance radius, a circle) so the head never reaches a finished
  * object, including while printing the next object's brim, and its nozzle-to-rod height (every object but the last
@@ -174,6 +176,19 @@ object ObjectOrderDecision {
         val half = jf.wallWidthMm / 2
         fun sections(ts: List<TechniquePlan>) = ts.map { t -> t.regions.firstOrNull { it.section }?.region?.let { g -> doubleArrayOf(g.x0 - half, g.x1 + half, g.y0 - half, g.y1 + half) } }
         val secs = sections(techniques)
+        // why no arrangement fits, said with what may be changed: where the objects fit ([fitsAt]) at the gap their lines and
+        // brims need, plan.objects.gap is what stands in the way. [head]: what else spaces them, one at a time (its words), or null
+        fun noFit(head: String?, fitsAt: (Double) -> Boolean): String {
+            val lines = "as close as their lines and brims allow, %.2f mm".format(Locale.ROOT, jf.closestGapMm)
+            val asked = objects.size > 1 && jf.togetherGapMm > jf.closestGapMm
+            return when {
+                asked && fitsAt(jf.closestGapMm) -> "objects do not fit on the bed %.2f mm apart (plan.objects.gap), but do closer: lower plan.objects.gap (0 lays them %s)"
+                    .format(Locale.ROOT, jf.togetherGapMm, head?.let { "as close as the head allows: $it" } ?: lines)
+                head != null -> "objects do not fit on the bed spaced for the head ($head)"
+                asked -> "objects do not fit on the bed, not even $lines (plan.objects.gap asks for %.2f mm)".format(Locale.ROOT, jf.togetherGapMm)
+                else -> "objects do not fit on the bed"
+            }
+        }
         for (o in ObjectOrder.entries) {
             missing(o.needs, heads)?.let { rejected[o] = it; continue }
             when (o) {
@@ -182,7 +197,7 @@ object ObjectOrderDecision {
                     val placed = if (keepPlacement) Arrange.asIs(objects, secs) else Arrange.rows(objects, jf.togetherGapMm, jf.bed, sections = secs)
                     val off = placed?.let { Arrange.outsideBed(it, jf.bed) }
                     when {
-                        placed == null -> rejected[o] = "objects do not fit on the bed"
+                        placed == null -> rejected[o] = noFit(null) { Arrange.rows(objects, it, jf.bed, sections = secs) != null }
                         off != null -> rejected[o] = "placement kept as given, but $off"
                         else -> layouts[o] = Layout(o, techniques, placed)
                     }
@@ -201,30 +216,33 @@ object ObjectOrderDecision {
                     val osecs = idx.map { secs[it] }
                     val placed: List<Placed>?
                     val why: String
+                    // the objects in rows, each as far from the next as the head needs and at least [gap]; null where they do not fit so
+                    val rowsAt: (Double) -> List<Placed>?
                     if (outline) {
                         val r = Arrange.Reach(heads.maxOf { it.second!!["head_minus_x"] }, heads.maxOf { it.second!!["head_plus_x"] },
                             heads.maxOf { it.second!!["head_minus_y"] }, heads.maxOf { it.second!!["head_plus_y"] })
                         // the objects printed first on the side the head reaches least, so a later one's head stays off them
-                        val gapX = maxOf(minOf(r.minusX, r.plusX) + jf.brimReachMm, jf.togetherGapMm)
-                        val gapY = maxOf(minOf(r.minusY, r.plusY) + jf.brimReachMm, jf.togetherGapMm)
+                        val headX = minOf(r.minusX, r.plusX) + jf.brimReachMm; val headY = minOf(r.minusY, r.plusY) + jf.brimReachMm
+                        rowsAt = { gap -> Arrange.rows(ordered, maxOf(headX, gap), jf.bed, maxOf(headY, gap), fromRight = r.plusX <= r.minusX, fromBack = r.plusY <= r.minusY, sections = osecs)
+                            ?.takeIf { Arrange.headClear(it, r, jf.brimReachMm) == null } }
                         why = "the head's outline reaching %.0f / %.0f / %.0f / %.0f mm towards -X / +X / -Y / +Y + brim reach %.1f".format(Locale.ROOT, r.minusX, r.plusX, r.minusY, r.plusY, jf.brimReachMm)
                         val clash = if (keepPlacement) Arrange.headClear(Arrange.asIs(ordered, osecs), r, jf.brimReachMm) else null
-                        placed = if (!keepPlacement) Arrange.rows(ordered, gapX, jf.bed, gapY, fromRight = r.plusX <= r.minusX, fromBack = r.plusY <= r.minusY, sections = osecs)
-                            ?.takeIf { Arrange.headClear(it, r, jf.brimReachMm) == null }
-                            else Arrange.asIs(ordered, osecs).takeIf { clash == null }
+                        placed = if (!keepPlacement) rowsAt(jf.togetherGapMm) else Arrange.asIs(ordered, osecs).takeIf { clash == null }
                         if (placed == null && keepPlacement) { rejected[o] = "placement kept as given, but $clash ($why)"; continue }
                     } else {
                         val radius = heads.maxOf { it.second!!["head.radius"] }
-                        val spacing = maxOf(radius + jf.brimReachMm, jf.togetherGapMm)
+                        rowsAt = { gap -> Arrange.rows(ordered, maxOf(radius + jf.brimReachMm, gap), jf.bed, sections = osecs) }
+                        // a placement kept as given is held to what the head and the objects' lines and brims need: plan.objects.gap is for what plymeld arranges
+                        val spacing = maxOf(radius + jf.brimReachMm, jf.closestGapMm)
                         why = "head clearance radius %.0f + brim reach %.1f".format(Locale.ROOT, radius, jf.brimReachMm)
-                        placed = if (!keepPlacement) Arrange.rows(ordered, spacing, jf.bed, sections = osecs) else Arrange.asIs(ordered, osecs).takeIf { Arrange.minGap(it) >= spacing }
+                        placed = if (!keepPlacement) rowsAt(jf.togetherGapMm) else Arrange.asIs(ordered, osecs).takeIf { Arrange.minGap(it) >= spacing }
                         if (placed == null && keepPlacement) { rejected[o] = "placement kept as given, but the objects are %.1f mm apart, closer than %.1f mm (%s)".format(Locale.ROOT, Arrange.minGap(Arrange.asIs(ordered, osecs)), spacing, why); continue }
                     }
                     val tooTall = placed?.dropLast(1)?.firstOrNull { it.heightMm >= rod }
                     val off = placed?.let { Arrange.outsideBed(it, jf.bed) }
                     when {
                         off != null -> rejected[o] = "placement kept as given, but $off"
-                        placed == null -> rejected[o] = "objects do not fit on the bed spaced for the head ($why)"
+                        placed == null -> rejected[o] = noFit(why) { rowsAt(it) != null }
                         tooTall != null -> rejected[o] = "'%s' is %.1f mm tall: not lower than the %.0f mm nozzle-to-rod clearance, and only the last object may be".format(Locale.ROOT, tooTall.name, tooTall.heightMm, rod)
                         else -> layouts[o] = Layout(o, idx.map { techniques[it] }, placed, idx)
                     }

@@ -581,7 +581,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
             if (was == now) null else "'${o.key}' at x y $now mm, not $was mm (${e.key}, ${e.source})"
         }
         if (moved.isEmpty()) return null
-        val gap = config.entry(listOf("plan", "objects", "gap"))?.let { "${it.value} (${it.source})" } ?: "unset (one outer-wall width)"
+        val gap = config.entry(listOf("plan", "objects", "gap"))?.let { "${it.value} (${it.source})" } ?: "not set"
         return "the layout differs from the plan's: ${moved.joinToString("; ")}. The objects are laid out again from the plan's values and the config " +
             "(plan.objects.gap: $gap; plan.objects.order, plan.placement, each object's pose and size, the bed), and one of them is not what the plan was made with. " +
             "Give the values the plan was made with, re-run `plymeld plan -o` to lay the plate out again, or remove the position lines to accept this layout"
@@ -640,9 +640,10 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
         append("objects.printing = \"${if (p.layout.order == ObjectOrder.TOGETHER) "together" else "one_at_a_time"}\"\n")
         config.entry("plan.pose".split('.'))?.takeIf { it.value == "as-given" }?.let { append("pose = \"as-given\"\n") }
         config.entry("plan.placement".split('.'))?.let { append("placement = \"${it.value}\"\n") }
-        // what the layout was worked out from besides the poses, where the config sets it: the gap between objects and the
-        // order one at a time. A slice lays the plate out again from the plan's values, so a value given to `plan` alone (on
-        // its command line) would otherwise be missing there, and the slice would lay the objects out without it
+        // what the layout was worked out from besides the poses: the least gap between objects (plymeld's own where the config
+        // sets none), and the order one at a time where the config sets it. A slice lays the plate out again from the plan's
+        // values, so a value given to `plan` alone (on its command line), or a bundled one changed since, would otherwise be
+        // missing there, and the slice would lay the objects out without it
         config.entry("plan.objects.gap".split('.'))?.let { append("objects.gap = ${mm(config.quantity(it, Dimension.LENGTH, Site()))}\n") }
         config.entry("plan.objects.order".split('.'))?.let { append("objects.order = \"${it.value}\"\n") }
         val placedAt = p.layout.placed.withIndex().associate { (j, pl) -> p.layout.objectIndex[j] to pl }

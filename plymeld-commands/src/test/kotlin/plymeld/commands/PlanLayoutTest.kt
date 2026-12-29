@@ -12,9 +12,9 @@ import java.nio.file.Path
  * A plan file keeps the plate's layout: `plymeld plan -o` given a gap between objects (`plan.objects.gap`) on its command
  * line writes the gap and where each object was laid out (`plan.object.<key>.position`), and a slice given the plan file
  * alone lays the objects out where the plan did. Three copies of the hole block, their centers read from the object-order
- * line `plan` and `slice` print. Controls: the plan file without its gap line (the file as written before) is refused by
+ * line `plan` and `slice` print. Controls: a plan given no gap writes the bundled one; the plan file without its gap line is refused by
  * the slice, naming where the objects land against where the plan put them; without its gap and position lines it slices
- * at the default gap (one outer-wall width), which the check above is there to catch.
+ * at the default gap, which the check above is there to catch.
  */
 class PlanLayoutTest : StringSpec({
     val root = Path.of("..").toAbsolutePath().normalize()
@@ -40,13 +40,13 @@ class PlanLayoutTest : StringSpec({
 
     "a slice from the plan file alone lays the objects out where the plan did; controls: without the gap it is refused, without the positions too it takes the default gap" {
         val planFile = d.resolve("plan.toml")
-        val (pc, ps) = run("plan", base + "plan.objects.gap=5 mm", emptyList(), planFile)
+        val (pc, ps) = run("plan", base + "plan.objects.gap=8 mm", emptyList(), planFile)
         pc shouldBe 0
         val planned = xs(ps)
         planned.size shouldBe 3
-        (planned[1] - planned[0]) shouldBe ((width + 5.0) plusOrMinus 0.05)
+        (planned[1] - planned[0]) shouldBe ((width + 8.0) plusOrMinus 0.05)
         val text = Files.readString(planFile)
-        text shouldContain "objects.gap = \"5 mm\""
+        text shouldContain "objects.gap = \"8 mm\""
         Regex("(?m)^position = ").findAll(text).count() shouldBe 3
 
         // the slice from the plan file alone: no gap on its command line
@@ -54,7 +54,12 @@ class PlanLayoutTest : StringSpec({
         sc shouldBe 0
         xs(ss) shouldBe planned
 
-        // control: the plan file without its gap (as plymeld wrote it before): the layout differs and the slice is refused
+        // a plan given no gap writes the one it was laid out with, the bundled one
+        val unset = d.resolve("plan-default.toml")
+        run("plan", base, emptyList(), unset).first shouldBe 0
+        Files.readString(unset) shouldContain "objects.gap = \"5 mm\""
+
+        // control: the plan file without its gap: the layout differs and the slice is refused
         val noGap = d.resolve("plan-no-gap.toml")
         Files.writeString(noGap, text.lines().filterNot { it.startsWith("objects.gap = ") }.joinToString("\n"))
         val (rc, rs) = run("slice", base, listOf(noGap.toString()), d.resolve("refused.gcode"))
@@ -69,7 +74,6 @@ class PlanLayoutTest : StringSpec({
         Files.writeString(bare, text.lines().filterNot { it.startsWith("objects.gap = ") || it.startsWith("position = ") }.joinToString("\n"))
         val (bc, bs) = run("slice", base, listOf(bare.toString()), d.resolve("bare.gcode"))
         bc shouldBe 0
-        val apart = xs(bs).let { it[1] - it[0] }
-        (apart > width + 0.2 && apart < width + 1.0) shouldBe true
+        xs(bs).let { it[1] - it[0] } shouldBe ((width + 5.0) plusOrMinus 0.05)
     }
 })

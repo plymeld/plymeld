@@ -65,9 +65,26 @@ class BuildOrderDecisionTest : StringSpec({
         println("two blocks, no prediction: " + d.alternatives.joinToString(" | ") { "${it.label}: ${it.score}" })
     }
 
-    "printed together, brims may merge: objects need only the gap that keeps their walls apart" {
+    "printed together, objects lie the job's gap apart (Plan works it out, their brims and plan.objects.gap included)" {
         val d = ObjectOrderDecision.decide(q2, setOf(0), plate("block.stl", 2), uniform(2), jf, w, ObjectOrder.TOGETHER)
         Arrange.minGap(d.value.placed) shouldBe (0.42 plusOrMinus 1e-3)   // mesh coordinates are 32-bit floats
+    }
+
+    // 13 blocks to a row at 0.42 mm on the 270 mm bed, 11 at 5 mm: 150 fit in the one, not in the other
+    "objects that fit only closer than plan.objects.gap are refused naming it; controls: at the closest gap they fit, and too many for any gap are not told to lower it" {
+        fun decide(n: Int, gap: Double) = ObjectOrderDecision.decide(q2, setOf(0), plate("block.stl", n), uniform(n),
+            JobFacts(bed, gap, "test", 0.2, 0.4, closestGapMm = 0.42), w, ObjectOrder.TOGETHER)
+        shouldThrow<IllegalStateException> { decide(150, 5.0) }.message!! shouldContain "5.00 mm apart (plan.objects.gap), but do closer: lower plan.objects.gap"
+        decide(150, 0.42).value.placed.size shouldBe 150
+        shouldThrow<IllegalStateException> { decide(180, 5.0) }.message!!.let { it shouldContain "not even as close as their lines and brims allow"; ("lower plan.objects.gap" in it) shouldBe false }
+    }
+
+    // two blocks one at a time are the head's 75 mm apart; a gap of 260 mm asks for more than the bed has
+    "one at a time, a gap wider than the head's reach holds, and is named where it is what does not fit" {
+        fun decide(gap: Double) = ObjectOrderDecision.decide(q2, setOf(0), plate("block.stl", 2), uniform(2), JobFacts(bed, gap, "test", 0.2, 0.4, closestGapMm = 0.42), w, ObjectOrder.ONE_AT_A_TIME)
+        Arrange.minGap(decide(5.0).value.placed) shouldBe (75.0 plusOrMinus 1e-3)
+        Arrange.minGap(decide(100.0).value.placed) shouldBe (100.0 plusOrMinus 1e-3)
+        shouldThrow<IllegalStateException> { decide(260.0) }.message!! shouldContain "lower plan.objects.gap (0 lays them as close as the head allows: head clearance radius 75"
     }
 
     "two 55 mm columns: one at a time refused, the first column is taller than the 47 mm rod clearance" {
