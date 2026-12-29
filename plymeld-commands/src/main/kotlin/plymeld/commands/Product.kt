@@ -35,7 +35,9 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
                * `plymeld plan`: a plan file's lines (the file carrying `plan.source_fingerprint`) are decided again, except
                * the ones written as `"!value"`, which stay locks; `slice` (false) takes every line as a lock, as before.
                */
-              private val rePlan: Boolean = false, private val say: (String) -> Unit) {
+              private val rePlan: Boolean = false,
+              /** false: the job is worked out again to read a g-code already made (`render`), so a build plate the filaments' first-layer settings are not for does not refuse it. */
+              private val toPrint: Boolean = true, private val say: (String) -> Unit) {
     private val rePlanned: Pair<ConfigStack, Set<String>> = if (!rePlan) given to given.all.filter { it.keep }.map { it.key }.toSet() else rePlanStack(given, say)
     private val stack: ConfigStack = rePlanned.first
     /** The config the print is made from, and the model files, for the g-code's source block (SourceBlock). */
@@ -518,10 +520,13 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
     private var decidedPlan: Plan? = null
 
     private fun decideNow(locks: Plan.Companion.Overrides): Plan {
+        refuseOtherPlate { filamentsOnBed(locks) }
         plate.mapNotNull { (o, _) -> insertsNotPlanned(o) }.takeIf { it.isNotEmpty() }?.let { throw UsageError(it.joinToString("\n")) }
         // what the planner reads to weigh its candidates is not what the print uses: the slice that writes the file counts
         result.setup.counting.set(false)
         val p = try { Plan.makeFor(plate.map { (o, i) -> o.key to i.parts }, result.setup, locks) } finally { result.setup.counting.set(true) }
+        // support the search chose, standing on the bed: known only now, still before anything is sliced to a file
+        refuseOtherPlate { p.layout.placed.indices.flatMap { j -> if (p.layout.techniques[j].support?.laid.orEmpty().any { it.standsOnMm == null }) supportFilaments(p.layout.objectIndex[j]) else emptyList() } }
         layoutMoved(p)?.let { throw UsageError(it) }
         val techniques = p.decisions.filter { it.value is TechniquePlan }
         for ((k, ob) in plate.withIndex()) {
@@ -564,6 +569,45 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
                 "decided: the in-island retraction, weighed by the job's weights on the object's own program (string_risk, restart_starved; plan.mechanism.motion.no_retract_in_island unset)")
         return p
     }
+
+    /**
+     * Refuses the print where a filament on the bed's first layer ([filaments]: its key and the index of its tool) has
+     * first-layer settings for other build plates and none for the one the loadout names, unless the plate is stated for
+     * this run (FirstLayerPlates): then the setup's warning stands alone.
+     */
+    private fun refuseOtherPlate(filaments: () -> List<Pair<String, Int>>) {
+        if (!toPrint || plymeld.config.FirstLayerPlates.stated(config)) return
+        // what tells the plates apart is not what the print uses
+        result.setup.counting.set(false)
+        val off = try { config.reading { filaments().distinctBy { it.first }.mapNotNull { (f, tool) -> plymeld.config.FirstLayerPlates.mismatch(config, f, tool) } }.first }
+            finally { result.setup.counting.set(true) }
+        if (off.isNotEmpty()) throw UsageError(plymeld.config.FirstLayerPlates.refusal(off, " (in the window, Try on that setting does the same)", plymeld.config.FirstLayerPlates::asValue))
+    }
+
+    /**
+     * The filaments that may print on the bed: every part's, but a part known to start above its object's first layer, and
+     * the support's of an object whose support is locked on. Where a part starts is known only with its object's pose
+     * locked ([locks]); with the pose still to decide, any part may come to stand on the bed, and its filament counts.
+     */
+    private fun filamentsOnBed(locks: Plan.Companion.Overrides): List<Pair<String, Int>> = plate.withIndex().flatMap { (k, ob) ->
+        val (_, input) = ob
+        fun value(id: String) = plymeld.model.Resolver.resolveOrNull(result.setup, id, plymeld.model.Context(k))?.value
+        val bottoms = (locks.pose ?: locks.objects.getOrNull(k)?.pose)?.let { pose -> input.parts.map { pose.apply(it).bounds()[2] } }
+        val first = value("plan.mechanism.adhesion.first_layer.height") as Double?
+        val parts = result.setup.objects[k].parts.filterIndexed { i, _ -> bottoms == null || first == null || bottoms[i] < bottoms.min() + first - 1e-6 }
+        parts.map { filamentOf(it.spool) } + (if (value("plan.support.enabled") == true) supportFilaments(k) else emptyList())
+    }
+
+    /** The filaments the config names for object [k]'s support body, which stands on the bed (its interface lies above it): per filament held up (plan.support.filament), or by slot (plan.support.slot); none named: the object's own. */
+    private fun supportFilaments(k: Int): List<Pair<String, Int>> {
+        val slots = plymeld.config.ConfigSetup.slots(config, config.machine!!, ArrayList())
+        val named = result.supportFilament.filter { it.obj == plate[k].first.key }.mapNotNull { it.support }
+        val slot = (plymeld.model.Resolver.resolveOrNull(result.setup, "plan.support.slot", plymeld.model.Context(k))?.value as Number?)?.toInt() ?: 0
+        return slots.filter { it.filament in named || (slot > 0 && it.number == slot) }.map { it.filament to it.toolIndex }
+    }
+
+    /** The filament (its key) of the setup's spool [id], and the index of its tool, from 1. */
+    private fun filamentOf(id: String): Pair<String, Int> = result.setup.spool(id).let { it.material to it.tool + 1 }
 
     /**
      * Where the layout of [p] puts an object other than where a plan file laid it out (`plan.object.<key>.position`), said

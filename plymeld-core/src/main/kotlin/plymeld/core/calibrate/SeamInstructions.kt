@@ -77,9 +77,9 @@ object SeamInstructions {
         l("| bed | ${info.bedTempC} C, constant${if (info.plate.isNotEmpty()) " (build plate `${info.plate}`)" else ""} |")
         l("| part fan | off on the first layer, ${n(spec.fanPct, 0)} % from the second (the filament's own, cooling.fan) |")
         l("| the slab | its first layer at ${n(spec.adhesion.speed, 0)} mm/s, ${n(spec.adhesion.accel, 0)} mm/s2 (the configured first-layer speed, held to the filament's maximum flow); its layers above at ${n(spec.frame.speed, 0)} mm/s, ${n(spec.frame.accel, 0)} mm/s2 (the machine's print speed and acceleration, held to the maximum flow) |")
-        l("| the outer walls (what you grade) | ${n(spec.outer.speed, 0)} mm/s, ${n(spec.outer.accel, 0)} mm/s2 (a visible wall's speed, held to the maximum flow, and acceleration); no overhang slow-down on the leaning faces |")
+        l("| the outer walls (what you grade) | ${n(spec.outer.speed, 0)} mm/s, ${n(spec.outer.accel, 0)} mm/s2 (a visible wall's speed, held to the maximum flow, and acceleration; the scarf seams' ramps at their own, below); no overhang slow-down on the leaning faces |")
         l("| the inner walls | ${n(spec.inner.speed, 0)} mm/s, ${n(spec.inner.accel, 0)} mm/s2 (a slice's inner walls', plan.mechanism.motion.inner_walls, held to the maximum flow); their seams at the back, out of sight |")
-        l("| the scarf seams | plymeld's own: a ramp ${n(spec.scarfUm / 1000.0, 1)} mm long (plan.technique.scarf_seam.length) starting ${n(spec.scarfStart * 100, 0)} % of the layer thick (.start), the loop, then the ramp again thinning to nothing |")
+        l("| the scarf seams | plymeld's own: a ramp ${n(spec.scarfUm / 1000.0, 1)} mm long (plan.technique.scarf_seam.length) starting ${n(spec.scarfStart * 100, 0)} % of the layer thick (.start), the loop, then the ramp again thinning to nothing; ${rampWords(spec)} |")
         l("| a corner | a turn of ${n(spec.cornerDeg, 0)} degrees or more (plan.technique.corner_seam.corner_angle): the square pieces' corners are 90 |")
         l("| retraction | ${n(spec.outer.retractMm, 2)} mm, lift ${n(spec.liftUm / 1000.0, 2)} mm |")
         l()
@@ -141,6 +141,9 @@ object SeamInstructions {
             else -> "the reference of the corner, the leaning faces, and its scarf (a point seam on a flat wall)"
         }
     }
+
+    /** How a scarf's ramp and the ramp laid again are printed, in words: the page's and the conditions block's. */
+    fun rampWords(spec: SeamSpec): String = "the ramp and the ramp laid again at ${n(spec.scarfSpeed, 0)} mm/s (.speed) and ${n(spec.scarfFlow * 100, 0)} % flow (.flow), in steps of at most ${n(spec.scarfStepUm / 1000.0, 2)} mm (.step), as a slice lays them"
 
     /** The picture: the slab from above, each piece's outer wall on its lowest and highest layer, its seam marked (a dot for a point seam, a heavy arc along the scarf's ramp), the ticks, and the chamfer. */
     fun picture(file: java.nio.file.Path, spec: SeamSpec, plate: SeamPlate) {

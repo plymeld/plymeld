@@ -11,6 +11,15 @@ section the release's version and date.
 
 ### Added
 
+- A print is refused where the build plate named is not one its filament's first-layer settings are for. plymeld cannot see
+  which plate is on the printer; it takes the one the config names (`hardware.machine.<key>.loadout.plate`), and where a
+  filament that prints on the bed has first-layer settings for other plates (a first-layer window, or its own bed
+  temperatures or first-layer speed there) and none for that one, `plymeld plan`, `plymeld slice`, and the window stop
+  before deciding anything, where they printed on the plate's general values with a warning. The message names the
+  filament, the plates, and the ways on: name the right plate, or give the filament first-layer settings for this one. The
+  plate given for the run (`-cv hardware.machine.<key>.loadout.plate=<plate>`, Try in the window) prints with the warning.
+  The calibration plates do the same, `--plate` naming the plate, but for the first-layer plate, which measures a filament
+  on a new one. A filament with bed temperatures or a speed for other plates alone, and no window, is warned of too.
 - A region's `support = "where_needed"`: support locked on like `"always"`, but only under the faces in the region too steep
   to hold themselves up. The limit is the one support has everywhere (the filament's `overhang.share` of the outer wall's
   line width, and `plan.support.column.width`); `plymeld plan` states it with each value's source. Where no face in the
@@ -146,6 +155,10 @@ section the release's version and date.
 
 ### Changed
 
+- The seam plate (`plymeld calibrate seams`) lays its scarf seams at a slice's speed: the ramp and the ramp laid again at
+  `plan.technique.scarf_seam.speed` and `.flow`, in steps no longer than `.step`. Both were laid at the outer walls'
+  speed, whatever those settings said, so the plate graded another scarf than a slice prints. The plate's check, page, and
+  conditions say the speed, flow, and step. Slices are unchanged.
 - Objects plymeld arranges on the bed lie at least 5 mm apart, where they lay one outer wall line apart: room for fingers
   or a tool to take one piece off without touching the next. The gap is `plan.objects.gap`, which now has a bundled value;
   `0 mm` lays them one wall line apart as before, and a gap you set stands as it did. Objects that fit on the bed only
@@ -271,6 +284,8 @@ section the release's version and date.
 
 ### Fixed
 
+- Changing only `plan.technique.scarf_seam.step` between two slices of one session (the window's) lays the scarf seams'
+  ramps in the new steps; the toolpaths made with the old step were used again.
 - Where a top surface runs under other parts standing on it (`plan.layer.top.under_parts`), the solid under them is as
   deep as under the rest of the top: `plan.layer.top.thickness`, the top layer counted. It was one layer deeper, so the
   sparse infill, and the bridge layer over it, lay a layer lower there than beside it.

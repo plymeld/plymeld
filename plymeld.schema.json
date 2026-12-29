@@ -537,7 +537,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "plate": {
-                    "description": "the build plate on its bed now (a calibration plate takes it unless --plate names another) (the key of a plate)",
+                    "description": "the build plate on its bed now (a calibration plate takes it unless --plate names another); plymeld cannot see it, so a print is refused where a filament on its first layer has first-layer settings for other plates (hardware.filament.<key>.first_layer.window.<plate>, .bed.<plate>) and none for this one, unless the plate is given for the run (-cv, or --plate for a calibration plate), which prints with a warning (the key of a plate)",
                     "type": "string"
                   },
                   "tool": {
@@ -1890,7 +1890,7 @@
                       },
                       "properties": {
                         "from": {
-                          "description": "the first-layer window on a build plate (by its key): what it was measured with (the plate's g-code, when it printed)",
+                          "description": "the first-layer window on a build plate (by its key): what it was measured with (the plate's g-code, when it printed); a filament with first-layer settings for some build plates is not printed on another one unless the plate is given for the run (hardware.machine.<key>.loadout.plate)",
                           "type": "string"
                         },
                         "bore": {

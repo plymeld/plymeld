@@ -42,7 +42,7 @@ Options:
 - `--filament=<name>`: the filament to calibrate: any the config or plymeld's bundled set defines (e.g. pla-generic), loaded or not; a new one with --like; default: the one the machine's loadout puts on --tool
 - `--like=<name>`: for a --filament the config does not define: start it from this one's values (placeholders until measured)
 - `--tool=<n>`: the machine's tool (its index, from 1) to print with (default: 1)
-- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself
+- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself; without --plate, a filament with first-layer settings for other build plates only is refused (but on the first-layer plate, which measures them)
 - `--no-level`: do not run the machine's bed levelling (hardware.machine.&lt;key&gt;.gcode.level) before the plate
 - `--temps=<low-high>`: the temperature range, whole degrees C, e.g. 190-230: a column each, from LOW up by --step; default: the filament's (temperature.min to temperature.max, the spool's label)
 - `--step=<c>`: whole degrees between columns; default: 10
@@ -91,7 +91,7 @@ Options:
 - `--filament=<name>`: the filament to calibrate: any the config or plymeld's bundled set defines (e.g. pla-generic), loaded or not; a new one with --like; default: the one the machine's loadout puts on --tool
 - `--like=<name>`: for a --filament the config does not define: start it from this one's values (placeholders until measured)
 - `--tool=<n>`: the machine's tool (its index, from 1) to print with (default: 1)
-- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself
+- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself; without --plate, a filament with first-layer settings for other build plates only is refused (but on the first-layer plate, which measures them)
 - `--no-level`: do not run the machine's bed levelling (hardware.machine.&lt;key&gt;.gcode.level) before the plate
 - `--temps=<low-high>`: the temperature range, whole degrees C, e.g. 190-230: a column each, from LOW up by --step; default: the filament's (temperature.min to temperature.max, the spool's label)
 - `--step=<c>`: whole degrees between columns; default: 10
@@ -140,7 +140,7 @@ Options:
 - `--filament=<name>`: the filament to calibrate: any the config or plymeld's bundled set defines (e.g. pla-generic), loaded or not; a new one with --like; default: the one the machine's loadout puts on --tool
 - `--like=<name>`: for a --filament the config does not define: start it from this one's values (placeholders until measured)
 - `--tool=<n>`: the machine's tool (its index, from 1) to print with (default: 1)
-- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself
+- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself; without --plate, a filament with first-layer settings for other build plates only is refused (but on the first-layer plate, which measures them)
 - `--no-level`: do not run the machine's bed levelling (hardware.machine.&lt;key&gt;.gcode.level) before the plate
 - `--values=<s,s,...>`: the find plate's values (s, or 40ms), rising, each printed twice; default: 0 and 10 values from the tool's lowest (hardware.tool.&lt;key&gt;.calibrate.pressure\_advance.min) to the plate's top, each a fixed ratio below the next: the lowest of the tool's ceiling (.max), the highest value the extruder's push allows, and the highest value whose walls fit the bed
 - `--bracket=<low-high>`: a fine find plate: 11 values evenly from LOW to HIGH (s), the bracket a first plate gave (`pressure-advance values` prints it)
@@ -206,7 +206,7 @@ Options:
 - `--filament=<name>`: the filament to calibrate: any the config or plymeld's bundled set defines (e.g. pla-generic), loaded or not; a new one with --like; default: the one the machine's loadout puts on --tool
 - `--like=<name>`: for a --filament the config does not define: start it from this one's values (placeholders until measured)
 - `--tool=<n>`: the machine's tool (its index, from 1) to print with (default: 1)
-- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself
+- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself; without --plate, a filament with first-layer settings for other build plates only is refused (but on the first-layer plate, which measures them)
 - `--no-level`: do not run the machine's bed levelling (hardware.machine.&lt;key&gt;.gcode.level) before the plate
 - `--temps=<low-high>`: the temperature range, whole degrees C, e.g. 200-230, or a single temperature, e.g. 215: a column each, coolest first; default: the filament's print temperature up to its maximum by --step, as far as the maximum goes (temperature.print to temperature.max: a first layer runs at or above the print temperature), or its whole range (temperature.min to temperature.max) where it has no print temperature
 - `--step=<c>`: whole degrees between columns; default: 10
@@ -256,7 +256,7 @@ Options:
 - `--filament=<name>`: the filament to calibrate: any the config or plymeld's bundled set defines (e.g. pla-generic), loaded or not; a new one with --like; default: the one the machine's loadout puts on --tool
 - `--like=<name>`: for a --filament the config does not define: start it from this one's values (placeholders until measured)
 - `--tool=<n>`: the machine's tool (its index, from 1) to print with (default: 1)
-- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself
+- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself; without --plate, a filament with first-layer settings for other build plates only is refused (but on the first-layer plate, which measures them)
 - `--no-level`: do not run the machine's bed levelling (hardware.machine.&lt;key&gt;.gcode.level) before the plate
 - `--motion-speeds=<s,s,s,s,s,s>`: motion plate: the six speeds (mm/s), slow to fast, each on one face along X and one along Y; default: the machine's print speed held to the filament's maximum flow on the outer wall (the control), and a sixth of it, two sixths ... rounded down to 5 mm/s (plymeld's choice)
 - `--motion-accels=<a,a,...>`: motion plate: one acceleration (mm/s2) per band, bottom to top, rising; default: 6 bands, the machine's print acceleration at the top (the control) and each band below half the one above (plymeld's choice)
@@ -314,7 +314,7 @@ Options:
 - `--filament=<name>`: the filament to calibrate: any the config or plymeld's bundled set defines (e.g. pla-generic), loaded or not; a new one with --like; default: the one the machine's loadout puts on --tool
 - `--like=<name>`: for a --filament the config does not define: start it from this one's values (placeholders until measured)
 - `--tool=<n>`: the machine's tool (its index, from 1) to print with (default: 1)
-- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself
+- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself; without --plate, a filament with first-layer settings for other build plates only is refused (but on the first-layer plate, which measures them)
 - `--no-level`: do not run the machine's bed levelling (hardware.machine.&lt;key&gt;.gcode.level) before the plate
 - `--temps=<low-high>`: the temperature range, whole degrees C, e.g. 195-225: a band each, hottest at the bottom; default: the filament's (temperature.min to temperature.max, the spool's label)
 - `--step=<c>`: whole degrees between bands; default: 5
@@ -389,7 +389,7 @@ Options:
 - `--filament=<name>`: the filament to calibrate: any the config or plymeld's bundled set defines (e.g. pla-generic), loaded or not; a new one with --like; default: the one the machine's loadout puts on --tool
 - `--like=<name>`: for a --filament the config does not define: start it from this one's values (placeholders until measured)
 - `--tool=<n>`: the machine's tool (its index, from 1) to print with (default: 1)
-- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself
+- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself; without --plate, a filament with first-layer settings for other build plates only is refused (but on the first-layer plate, which measures them)
 - `--no-level`: do not run the machine's bed levelling (hardware.machine.&lt;key&gt;.gcode.level) before the plate
 - `--ironing-flows=<f,f,...>`: ironing plate: the ironing flows (shares of a full line, e.g. 0.05,0.1,0.15 or 5%,10%,15%), low to high, a row of the plan each; default: the current ironing flow (plan.technique.ironing.flow) x 0.5, 1, 1.5 (a placeholder spread, not measured)
 - `--ironing-spacings=<mm,mm,...>`: ironing plate: the ironing line spacings (mm), fine to wide, a column of the plan each; default: the current spacing (plan.technique.ironing.spacing) x 1, 1.5, 2 (a placeholder spread, not measured)
@@ -448,7 +448,7 @@ Options:
 - `--filament=<name>`: the filament to calibrate: any the config or plymeld's bundled set defines (e.g. pla-generic), loaded or not; a new one with --like; default: the one the machine's loadout puts on --tool
 - `--like=<name>`: for a --filament the config does not define: start it from this one's values (placeholders until measured)
 - `--tool=<n>`: the machine's tool (its index, from 1) to print with (default: 1)
-- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself
+- `--plate=<key>`: the build plate (hardware.plate.&lt;key&gt;): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.&lt;key&gt;.loadout.plate), else the only one the config defines itself; without --plate, a filament with first-layer settings for other build plates only is refused (but on the first-layer plate, which measures them)
 - `--no-level`: do not run the machine's bed levelling (hardware.machine.&lt;key&gt;.gcode.level) before the plate
 - `-h, --help`: Show this message and exit
 
