@@ -15,8 +15,7 @@ import java.nio.file.Path
 /**
  * The distance between objects plymeld lays out on the bed (`plan.objects.gap`): copies of the hole block planned by
  * `plymeld plan`, their centers read from the object-order decision's line. Unset by the job, they lie the bundled 5 mm
- * apart. Controls: 0 gives what their lines need alone, one outer wall width; a brim whose reach needs more than the setting
- * widens the gap; a bed too small at the setting's gap refuses naming it, and does not name it as the way on where no gap
+ * apart. Controls: 0 gives one outer wall width; a brim changes neither, nor a gap the job sets (neighbors' brims may merge); a bed too small at the setting's gap refuses naming it, and does not name it as the way on where no gap
  * would fit. What a change of the gap runs again is read from a slice session kept across runs.
  */
 class ObjectsGapTest : StringSpec({
@@ -53,13 +52,11 @@ class ObjectsGapTest : StringSpec({
         apart("plan.objects.gap=0.01 mm") shouldBe ((width + line) plusOrMinus 0.05)
     }
 
-    "a brim that needs more than the gap keeps the objects' brims apart; control: a narrow brim leaves the gap at 5 mm" {
-        val brim = "plan.mechanism.adhesion.brim.enabled=true"; val reach = "plan.mechanism.adhesion.brim.width"
-        apart(brim, "$reach=6 mm") shouldBe ((width + line + 12.0) plusOrMinus 0.05)
-        apart(brim, "$reach=6 mm", "plan.objects.gap=0 mm") shouldBe ((width + line + 12.0) plusOrMinus 0.05)
-        apart(brim, "$reach=1 mm") shouldBe ((width + 5.0) plusOrMinus 0.05)
-        // the brim's own gap to the object is part of its reach
-        apart(brim, "$reach=1 mm", "plan.mechanism.adhesion.brim.gap=0.5 mm", "plan.objects.gap=0 mm") shouldBe ((width + line + 3.0) plusOrMinus 0.05)
+    "a brim leaves the gap as it is, the bundled one, the job's own, and 0: neighbors' brims may merge" {
+        val brim = arrayOf("plan.mechanism.adhesion.brim.enabled=true", "plan.mechanism.adhesion.brim.width=6 mm")
+        apart(*brim) shouldBe ((width + 5.0) plusOrMinus 0.05)
+        apart(*brim, "plan.objects.gap=3 mm") shouldBe ((width + 3.0) plusOrMinus 0.05)
+        apart(*brim, "plan.objects.gap=0 mm") shouldBe ((width + line) plusOrMinus 0.05)
     }
 
     "a bed the copies fit only closer together refuses, naming the setting; controls: at 0 they fit, and where no gap fits lowering it is not offered" {
@@ -67,12 +64,12 @@ class ObjectsGapTest : StringSpec({
         fun bed(spare: Double) = arrayOf("hardware.machine.example-corexy.build.x=${2 * width + spare} mm", "hardware.machine.example-corexy.build.y=${depth + 2} mm")
         plan(2, *bed(3.0)).let { (code, said) -> withClue(said) {
             code shouldNotBe 0
-            said shouldContain "objects do not fit on the bed 5.00 mm apart (plan.objects.gap), but do closer: lower plan.objects.gap (0 lays them as close as their lines and brims allow, 0.44 mm)"
+            said shouldContain "objects do not fit on the bed 5.00 mm apart (plan.objects.gap), but do closer: lower plan.objects.gap (0 lays them one outer wall line apart, 0.44 mm)"
         } }
         plan(2, *bed(3.0), "plan.objects.gap=0 mm").let { (code, said) -> withClue(said) { code shouldBe 0 } }
         plan(2, *bed(0.2)).let { (code, said) -> withClue(said) {
             code shouldNotBe 0
-            said shouldContain "not even as close as their lines and brims allow"
+            said shouldContain "not even one outer wall line apart, 0.44 mm"
             said shouldNotContain "lower plan.objects.gap"
         } }
     }
@@ -91,7 +88,7 @@ class ObjectsGapTest : StringSpec({
             moved.reused shouldBe (n == 1)
             (body(moved.text) == body(first.text)) shouldBe (n == 1)
         }
-        // two objects again, at gaps under what their lines need: they do not move, so nothing is sliced again
+        // two objects again, at gaps under one wall line: they do not move, so nothing is sliced again
         val session = SliceSession()
         val zero = session.write(product(2, "0 mm"), d.resolve("d.gcode"), { })
         val tiny = session.write(product(2, "0.1 mm"), d.resolve("e.gcode"), { })

@@ -11,6 +11,8 @@ import plymeld.config.ConfigFiles.Entry
  *
  * Each change names the last release that knew the old path. An entry stays at least until the next release whose
  * version starts a new year (0.2028… after a 0.2027… change), so a file is read for a year after its setting changed.
+ *
+ * A setting that gained a bundled value is no change of name: [unrecordedGap] reads a plan written before it as it was made.
  */
 object Migrations {
     /** One change: [old] (a path, `<key>` for any key), the last release that read it ([lastIn]), and why it changed. */
@@ -60,6 +62,28 @@ object Migrations {
             else -> v
         }
     }
+
+    private val GAP = listOf("plan", "objects", "gap")
+    private const val NO_GAP = " (records no gap)"
+
+    /**
+     * The gap between objects a plan was made with where it records none; null where nothing is missing. Up to plymeld
+     * 0.20261207.0 `plan.objects.gap` had no bundled value: a plan of several objects made with none set laid them one outer wall
+     * width apart, and a plan file, or the plan a g-code records, says no gap. Read with the bundled value those objects would lie
+     * elsewhere than planned, so it is read as 0, which gives that width. A gap set anywhere else than in plymeld's bundled files
+     * (by the plan, by a config file, on the command line) stands. [entries]: every entry of the run, in order.
+     */
+    fun unrecordedGap(entries: List<Entry>): Entry? {
+        if (entries.any { it.path == GAP && !it.source.startsWith(ConfigFiles.BUNDLED_SOURCE) }) return null
+        fun file(e: Entry) = FILE_LINE.matchEntire(e.source)?.groupValues?.get(1) ?: e.source
+        // what `plymeld plan -o` writes carries plan.source_fingerprint, and a table per object
+        val plans = entries.filter { it.path.size > 1 && it.path[0] == "plan" && it.path[1] == "source_fingerprint" }.mapTo(LinkedHashSet(), ::file)
+        val several = plans.firstOrNull { f -> entries.filter { it.path.size > 2 && it.path[0] == "plan" && it.path[1] == "object" && file(it) == f }.distinctBy { it.path[2] }.size > 1 }
+        return several?.let { Entry(GAP, "0 mm", it + NO_GAP) }
+    }
+
+    /** Whether [e] is a gap no plan wrote, read for one ([unrecordedGap]): a re-plan decides the layout again without it. */
+    fun isUnrecordedGap(e: Entry): Boolean = e.path == GAP && e.source.endsWith(NO_GAP)
 
     /** A source that is a file's line ("file:line"), its file the first group. */
     private val FILE_LINE = Regex("(.*):[0-9]+")

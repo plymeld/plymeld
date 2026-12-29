@@ -811,7 +811,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
             val dropped = fromPlan.filter { it !in kept }
             say("plan file${if (planFiles.size > 1) "s" else ""} ${planFiles.joinToString()}: ${kept.size} value(s) kept (!)" +
                 (if (kept.isEmpty()) "" else ": " + kept.joinToString { it.key }) + "; ${dropped.count { it.path.getOrNull(1) != "source_fingerprint" }} decided again")
-            return ConfigStack(given.all.filter { it !in dropped }, given.migrated) to (kept.map { it.key }.toSet() + given.all.filter { it.keep && it !in fromPlan }.map { it.key })
+            return ConfigStack(given.all.filter { it !in dropped && !plymeld.config.Migrations.isUnrecordedGap(it) }, given.migrated) to (kept.map { it.key }.toSet() + given.all.filter { it.keep && it !in fromPlan }.map { it.key })
         }
 
         /** [text] (a plan file) with `!` on every value whose key is in [kept]: `key = "!value"`. */
