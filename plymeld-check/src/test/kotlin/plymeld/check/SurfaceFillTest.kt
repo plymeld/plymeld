@@ -139,6 +139,37 @@ class SurfaceFillTest : StringSpec({
         SurfaceFill.circles(clipped, s, 2 * w).none { it.widths != null } shouldBe true
     }
 
+    // between its arcs in a cross's side arms, a circle just past the tips of the other two finds ground there for a line
+    // narrowed: over a narrow arm at a single point, over a wide one along a stretch
+    "circles running on: ground between two arcs that holds a single point of the line is left; control: a wider one is a piece of its own" {
+        val w = 500L; val s = 450L
+        val tip = 4_700L                                                     // the circle of radius 10.5 x 450 = 4725 um passes just over it
+        fun cross(half: Long) = listOf(Polygon(longArrayOf(-10_000, -2_000, -half, -2_000, -half, -tip, half, -tip, half, -2_000, 10_000, -2_000,
+            10_000, 2_000, half, 2_000, half, tip, -half, tip, -half, 2_000, -10_000, 2_000)))
+        /** The circles, with the plastic's reach over the arms' tips ([tips]) or cut off just past the line centers' region there. */
+        fun laid(half: Long, tips: Boolean): List<SurfaceFill.Piece> {
+            val clipped = plymeld.geom.Offset.offset(cross(half), -200)
+            val reach = plymeld.geom.Offset.offset(cross(half), 50)
+            val cut = if (tips) reach else plymeld.geom.Booleans.intersection(reach, listOf(rect(-20.0, -4.6, 20.0, 4.6)))
+            return SurfaceFill.circles(clipped, s, 2 * w, w, cut, 0.25, 12)
+        }
+        fun text(ps: List<SurfaceFill.Piece>) = ps.map { Triple(it.xy.toList(), it.closed, it.widths?.toList()) }
+        // the narrow arm (0.44 mm): what is laid is what is laid without the ground over its tips
+        val narrow = laid(220, true)
+        (narrow.isNotEmpty()) shouldBe true
+        text(narrow) shouldBe text(laid(220, false))
+        // control: over the wide arm (2 mm) the circle does lay a narrowed piece at each tip, and nothing else changes
+        val wide = text(laid(1_000, true)); val without = text(laid(1_000, false))
+        val added = wide - without.toSet()
+        added.size shouldBe 2
+        (wide - added.toSet()) shouldBe without
+        for ((xy, closed, widths) in added) {
+            closed shouldBe false
+            (widths!!.any { it < w }) shouldBe true
+            for (k in 0 until xy.size / 2) { (Math.abs(xy[2 * k]) <= 1_050) shouldBe true; (Math.abs(xy[2 * k + 1]) in 4_300..tip + 50) shouldBe true }
+        }
+    }
+
     "a ring that crosses a hole's edges but enters it nowhere stays one closed ring; control: a ring entering it is cut" {
         // a ring grazing a hole's grown area reads as crossing its edges with no stretch inside (a crossing a fraction of a
         // micron deep): here exactly, a hole given twice, once each way round, which cancel, so nothing is kept out
