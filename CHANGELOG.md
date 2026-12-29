@@ -11,6 +11,15 @@ section the release's version and date.
 
 ### Added
 
+- `plan.mechanism.motion.inner_walls.speed` and `plan.mechanism.motion.inner_walls.acceleration`: inner walls at a speed
+  and an acceleration of their own, for the plate, an object, or a part, so outer walls, inner walls, and infill can each
+  have theirs. Unset, inner walls print as the infill does, at the machine's print speed and acceleration, as before. They
+  may go faster than the machine's print speed, up to its top speed (`hardware.machine.<key>.motion.speed.max`; the
+  acceleration up to `motion.acceleration.max`), past which the check of the g-code refuses the file. They take the
+  place of the switch `plan.mechanism.motion.inner_walls.as_visible`: a config that sets it reads as the speed and
+  acceleration it stood for (on: the visible lines'; off: the machine's print values), with a note saying so, and
+  `plymeld migrate` rewrites the file. An imported profile's inner wall speed and acceleration are read into them, where
+  they were listed as not read.
 - A wave overhang's consecutive fronts are laid back and forth as one path: at a front's end a short extruded link beside
   the overhang's edge leads to the next front, laid the other way, with no stop, retraction, or lift between them. Where
   the ends do not meet (a front splits, merges, or closes on itself, or the edge leans more than 45 degrees to the
@@ -238,6 +247,9 @@ section the release's version and date.
 - A calibration plate's first layer takes the filament's whole minimum layer time where that is longer than the layer. Its
   wait was short by one travel from the parking place, about a tenth of a second, which the first layer does not make, and
   the plate could be refused by its own check. The end g-code's moves no longer count as the last layer's time in that check.
+- `slice`, `plan`, and the window's slice say when a config uses a setting's old name, or one that was removed. The
+  note was lost on its way.
+- A file that sets a setting under its old name and its new one reads as the new one says, whichever line comes first.
 - The layers over a wave overhang keep their slow speeds on machines that read arcs. A path fitted to arcs was laid whole
   at its feature's speed, so inner walls and solid fill over the beads ran at full speed (111 mm/s on a Benchy where 4
   was planned); only outer walls and straight lines were slowed. A lifted bridge's layers after its first were open to the same.

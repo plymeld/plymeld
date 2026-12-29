@@ -13,8 +13,9 @@ import plymeld.config.Migrations
 /**
  * `plymeld migrate FILE...`: config and plan files (each a file or a glob, expanded by plymeld as `-cf` is, so a glob
  * reads the same from any shell) rewritten to the settings' current names ([Migrations]): each renamed
- * setting's line rewritten in place under its new name and value ([TomlEdit.rename], its comments kept), each removed one
- * taken out; the rest of the file as it was. Every file is read back before it is written; each written file is
+ * setting's line rewritten in place under its new name and value ([TomlEdit.rename], its comments kept), one that became
+ * several settings as a line for each, each removed one taken out; the rest of the file as it was. Where the file sets a new
+ * name as well, that line stands, as when the file is read. Every file is read back before it is written; each written file is
  * recorded in the config journal, for `plymeld journal --undo`. A file with nothing to change is left alone.
  */
 class MigrateCommand : CliktCommand(name = "migrate") {
@@ -23,7 +24,7 @@ class MigrateCommand : CliktCommand(name = "migrate") {
     private val journalOpt by option("--journal", metavar = "JOURNAL", help = "record each change in this journal file; default: the config journal in plymeld's state folder (${FilamentValuesCommand.JOURNAL})").path(canBeDir = false)
 
     override fun help(context: com.github.ajalt.clikt.core.Context) =
-        "Rewrite config and plan files to the settings' current names: a setting renamed in a release under its new name, its value converted " +
+        "Rewrite config and plan files to the settings' current names: a setting renamed in a release under its new name (or names, where one became several), its value converted " +
             "(plymeld reads the old name anyway, with a warning); a removed one taken out. Comments and the rest of each file stay as they were; " +
             "each file written is recorded for `plymeld journal --undo`."
 
@@ -36,18 +37,19 @@ class MigrateCommand : CliktCommand(name = "migrate") {
             val before = java.nio.file.Files.readString(file)
             var after = before
             val shown = ArrayList<String>()
-            for (e in ConfigFiles.readToml(before, file.toString())) {
-                val r = Migrations.migrate(e)
+            val entries = ConfigFiles.readToml(before, file.toString())
+            val read = Migrations.all(entries)
+            for ((e, r) in entries.zip(read)) {
                 if (r.note == null) continue
-                val n = r.entry
-                after = if (n == null) TomlEdit.unset(after, e.key).first
-                    else TomlEdit.rename(after, e.key, n.key, (if (n.keep) "!" else "") + n.value.toString())
-                shown += if (n == null) "  ${e.key}: removed" else "  ${e.key} -> ${n.key} = \"${n.value}\""
+                val now = r.entries
+                after = if (now.isEmpty()) TomlEdit.unset(after, e.key).first
+                    else TomlEdit.rename(after, e.key, now.map { n -> n.key to (if (n.keep) "!" else "") + n.value.toString() })
+                shown += if (now.isEmpty()) "  ${e.key}: removed" else "  ${e.key} -> " + now.joinToString(" and ") { "${it.key} = \"${it.value}\"" }
             }
             if (after == before) continue
             // the rewritten file reads back, and as the old one read with the changes applied
             val readBack = try { ConfigFiles.readToml(after, file.toString()) } catch (x: IllegalArgumentException) { error("the change would leave $file unreadable (${x.message}); nothing written") }
-            val expected = ConfigFiles.readToml(before, file.toString()).mapNotNull { Migrations.migrate(it).entry }.associate { it.key to (it.value.toString() to it.keep) }
+            val expected = read.flatMap { it.entries }.associate { it.key to (it.value.toString() to it.keep) }
             check(readBack.associate { it.key to (it.value.toString() to it.keep) } == expected) { "$file: the rewritten file does not read as the old one with the changes: nothing written" }
             echo("$file:"); shown.forEach { echo(it) }
             changed++

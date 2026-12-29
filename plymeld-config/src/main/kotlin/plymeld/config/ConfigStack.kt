@@ -8,15 +8,18 @@ import java.nio.file.Path
  * files of one numbered group may not set the same path ([ConfigFiles.readFiles]). A value
  * set for an object or part wins over the general one whatever the order — see [Config.scoped].
  */
-class ConfigStack(given: List<ConfigFiles.Entry>) {
-    /** A note for each entry read under a setting's new name or left out as removed ([Migrations]): the config's warnings. */
-    val migrated = ArrayList<String>()
+class ConfigStack(given: List<ConfigFiles.Entry>, told: List<String> = emptyList()) {
+    /**
+     * A note for each entry read under a setting's new name or left out as removed ([Migrations]): the config's warnings. A
+     * stack built from another's entries ([all]: already under their new names) is given that one's notes, `told`.
+     */
+    val migrated = ArrayList(told)
     /**
      * Every entry as given, in order (for a stack built from this one with some left out), a chosen value spelled the British
-     * way read the American way ([Spelling]), a renamed setting under its new name ([Migrations], before the later source
-     * wins, so an old name and a new one layer by their sources' order).
+     * way read the American way ([Spelling]), a renamed setting under its new name (or names: [Migrations], before the later source
+     * wins, so an old name and a new one layer by their sources' order; within one file the new name stands).
      */
-    val all: List<ConfigFiles.Entry> = given.mapNotNull { g -> Migrations.migrate(Spelling.entry(g)).let { r -> r.note?.let(migrated::add); r.entry } }
+    val all: List<ConfigFiles.Entry> = Migrations.all(given.map { Spelling.entry(it) }).flatMap { r -> r.note?.let(migrated::add); r.entries }
     /** Each path's value from the last source that set it, in first-seen path order. */
     val effective: Map<String, ConfigFiles.Entry> = LinkedHashMap<String, ConfigFiles.Entry>().also { m -> for (e in all) { m.remove(e.key); m[e.key] = e } }
     /** Every entry that was overridden by a later source at the same path (for `config explain`). */

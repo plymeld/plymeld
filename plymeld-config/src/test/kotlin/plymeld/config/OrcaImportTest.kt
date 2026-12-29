@@ -48,6 +48,14 @@ class OrcaImportTest : StringSpec({
         s.visibleAccel shouldBe (2500.0 plusOrMinus 1e-9)
     }
 
+    "the profile's inner wall speed and acceleration are the inner walls' own; control: absent, or 0, they print at the machine's" {
+        fun read(vararg keys: Pair<String, String>) = SliceSettings.of(OrcaImport.setup(keys.fold(project()) { c, (k, v) -> c.with(k, v) }, "mock")).let { it.innerWallSpeed to it.innerWallAccel }
+        read("inner_wall_speed" to "210", "inner_wall_acceleration" to "3500") shouldBe (210.0 to 3500.0)
+        read("inner_wall_acceleration" to "50%") shouldBe (500.0 to 4000.0)                  // half of the file's 8000
+        read() shouldBe (500.0 to 8000.0)
+        read("inner_wall_acceleration" to "0") shouldBe (500.0 to 8000.0)
+    }
+
     "one nozzle fed by four filaments: one tool, four spools; a filament's own retraction reaches its material x tool" {
         val setup = OrcaImport.setup(project(), "mock")
         setup.tools.size shouldBe 1

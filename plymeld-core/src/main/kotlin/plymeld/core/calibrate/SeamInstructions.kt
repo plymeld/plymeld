@@ -78,7 +78,7 @@ object SeamInstructions {
         l("| part fan | off on the first layer, ${n(spec.fanPct, 0)} % from the second (the filament's own, cooling.fan) |")
         l("| the slab | its first layer at ${n(spec.adhesion.speed, 0)} mm/s, ${n(spec.adhesion.accel, 0)} mm/s2 (the configured first-layer speed, held to the filament's maximum flow); its layers above at ${n(spec.frame.speed, 0)} mm/s, ${n(spec.frame.accel, 0)} mm/s2 (the machine's print speed and acceleration, held to the maximum flow) |")
         l("| the outer walls (what you grade) | ${n(spec.outer.speed, 0)} mm/s, ${n(spec.outer.accel, 0)} mm/s2 (a visible wall's speed, held to the maximum flow, and acceleration); no overhang slow-down on the leaning faces |")
-        l("| the inner walls | ${n(spec.inner.speed, 0)} mm/s, ${n(spec.inner.accel, 0)} mm/s2 (the machine's print speed, held to the maximum flow); their seams at the back, out of sight |")
+        l("| the inner walls | ${n(spec.inner.speed, 0)} mm/s, ${n(spec.inner.accel, 0)} mm/s2 (a slice's inner walls', plan.mechanism.motion.inner_walls, held to the maximum flow); their seams at the back, out of sight |")
         l("| the scarf seams | plymeld's own: a ramp ${n(spec.scarfUm / 1000.0, 1)} mm long (plan.technique.scarf_seam.length) starting ${n(spec.scarfStart * 100, 0)} % of the layer thick (.start), the loop, then the ramp again thinning to nothing |")
         l("| a corner | a turn of ${n(spec.cornerDeg, 0)} degrees or more (plan.technique.corner_seam.corner_angle): the square pieces' corners are 90 |")
         l("| retraction | ${n(spec.outer.retractMm, 2)} mm, lift ${n(spec.liftUm / 1000.0, 2)} mm |")

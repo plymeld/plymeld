@@ -1,5 +1,6 @@
 package plymeld.core.check
 
+import plymeld.core.InnerWallMotion
 import plymeld.model.Context
 import plymeld.model.Resolver
 import plymeld.model.Setup
@@ -50,8 +51,14 @@ object Expectations {
             if (Resolver.resolveOrNull(setup, "hardware.tool.extrude.section.max", c) == null) null
             else (Resolver.resolveOrNull(setup, "hardware.filament.retract.return.distance", c)?.value as Number?)?.toDouble()?.takeIf { it > 0 }
         }
+        // the inner walls' own speed and acceleration may be above the machine's print speed and acceleration (every other printing
+        // line's limits), up to its top speed and highest acceleration
+        val inner = InnerWallMotion.most(setup)
+        fun machineMax(of: String) = (Resolver.resolveOrNull(setup, "hardware.machine.motion.$of.max")?.value as Number?)?.toDouble()
+        val usualAccel = maxOf(s.defaultAccel, s.travelAccel)
         return GcodeCheck.Expect(bed("left"), bed("front"), bed("right"), bed("back"), s.maxPrintHeightMm,
-            maxPrintSpeed = s.hiddenSpeed, maxTravelSpeed = s.travelSpeed, maxAccel = maxOf(s.defaultAccel, s.travelAccel),
+            maxPrintSpeed = s.hiddenSpeed, maxTravelSpeed = s.travelSpeed, maxAccel = if (inner.accel > usualAccel) maxOf(usualAccel, machineMax("acceleration") ?: 0.0) else usualAccel,
+            maxInnerWallSpeed = if (inner.speed > s.hiddenSpeed) maxOf(s.hiddenSpeed, machineMax("speed") ?: s.travelSpeed) else null,
             retractLengths = lengths, startTemplate = s.startGcode, endTemplate = s.endGcode, onSurface = onSurface,
             partTools = partTools, allowedTools = allowedTools, scarfStart = scarfStartOverride ?: scarfStart, tacksAllowed = liftedBridge, zaa = zaa,
             returnSpreadMm = spreads.maxOrNull(), extrudeSectionMaxMm2 = sections.minOrNull(),

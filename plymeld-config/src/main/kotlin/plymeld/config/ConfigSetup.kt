@@ -250,22 +250,12 @@ object ConfigSetup {
         return valueOf(c, d, e, site, id)
     }
 
-    /** The visible lines' motion, which a machine may set from its motion plate (`hardware.machine.<key>.motion.visible.*`). */
-    private val MACHINE_MOTION = setOf("plan.mechanism.motion.visible.speed", "plan.mechanism.motion.visible.acceleration")
-
     /**
-     * The visible lines' speed or acceleration ([MACHINE_MOTION]) as the site's machine sets it (hardware.machine.<key>.motion.visible.speed
-     * / .visible.acceleration, its motion plate's reading), over [plan] where that is plymeld's bundled stand-in or nothing;
-     * a plan value a config file of yours sets keeps winning (the first-layer speed's rule: the job's word over the
-     * machine's); [plan] otherwise, and for every other setting.
+     * The visible lines' speed or acceleration as the site's machine sets it ([Config.machineMotion]), over [plan] where that is
+     * plymeld's bundled stand-in or nothing; [plan] otherwise, and for every other setting.
      */
-    private fun withMachine(c: Config, d: Schema.Decl, site: Site, id: String, plan: Sourced?): Sourced? {
-        if (id !in MACHINE_MOTION) return plan
-        if (plan != null && !plan.from.startsWith(ConfigFiles.BUNDLED_SOURCE)) return plan
-        val m = site.machine ?: return plan
-        val e = c.entry(listOf("hardware", "machine", m, "motion") + id.removePrefix("plan.mechanism.motion.").split('.')) ?: return plan
-        return valueOf(c, d, e, site, id)
-    }
+    private fun withMachine(c: Config, d: Schema.Decl, site: Site, id: String, plan: Sourced?): Sourced? =
+        c.machineMotion(id, plan?.from, site)?.let { valueOf(c, d, it, site, id) } ?: plan
 
     /**
      * The entry [d] stands for at [site]: an entry's key from the site (a filament's value for the site's machine or tool

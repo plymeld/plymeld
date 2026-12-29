@@ -885,15 +885,15 @@ class CalibrationPlateTest : StringSpec({
 
     "each family's predicted time and filament add up to the plate's" {
         val machine = s.machineDescription
-        val total = plymeld.core.Predict.gcode(basedText, machine, null, plymeld.core.Predict.limits(s))
-        val (time, fil) = plymeld.core.Predict.byCell(basedText, machine, null, plymeld.core.Predict.limits(s))
+        val total = plymeld.core.Predict.gcode(basedText, machine, null, plymeld.core.Predict.limits(s, setup))
+        val (time, fil) = plymeld.core.Predict.byCell(basedText, machine, null, plymeld.core.Predict.limits(s, setup))
         time!!.values.sum() shouldBe (total.timeS!! plusOrMinus 1e-6 * total.timeS!!)
         fil.values.sum() shouldBe (total.filamentMm plusOrMinus 1e-6 * total.filamentMm)
         // every family has its own share; the bases' and the post's cells are attributed too
         for (p in basedSpec.parts) (time.filterKeys { it.isNotEmpty() && plymeld.core.calibrate.Part.ofCell(it) == p }.values.sum() > 0) shouldBe true
         // control: the attribution sees where the time goes (the plate without its tubes has none of theirs)
         val noTubes = CalibrationPlate(basedSpec.keeping(basedSpec.parts.toSet() - plymeld.core.calibrate.Part.LINE_WIDTH)).gcode(s, setup.foreignTemplateVars, "test")
-        plymeld.core.Predict.byCell(noTubes, machine, null, plymeld.core.Predict.limits(s)).first!!.keys.none { it.isNotEmpty() && plymeld.core.calibrate.Part.ofCell(it) == plymeld.core.calibrate.Part.LINE_WIDTH } shouldBe true
+        plymeld.core.Predict.byCell(noTubes, machine, null, plymeld.core.Predict.limits(s, setup)).first!!.keys.none { it.isNotEmpty() && plymeld.core.calibrate.Part.ofCell(it) == plymeld.core.calibrate.Part.LINE_WIDTH } shouldBe true
     }
 
     "an exact program refuses a path without its own values" {

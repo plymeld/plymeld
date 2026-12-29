@@ -4,7 +4,7 @@
 
 [Command reference](README.md)
 
-Rewrite config and plan files to the settings' current names: a setting renamed in a release under its new name, its value converted (plymeld reads the old name anyway, with a warning); a removed one taken out. Comments and the rest of each file stay as they were; each file written is recorded for `plymeld journal --undo`.
+Rewrite config and plan files to the settings' current names: a setting renamed in a release under its new name (or names, where one became several), its value converted (plymeld reads the old name anyway, with a warning); a removed one taken out. Comments and the rest of each file stay as they were; each file written is recorded for `plymeld journal --undo`.
 
 Usage: `plymeld migrate [<options>] <file>...`
 

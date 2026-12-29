@@ -60,6 +60,12 @@ object OrcaImport {
         val v = x.slot(key, 0); if (v.endsWith("%")) num(x.slot("default_acceleration", 0)) * pct(v) else num(v)
     }
 
+    /** An inner wall's speed or acceleration ([accel]'s share convention, given no [conv]); left unset where the profile has none, or 0 (the default's). */
+    private fun innerWalls(id: String, key: String, conv: ((String) -> Double)? = null) = custom(id, listOf(key, "default_acceleration")) { x ->
+        if (!x.has(key)) Unit
+        else x.slot(key, 0).let { v -> if (conv != null) conv(v) else if (v.endsWith("%")) num(x.slot("default_acceleration", 0)) * pct(v) else num(v) }.let { if (it > 0) it else Unit }
+    }
+
     init {
         machine("hardware.machine.model", "printer_model") { modelFor(it) }
         machine("hardware.machine.firmware.flavor", "gcode_flavor") { it }
@@ -146,13 +152,16 @@ object OrcaImport {
         intent("plan.layer.infill.wall_overlap", "infill_wall_overlap", ::pct)
         intent("plan.layer.infill.anchor_length.max", "sparse_infill_anchor_max", ::num)
         // speeds: plymeld has a visible cap, a first-layer speed, and a bridge speed; hidden lines print at
-        // the machine's fastest move. The other slicer's outer wall speed / acceleration is its visible cap;
-        // its other per-feature speeds have no plymeld setting (reported as not mapped)
+        // the machine's fastest move, the inner walls at theirs. The other slicer's outer wall speed / acceleration is its
+        // visible cap, its inner wall's the inner walls' (absent or 0: left unset, at the machine's); its other per-feature
+        // speeds have no plymeld setting (reported as not mapped)
         intent("plan.mechanism.motion.visible.speed", "outer_wall_speed", ::num)
         intent("plan.mechanism.motion.first_layer.speed", "initial_layer_speed", ::num)
         intent("plan.mechanism.motion.bridge.speed", "bridge_speed", ::num)
         intent("plan.technique.ironing.speed", "ironing_speed", ::num)
         accel("plan.mechanism.motion.visible.acceleration", "outer_wall_acceleration")
+        innerWalls("plan.mechanism.motion.inner_walls.speed", "inner_wall_speed", ::num)
+        innerWalls("plan.mechanism.motion.inner_walls.acceleration", "inner_wall_acceleration")
         intent("plan.layer.bridge.flow", "bridge_flow", ::num)
         intent("plan.mechanism.adhesion.brim.where", "brim_type") { it }
         intent("plan.mechanism.adhesion.brim.width", "brim_width", ::num)

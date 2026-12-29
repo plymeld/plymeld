@@ -123,7 +123,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
         private fun quickUnits(setup: Setup, k: Int, partCount: Int): QuickUnits? = runCatching {
             fun speeds(ctx: plymeld.model.Context): QuickSpeeds {
                 val s = plymeld.model.SliceSettings.of(setup, ctx)
-                return QuickSpeeds(s.wallLoops, s.visibleSpeed, if (s.innerWallsAsVisible) s.visibleSpeed else s.hiddenSpeed, s.innerWallWidthUm / 1000.0, s.hiddenSpeed, s.sparseDensity,
+                return QuickSpeeds(s.wallLoops, s.visibleSpeed, s.innerWallSpeed, s.innerWallWidthUm / 1000.0, s.hiddenSpeed, s.sparseDensity,
                     s.sparseWidthUm / 1000.0,
                     s.topShellThicknessUm / 1000.0, s.bottomShellThicknessUm / 1000.0, s.hiddenSpeed, s.solidWidthUm / 1000.0)
             }
@@ -405,7 +405,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 val refused = try { job.write(out); null }
                     catch (e: IllegalArgumentException) { e.message } catch (e: IllegalStateException) { e.message }
                 return if (refused != null) plymeld.core.Predict.Prediction(null, 0.0, "the plan's g-code cannot be generated yet: $refused")
-                else plymeld.core.Predict.gcode(out.toString(), machine, (Resolver.resolveOrNull(s, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble(), plymeld.core.Predict.limits(plymeld.model.SliceSettings.of(s)))
+                else plymeld.core.Predict.gcode(out.toString(), machine, (Resolver.resolveOrNull(s, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble(), plymeld.core.Predict.limits(plymeld.model.SliceSettings.of(s), s))
                     .withSeamScar(job.seamScar()).withStrings(job.strings)   // the seam, stringing, and restart measures of what was written
             }
             val filament = filamentBasis(setup)

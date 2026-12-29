@@ -59,17 +59,20 @@ object Predict {
         }
     }
 
-    /** Why a time prediction is impossible for this machine, or null when it is possible. */
     /**
-     * The config's motion limits for [gcode]: the faster of printing and travel as the cap on any move (the
-     * g-code's own feed rates already keep printing to the print speed), the larger acceleration, and the machine's own Z
-     * and corner limits where it sets them (else its model's).
+     * The config's motion limits for [gcode]: the fastest of printing, travel, and the inner walls (which may be faster than
+     * the machine's print speed, any object's or part's of [setup]) as the cap on any move (the g-code's own feed rates already
+     * keep each to its speed), the largest acceleration, and the machine's own Z and corner limits where it sets them (else its
+     * model's).
      */
-    fun limits(s: plymeld.model.SliceSettings): Map<String, Double> =
-        mapOf("max_velocity" to maxOf(s.hiddenSpeed, s.travelSpeed), "max_accel" to maxOf(s.defaultAccel, s.travelAccel)) +
+    fun limits(s: plymeld.model.SliceSettings, setup: plymeld.model.Setup): Map<String, Double> {
+        val inner = InnerWallMotion.most(setup)
+        return mapOf("max_velocity" to maxOf(s.hiddenSpeed, s.travelSpeed, inner.speed), "max_accel" to maxOf(s.defaultAccel, s.travelAccel, inner.accel)) +
             listOfNotNull(s.zSpeedMax?.let { "max_z_velocity" to it }, s.zAccelMax?.let { "max_z_accel" to it },
                 s.cornerSpeed?.let { "square_corner_velocity" to it })
+    }
 
+    /** Why a time prediction is impossible for this machine, or null when it is possible. */
     fun missing(machine: MachineDescription): String? = NEEDED.filter { it !in machine.motion }.takeIf { it.isNotEmpty() }
         ?.let { "no ${it.joinToString()} for the ${machine.name}" }
 

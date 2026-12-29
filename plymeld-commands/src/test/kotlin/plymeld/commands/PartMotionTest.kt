@@ -22,7 +22,9 @@ import java.util.zip.ZipOutputStream
  * setting the same values (b and c of three boxes, walls 2.4 mm thick) are planned with the first's settings: c's walls laid
  * as b's and its values not reported; control: c's density set to the value it has anyway, reported.
  * On a plate of two objects (the pair and a box beside it, written together), b's values apply to b's lines alone, a's
- * and the other object's lines unchanged; control: without them, all alike. A travel's route is the plate's: an object's
+ * and the other object's lines unchanged; control: without them, all alike. Inner walls' own speed and acceleration, set on
+ * one part, on its object, and on the other object, reach the inner walls of each and no other line; control: none set, all at
+ * the machine's. A travel's route is the plate's: an object's
  * avoid_crossing is refused with the reason, on a plate of several objects as on one; control: the plate's changes the
  * travels.
  */
@@ -279,6 +281,27 @@ class PartMotionTest : StringSpec({
         fans(own, "solo") shouldBe listOf(40L)
         fans(plain, "b") shouldBe listOf(40L)
         own.said.none { "part.b." in it && it.startsWith("warning:") } shouldBe true
+    }
+
+    "inner walls at the speed and acceleration of their part, their object, or the other object, no other line changed; control: none set, all at the machine's" {
+        val both = listOf(project, solo)
+        val inner = listOf("object.pair" to (80 to 2000), "object.pair.part.b" to (50 to 1100), "object.solo" to (110 to 4200)).joinToString("\n") { (at, v) ->
+            "[plan.$at.mechanism.motion]\ninner_walls.speed = \"${v.first} mm/s\"\ninner_walls.acceleration = \"${v.second} mm/s2\"" }
+        val own = slice(config(inner, placement = "as-given"), both)
+        val plain = slice(config("", placement = "as-given"), both)
+        val above = 1..Int.MAX_VALUE
+        fun accels(s: Sliced, part: String, feature: String) = s.moves.filter { it.part == part && it.feature == feature && it.layer >= 1 }.map { it.accel }.distinct()
+        for ((part, v) in listOf("a" to (80.0 to 2000.0), "b" to (50.0 to 1100.0), "solo" to (110.0 to 4200.0))) {
+            own.feeds(part, "Inner wall", above) shouldBe listOf(v.first)
+            accels(own, part, "Inner wall") shouldBe listOf(v.second)
+            plain.feeds(part, "Inner wall", above) shouldBe listOf(120.0)
+            accels(plain, part, "Inner wall") shouldBe listOf(5000.0)
+            for (feature in listOf("Outer wall", "Sparse infill")) {
+                own.feeds(part, feature, above) shouldBe plain.feeds(part, feature, above)
+                accels(own, part, feature) shouldBe accels(plain, part, feature)
+            }
+        }
+        own.said.none { "inner_walls" in it && it.startsWith("warning:") } shouldBe true
     }
 
     "an object's travel route is refused, with the reason, on a plate of several objects as on one; control: the plate's is read and changes the travels" {

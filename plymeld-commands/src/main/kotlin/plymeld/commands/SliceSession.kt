@@ -138,7 +138,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val changeS = (plymeld.model.Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val s = plymeld.model.SliceSettings.of(setup)
         val written = Files.readString(output)
-        val prediction = Predict.gcode(written, s.machineDescription, changeS, Predict.limits(s)).withSeamScar(seamScar).withStrings(strings)
+        val prediction = Predict.gcode(written, s.machineDescription, changeS, Predict.limits(s, setup)).withSeamScar(seamScar).withStrings(strings)
         // which tool prints each part: the config's loadout, read on its own (not the setup the slice was made from)
         val partTools = pr.partTools(plan)
         // the machine's preview pictures (hardware.machine.gcode.pictures) and its own file header (the Creator 5's screen), from the

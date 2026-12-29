@@ -195,8 +195,8 @@ object CalibrationCheck {
      * What is wrong with [mv], a line of the wave shelves' upper layers, by the job's settings ([Waves.job]), worked out here
      * from them and not from the plate's program; null = nothing. The features checked are the ones a slab has (walls, solid
      * and sparse infill, the top surface; another, such as ironing where the job asks for it, is not): a visible line (the
-     * outer wall, the top surface) at the visible lines' speed and acceleration, a hidden one at the machine's print speed
-     * and acceleration, the speed held to the filament's maximum flow for the width the g-code declares; the fills their
+     * outer wall, the top surface) at the visible lines' speed and acceleration, an inner wall at the inner walls', a hidden
+     * one at the machine's print speed and acceleration, the speed held to the filament's maximum flow for the width the g-code declares; the fills their
      * settings' width; the filament per mm the bead model's at the declared width, a wall of varying width at most that and
      * at least half of it. The fill over the waves is their cover, at the cover's own speed and acceleration, solid fill's
      * width; another line may be as slow as the shelves' layers are over the waves ([overWaves]), where [waveUpper] looks for
@@ -208,7 +208,8 @@ object CalibrationCheck {
         val feature = mv.cell.removePrefix(Waves.SHELF_CELL)
         val wall = feature == "outer wall" || feature == "inner wall"
         val cover = feature == COVER
-        val visible = feature == "outer wall" || feature == "top surface" || (feature == "inner wall" && job.innerWallsAsVisible)
+        val visible = feature == "outer wall" || feature == "top surface"
+        val inner = feature == "inner wall"
         val fillW = when (feature) { "internal solid infill" -> job.solidWidthUm; "sparse infill" -> job.sparseWidthUm; "top surface" -> job.topWidthUm; COVER -> job.solidWidthUm; else -> null }
         if (!wall && fillW == null) return null
         if (mv.widthMm.isNaN()) return "no declared width"
@@ -227,14 +228,14 @@ object CalibrationCheck {
         fun held(own: Double) = minOf(if (job.speedFactor <= 1.0) own * job.speedFactor else minOf(own * job.speedFactor, maxOf(own, machine)),
             job.maxVolumetric / area, job.speedMax ?: Double.POSITIVE_INFINITY)
         val up = upperLayer(spec, mv.layerZUm)
-        val v = held(if (cover) job.waveCoverSpeed else if (visible) job.visibleSpeed else machine)
+        val v = held(if (cover) job.waveCoverSpeed else if (visible) job.visibleSpeed else if (inner) job.innerWallSpeed else machine)
         val slow = overWaves(job, up)?.let(::held)
         val slowed = (wall && job.shortWallLengthMm != null) || job.steadyShare != null || scarfs
         val tol = 1.0 / 60 + v * 0.002
         val at = mv.fMmMin / 60
         val slowHere = !cover && slow != null && Math.abs(at - slow) <= tol
-        if (!slowHere && (at > v + tol || (!slowed && at < v - tol))) return "${fmt(at, 2)} mm/s, not ${fmt(v, 2)} (a ${if (cover) "wave cover's" else if (visible) "visible line's" else "hidden line's"}, by the job's settings)"
-        val usual = if (visible) job.visibleAccel else job.defaultAccel
+        if (!slowHere && (at > v + tol || (!slowed && at < v - tol))) return "${fmt(at, 2)} mm/s, not ${fmt(v, 2)} (a ${if (cover) "wave cover's" else if (visible) "visible line's" else if (inner) "inner wall's" else "hidden line's"}, by the job's settings)"
+        val usual = if (visible) job.visibleAccel else if (inner) job.innerWallAccel else job.defaultAccel
         val a = minOf(if (cover) job.waveCoverAccel else if (slowHere && up == 1) minOf(usual, job.waveCoverAccel) else usual, job.accelMax ?: Double.POSITIVE_INFINITY)
         if (Math.abs(mv.accel - a) > 0.5) return "acceleration ${fmt(mv.accel)}, not ${fmt(a)}"
         return null

@@ -274,7 +274,7 @@ run_all() {
   local settings="$(p "$here/plymeld-config/src/test/resources/orca/mock-project.json"),$W/project-extra.json"
   printf '{"nozzle_temperature_range_low": "190", "nozzle_temperature_range_high": "240"}\n' > "$work/project-extra.json"
   ok "plymeld investigate slice" investigate-slice investigate slice "$models/holeblock.stl" --settings "$settings" -o "$W/investigate.gcode" \
-    --set plan.technique.scarf_seam.step=0.5 --set plan.mechanism.motion.inner_walls.as_visible=false --set plan.mechanism.motion.melt.buffer=0.1 \
+    --set plan.technique.scarf_seam.step=0.5 --set plan.mechanism.motion.melt.buffer=0.1 \
     --set plan.mechanism.motion.speed.factor=1 --set hardware.filament.retract.wipe.inward=false && file investigate-slice "$work/investigate.gcode"
   ok "plymeld investigate plan" investigate-plan investigate plan "$models/holeblock.stl" --settings "$settings" && text investigate-plan "^\[pose\]"
   ok "plymeld investigate check" investigate-check investigate check "$g" --settings "$settings" && text investigate-check "PASS"

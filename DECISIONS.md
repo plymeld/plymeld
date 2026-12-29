@@ -5040,3 +5040,41 @@ and acceleration, on straight, bent, and closed fronts, with the ordinary fill, 
 controls that fail, the slow speeds kept where arcs are fitted, and a job without waves unchanged; WaveOverhangSliceTest the same through `plymeld slice`; WaveShelvesTest
 the plate against a sliced mesh, and the layers of gauges alone against minimum layer times from 0 to 60 s, for one to five shelves. The sample toolpath is
 docs/renders/technique_wave_overhang_cover.png.
+
+## 120. Inner walls have a speed and an acceleration of their own, in place of a switch between two others' (2026-12-29)
+
+**Context.** Every printing line took one of two speeds: a visible line the visible lines', any other the machine's print
+speed. `plan.mechanism.motion.inner_walls.as_visible` moved inner walls from the second to the first. An inner wall lies
+between the two in what it does to the surface: hidden, but right behind the outer wall, so its ripple may show through
+where the infill's does not. A print that wants outer walls at one speed, inner walls at a second, and infill at a third
+could not be written down.
+
+**Decision.**
+
+- `plan.mechanism.motion.inner_walls.speed` and `.inner_walls.acceleration`, beside `visible.speed` and
+  `visible.acceleration` and like them set for the plate, an object, or a part. The switch is gone.
+- Bundled, both are formulas of the machine's print speed and acceleration, what the switch's bundled "off" gave: how
+  slowly an inner wall must go for its ripple not to show is not measured, and a slower default would cost every print
+  time for a gain nobody has read. A config that sets neither prints as before.
+- A config that sets the switch reads as what it stood for: on, formulas of the visible lines' speed and acceleration;
+  off, of the machine's print ones; a formula, a formula that picks between them. The table of changes has a kind for it,
+  one setting that became several. Where one file sets the old name and a new one, the new one stands: a TOML file's keys
+  have no order.
+- An inner wall may be faster than the machine's print speed, which bounds every other printing line, up to the machine's
+  top speed (`hardware.machine.<key>.motion.speed.max`), and its acceleration up to `motion.acceleration.max`. The pre-print
+  check judges inner walls by those only where one is set above the print values, and by the print values, as every
+  line, otherwise. Where the machine gives no top speed, the faster of its print and travel speeds stands in.
+- In an inner wall's formula, `plan.mechanism.motion.visible.speed` (or `.acceleration`) is what the visible lines print
+  at: the machine's measured value where its motion plate gave one and the job sets none. Read as the plan's own line, it
+  would be plymeld's stand-in, and inner walls set to follow the outer ones would not.
+
+**Rejected.** Keeping the switch beside the speeds: two settings for one value, and a rule for which wins. An unset value
+meaning "as the infill" with no line in the defaults: a value that cannot be seen or read from a formula. Refusing an inner wall
+above the print speed: the print speed is the machine's usual fastest printing move, not what it can do. A speed for
+infill as well: it has one, the machine's print speed.
+
+**Consequences.** Everything that asked the switch asks the two values: the g-code's feeds and accelerations, the slow
+layers over wave overhangs, the quick times the retraction and pose decisions weigh, the time prediction's limits, the
+checks of the g-code and of the filament plate's shelves, and the seam plate's inner walls. Other formulas of the visible
+lines' motion (a scarf's ramp, short walls, the purge tower, a wave overhang's cover) still read the plan's own line, not
+the machine's measured value.
