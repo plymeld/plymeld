@@ -30,6 +30,9 @@ object Hatch {
         return Polygon(xy)
     }
 
+    /** An edge (its first vertex) crossed by a line (its row, and its height across the lines); no boxing. */
+    private fun interface CrossedAt { fun at(row: Int, edge: Int, v: Double) }
+
     /**
      * Segments plus, per segment, its global scanline index k (line offset = k·spacing + [offsetUm]).
      * [offsetUm] shifts the whole grid across the lines (cubic infill moves its lines with height).
@@ -38,44 +41,64 @@ object Hatch {
         if (region.isEmpty() || spacingUm <= 0) return LongArray(0) to IntArray(0)
         val a = Math.toRadians(angleDeg)
         val c = Math.cos(a); val s = Math.sin(a)
-        // rotate into the frame where hatch lines are horizontal: (u, v) = R(-a)·(x, y)
+        // rotate into the frame where hatch lines are horizontal: (u, v) = R(-a)·(x, y), as along() and across() do, the
+        // rotation worked out once: each ring's vertices one after another, its first again at its end
+        val vertices = region.sumOf { if (it.size > 0) it.size + 1 else 0 }
+        val us = DoubleArray(vertices); val vs = DoubleArray(vertices)
         var vMin = Double.POSITIVE_INFINITY; var vMax = Double.NEGATIVE_INFINITY
-        for (p in region) for (i in 0 until p.size) {
-            val v = -s * p.x(i) + c * p.y(i)   // across(); inlined, with the rotation worked out once
-
-            if (v < vMin) vMin = v; if (v > vMax) vMax = v
+        var w = 0
+        for (p in region) {
+            val n = p.size
+            if (n == 0) continue
+            val w0 = w
+            for (i in 0 until n) {
+                val x = p.x(i).toDouble(); val y = p.y(i).toDouble()
+                val v = -s * x + c * y
+                us[w] = c * x + s * y; vs[w] = v; w++
+                if (v < vMin) vMin = v; if (v > vMax) vMax = v
+            }
+            us[w] = us[w0]; vs[w] = vs[w0]; w++
         }
+        if (w == 0) return LongArray(0) to IntArray(0)
         val first = Math.ceil((vMin - offsetUm) / spacingUm).toLong()
         val last = Math.floor((vMax - offsetUm) / spacingUm).toLong()
-        val out = ArrayList<Long>()
-        val lineOf = ArrayList<Int>()
-        val xs = ArrayList<Double>()
-        for (k in first..last) {
-            // Lines exactly through a vertex are nudged by a quarter micron so every crossing is proper.
-            val v = k * spacingUm.toDouble() + offsetUm + 0.25
-            xs.clear()
+        if (last < first) return LongArray(0) to IntArray(0)
+        // Lines exactly through a vertex are nudged by a quarter micron so every crossing is proper.
+        fun height(k: Long) = k * spacingUm.toDouble() + offsetUm + 0.25
+        // every edge's crossings, by line: counted, then written side by side, so no line reads the edges it does not cross
+        val rows = (last - first + 1).toInt()
+        val starts = IntArray(rows + 1)
+        fun crossings(at: CrossedAt) {
+            var e = 0
             for (p in region) {
-                val n = p.size
-                for (i in 0 until n) {
-                    val j = (i + 1) % n
-                    val xi = p.x(i).toDouble(); val yi = p.y(i).toDouble(); val xj = p.x(j).toDouble(); val yj = p.y(j).toDouble()
-                    val vi = -s * xi + c * yi; val vj = -s * xj + c * yj
-                    if ((vi < v) == (vj < v)) continue
-                    val t = (v - vi) / (vj - vi)
-                    val ui = c * xi + s * yi; val uj = c * xj + s * yj
-                    xs.add(ui + t * (uj - ui))
+                if (p.size == 0) continue
+                for (i in 0 until p.size) {
+                    val vi = vs[e + i]; val vj = vs[e + i + 1]
+                    if (vi == vj) continue
+                    val k0 = maxOf(first, Math.floor((minOf(vi, vj) - offsetUm - 0.25) / spacingUm).toLong() - 1)
+                    val k1 = minOf(last, Math.ceil((maxOf(vi, vj) - offsetUm - 0.25) / spacingUm).toLong() + 1)
+                    for (k in k0..k1) { val v = height(k); if ((vi < v) != (vj < v)) at.at((k - first).toInt(), e + i, v) }
                 }
+                e += p.size + 1
             }
-            if (xs.size < 2) continue
-            xs.sort()
-            var i = 0
-            while (i + 1 < xs.size) {
+        }
+        crossings(CrossedAt { row, _, _ -> starts[row + 1]++ })
+        for (r in 0 until rows) starts[r + 1] += starts[r]
+        val xs = DoubleArray(starts[rows]); val fill = starts.copyOf()
+        crossings(CrossedAt { row, e, v -> val t = (v - vs[e]) / (vs[e + 1] - vs[e]); xs[fill[row]++] = us[e] + t * (us[e + 1] - us[e]) })
+        val out = LongList(2 * xs.size); val lineOf = IntList(xs.size / 2)
+        for (row in 0 until rows) {
+            val end = starts[row + 1]
+            java.util.Arrays.sort(xs, starts[row], end)
+            val v = height(first + row)
+            var i = starts[row]
+            while (i + 1 < end) {
                 val u0 = xs[i]; val u1 = xs[i + 1]
                 if (u1 - u0 >= 1.0) {
                     // back to world: (x, y) = R(a)·(u, v)
-                    out.add(Math.round(c * u0 - s * v)); out.add(Math.round(s * u0 + c * v))
-                    out.add(Math.round(c * u1 - s * v)); out.add(Math.round(s * u1 + c * v))
-                    lineOf.add(k.toInt())
+                    out.add(Math.round(c * u0 - s * v), Math.round(s * u0 + c * v))
+                    out.add(Math.round(c * u1 - s * v), Math.round(s * u1 + c * v))
+                    lineOf.add((first + row).toInt())
                 }
                 i += 2
             }
