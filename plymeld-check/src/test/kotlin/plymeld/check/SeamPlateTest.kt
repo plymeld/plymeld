@@ -29,7 +29,7 @@ class SeamPlateTest : StringSpec({
     val s = SliceSettings.of(setup)
     val sp = SeamSpec(0, "test", SeamPiece.STANDARD, 200, 200, 440, 440, 500, 1.75, 1.0, 210, 215, 100.0,
         adhesion = PathValues(40.0, 5000.0, 1.0, 0.8), frame = PathValues(100.0, 5000.0, 1.0, 0.8), outer = PathValues(60.0, 3000.0, 1.0, 0.8), inner = PathValues(100.0, 5000.0, 1.0, 0.8),
-        scarfUm = 10_000, scarfStart = 0.25, cornerDeg = 30.0, liftUm = 200, originXUm = 60_000, originYUm = 60_000)
+        scarfUm = 10_000, scarfStart = 0.25, scarfStepUm = 1_000, scarfSpeed = 30.0, scarfFlow = 1.0, cornerDeg = 30.0, liftUm = 200, originXUm = 60_000, originYUm = 60_000)
     fun gcode(p: SeamPlate) = p.gcode(s, setup.foreignTemplateVars, "test")
     val text = gcode(SeamPlate(sp))
     fun ctl(vararg w: String) = gcode(SeamPlate(sp, without = w.toSet()))
@@ -66,7 +66,7 @@ class SeamPlateTest : StringSpec({
         val l = sp.loop(2, 0, false)
         l[0] shouldBe sp.seamPoint(2, 0)[0]; l[1] shouldBe sp.seamPoint(2, 0)[1]
         (plymeld.geom.Polygon(l).signedArea2() > 0) shouldBe true
-        shouldThrow<IllegalArgumentException> { SeamSpec(0, "t", SeamPiece.STANDARD, 200, 200, 440, 440, 500, 1.75, 1.0, 210, 215, 100.0, sp.adhesion, sp.frame, sp.outer, sp.inner, scarfUm = 500, scarfStart = 0.25, cornerDeg = 30.0, liftUm = 200) }
+        shouldThrow<IllegalArgumentException> { SeamSpec(0, "t", SeamPiece.STANDARD, 200, 200, 440, 440, 500, 1.75, 1.0, 210, 215, 100.0, sp.adhesion, sp.frame, sp.outer, sp.inner, scarfUm = 500, scarfStart = 0.25, scarfStepUm = 1_000, scarfSpeed = 30.0, scarfFlow = 1.0, cornerDeg = 30.0, liftUm = 200) }
         SeamPiece.parse(3, "square corner scarf")!!.let { it.shape shouldBe SeamShape.SQUARE; it.at shouldBe SeamAt.CORNER; it.style shouldBe SeamStyle.SCARF }
         SeamPiece.parse(0, "oval face point") shouldBe null
     }
@@ -112,6 +112,46 @@ class SeamPlateTest : StringSpec({
         SeamCheck.check(sp, ctl("corner")).any { it.contains("piece 5") && it.contains("not at its seam") } shouldBe true
         SeamCheck.check(sp, ctl("lean")).any { it.contains("piece 7") && it.contains("front face is at y") } shouldBe true
         SeamCheck.check(sp, ctl("inner")).any { it.contains("piece 3") && it.contains("inner wall starts at") } shouldBe true
+    }
+
+    "a scarf laid as a slice lays it: its ramp and the ramp laid again at the scarf's speed, in its steps, at its flow, the loop at the outer wall's; controls: the ramps at the wall's speed, and another step, speed, or flow specified, are caught" {
+        /** Piece 4's (a square's face, scarfed) first three cells of [t], its ramp, its loop, and its ramp laid again: each line's length (mm), feed (mm/s), and filament (mm). */
+        fun runs(t: String): List<List<DoubleArray>> {
+            val out = ArrayList<List<DoubleArray>>(); var cur: ArrayList<DoubleArray>? = null; var f = 0.0; var x = 0.0; var y = 0.0
+            for (l in t.lines()) {
+                if (l == "; CELL: piece 4") cur = ArrayList()
+                else if (l == "; CELL END") { cur?.let { out += it }; cur = null; if (out.size == 3) break }
+                if (!l.startsWith("G1 ")) continue
+                val w = l.substringBefore(';').trim().split(' ').drop(1).associate { it[0] to it.drop(1).toDouble() }
+                w['F']?.let { f = it / 60 }
+                val nx = w['X'] ?: x; val ny = w['Y'] ?: y
+                if (cur != null && (w['E'] ?: 0.0) > 0 && (nx != x || ny != y)) cur.add(doubleArrayOf(Math.hypot(nx - x, ny - y), f, w.getValue('E')))
+                x = nx; y = ny
+            }
+            return out
+        }
+        fun spec(step: Long = 1_000, speed: Double = 30.0, flow: Double = 1.0) = SeamSpec(0, "test", SeamPiece.STANDARD, 200, 200, 440, 440, 500, 1.75, 1.0, 210, 215, 100.0, sp.adhesion, sp.frame, sp.outer, sp.inner,
+            scarfUm = 10_000, scarfStart = 0.25, scarfStepUm = step, scarfSpeed = speed, scarfFlow = flow, cornerDeg = 30.0, liftUm = 200, originXUm = 60_000, originYUm = 60_000)
+        val (up, rest, down) = runs(text)
+        up.map { it[1] }.distinct() shouldBe listOf(30.0); rest.map { it[1] }.distinct() shouldBe listOf(60.0); down.map { it[1] }.distinct() shouldBe listOf(30.0)
+        (up.maxOf { it[0] } <= 1.003) shouldBe true
+        SeamCheck.check(sp, ctl("scarfspeed")).any { it.contains("piece 2") && it.contains("its ramp at 60.00 mm/s, not 30.00") } shouldBe true
+        SeamCheck.check(sp, ctl("scarfspeed")).any { it.contains("piece 4") && it.contains("the ramp laid again at 60.00 mm/s, not 30.00") } shouldBe true
+        // another specification's plate passes its own check and not this one's
+        val other = spec(step = 500, speed = 20.0, flow = 0.8); val otherText = gcode(SeamPlate(other))
+        problems(otherText).let { ps ->
+            ps.any { it.contains("piece 4") && it.contains("its ramp at 20.00 mm/s, not 30.00") } shouldBe true
+            ps.any { it.contains("piece 4") && it.contains("the two ramps lay") } shouldBe true
+        }
+        SeamCheck.check(other, otherText).shouldBeEmpty()
+        SeamCheck.check(other, text).any { it.contains("piece 4") && it.contains("over the scarf's step 0.50") } shouldBe true
+        val o = runs(otherText)
+        (o[0].maxOf { it[0] } <= 0.503) shouldBe true
+        // the ramps' plastic times the flow, the loop's not
+        fun e(r: List<DoubleArray>) = r.sumOf { it[2] }
+        ((e(o[0]) + e(o[2])) / (e(up) + e(down))) shouldBe (0.8 plusOrMinus 0.01)
+        (e(o[1]) / e(rest)) shouldBe (1.0 plusOrMinus 0.001)
+        SeamInstructions.rampWords(other) shouldContain "at 20 mm/s (.speed) and 80 % flow (.flow), in steps of at most 0.5 mm (.step)"
     }
 
     "controls: the ticks or the chamfer left out, the pieces out of order, the outer wall before the inner, the slab at the wrong speed, a wall's speed or plastic changed are caught" {

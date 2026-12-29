@@ -146,6 +146,10 @@ section the release's version and date.
 
 ### Changed
 
+- The seam plate (`plymeld calibrate seams`) lays its scarf seams at a slice's speed: the ramp and the ramp laid again at
+  `plan.technique.scarf_seam.speed` and `.flow`, in steps no longer than `.step`. Both were laid at the outer walls'
+  speed, whatever those settings said, so the plate graded another scarf than a slice prints. The plate's check, page, and
+  conditions say the speed, flow, and step. Slices are unchanged.
 - Planning and slicing large, detailed models is faster: the geometry under the walls, regions, bridges, and support does
   much less work for the same result. The g-code of a given plan is unchanged.
 - The same job gives the same plan on any machine, however busy. The search for a plan stopped after 120 s of wall-clock
@@ -266,6 +270,8 @@ section the release's version and date.
 
 ### Fixed
 
+- Changing only `plan.technique.scarf_seam.step` between two slices of one session (the window's) lays the scarf seams'
+  ramps in the new steps; the toolpaths made with the old step were used again.
 - Where a top surface runs under other parts standing on it (`plan.layer.top.under_parts`), the solid under them is as
   deep as under the rest of the top: `plan.layer.top.thickness`, the top layer counted. It was one layer deeper, so the
   sparse infill, and the bridge layer over it, lay a layer lower there than beside it.
