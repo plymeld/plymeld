@@ -384,7 +384,7 @@ object Planner {
 
     /**
      * Shell layers per layer when layer heights vary (adaptive layers): layer i is in the top shell
-     * of a surface up to top[i] layers above it — the fewest layers ABOVE i that are together
+     * where the part ends within top[i] layers above it — the fewest layers ABOVE i that are together
      * plan.layer.top.thickness thick, so layer i is solid exactly when less than that thickness of the
      * part lies above it (the surface layer counts toward the shell, layer i's own height does not:
      * counting it would leave the shell up to a layer short, a top of 0.75 mm where 0.8 mm is asked for).
