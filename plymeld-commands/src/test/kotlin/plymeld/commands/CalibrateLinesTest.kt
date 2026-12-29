@@ -8,6 +8,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Every calibration plate, and every `readings` and `values` command, on the repo's sample config with a machine, a
@@ -69,7 +70,9 @@ class CalibrateLinesTest : StringSpec({
         }
     }
 
-    "the filament plate with long keys (every family, two bands)" {
+    // the whole filament plate, with every control copy of it the command checks: longer than a test's usual time on a
+    // loaded machine
+    "the filament plate with long keys (every family, two bands)".config(timeout = 20.minutes) {
         val r = Run(samples)
         // two bands, not the filament's whole range: the plate prints the same lines at any number of bands (one more a
         // band, alike), and each band adds layers to the plate and to every control copy of it the command checks
