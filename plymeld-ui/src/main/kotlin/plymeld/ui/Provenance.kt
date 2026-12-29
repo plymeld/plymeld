@@ -38,7 +38,7 @@ internal enum class Provenance {
             val file = runCatching { Path.of(src.substringBeforeLast(':')).fileName?.toString() }.getOrNull() ?: src
             return when {
                 e.keep -> KEPT to "kept"
-                src.startsWith("command line") -> THIS_RUN to "this run"
+                e.thisRun -> THIS_RUN to "this run"
                 src.startsWith(ConfigFiles.BUNDLED_SOURCE) ->
                     if (decl?.meaning?.let { "placeholder" in it || "stand-in" in it } == true) PLACEHOLDER to "placeholder" else BUNDLED to "bundled"
                 planName != null && file == planName -> DECIDED to "decided"

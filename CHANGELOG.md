@@ -11,6 +11,15 @@ section the release's version and date.
 
 ### Added
 
+- A print is refused where the build plate named is not one its filament's first-layer settings are for. plymeld cannot see
+  which plate is on the printer; it takes the one the config names (`hardware.machine.<key>.loadout.plate`), and where a
+  filament that prints on the bed has first-layer settings for other plates (a first-layer window, or its own bed
+  temperatures or first-layer speed there) and none for that one, `plymeld plan`, `plymeld slice`, and the window stop
+  before deciding anything, where they printed on the plate's general values with a warning. The message names the
+  filament, the plates, and the ways on: name the right plate, or give the filament first-layer settings for this one. The
+  plate given for the run (`-cv hardware.machine.<key>.loadout.plate=<plate>`, Try in the window) prints with the warning.
+  The calibration plates do the same, `--plate` naming the plate, but for the first-layer plate, which measures a filament
+  on a new one. A filament with bed temperatures or a speed for other plates alone, and no window, is warned of too.
 - A region's `support = "where_needed"`: support locked on like `"always"`, but only under the faces in the region too steep
   to hold themselves up. The limit is the one support has everywhere (the filament's `overhang.share` of the outer wall's
   line width, and `plan.support.column.width`); `plymeld plan` states it with each value's source. Where no face in the

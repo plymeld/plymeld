@@ -109,6 +109,11 @@ object ConfigSetup {
             else "build plate '$plate' does not suit $kind (filament '$f'; hardware.plate.$plate.suits.$kind = false, ${e.source}): it may not stick, or may bond hard enough to damage the surface"
         }
 
+        // a filament with bed temperatures or a speed of its own for other plates only (one with a first-layer window says so
+        // where the window is read, windowAt); a print of it is refused unless the plate is stated for the run (FirstLayerPlates)
+        val otherPlate = slots.filter { (c.objects.isEmpty() || "spool ${it.number}" in used) && c.firstLayerWindows[it.filament] == null }.distinctBy { it.filament }
+            .mapNotNull { FirstLayerPlates.mismatch(c, it.filament, it.toolIndex) }.map(FirstLayerPlates::warning)
+
         // every path that feeds a pipeline setting, worked out where the setting lives; a formula naming a value nothing
         // sets is noted and the rest worked out, so one run names every value to set
         val missing = LinkedHashSet<String>()
@@ -153,7 +158,7 @@ object ConfigSetup {
         }
         priorities(c, base)?.let { (v, from) -> plateV["job.priorities"] = Sourced(v, from) }
         return Result(Setup(machineV, tools, materials, spools, materialTool, intents, objectSetups, keysOf = Schema::keysOf, plate = plateV, models = Models.library(c)),
-            pauses, notes + c.warnings, warnings + windowWarnings, firstLayer, supportNotes)
+            pauses, notes + c.warnings, warnings + otherPlate + windowWarnings, firstLayer, supportNotes)
     }
 
     /** The paths that name a support filament for a filament (by its key, hardware.filament.<key>), at the plate's scope or an object's (the support's and its interface's). */
