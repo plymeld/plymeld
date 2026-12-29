@@ -363,6 +363,23 @@ class ConfigSetupTest : StringSpec({
         // a job value of yours wins over the machine's (the acceleration, not set in the job, stays the machine's)
         vis("n", *measured, "plan.mechanism.motion.visible.speed" to "90 mm/s") shouldBe (90.0 to 3750.0)
     }
+    "an inner wall's formula of the visible lines' motion reads what they print at: the machine's measured value, or a job's over it, an object's own too; control: the bundled inner walls stay at the machine's print speed" {
+        val cube = ModelObject("cube", listOf("body"), listOf(1), "cube.stl")
+        fun motion(vararg extra: Pair<String, Any>): Triple<Double, Double, Double> {
+            val c = Config(ConfigStack(ConfigFiles.bundled() + (machine + extra).map { (k, v) -> ConfigFiles.Entry(k.split('.'), v, "test") }), listOf(cube), "m")
+            val s = SliceSettings.of(ConfigSetup.setup(c).setup)
+            return Triple(s.innerWallSpeed, s.innerWallAccel, s.hiddenSpeed)
+        }
+        val follow = arrayOf<Pair<String, Any>>("plan.mechanism.motion.inner_walls.speed" to "= plan.mechanism.motion.visible.speed",
+            "plan.mechanism.motion.inner_walls.acceleration" to "= plan.mechanism.motion.visible.acceleration")
+        val measured = arrayOf<Pair<String, Any>>("hardware.machine.m.motion.visible.speed" to "135 mm/s", "hardware.machine.m.motion.visible.acceleration" to "3750 mm/s2")
+        // plymeld's stand-ins, a quarter of the model's 600 mm/s and 20000 mm/s2
+        motion(*follow).let { it.first to it.second } shouldBe (150.0 to 5000.0)
+        motion(*follow, *measured).let { it.first to it.second } shouldBe (135.0 to 3750.0)
+        motion(*follow, *measured, "plan.mechanism.motion.visible.speed" to "90 mm/s").let { it.first to it.second } shouldBe (90.0 to 3750.0)
+        motion(*follow, *measured, "plan.object.cube.mechanism.motion.visible.speed" to "60 mm/s").let { it.first to it.second } shouldBe (60.0 to 3750.0)
+        motion(*measured).let { it.first == it.third && it.first != 135.0 } shouldBe true
+    }
     "a declared value nothing reads yet earns a warning; control: a used one does not" {
         setup("hardware.machine.m.tool_change.kind" to "swap_tool").notes.any { "not used yet" in it } shouldBe true
         // what formulas read is used: the first-use setup's accelerations are formulas of it

@@ -80,7 +80,8 @@ line.width = "= tool.bore * 1.1"
 [plan.layer.bridge]
 flow = "100%"
 
-# ---- motion: visible lines are capped, hidden lines print at the machine's fastest move, every move is capped by the filament's
+# ---- motion: visible lines are capped, hidden lines print at the machine's fastest move (inner walls at a speed of their
+# own, the same one here), every move is capped by the filament's
 # melt rate. PLACEHOLDERS, not measured: the visible cap is to be decided from the quality weight; until then a quarter of the
 # machine's top speed and highest acceleration (hardware.machine.<key>.motion.speed.max / .acceleration.max, its model's
 # where it sets none), so the cap follows what each machine can do rather than one number for every printer, and never
@@ -93,8 +94,11 @@ flow = "100%"
 speed.factor = "100%"
 visible.speed = "= min(machine.motion.speed.max / 4, machine.motion.print.speed)"
 visible.acceleration = "= min(machine.motion.acceleration.max / 4, machine.motion.print.acceleration)"
-# inner walls at the hidden lines' speed unless this says otherwise: whether their ripple shows through is not measured yet
-inner_walls.as_visible = "false"
+# inner walls at the hidden lines' speed and acceleration, as the infill: they are hidden, and whether their ripple shows
+# through the outer wall is not measured yet. "= plan.mechanism.motion.visible.speed" (and .acceleration) lays them as the
+# outer walls; a speed of your own, between or beyond the two
+inner_walls.speed = "= machine.motion.print.speed"
+inner_walls.acceleration = "= machine.motion.print.acceleration"
 # first_layer.speed: here only the stand-in for a machine and filament that set none. A filament's own
 # (hardware.filament.<key>.motion.first_layer.speed) wins, else the machine's (hardware.machine.<key>.motion.first_layer.speed);
 # a value set here in a config file of your own (or -cv) locks it over both

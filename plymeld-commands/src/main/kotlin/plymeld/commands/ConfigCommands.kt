@@ -102,7 +102,7 @@ abstract class ModelConfigCommand(name: String) : ConfigCommand(name) {
 
     protected fun models(): List<java.nio.file.Path> = ConfigFiles.expand(modelArgs)
 
-    protected fun product(rePlan: Boolean = false): Product = Product(ConfigStack(stack().all + slotEntries()), models(), machineOpt, plateOpt, rePlan) { echo(it) }
+    protected fun product(rePlan: Boolean = false): Product = Product(stack().let { ConfigStack(it.all + slotEntries(), it.migrated) }, models(), machineOpt, plateOpt, rePlan) { echo(it) }
 }
 
 /**

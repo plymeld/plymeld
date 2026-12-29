@@ -70,14 +70,14 @@
                     "additionalProperties": false,
                     "properties": {
                       "speed": {
-                        "description": "fastest printing move (the maker's print speed; travel has motion.travel.speed): hidden lines (inner walls, infill, solid, and the support's body unless plan.support.speed sets its own) print at it unless the filament's melt rate caps them first, and no printing move goes faster; unset = its model's (hardware.model.<key>.motion.print.speed) — a speed (mm/s); or a formula (= ...)",
+                        "description": "fastest printing move (the maker's print speed; travel has motion.travel.speed): hidden lines (infill, solid, the inner walls unless plan.mechanism.motion.inner_walls.speed sets their own, and the support's body unless plan.support.speed does) print at it unless the filament's melt rate caps them first, and no printing move goes faster except an inner wall set to a speed above it; unset = its model's (hardware.model.<key>.motion.print.speed) — a speed (mm/s); or a formula (= ...)",
                         "type": [
                           "string",
                           "number"
                         ]
                       },
                       "acceleration": {
-                        "description": "acceleration of printing moves — a accel (mm/s2); or a formula (= ...)",
+                        "description": "acceleration of printing moves without one of their own (visible lines and inner walls have theirs: plan.mechanism.motion.visible.acceleration, inner_walls.acceleration) — a accel (mm/s2); or a formula (= ...)",
                         "type": [
                           "string",
                           "number"
@@ -90,7 +90,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "max": {
-                        "description": "the machine's top speed (Klipper's [printer] max_velocity), what formulas read: plymeld's bundled visible speed is a quarter of it (at most the print speed), and the first-use setup writes the travel speed (and, where its model gives no print speed, the print speed) as formulas of it; time predictions take the print and travel speeds instead; unset = its model's (hardware.model.<key>.motion.speed.max), else its travel speed (motion.travel.speed), where that is not worked out from it — a speed (mm/s); or a formula (= ...)",
+                        "description": "the machine's top speed (Klipper's [printer] max_velocity), what formulas read: plymeld's bundled visible speed is a quarter of it (at most the print speed), and the first-use setup writes the travel speed (and, where its model gives no print speed, the print speed) as formulas of it; also the fastest an inner wall's own speed (plan.mechanism.motion.inner_walls.speed) may be: the pre-print check refuses a faster one; time predictions take the print, travel, and inner walls' speeds instead; unset = its model's (hardware.model.<key>.motion.speed.max), else its travel speed (motion.travel.speed), where that is not worked out from it — a speed (mm/s); or a formula (= ...)",
                         "type": [
                           "string",
                           "number"
@@ -103,7 +103,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "max": {
-                        "description": "the machine's highest acceleration (Klipper's [printer] max_accel), what formulas read: plymeld's bundled visible acceleration is a quarter of it (at most the print acceleration), and the first-use setup writes the print and travel accelerations as formulas of it; time predictions take the print and travel accelerations instead; unset = its model's (hardware.model.<key>.motion.acceleration.max), else its travel acceleration (motion.travel.acceleration), where that is not worked out from it — a accel (mm/s2); or a formula (= ...)",
+                        "description": "the machine's highest acceleration (Klipper's [printer] max_accel), what formulas read: plymeld's bundled visible acceleration is a quarter of it (at most the print acceleration), and the first-use setup writes the print and travel accelerations as formulas of it; also the most an inner wall's own acceleration (plan.mechanism.motion.inner_walls.acceleration) may be: the pre-print check refuses a higher one; time predictions take the print, travel, and inner walls' accelerations instead; unset = its model's (hardware.model.<key>.motion.acceleration.max), else its travel acceleration (motion.travel.acceleration), where that is not worked out from it — a accel (mm/s2); or a formula (= ...)",
                         "type": [
                           "string",
                           "number"
@@ -5023,7 +5023,7 @@
                       ]
                     },
                     "acceleration": {
-                      "description": "acceleration of visible lines; the rest print at the machine's printing acceleration; a value in a config of yours wins over the machine's (hardware.machine.<key>.motion.visible.acceleration); plymeld's bundled value is only the stand-in: a quarter of the machine's highest acceleration (hardware.machine.<key>.motion.acceleration.max), at most its print acceleration — a accel (mm/s2); or a formula (= ...)",
+                      "description": "acceleration of visible lines; inner walls have their own (inner_walls.acceleration), and the rest print at the machine's printing acceleration; a value in a config of yours wins over the machine's (hardware.machine.<key>.motion.visible.acceleration); plymeld's bundled value is only the stand-in: a quarter of the machine's highest acceleration (hardware.machine.<key>.motion.acceleration.max), at most its print acceleration — a accel (mm/s2); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -5035,22 +5035,18 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "as_visible": {
-                      "description": "INHERITED: inner walls at the visible lines' speed and acceleration (visible.speed, visible.acceleration), so the ripple of a wall laid fast right behind the outer wall does not show through it; false = at the hidden lines' (the machine's printing speed and acceleration) — true or false; or a formula (= ...)",
-                      "anyOf": [
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "enum": [
-                            "true",
-                            "false"
-                          ]
-                        },
-                        {
-                          "type": "string",
-                          "pattern": "^\\s*="
-                        }
+                    "speed": {
+                      "description": "speed of inner walls (every wall but the outer one), where the filament's melt rate does not cap them first: slower than the infill where the ripple of a wall laid fast right behind the outer wall shows through it (\"= plan.mechanism.motion.visible.speed\" = as the outer walls). It may be above the machine's print speed (hardware.machine.<key>.motion.print.speed), up to its top speed (motion.speed.max), past which the pre-print check refuses it. Set on an object or a part for its own walls. Bundled: the machine's print speed, as the infill, since inner walls are hidden and whether their ripple shows is not measured — a speed (mm/s); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "acceleration": {
+                      "description": "acceleration of inner walls (\"= plan.mechanism.motion.visible.acceleration\" = as the outer walls); it may be above the machine's print acceleration, up to its highest (hardware.machine.<key>.motion.acceleration.max), past which the pre-print check refuses it. Set on an object or a part for its own walls. Bundled: the machine's print acceleration (hardware.machine.<key>.motion.print.acceleration), as the infill, for the speed's reason — a accel (mm/s2); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
                       ]
                     }
                   }
@@ -7306,7 +7302,7 @@
                       ]
                     },
                     "acceleration": {
-                      "description": "acceleration of visible lines; the rest print at the machine's printing acceleration; a value in a config of yours wins over the machine's (hardware.machine.<key>.motion.visible.acceleration); plymeld's bundled value is only the stand-in: a quarter of the machine's highest acceleration (hardware.machine.<key>.motion.acceleration.max), at most its print acceleration — a accel (mm/s2); or a formula (= ...)",
+                      "description": "acceleration of visible lines; inner walls have their own (inner_walls.acceleration), and the rest print at the machine's printing acceleration; a value in a config of yours wins over the machine's (hardware.machine.<key>.motion.visible.acceleration); plymeld's bundled value is only the stand-in: a quarter of the machine's highest acceleration (hardware.machine.<key>.motion.acceleration.max), at most its print acceleration — a accel (mm/s2); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -7318,22 +7314,18 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "as_visible": {
-                      "description": "INHERITED: inner walls at the visible lines' speed and acceleration (visible.speed, visible.acceleration), so the ripple of a wall laid fast right behind the outer wall does not show through it; false = at the hidden lines' (the machine's printing speed and acceleration) — true or false; or a formula (= ...)",
-                      "anyOf": [
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "enum": [
-                            "true",
-                            "false"
-                          ]
-                        },
-                        {
-                          "type": "string",
-                          "pattern": "^\\s*="
-                        }
+                    "speed": {
+                      "description": "speed of inner walls (every wall but the outer one), where the filament's melt rate does not cap them first: slower than the infill where the ripple of a wall laid fast right behind the outer wall shows through it (\"= plan.mechanism.motion.visible.speed\" = as the outer walls). It may be above the machine's print speed (hardware.machine.<key>.motion.print.speed), up to its top speed (motion.speed.max), past which the pre-print check refuses it. Set on an object or a part for its own walls. Bundled: the machine's print speed, as the infill, since inner walls are hidden and whether their ripple shows is not measured — a speed (mm/s); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "acceleration": {
+                      "description": "acceleration of inner walls (\"= plan.mechanism.motion.visible.acceleration\" = as the outer walls); it may be above the machine's print acceleration, up to its highest (hardware.machine.<key>.motion.acceleration.max), past which the pre-print check refuses it. Set on an object or a part for its own walls. Bundled: the machine's print acceleration (hardware.machine.<key>.motion.print.acceleration), as the infill, for the speed's reason — a accel (mm/s2); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
                       ]
                     }
                   }
@@ -9558,7 +9550,7 @@
                       ]
                     },
                     "acceleration": {
-                      "description": "acceleration of visible lines; the rest print at the machine's printing acceleration; a value in a config of yours wins over the machine's (hardware.machine.<key>.motion.visible.acceleration); plymeld's bundled value is only the stand-in: a quarter of the machine's highest acceleration (hardware.machine.<key>.motion.acceleration.max), at most its print acceleration — a accel (mm/s2); or a formula (= ...)",
+                      "description": "acceleration of visible lines; inner walls have their own (inner_walls.acceleration), and the rest print at the machine's printing acceleration; a value in a config of yours wins over the machine's (hardware.machine.<key>.motion.visible.acceleration); plymeld's bundled value is only the stand-in: a quarter of the machine's highest acceleration (hardware.machine.<key>.motion.acceleration.max), at most its print acceleration — a accel (mm/s2); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -9570,22 +9562,18 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "as_visible": {
-                      "description": "INHERITED: inner walls at the visible lines' speed and acceleration (visible.speed, visible.acceleration), so the ripple of a wall laid fast right behind the outer wall does not show through it; false = at the hidden lines' (the machine's printing speed and acceleration) — true or false; or a formula (= ...)",
-                      "anyOf": [
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "enum": [
-                            "true",
-                            "false"
-                          ]
-                        },
-                        {
-                          "type": "string",
-                          "pattern": "^\\s*="
-                        }
+                    "speed": {
+                      "description": "speed of inner walls (every wall but the outer one), where the filament's melt rate does not cap them first: slower than the infill where the ripple of a wall laid fast right behind the outer wall shows through it (\"= plan.mechanism.motion.visible.speed\" = as the outer walls). It may be above the machine's print speed (hardware.machine.<key>.motion.print.speed), up to its top speed (motion.speed.max), past which the pre-print check refuses it. Set on an object or a part for its own walls. Bundled: the machine's print speed, as the infill, since inner walls are hidden and whether their ripple shows is not measured — a speed (mm/s); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "acceleration": {
+                      "description": "acceleration of inner walls (\"= plan.mechanism.motion.visible.acceleration\" = as the outer walls); it may be above the machine's print acceleration, up to its highest (hardware.machine.<key>.motion.acceleration.max), past which the pre-print check refuses it. Set on an object or a part for its own walls. Bundled: the machine's print acceleration (hardware.machine.<key>.motion.print.acceleration), as the infill, for the speed's reason — a accel (mm/s2); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
                       ]
                     }
                   }

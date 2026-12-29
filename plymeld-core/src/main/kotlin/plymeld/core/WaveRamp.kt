@@ -41,7 +41,7 @@ class WaveRamp(val layers: List<LayerPlanOut>) {
             if (over.all { it == 0 }) continue
             val slow = e.withSegmentSpeeds(DoubleArray(over.size) { k -> if (over[k] == 0) Double.NaN else minOf(ramp[over[k] - 1], most) })
             // its own acceleration where that is the lower already
-            val own = if (e.feature in VISIBLE || (e.feature == Feature.INNER_WALL.label && st.innerWallsAsVisible)) st.visibleAccel else st.defaultAccel
+            val own = when (e.feature) { in VISIBLE -> st.visibleAccel; Feature.INNER_WALL.label -> st.innerWallAccel; else -> st.defaultAccel }
             out[i] = if (over.none { it == 1 } || st.waveCoverAccel >= own) slow else slow.withAccelMax(DoubleArray(over.size) { k -> if (over[k] == 1) st.waveCoverAccel else Double.NaN })
         }
     }

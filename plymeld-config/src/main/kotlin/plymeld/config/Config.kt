@@ -395,6 +395,16 @@ class Config(stack: ConfigStack, models: List<ModelObject>, machineArg: String? 
         return scopes.firstNotNullOfOrNull { entry(it + rest) }
     }
 
+    /**
+     * The visible lines' speed or acceleration ([MACHINE_MOTION], [id]) as [site]'s machine sets it
+     * (`hardware.machine.<key>.motion.visible.speed` / `.visible.acceleration`, its motion plate's reading), over a plan value
+     * from [planSource] where that is plymeld's bundled stand-in or nothing (null); null where the plan's own stands: a value a
+     * config file of yours sets keeps winning (the job's word over the machine's), and for every other setting.
+     */
+    fun machineMotion(id: String, planSource: String?, site: Site): Entry? =
+        if (id !in MACHINE_MOTION || (planSource != null && !planSource.startsWith(ConfigFiles.BUNDLED_SOURCE))) null
+        else site.machine?.let { m -> entry(listOf("hardware", "machine", m, "motion") + id.removePrefix("plan.mechanism.motion.").split('.')) }
+
     /** [e]'s value in the base unit of [dim], a formula worked out at [site]. */
     fun quantity(e: Entry, dim: Dimension, site: Site): Double = quantity(e, dim, site, emptyList())
 
@@ -461,7 +471,9 @@ class Config(stack: ConfigStack, models: List<ModelObject>, machineArg: String? 
                 val o = site.obj ?: none("refers to the part in play, and there is none here"); val pt = site.part ?: none("refers to the part in play, and there is none here")
                 entry(listOf("model", "object", o.key, "part", pt) + rest) ?: entry(listOf("model", "object", o.base, "part", pt) + rest)
             }
-            "job", "plan" -> scoped(p[0], rest, site)
+            // the visible lines' motion in an inner wall's formula is what the visible lines print at: the machine's where it sets one
+            "job", "plan" -> scoped(p[0], rest, site).let { e ->
+                if (INNER_WALL_MOTION.any { chain.last().endsWith(it) }) machineMotion(p.joinToString("."), e?.source, site) ?: e else e }
             else -> entry(p)
         }
         if (target == null) {
@@ -504,6 +516,10 @@ class Config(stack: ConfigStack, models: List<ModelObject>, machineArg: String? 
     companion object {
         /** A model's name as a key: whitespace runs become '-'. */
         fun safeKey(name: String): String = name.trim().replace(Regex("\\s+"), "-")
+        /** The visible lines' motion, which a machine may set from its motion plate (`hardware.machine.<key>.motion.visible.*`). */
+        private val MACHINE_MOTION = setOf("plan.mechanism.motion.visible.speed", "plan.mechanism.motion.visible.acceleration")
+        /** The ends of the inner walls' own motion settings' keys (for the plate, an object, or a part). */
+        private val INNER_WALL_MOTION = listOf(".mechanism.motion.inner_walls.speed", ".mechanism.motion.inner_walls.acceleration")
         /** A machine's groups that `like` never takes over: what is on it now, and where it is. */
         val NOT_TAKEN_OVER = setOf("loadout", "connection")
     }
