@@ -90,12 +90,12 @@ class MultiPartPredictTest : StringSpec({
 
     "an object with a part of its own settings: its finalists predicted from their g-code, alone and beside another object" {
         val alone = planned(listOf(stack))
-        alone.any { "finalists through the full pipeline" in it } shouldBe true
+        alone.any { "finalists sliced and predicted in full" in it } shouldBe true
         alone.none { "cannot be generated yet" in it } shouldBe true
         // beside a plain, shorter object, each on the layers the plan gives it: the plate is laid per filament, so its g-code is
         // there to predict from (such a plate was refused, and the plan said "cannot be generated yet")
         val plate = planned(listOf(stack, d.resolve("box.stl")))
-        plate.any { "finalists through the full pipeline" in it } shouldBe true
+        plate.any { "finalists sliced and predicted in full" in it } shouldBe true
         // control: printed one object at a time, such a plate is not written yet, and the plan says so for that order alone
         val not = plate.filter { "cannot be generated yet" in it }
         (not.isNotEmpty() && not.all { "one at a time is not written yet" in it }) shouldBe true

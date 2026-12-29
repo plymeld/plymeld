@@ -147,8 +147,22 @@ section the release's version and date.
 ### Changed
 
 - Planning and slicing large, detailed models is faster: the geometry under the walls, regions, bridges, and support does
-  much less work for the same result. The g-code of a given plan is unchanged. A plan whose search used to reach its
-  time limit (`method.search.time.max`) may now get further within it, and choose otherwise.
+  much less work for the same result. The g-code of a given plan is unchanged.
+- The same job gives the same plan on any machine, however busy. The search for a plan stopped after 120 s of wall-clock
+  time, so a faster or idler machine could get further and choose another plan. It is now capped by the work it does, and
+  has no time limit unless you set one: `method.search.time.max` is unset by default, and a config that sets it keeps its
+  value. Where a limit you set cuts the search short, `plan`, `slice`, the window, and the top of the plan file say what
+  was not reached and that another machine or run may choose a different plan. A large job whose search used to reach
+  120 s may take longer to plan, and may choose otherwise.
+- How many of the best candidates are sliced in full before one is chosen is a setting, `method.search.finalists.max` (3,
+  as before; 2 is the least that allows a comparison, and under 2 the quick estimates decide). They are sliced best first,
+  and once two are, the next is left unsliced where it is not expected to win: where its quick score trails the best full
+  score by more than any quick score was off so far. That is a rule of thumb, not a guarantee; `--explain` names each one
+  left out with the numbers, and `method.search.finalists.early_stop = false` slices them all. A plan the search measured in several
+  rounds used to take more than one of the three places; each now takes one, so a job may choose otherwise.
+- Where one candidate is left, `--explain` says that nothing was sliced to choose. Where the search measured its baseline
+  but sliced nothing, seams score a scarf's extra pass against the baseline's quick time estimate, where the pass went
+  unscored before; with the pose and the layers both locked there is no baseline, and it is still not scored.
 - Wave overhangs are weighed against support, overhang region by overhang region. A region they reach whole (anchored
   on one side, every layer's area over air at most `plan.technique.wave_overhang.reach` from what it grows from and at
   least `neck.min` across) is laid with them and gets no support with `plan.support.enabled = true` too: the switch on

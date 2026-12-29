@@ -66,19 +66,18 @@ object ObjectDecisions {
     /**
      * The seams of object [k]: its walls as the slice's walls stage lays them ([slicer], shared with the
      * retraction decision and the slice's own cache), each candidate placed and measured (SeamDecision), weighed by the
-     * object's weights; or locked ([placementLock]: plan.seam; [scarfLock]: plan.technique.scarf_seam.enabled, its where or "none"; a half locked, the other weighed). [timeS]:
-     * the baseline's predicted print time, the scale the scarf's extra pass is scored against (null: not scored). Null when
+     * object's weights; or locked ([placementLock]: plan.seam; [scarfLock]: plan.technique.scarf_seam.enabled, its where or "none"; a half locked, the other weighed). [time]:
+     * the baseline's print time (s) and where it comes from, the scale the scarf's extra pass is scored against (null: not scored). Null when
      * the object cannot be sliced here (no layer height): then plan.seam must be set, and the slice says so.
      */
-    fun seams(setup: Setup, k: Int, name: String, slicer: IncrementalSlicer, timeS: Double?, placementLock: SeamDecision.Lock?, scarfLock: SeamDecision.Lock?): Decision<SeamDecision.Choice>? {
+    fun seams(setup: Setup, k: Int, name: String, slicer: IncrementalSlicer, time: Pair<Double, String>?, placementLock: SeamDecision.Lock?, scarfLock: SeamDecision.Lock?): Decision<SeamDecision.Choice>? {
         val ctx = Context(k)
         val weights = Resolver.resolve(setup, "job.priorities", ctx).let { Weights.parse(it.value as String, it.from) }
         val s = try { SliceSettings.of(setup, ctx) } catch (e: IllegalStateException) { return null } catch (e: IllegalArgumentException) { return null }
         val visibility = Visibility.from(setup, ctx)
         val shares = Visibility.seamShares(setup, ctx)
         val noWalls = SeamDecision.Walls(emptyList(), emptyList(), LongArray(0), s.outerWallWidthUm, s.innerWallWidthUm, s.firstLayerWidthUm)
-        val params = SeamDecision.Params(s.seamCornerDeg, s.scarfLengthUm, s.scarfStart, s.visibleSpeed, visibility, shares, timeS,
-            "the baseline's predicted time from the technique decision's finalists")
+        val params = SeamDecision.Params(s.seamCornerDeg, s.scarfLengthUm, s.scarfStart, s.visibleSpeed, visibility, shares, time?.first, time?.second ?: "")
         if (placementLock != null && scarfLock != null) return SeamDecision.decide(name, noWalls, params, weights, placementLock, scarfLock)
         // decided already (`slice` after `plan` in one run carries plan.seam and the scarf's where with their provenance):
         // kept as it is, not weighed again (re-running the decision can take minutes on a model of many parts)

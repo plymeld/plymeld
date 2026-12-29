@@ -233,8 +233,13 @@ object Catalog {
             "a weakest bond between layers this large (after the bond factor) counts as strong enough: bond.strength gains nothing above it, so cooling is given up for the bond only on objects whose thinnest section is smaller",
             50.0, "placeholder: without it the plan traded cooling for bond strength on every object under equal weights, a 10 x 10 mm block included; not measured here")
         s("method.search.time.max", INTENT, TIME,
-            "how long the search for how to build (poses, techniques) may run before it settles on its best plan so far (wall-clock)",
-            120.0, "120 s (was 30 s), overridable")
+            "how long the search for how to build (poses, techniques) may run, wall-clock, before it settles on its best plan so far; unset = no limit: the search is capped by the work it does (method.search.finalists.max, layer.heights, settle_rounds), so the same input gives the same plan on any machine. A search this cuts short says so, and may choose another plan on another machine or run")
+        s("method.search.finalists.max", INTENT, COUNT,
+            "how many of the best candidates by the quick estimates are at most sliced and predicted in full before one is chosen (the baseline beside them); also how many sets of techniques the search keeps per layer height, and the rank a pose's best possible score is held to before its estimates. 2 is the least that allows a comparison: under 2 none is sliced and the quick estimates decide",
+            3, "plymeld's choice of search effort: each finalist costs one full slice of the object; not measured against other counts")
+        s("method.search.finalists.early_stop", INTENT, BOOL,
+            "whether a finalist is left unsliced once it is not expected to win: with two predicted, the next is sliced only if its quick score is within the largest correction seen so far (how far a predicted finalist's full score was from its quick one) of the best full score; a rule of thumb, not a guarantee; false = every finalist is sliced",
+            true, "plymeld's choice of search effort: a full slice is the search's most expensive step; the rule has no number of its own, it reads how far the quick scores were off in this run")
         s("method.search.layer.heights", INTENT, COUNT,
             "how many layer heights of flat layers (one height throughout) the search tries per pose across the tool's range (its thinnest to thickest layer), coarse to fine: the range's ends and the baseline (else the middle) in every pose, then, round by round, the midpoint of the interval next to the leading candidate that could still win; unset = the layer height as set")
         s("method.search.settle_rounds", INTENT, COUNT,

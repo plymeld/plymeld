@@ -113,7 +113,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
     }
 
     /** Locks from the config's plan (and job.allowed_techniques), for the decisions. */
-    fun overrides(): Plan.Companion.Overrides {
+    fun overrides(/** The clock a time limit on the search is read on ([Plan.Companion.Overrides.clock]). */ clock: () -> Long = System::nanoTime): Plan.Companion.Overrides {
         fun plan(rest: String) = config.entry(("plan.$rest").split('.'))?.value as String?
         val pose = when (plan("pose")) {
             "as-given" -> if (plan("placement") == "center") Pose.asGivenCentered() else Pose.asGiven()
@@ -128,7 +128,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
             gapMm = config.entry(listOf("plan", "objects", "gap"))?.let { config.quantity(it, Dimension.LENGTH, Site()) },
             objects = plate.map { (o, _) -> locks(o) },
             decideLayerHeight = true, decidedInfillAngle = plate.map { (o, _) -> !lockedInfillAngle(o) },
-            weighedSurfaceTechniques = plate.map { (o, _) -> unlockedSurfaceTechniques(o) })
+            weighedSurfaceTechniques = plate.map { (o, _) -> unlockedSurfaceTechniques(o) }, clock = clock)
     }
 
     /** Whether the job locks nothing under `job.<key>` for [o], neither for the object nor for any of its parts. */
@@ -630,7 +630,10 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
         fun comment(text: String) = text.lines().joinToString("\n") { "# $it" }
         append("# Written by `plymeld plan`: the decisions it made. For `plymeld slice` every value here is a LOCK: it prints\n")
         append("# as planned and decides nothing again. For `plymeld plan` every value here is decided AGAIN, except one you\n")
-        append("# write as \"!value\": that one is kept (a kept band, island, support spot, or infill angle keeps the pose too).\n\n")
+        append("# write as \"!value\": that one is kept (a kept band, island, support spot, or infill angle keeps the pose too).\n")
+        // a search the time limit cut short: this plan may not repeat, so the file says so at its top
+        for (c in p.cutShort) append("#\n" + comment("CUT SHORT: $c") + "\n")
+        append("\n")
         val order = p.order
         append("[plan]\n")
         append(comment(order.why) + "\n")

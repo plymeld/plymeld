@@ -43,9 +43,9 @@ job() {
     slice-coupon) file=coupon.gcode
       argv=(slice "${cf[@]}" -cf "$plans/coupon_supp.plan.toml" -cv plan.support.enabled=true -m "$models/overhang_bridge_coupon.stl") ;;
     slice-testplate) file=testplate.gcode; argv=(slice "${cf[@]}" -cf "$plans/testplate.plan.toml" -m "$models/testplate.stl") ;;
-    # the search's time limit out of reach, so both executables search as far and their plans can be compared
-    plan-benchy) file=benchy.plan.toml; argv=(plan "${cf[@]}" -cv "method.search.time.max=3600 s" -m "$models/3DBenchy.stl") ;;
-    plan-testplate) file=testplate.plan.toml; argv=(plan "${cf[@]}" -cv "method.search.time.max=3600 s" -m "$models/testplate.stl") ;;
+    # no time limit on the search (method.search.time.max unset), so both executables search as far and their plans can be compared
+    plan-benchy) file=benchy.plan.toml; argv=(plan "${cf[@]}" -m "$models/3DBenchy.stl") ;;
+    plan-testplate) file=testplate.plan.toml; argv=(plan "${cf[@]}" -m "$models/testplate.stl") ;;
   esac
 }
 

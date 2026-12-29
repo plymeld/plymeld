@@ -954,34 +954,6 @@ class JobState(val viewer: ViewerState) {
         Snapshot.withMutableSnapshot { matters = StepView(Status.DONE, mattersSummary(pr.config.values.values)) }
     }
 
-    /** The plan in plain sentences, one per object, then the pauses: what step 4 shows. */
-    private fun planSentences(pr: Product, p: Plan): List<String> {
-        val poses = p.decisions.filter { it.value is Pose }
-        val techs = p.decisions.filter { it.value is TechniquePlan }
-        val out = ArrayList<String>()
-        for (k in pr.plate.indices) {
-            val pose = poses.getOrNull(k)?.value as Pose?
-            val tp = techs.getOrNull(k)?.value as TechniquePlan?
-            val name = pr.plate[k].first.key
-            val layers = when {
-                tp == null -> "layers undecided"
-                tp.oneHeight && tp.layerHeightMm != null -> "flat layers of ${mm(tp.layerHeightMm!!)} mm"
-                tp.followsThroughout -> "flat layers following the surfaces"
-                else -> tp.label
-            }
-            val support = tp?.support?.let { s -> if (s.laid.isNotEmpty()) ", support under ${s.laid.size} spot${if (s.laid.size == 1) "" else "s"}" else ", no support" } ?: ""
-            out += (if (pr.plate.size > 1) "$name: " else "") + layers + (pose?.let { ", ${it.label}" } ?: "") + support
-        }
-        for (pl in pr.pauses()) out += when (pl) {
-            is PauseLock.AtZ -> "a pause at ${mm(pl.zMm)} mm"
-            is PauseLock.Above -> "a pause above ${mm(pl.zMm)} mm"
-            is PauseLock.AtLayer -> "a pause at layer ${pl.n}"
-            is PauseLock.Before -> "a pause before ${pl.name}"
-            is PauseLock.After -> "a pause after ${pl.name}"
-        }
-        return out
-    }
-
     /**
      * The plan's marks in the plate's frame: each placed object's bands (from its bottom) and support spots (from its
      * posed corner, as the plan keeps them), the pauses at a height, and the decisions as the plan made them.
@@ -1127,6 +1099,36 @@ class JobState(val viewer: ViewerState) {
     }
 
     companion object {
+        /** The plan in plain sentences, one per object, then the pauses, then whether a time limit cut the search short: what step 4 shows. */
+        fun planSentences(pr: Product, p: Plan): List<String> {
+            val poses = p.decisions.filter { it.value is Pose }
+            val techs = p.decisions.filter { it.value is TechniquePlan }
+            val out = ArrayList<String>()
+            for (k in pr.plate.indices) {
+                val pose = poses.getOrNull(k)?.value as Pose?
+                val tp = techs.getOrNull(k)?.value as TechniquePlan?
+                val name = pr.plate[k].first.key
+                val layers = when {
+                    tp == null -> "layers undecided"
+                    tp.oneHeight && tp.layerHeightMm != null -> "flat layers of ${mm(tp.layerHeightMm!!)} mm"
+                    tp.followsThroughout -> "flat layers following the surfaces"
+                    else -> tp.label
+                }
+                val support = tp?.support?.let { s -> if (s.laid.isNotEmpty()) ", support under ${s.laid.size} spot${if (s.laid.size == 1) "" else "s"}" else ", no support" } ?: ""
+                out += (if (pr.plate.size > 1) "$name: " else "") + layers + (pose?.let { ", ${it.label}" } ?: "") + support
+            }
+            for (pl in pr.pauses()) out += when (pl) {
+                is PauseLock.AtZ -> "a pause at ${mm(pl.zMm)} mm"
+                is PauseLock.Above -> "a pause above ${mm(pl.zMm)} mm"
+                is PauseLock.AtLayer -> "a pause at layer ${pl.n}"
+                is PauseLock.Before -> "a pause before ${pl.name}"
+                is PauseLock.After -> "a pause after ${pl.name}"
+            }
+            // a search the time limit cut short (Plan.cutShort): what it left out is in the plan's text
+            if (p.cutShort.isNotEmpty()) out += "the search was cut short by the time limit (method.search.time.max): another run or machine may choose a different plan"
+            return out
+        }
+
         /**
          * Step 3's summary of what matters, in words, from the config's [values]: the choice the goals' weights match, as its
          * button names it (Balanced: every goal counts the same; Quality and the others: that goal counts 5, the others 1),

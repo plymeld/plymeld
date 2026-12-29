@@ -5160,3 +5160,46 @@ layers over wave overhangs, the quick times the retraction and pose decisions we
 checks of the g-code and of the filament plate's shelves, and the seam plate's inner walls. Other formulas of the visible
 lines' motion (a scarf's ramp, short walls, the purge tower, a wave overhang's cover) still read the plan's own line, not
 the machine's measured value.
+## 121. The plan's search is capped by the work it does, not by the clock; finalists are sliced best first, until none left is expected to win (2026-12-29)
+
+**Context.** The search stopped measuring at `method.search.time.max`, 120 s of wall-clock time by default. What it had
+reached by then depended on the machine and on what else ran on it, and so did the plan: where only one finalist was
+predicted in time the quick estimates chose, and where two were their full predictions did. The same model and settings
+must give the same output. The number of finalists, 3, was a constant in the code, though it changes what is chosen.
+
+**Decision.**
+
+- `method.search.time.max` has no default: unset, no decision reads a clock. The caps that are left count work:
+  `method.search.finalists.max`, `method.search.layer.heights`, `method.search.settle_rounds`, the shortlist, and the bound that proves
+  the winner safe. Where a user sets the limit and it cuts the search, the plan's first warning, the window's summary, and the top of
+  the plan file say so, with what was not reached, and that another machine or run may choose a different plan.
+- `method.search.finalists.max` (3) is the most candidates sliced and predicted in full. It is also the number of sets the
+  dynamic program keeps per layer height and the rank a pose's best possible score is held to (decision 8), which exist
+  to keep every possible finalist in view. Under 2 nothing is sliced and the quick estimates decide.
+- The finalists are sliced best first, and with two predicted the next is sliced only where it can be expected to win. Its
+  quick score and the others' full scores are on one scale: both are the sum over the goals' measures of weight times
+  ln(value / the baseline's) (the measure's own scale where it can be 0), 0 the baseline, lower better; the full score has
+  the predicted time in place of the estimate, the filament, and the measures read off the written program, against the
+  baseline's own prediction. With C the largest |full - quick| among those predicted and L the lowest full score, a
+  candidate of quick score q is sliced where q - C <= L. No new number: the run's own errors set the allowance.
+  `method.search.finalists.early_stop = false` slices them all.
+- A finalist in the as-given pose, while another pose leads, is held to L plus `method.search.pose.keep_margin` (per unit
+  of weight in effect), since within that margin it is the one kept.
+- A candidate counts once among the finalists. Each round of the search measures the plan that follows the surfaces again, and
+  its copies took places of the three, sliced again for the same numbers.
+- With one candidate nothing is sliced, not the baseline either, and the decision says "not predicted: nothing to choose".
+  The seam decision scores a scarf's extra pass against the baseline's predicted time; where the search measured the
+  baseline but sliced nothing it takes the baseline's quick estimate, and says so. With the pose and the layers both
+  locked no baseline is measured, and the pass is not scored, as the decision says.
+
+**Rejected.** A longer default limit: it moves the size of job at which plans differ. Counting processor time: it differs
+between machines too. A fixed margin for the early stop: a number with no source, and how far the quick scores are off
+differs by job. Judging a candidate by the mean correction: with two to go by, one good guess would hide a bad one. A sound bound
+on a full score: none is known, the measures read off the written program having no estimate before it.
+
+**Consequences.** A large job may take longer to plan than the old limit allowed, and may choose otherwise. The early stop
+is a rule of thumb: a candidate whose quick score is off by more than any before it, in its favor, is missed. It saves
+little where the quick scores are far off: a finalist that surprises raises C, and the rest are then sliced. FinalistsTest
+counts the slices asked for, with a trailing candidate, a large correction, the rule off, and one candidate;
+SearchRepeatsTest plans a job twice, and on a clock that jumps an hour at each reading, to the same plan file, and under
+a time limit on that clock to another, which says it was cut short.
