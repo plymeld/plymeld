@@ -442,10 +442,11 @@ object Planner {
      * surface runs under the OTHER parts standing on it: plan.layer.top.under_parts).
      */
     fun regions(s: SliceSettings, w: WallsOut, whole: Whole, shells: ShellCounts? = null, selfCover: List<List<Polygon>>? = null, progress: Progress = Progress.NONE,
-                settingsKey: String = s.key()): List<LayerRegions> =
+                settingsKey: String = s.key(), /** the whole object's cores, kept for its other filaments' areas (same [whole] walls and shell layers) */
+                cores: Regions.Cores = Regions.Cores(whole.w.effOutlines.size)): List<LayerRegions> =
         solidAtFull(s, Regions.classify(whole.w.effOutlines, w.walls.map { it.inner }, s.topLayers, s.bottomLayers,
             coverInners = whole.w.walls.map { it.inner }, topAt = shells?.top, bottomAt = shells?.bottom, topUnderParts = s.topUnderParts, selfCover = selfCover,
-            topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey))
+            topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey, cores = cores))
 
     /** The layers between support's top and the object at the settings' layer height (Supports.Laying.topGapLayers). */
     fun supportTopGapLayers(s: SliceSettings): Int = Supports.Laying.of(s).topGapLayers(s.layerHeightUm)

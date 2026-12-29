@@ -49,9 +49,14 @@ object Regions {
         progress: Progress = Progress.NONE,
         /** The settings the caller's stage reads, as text: the layer cache's settings part. */
         settingsKey: String = "",
+        /**
+         * The layers' cores kept between calls for several filaments' areas of one object: they are read from [outlines],
+         * [coverInners] and the shell counts alone, so every call with this one must give the same of those.
+         */
+        cores: Cores = Cores(outlines.size),
     ): List<LayerRegions> {
         require(inners.size == outlines.size)
-        val r = classifyEllipsoid(outlines, inners, topLayers, bottomLayers, coverInners, topAt, bottomAt, progress, settingsKey)
+        val r = classifyEllipsoid(outlines, inners, topLayers, bottomLayers, coverInners, topAt, bottomAt, progress, settingsKey, cores)
         return if (topUnderParts && selfCover != null) underParts(r, topLayers, topAt, selfCover, topLineUm) else r
     }
 
@@ -100,6 +105,12 @@ object Regions {
         return r.indices.map { LayerRegions(r[it].inner, top[it], r[it].bottomSurface, solid[it], sparse[it]) }
     }
 
+    /** Each layer's core (where the object may be sparse: [classifyEllipsoid]), worked out when first asked for. */
+    class Cores(layers: Int) {
+        private val held = java.util.concurrent.atomic.AtomicReferenceArray<List<Polygon>?>(layers)
+        internal fun of(i: Int, core: () -> List<Polygon>): List<Polygon> = held.get(i) ?: core().also { held.set(i, it) }
+    }
+
     /**
      * Vertical shells as ONE geometric rule: the shell is every point within
      * an ellipsoid of the part's surface - the wall thickness W across, the top / bottom shell
@@ -115,7 +126,7 @@ object Regions {
      */
     private fun classifyEllipsoid(outlines: List<List<Polygon>>, inners: List<List<Polygon>>, topLayers: Int, bottomLayers: Int,
                                   coverInners: List<List<Polygon>>, topAt: IntArray?, bottomAt: IntArray?, progress: Progress = Progress.NONE,
-                                  settingsKey: String = ""): List<LayerRegions> {
+                                  settingsKey: String = "", cores: Cores = Cores(outlines.size)): List<LayerRegions> {
         val n = outlines.size
         // wall depth per layer: area between the outline and the inner region, over the outline's length
         val wallDepth = LongArray(n) { i ->
@@ -127,6 +138,24 @@ object Regions {
         // steps 1 and 2 always (a void only a layer or two up must not slip between samples), then samples
         fun steps(t: Int): List<Int> = ((1..minOf(t, 2)).toList() +
             (1..minOf(t, ELLIPSOID_SAMPLES)).map { Math.round(it.toDouble() * t / minOf(t, ELLIPSOID_SAMPLES)).toInt() }).distinct().sorted()
+        // where the object may be sparse on layer i: its inner region, less what the shell takes of it from above and below
+        fun coreOf(i: Int): List<Polygon> {
+            val w = wallDepth[i]
+            var core: List<Polygon> = coverInners[i]
+            fun reach(t: Int, dir: Int) {
+                for (k in steps(t)) {
+                    if (core.isEmpty()) return
+                    val j = i + dir * k
+                    if (j < 0 || j >= n || outlines[j].isEmpty()) { core = emptyList(); return }
+                    val f = k.toDouble() / (t + 1)
+                    val r = Math.round(w * Math.sqrt(Math.max(0.0, 1 - f * f)))
+                    val eroded = if (r > 0) plymeld.geom.Offset.offset(outlines[j], -r) else outlines[j]
+                    core = if (eroded.isEmpty()) emptyList() else Booleans.intersection(core, eroded)
+                }
+            }
+            reach(topAt?.get(i) ?: topLayers, +1); reach(bottomAt?.get(i) ?: bottomLayers, -1)
+            return core
+        }
         return Parallel.map(n, progress.Counter("regions", n)) { i ->
             val inner = inners[i]
             if (inner.isEmpty()) return@map LayerRegions(inner, emptyList(), emptyList(), emptyList(), emptyList())
@@ -144,20 +173,7 @@ object Regions {
             val topRaw = Booleans.difference(inner, above)
             val bottomSurface = if (i > 0) Booleans.difference(inner, below) else Booleans.difference(Booleans.difference(inner, below), topRaw)
             val topSurface = if (i > 0) Booleans.difference(topRaw, bottomSurface) else topRaw
-            val w = wallDepth[i]
-            var core: List<Polygon> = coverInners[i]
-            fun reach(t: Int, dir: Int) {
-                for (k in steps(t)) {
-                    if (core.isEmpty()) return
-                    val j = i + dir * k
-                    if (j < 0 || j >= n || outlines[j].isEmpty()) { core = emptyList(); return }
-                    val f = k.toDouble() / (t + 1)
-                    val r = Math.round(w * Math.sqrt(Math.max(0.0, 1 - f * f)))
-                    val eroded = if (r > 0) plymeld.geom.Offset.offset(outlines[j], -r) else outlines[j]
-                    core = if (eroded.isEmpty()) emptyList() else Booleans.intersection(core, eroded)
-                }
-            }
-            reach(topAt?.get(i) ?: topLayers, +1); reach(bottomAt?.get(i) ?: bottomLayers, -1)
+            val core = cores.of(i) { coreOf(i) }
             val solid = if (core.isEmpty()) inner else Booleans.difference(inner, core)
             val exposed = Booleans.union(topSurface, bottomSurface)
             val internalSolid = Booleans.difference(solid, exposed)
