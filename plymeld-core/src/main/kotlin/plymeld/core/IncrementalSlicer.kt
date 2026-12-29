@@ -1745,12 +1745,12 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         // a short hop's own (hardware.filament.retract.short.*), where the filament has them
         val shortRetractS = st.shortTravelMaxMm?.let { plymeld.core.decide.RetractionDecision.retractS(st.shortRetractMm, st.retractSpeed, st.deretractSpeed, st.shortZHopUm / 1000.0, st.travelSpeed) }
         // a quick print time the retractions' seconds are scored against: the paths' lengths at their speeds (visible lines at
-        // the visible speed, the rest at the hidden), no minimum layer time, no travel
+        // the visible speed, inner walls at theirs, the rest at the hidden), no minimum layer time, no travel
         val visible = setOf(Feature.OUTER_WALL, Feature.TOP, Feature.BOTTOM)
         var timeS = 0.0
         for (l in planned) for (p in l.paths) {
             val lenMm = (Planner.polylineLength(p.xy) + if (p.closed && p.xy.size >= 4) Math.hypot((p.xy[0] - p.xy[p.xy.size - 2]).toDouble(), (p.xy[1] - p.xy[p.xy.size - 1]).toDouble()) else 0.0) / 1000.0
-            val v = if (p.feature in visible || (p.feature == Feature.INNER_WALL && st.innerWallsAsVisible)) st.visibleSpeed else st.hiddenSpeed
+            val v = when (p.feature) { in visible -> st.visibleSpeed; Feature.INNER_WALL -> st.innerWallSpeed; else -> st.hiddenSpeed }
             if (v > 0) timeS += lenMm / v
         }
         val d = if (lockE != null) locked(lockE, weights, retractS)

@@ -4,8 +4,8 @@ import plymeld.config.ConfigFiles.Entry
 
 /**
  * Settings renamed or removed in a release, so a config file, a plan file, or a g-code's source block written before
- * reads as it did: each old path is read as its new one, its value converted, with a note naming both (a warning of
- * the config); a removed one is left out, with a note saying why. `plymeld migrate` rewrites a user's files to the new
+ * reads as it did: each old path is read as its new one (or its new ones, where one setting became several), its value
+ * converted, with a note naming both (a warning of the config); a removed one is left out, with a note saying why. `plymeld migrate` rewrites a user's files to the new
  * names. A setting's scoped forms follow it: `plan.object.<key>.…` and `plan.object.<key>.part.<part>.…` for a `plan.`
  * or `job.` path; `<key>` in a path stands for any key (a filament's, a machine's).
  *
@@ -20,6 +20,9 @@ object Migrations {
 
     /** [old] is now [new]; its value as [convert] gives it (the value as written: its text, or a typed value). */
     class Renamed(old: String, val new: String, lastIn: String, why: String, val convert: (Any) -> Any = { it }) : Change(old, lastIn, why)
+
+    /** [old] is now several settings, [new]: the value of each, in their order, as [convert] gives them from the value as written. */
+    class Split(old: String, val new: List<String>, lastIn: String, why: String, val convert: (Any) -> List<Any>) : Change(old, lastIn, why)
 
     /** [old] is gone: its value is left out. */
     class Removed(old: String, lastIn: String, why: String) : Change(old, lastIn, why)
@@ -38,30 +41,72 @@ object Migrations {
         Removed("plan.support.tree.$it", "0.20261207.0",
             "tree support became a sparse body straight down under each face, which has no tips or branches to shape " +
                 "(its lines' spacing is plan.support.spacing, its narrowest column plan.support.column.width)")
+    } + listOf(
+        Split("plan.mechanism.motion.inner_walls.as_visible", listOf("plan.mechanism.motion.inner_walls.speed", "plan.mechanism.motion.inner_walls.acceleration"), "0.20261207.0",
+            "inner walls have a speed and an acceleration of their own, where the switch chose between two other settings'") { v -> innerWalls(v) },
+    )
+
+    /**
+     * inner_walls.as_visible's value as the inner walls' speed and acceleration: on, formulas of the visible lines'; off, of
+     * the machine's print speed and acceleration; a formula, one that picks between them. Anything else (never a switch's
+     * value) is handed on as written, for the config to refuse as it refused it for the switch.
+     */
+    private fun innerWalls(v: Any): List<Any> = listOf("speed", "acceleration").map { of ->
+        val visible = "plan.mechanism.motion.visible.$of"; val hidden = "machine.motion.print.$of"
+        when {
+            Formula.isFormula(v) -> "= if(${v.toString().trim().removePrefix("=").trim()}, $visible, $hidden)"
+            v.toString().trim() == "true" -> "= $visible"
+            v.toString().trim() == "false" -> "= $hidden"
+            else -> v
+        }
     }
 
-    /** What [e] reads as after the changes: the entry (itself when none applies; null when removed) and the note to show (null: none). */
-    class Result(val entry: Entry?, val note: String?)
+    /** A source that is a file's line ("file:line"), its file the first group. */
+    private val FILE_LINE = Regex("(.*):[0-9]+")
+
+    /**
+     * What each of [given] reads as after the changes, in their order. A file's keys have no order of their own (TOML), so what
+     * an old name gives stands aside where the same file sets the new name itself.
+     */
+    fun all(given: List<Entry>): List<Result> {
+        fun file(e: Entry) = FILE_LINE.matchEntire(e.source)?.groupValues?.get(1)
+        val set by lazy { given.mapNotNullTo(HashSet()) { e -> file(e)?.let { it to e.key } } }
+        return given.map { e ->
+            val r = migrate(e)
+            if (r.note == null) return@map r
+            val (aside, stands) = r.entries.partition { n -> file(n)?.let { it to n.key in set } == true }
+            if (aside.isEmpty()) r else Result(stands, r.note + "; ${aside.joinToString(" and ") { it.key }} as the file itself sets it")
+        }
+    }
+
+    /**
+     * What an entry reads as after the changes: [entries] (itself when none applies; none when removed; several when its
+     * setting was split) and the note to show (null: none).
+     */
+    class Result(val entries: List<Entry>, val note: String?) {
+        /** The one entry it reads as; null when removed or split. */
+        val entry: Entry? get() = entries.singleOrNull()
+    }
 
     fun migrate(e: Entry): Result {
         for (c in CHANGES) {
             val at = match(e.path, c.oldSegments) ?: continue
+            // under a scope, a new path after its root (plan.object.<key>. + layer.walls.order)
+            fun moved(new: String, value: Any) =
+                Entry(at.fill(new.split('.')).let { if (at.scope.isEmpty()) it else at.scope + it.drop(1) }, value, e.source, e.keep)
+            fun now(what: String, entries: List<Entry>): Result {
+                // `plymeld migrate` rewrites a file of the user's: not plymeld's own values, nor a g-code's source block
+                val yours = !e.source.startsWith(ConfigFiles.BUNDLED_SOURCE) && !e.source.contains(" (in ")
+                return Result(entries, "${e.key} (${e.source}): $what after plymeld ${c.lastIn}, ${c.why}; read as " +
+                    entries.joinToString(" and ") { "${it.key} = \"${it.value}\"" } + (if (yours) " (`plymeld migrate` rewrites the file)" else ""))
+            }
             return when (c) {
-                is Renamed -> {
-                    // under a scope, the new path after its root (plan.object.<key>. + layer.walls.order)
-                    val newPath = at.fill(c.new.split('.')).let { if (at.scope.isEmpty()) it else at.scope + it.drop(1) }
-                    val value = c.convert(e.value)
-                    val shown = ConfigFiles.pathText(newPath)
-                    // `plymeld migrate` rewrites a file of the user's: not plymeld's own values, nor a g-code's source block
-                    val yours = !e.source.startsWith(ConfigFiles.BUNDLED_SOURCE) && !e.source.contains(" (in ")
-                    Result(Entry(newPath, value, e.source, e.keep),
-                        "${e.key} (${e.source}): renamed after plymeld ${c.lastIn}, ${c.why}; read as $shown = \"$value\"" +
-                            (if (yours) " (`plymeld migrate` rewrites the file)" else ""))
-                }
-                is Removed -> Result(null, "${e.key} (${e.source}): removed after plymeld ${c.lastIn}, ${c.why}; left out")
+                is Renamed -> now("renamed", listOf(moved(c.new, c.convert(e.value))))
+                is Split -> now("split", c.new.zip(c.convert(e.value)).map { (path, value) -> moved(path, value) })
+                is Removed -> Result(emptyList(), "${e.key} (${e.source}): removed after plymeld ${c.lastIn}, ${c.why}; left out")
             }
         }
-        return Result(e, null)
+        return Result(listOf(e), null)
     }
 
     /** Where a path matched a change: the scope it was set under (put back before the new path), and the keys `<key>` stood for. */

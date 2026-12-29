@@ -88,7 +88,7 @@ object CatalogMeasures {
         }
         val s = SliceSettings.of(w.setup)
         val changeS = (plymeld.model.Resolver.resolveOrNull(w.setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
-        val pr = Predict.gcode(w.g, s.machineDescription, changeS, Predict.limits(s))
+        val pr = Predict.gcode(w.g, s.machineDescription, changeS, Predict.limits(s, w.setup))
         out["filament_mm"] = f(pr.filamentMm, 2)
         for ((t, mm) in pr.filamentByToolMm.toSortedMap()) out["filament.T${t}_mm"] = f(mm, 2)
         out["time_s"] = pr.timeS?.let { f(it, 1) } ?: "not predicted"

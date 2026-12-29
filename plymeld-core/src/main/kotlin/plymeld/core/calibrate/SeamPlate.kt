@@ -129,7 +129,7 @@ class SeamSpec(
     val flowRatio: Double,
     /** The pieces' nozzle temperature (the filament's print temperature), the slab's first layer's (its first-layer temperature), and the part fan from the second layer (the first layer's is off). */
     val tempC: Int, val firstTempC: Int, val fanPct: Double,
-    /** The slab's first layer's values; its layers above (the frame); the outer walls' (a visible wall's); the inner walls' (the machine's print speed). */
+    /** The slab's first layer's values; its layers above (the frame); the outer walls' (a visible wall's); the inner walls' (a slice's inner walls'). */
     val adhesion: PathValues, val frame: PathValues, val outer: PathValues, val inner: PathValues,
     /** The scarf seams' ramp length (µm, plan.technique.scarf_seam.length) and starting thickness (a share of the layer, .start). */
     val scarfUm: Long, val scarfStart: Double,

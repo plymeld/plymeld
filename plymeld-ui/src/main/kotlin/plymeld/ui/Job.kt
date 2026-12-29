@@ -490,7 +490,7 @@ class JobState(val viewer: ViewerState) {
                     return@Thread
                 }
                 // the values tried for this run (-cv) over every file, then the one slot (--slot), as the command line orders them
-                val st = ConfigStack.load(configFiles, tries).let { s -> slot?.let { ConfigStack(s.all + plymeld.commands.slotEntry(it)) } ?: s }
+                val st = ConfigStack.load(configFiles, tries).let { s -> slot?.let { ConfigStack(s.all + plymeld.commands.slotEntry(it), s.migrated) } ?: s }
                 Snapshot.withMutableSnapshot { machines = machinesOf(st) }
                 val pr = Product(st, modelFiles.map { Path.of(it) }, machine, null, rePlan = false) { say(it) }
                 product = pr
