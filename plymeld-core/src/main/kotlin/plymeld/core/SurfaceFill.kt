@@ -436,7 +436,11 @@ object SurfaceFill {
                     if (j < lead || j >= g.size - tail) continue
                     if (sm.ok) { cur += sm; started = true } else if (started) {
                         val t = trimmed(trimmed(cur, true), false)
-                        if (t.isNotEmpty()) { val rr = Run(); for (x in t) rr.add(x.x, x.y, x.w); emit(rr, false); made += i to out.removeAt(out.size - 1) }
+                        // a stretch of one sample lays nothing (emit): a single point is no line
+                        val mid0 = out.size
+                        val rr = Run(); for (x in t) rr.add(x.x, x.y, x.w)
+                        emit(rr, false)
+                        if (out.size > mid0) made += i to out.removeAt(out.size - 1)
                         cur = ArrayList(); started = false
                     }
                 }
