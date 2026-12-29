@@ -5171,3 +5171,33 @@ decision still costs a scarf as its closing pass at the visible lines' speed, an
 old steps; it is in now. ScarfSettingsTest reads each step's flow from the g-code (control: at constant speed it starts
 at the bead's share), a machine whose print speed holds the thin steps, and a layer slowed for its minimum time;
 SeamSampleTest draws the flow along the ramp for both values.
+
+## 124. The nozzle goes down to a scarf seam's start on its way there, never standing over it (2026-12-29)
+
+**Context.** A scarf's ramp starts below the layer's top. The head travelled to its first point at the layer's height,
+then came down in a move of Z alone: tens of milliseconds, at a machine's Z acceleration, standing over the thinnest gap
+of the layer. After the short step from an inner wall, which does not retract, the pressure of that wall is still in the
+nozzle; after a retracted travel restored a line inside the seam (decision 17), the pressure just restored is. What
+comes out lands where the ramp starts. An ordinary seam has no such stop.
+
+**Decision.** The change of Z is part of the move onto the ramp's first point, one move in X, Y, and Z:
+- an unretracted travel at the layer's height goes down over its last leg;
+- after a restore inside the seam, the move from there onto the seam goes down;
+- a retracted, lifted travel restored on the start itself (`retract.return.inside` off, a calibration plate's lines)
+  still comes straight down from the lift, to the ramp's start height at once, and restores there.
+
+No new setting: there is no use for the stop. The head goes lower than the layer's top only on its way to a point it
+prints at that height, and stays above the layer below by at least the ramp's starting thickness. An unretracted travel
+onto an outer wall crosses no wall already laid (or is too short to retract), and the layer's infill comes after its
+walls, so nothing of the layer lies under it but the lines beside the seam, which the nozzle reaches at that height
+either way.
+
+**Rejected.** Level until a line width before the start, then down: a second number to justify, for a travel that
+crosses nothing. Folding the descent into a retracted travel without a lift (`retract.z_hop` 0): such a travel may be long
+and cross what the layer has laid; it stays at the layer's height. Moving the restore off the start where
+`retract.return.inside` is off: that is what the setting asks for.
+
+**Consequences.** Every slice with scarf seams has one line fewer at each ramp, and the same motion otherwise. The
+pre-print check already allows a move down to a scarf's lowest in an outer wall, and refuses one lower; the time
+prediction holds a sloped move to the machine's Z limits by its share of Z. ScarfStartTest reads the moves before every
+ramp (control: the same moves written apart are found on every ramp). Whether the start looks better is not measured yet.

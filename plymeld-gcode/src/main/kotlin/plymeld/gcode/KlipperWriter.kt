@@ -605,6 +605,13 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
          * last move) in place of the start where the path is restored inside its seam, which it returns. From an unknown place
          * (after a tool change) the head first rises clear of everything printed so far. [liftMm]: the lift over the layer (a
          * short hop's own, hardware.filament.retract.short.z_hop); what is printed in the way is cleared by the filament's z hop.
+         *
+         * Onto a scarf seam's ramp, whose first point lies below the layer's top, an unretracted travel at the layer's height goes
+         * down on its way, in the one move: lowered after it, the nozzle would stand over the ramp's first point, the thinnest gap
+         * of the layer, with the pressure of the line before still in it. A fraction of a layer lower at the travel's end only, where
+         * the ramp is laid at that height anyway. A lifted head comes straight down there instead, retracted, to the ramp's
+         * height at once; and so does a retracted one that travels at the layer's height (no z hop): its travel may be long and
+         * cross what the layer has laid.
          */
         fun travelTo(p: Extrude, via: LongArray?, lifts: Boolean, liftMm: Double = s.zHopUm / 1000.0, insideOf: () -> DoubleArray?): DoubleArray? {
             val pz = p.zUm / 1000.0
@@ -641,7 +648,10 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
             }
             val inside = insideOf()
             val tx = inside?.get(0) ?: sx; val ty = inside?.get(1) ?: sy
-            if (x.isNaN() || n(tx) != n(x) || n(ty) != n(y)) out.write("G1 X${n(tx)} Y${n(ty)} F${f(moveF(s.travelSpeed))}\n")   // none to where the head is
+            if (x.isNaN() || n(tx) != n(x) || n(ty) != n(y)) {   // none to where the head is
+                val endZ = if (p.scarfRamp && !retracted && z <= pz + 1e-9) p.zs!![0] / 1000.0 else z
+                out.write("G1 X${n(tx)} Y${n(ty)}${if (endZ != z) " Z${n(endZ)}" else ""} F${f(moveF(s.travelSpeed))}\n"); z = endZ
+            }
             x = tx; y = ty
             return inside
         }
@@ -918,8 +928,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     if (shortHop) s.shortZHopUm / 1000.0 else s.zHopUm / 1000.0) { insideFor(p) }
                 // the drop to the path's start: at the travel's speed, or, on a lifted bridge's layer with its own, at that
                 val dropF = if (bridgeLayer && s.bridgeMoveSpeed != null) " F${f(moveF(s.travelSpeed))}" else ""
-                // restored inside the seam: at the path's top there (a ramp's or a lowered loop's start lies below the layer,
-                // and the walls already laid inside it stand at the layer's top), then onto the start and down to it there
+                // (none onto a scarf's ramp the travel already went down to: travelTo).
+                // Restored inside the seam: at the path's top there (a ramp's start lies below the layer, and the walls already laid
+                // inside it stand at the layer's top), then onto the start, going down to it on the way
                 val dropTo = if (inside != null) pz else startZ
                 if (z != dropTo) { out.write("G1 Z${n(dropTo)}$dropF\n"); z = dropTo }
                 // the push back: an exact path's standing still here; any other path's below, once its plastic per mm is known
@@ -1036,10 +1047,10 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // (a ramp at constant flow starts at its first segment's; the move onto the seam, with nothing pushed, is no part of it)
                 val startSpeed = if (ramp == null || inside != null) baseSpeed else Math.min(ramp[0], p.speedMax?.get(0)?.takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY)
                 out.write("G1 F${f(startSpeed)}\n")
-                // restored inside the seam: onto it, nothing pushed
+                // restored inside the seam: onto it, nothing pushed, and down to a ramp's start in the same move: lowered after it,
+                // the nozzle would stand over the seam with the pressure just restored
                 if (inside != null) {
-                    out.write("G1 X${n(sx)} Y${n(sy)}\n"); x = sx; y = sy
-                    if (z != startZ) { out.write("G1 Z${n(startZ)}\n"); z = startZ }
+                    out.write("G1 X${n(sx)} Y${n(sy)}${if (z != startZ) " Z${n(startZ)}" else ""}\n"); x = sx; y = sy; z = startZ
                 }
                 // the part fan back to the layer's after a raised overhang fan (a path with overhangs sets its own per segment):
                 // the object's own (plan.mechanism.cooling.fan over its filament's), from its filament's fan-off layers, not the plate's

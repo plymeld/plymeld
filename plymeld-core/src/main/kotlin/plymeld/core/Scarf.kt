@@ -9,7 +9,8 @@ import plymeld.program.Extrude
  *  1. the ramp: from the seam along the first L of the loop (L = plan.technique.scarf_seam.length, at most half the loop), the bead
  *     growing from plan.technique.scarf_seam.start of the layer's thickness to all of it, its top rising with it from just above the
  *     layer below to the layer's top; the writer lays its thinner steps faster, so the flow is one along it
- *     (plan.technique.scarf_seam.ramp = "constant_flow", RampSpeed), or the whole ramp at one speed;
+ *     (plan.technique.scarf_seam.ramp = "constant_flow", RampSpeed), or the whole ramp at one speed; the writer brings the
+ *     nozzle down to its first point on the way there, not standing over it (KlipperWriter's travelTo);
  *  2. the rest of the loop at the layer's top, back to the seam;
  *  3. the ramp again at the layer's top, the bead thinning from what the ramp left open to nothing, at one speed: its flow
  *     starts at the share the ramp left open at the seam and runs out with the bead.

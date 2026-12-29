@@ -149,6 +149,11 @@ section the release's version and date.
 
 ### Changed
 
+- The nozzle no longer stops over the start of a scarf seam to come down to it. A scarf's ramp starts below the layer's
+  top, and the nozzle was lowered there by a move of its own, standing still over the thinnest gap of the layer with
+  pressure still in it, which may leave a blob where the seam starts. It now goes down during the travel onto the
+  ramp's first point, or, after a retracted travel, during the short move onto it from where the retraction was restored
+  inside the wall. Every slice with scarf seams changes in these moves and in no other; slices without are unchanged.
 - Wave overhangs are weighed against support, overhang region by overhang region. A region they reach whole (anchored
   on one side, every layer's area over air at most `plan.technique.wave_overhang.reach` from what it grows from and at
   least `neck.min` across) is laid with them and gets no support with `plan.support.enabled = true` too: the switch on
