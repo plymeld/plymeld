@@ -188,18 +188,20 @@ object Supports {
         val stackTops = if (p.minWidthUm > 0) layerTopsUm else stackTopsUm
         // what the layer stands on: the layer below, and a planned insert's cover where one is laid onto here
         fun below(i: Int) = p.covered[i]?.let { Booleans.union(outlines[i - 1], it) } ?: outlines[i - 1]
-        val raw = ArrayList<List<Polygon>>(n)
-        raw.add(emptyList())
-        // the downward faces (the layer beyond the one below, no step allowed), the speck filter's stack
-        val faces = if (stackW > 0 && stackTops != null) ArrayList<List<Polygon>>(n).also { it.add(emptyList()) } else null
-        for (i in 1 until n) {
-            if (outlines[i].isEmpty()) { raw.add(emptyList()); faces?.add(emptyList()); continue }
+        val stacked = stackW > 0 && stackTops != null
+        // each layer's overhang, and its downward faces (the layer beyond the one below, no step allowed), the speck
+        // filter's stack; the layers are independent here
+        val none = emptyList<Polygon>() to emptyList<Polygon>()
+        val per = Parallel.map(n) { i ->
+            if (i == 0 || outlines[i].isEmpty()) return@map none
             val under = below(i)
             val over = Booleans.difference(outlines[i], Offset.offset(under, p.overhangStepUm))
-            faces?.add(if (over.isEmpty()) emptyList() else Booleans.difference(outlines[i], under))
+            val face = if (!stacked || over.isEmpty()) emptyList() else Booleans.difference(outlines[i], under)
             val chosenHere = rg?.chosen?.filter { it.spans(layerTopsUm!![i - 1], layerTopsUm[i]) }?.map { it.polygon() }
-            raw.add(if (chosenHere == null) over else if (chosenHere.isEmpty() || over.isEmpty()) emptyList() else Booleans.intersection(over, chosenHere))
+            (if (chosenHere == null) over else if (chosenHere.isEmpty() || over.isEmpty()) emptyList() else Booleans.intersection(over, chosenHere)) to face
         }
+        val raw = per.map { it.first }
+        val faces = if (stacked) per.map { it.second } else null
         val stacks = if (faces != null && n > 1) stackOf(raw, faces, stackTops!!, stackW) else List(n) { emptyList() }
         val kept = if (p.minWidthUm > 0 && n > 1) within(raw, stacks) else raw
         return Overhangs(regions(outlines, p, layerTopsUm, kept, ::below), stacks)
@@ -216,9 +218,9 @@ object Supports {
             val here = rg.blocked.filter { it.spans(layerTopsUm!![i - 1], layerTopsUm[i]) }.map { it.polygon() }
             return if (here.isEmpty()) ov else Booleans.difference(ov, here)
         }
-        if (rg.locked.isEmpty()) return List(n) { i -> unblocked(i, kept[i]) }
+        if (rg.locked.isEmpty()) return Parallel.map(n) { i -> unblocked(i, kept[i]) }
         // a locked spot: every downward face in it, filtered by nothing (a blocked box over it is refused before this)
-        return List(n) { i ->
+        return Parallel.map(n) { i ->
             val k0 = unblocked(i, kept[i])
             if (i == 0 || outlines[i].isEmpty()) k0 else {
                 val lockedHere = rg.locked.filter { it.spans(layerTopsUm!![i - 1], layerTopsUm[i]) }.map { it.polygon() }
@@ -247,7 +249,7 @@ object Supports {
 
     /** Each layer's [overhang] where its [stacks] lie ([dropSpecks]). */
     private fun within(overhang: List<List<Polygon>>, stacks: List<List<Polygon>>): List<List<Polygon>> =
-        overhang.mapIndexed { k, o -> if (o.isEmpty()) o else if (stacks[k].isEmpty()) emptyList() else Booleans.intersection(o, stacks[k]) }
+        Parallel.map(overhang.size) { k -> val o = overhang[k]; if (o.isEmpty()) o else if (stacks[k].isEmpty()) emptyList() else Booleans.intersection(o, stacks[k]) }
 
     /**
      * The speck filter's stack ([dropSpecks]), for each layer whose [overhang] is not empty: the downward faces ([faces])
@@ -365,30 +367,26 @@ object Supports {
         val oh = overhangsAndStacks(outlines, p, layerTopsUm, tops, stackUm)
         val overhang = oh.byLayer
         val faces = Faces(overhang, oh.stacks, tops, stackUm)
-        val grown = arrayOfNulls<List<Polygon>>(n)
-        fun grownAt(j: Int) = grown[j] ?: Offset.offset(outlines[j], p.xyGapUm).also { grown[j] = it }
+        val grown = List(n) { j -> lazy { Offset.offset(outlines[j], p.xyGapUm) } }
+        fun grownAt(j: Int) = grown[j].value
         // the area each layer's overhang wants roof under: the kept strip, and the downward area within the step of it
         // (the step zone beside the layer below), kept to the regions the strip is kept to
-        val wanted = arrayOfNulls<List<Polygon>>(n)
-        for (k in 1 until n) {
-            if (overhang[k].isEmpty()) continue
+        val wanted = Parallel.map<List<Polygon>?>(n) { k ->
+            if (k == 0 || overhang[k].isEmpty()) return@map null
             val under = p.covered[k]?.let { Booleans.union(outlines[k - 1], it) } ?: outlines[k - 1]
             val zone = inRegions(k, Booleans.intersection(Booleans.difference(outlines[k], under), Offset.offset(overhang[k], p.overhangStepUm)), p, layerTopsUm)
-            wanted[k] = if (zone.isEmpty()) overhang[k] else Booleans.union(overhang[k], zone)
+            if (zone.isEmpty()) overhang[k] else Booleans.union(overhang[k], zone)
         }
         // each layer's roof, in pieces, each with its face
-        val pieces = Array<MutableList<RoofPiece>>(n) { ArrayList() }
-        for (j in 0 until n) {
-            val from = j + 1 + p.topGapLayers
-            val to = minOf(n - 1, j + p.topGapLayers + p.interfaceTopLayers)
+        fun from(j: Int) = j + 1 + p.topGapLayers
+        fun to(j: Int) = minOf(n - 1, j + p.topGapLayers + p.interfaceTopLayers)
+        val roofs = Parallel.map(n) { j ->
             var r: List<Polygon> = emptyList()
-            for (k in from..to) wanted[k]?.let { r = if (r.isEmpty()) it else Booleans.union(r, it) }
-            if (r.isEmpty()) continue
-            for ((o, hs) in Polygons.group(Booleans.difference(r, grownAt(j)))) {
-                val piece = listOf(o) + hs
-                pieces[j].add(RoofPiece(piece, faces.of(piece, from, to)))
-            }
+            for (k in from(j)..to(j)) wanted[k]?.let { r = if (r.isEmpty()) it else Booleans.union(r, it) }
+            if (r.isEmpty()) emptyList() else Polygons.group(Booleans.difference(r, grownAt(j))).map { (o, hs) -> listOf(o) + hs }
         }
+        // the faces they meet are joined as they are read ([Faces.of]): one layer after another
+        val pieces = Array<MutableList<RoofPiece>>(n) { j -> roofs[j].mapTo(ArrayList()) { RoofPiece(it, faces.of(it, from(j), to(j))) } }
         val w = p.lineWidthUm
         while (true) {
             val laid = lay(pieces, outlines, p, ::grownAt)
@@ -472,9 +470,9 @@ object Supports {
             val under = s[j - 1]!!
             s[j] = if (under.isEmpty()) emptyList() else Booleans.intersection(sj, under)
         }
-        return List(n) { j ->
+        return Parallel.map(n) { j ->
             val sj = s[j]!!
-            if (sj.isEmpty()) return@List Laid(LayerSupport(emptyList(), emptyList(), emptyList()), emptyList(), sj)
+            if (sj.isEmpty()) return@map Laid(LayerSupport(emptyList(), emptyList(), emptyList()), emptyList(), sj)
             val top = if (roof[j].isEmpty() || !p.onPlateOnly) roof[j] else Booleans.intersection(roof[j], sj)
             var body = if (top.isEmpty()) sj else Booleans.difference(sj, top)
             // bottom interface: the body's lowest layers on the bed, and over the model's outline on the layers just below
@@ -602,9 +600,9 @@ object Supports {
             }
             return acc
         }
-        return List(n) { j ->
+        return Parallel.map(n) { j ->
             val ls = gen[j]
-            if (ls.base.isEmpty() && ls.interfaceTop.isEmpty() && ls.interfaceBottom.isEmpty() && ls.walls.isEmpty()) return@List ls
+            if (ls.base.isEmpty() && ls.interfaceTop.isEmpty() && ls.interfaceBottom.isEmpty() && ls.walls.isEmpty()) return@map ls
             val gapZone = modelBelow(j, 0, gapUm)
             fun cut(p: List<Polygon>) = if (p.isEmpty() || gapZone.isEmpty()) p else Booleans.difference(p, gapZone)
             val base = cut(ls.base); val top = cut(ls.interfaceTop); var bottom = cut(ls.interfaceBottom); val walls = cut(ls.walls)
