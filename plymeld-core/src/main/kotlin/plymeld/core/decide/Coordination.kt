@@ -61,9 +61,16 @@ object Coordination {
             fun contains(x: Double, y: Double, z: Double) = x >= x0 - 1e-9 && x <= x1 + 1e-9 && y >= y0 - 1e-9 && y <= y1 + 1e-9 && z >= fromMm - 1e-9 && z <= toMm + 1e-9
             /** Whether the boxes share volume: open in x and y (neighbors touching along a side are independent), closed in z (a flat underside's region has no height, and still overlaps itself). */
             fun overlaps(o: Region) = x0 < o.x1 - 1e-9 && o.x0 < x1 - 1e-9 && y0 < o.y1 - 1e-9 && o.y0 < y1 - 1e-9 && fromMm <= o.toMm + 1e-9 && o.fromMm <= toMm + 1e-9
+            /** Whether [o] is this box as a plan file gives it back: every side within [READ_BACK_MM]. */
+            fun sameBox(o: Region) = listOf(fromMm - o.fromMm, toMm - o.toMm, x0 - o.x0, x1 - o.x1, y0 - o.y0, y1 - o.y1).all { Math.abs(it) < READ_BACK_MM }
             private fun near(a: Double, b: Double) = Math.abs(a - b) < 1e-9
             override fun equals(other: Any?) = other is Region && near(fromMm, other.fromMm) && near(toMm, other.toMm) && near(x0, other.x0) && near(x1, other.x1) && near(y0, other.y0) && near(y1, other.y1)
             override fun hashCode() = Math.round(fromMm * 1e6).hashCode() * 31 + Math.round(x0 * 1e6).hashCode()
+
+            companion object {
+                /** How far (mm) a side of a box may lie from the same box written to a plan file and read back ([sameBox]): the file's rounding, a tolerance, not a print value. */
+                const val READ_BACK_MM = 2e-3
+            }
         }
 
         /**

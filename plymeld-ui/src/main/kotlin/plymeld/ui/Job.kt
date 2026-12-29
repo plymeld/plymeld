@@ -969,7 +969,7 @@ class JobState(val viewer: ViewerState) {
                 tp.followsThroughout -> "flat layers following the surfaces"
                 else -> tp.label
             }
-            val support = tp?.support?.let { s -> if (s.any) ", support under ${s.spots.size} spot${if (s.spots.size == 1) "" else "s"}" else ", no support" } ?: ""
+            val support = tp?.support?.let { s -> if (s.laid.isNotEmpty()) ", support under ${s.laid.size} spot${if (s.laid.size == 1) "" else "s"}" else ", no support" } ?: ""
             out += (if (pr.plate.size > 1) "$name: " else "") + layers + (pose?.let { ", ${it.label}" } ?: "") + support
         }
         for (pl in pr.pauses()) out += when (pl) {
@@ -1008,7 +1008,7 @@ class JobState(val viewer: ViewerState) {
             }
             tp.support?.spots?.forEach { s ->
                 val r = s.region
-                spots += Box(bx + r.x0, bx + r.x1, by + r.y0, by + r.y1, bz + r.fromMm, bz + r.toMm, prefix + s.id + (if (s.locked) " (locked)" else ""), s.locked, dec)
+                spots += Box(bx + r.x0, bx + r.x1, by + r.y0, by + r.y1, bz + r.fromMm, bz + r.toMm, prefix + s.id + (if (s.notNeeded) " (locked where needed: no face needs support)" else if (s.needed) " (locked where needed)" else if (s.locked) " (locked)" else ""), s.locked, dec)
             }
         }
         // every pause step 4 lists, of every kind: at a height where it is one, before
