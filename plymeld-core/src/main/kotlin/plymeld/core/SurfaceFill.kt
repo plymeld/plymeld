@@ -12,7 +12,7 @@ import plymeld.geom.Polygons
  *  - [concentric]: closed loops following the region's edge inward, one line spacing apart;
  *    [concentricCut] centers them on each piece's outer edge and cuts them at its holes.
  *  - [circles]: round rings around each piece's middle, arcs where they do not fit, each running on past its arc
- *    along a wall, narrowed to the ground left there.
+ *    along a wall, narrowed to the ground left there; [backAndForth] orders the arcs.
  *  - [archimedeanChords]: one Archimedean spiral (radius grows one spacing per turn) about the
  *    center of each connected piece's bounding box, drawn as straight chords and clipped to the
  *    region; what falls in holes is left out.
@@ -56,9 +56,28 @@ object SurfaceFill {
 
     /**
      * A ring or a piece of one: [xy] flat x y ... in µm; [closed] when the ring crosses no hole; [widths], the line's width
-     * at each point (µm) where it narrows somewhere ([circles] beside a wall), null = the full width throughout.
+     * at each point (µm) where it narrows somewhere ([circles] beside a wall), null = the full width throughout; [arc], where
+     * on its circle an open piece of [circles] lies, null for every other piece; [step], whether the piece before it is the arc
+     * whose group it goes on ([backAndForth]), so the way to it is a step along the edge.
      */
-    class Piece(val xy: LongArray, val closed: Boolean, val widths: LongArray? = null)
+    class Piece(val xy: LongArray, val closed: Boolean, val widths: LongArray? = null, val arc: Arc? = null, val step: Boolean = false) {
+        /** The same open piece run end to start, its widths with it. */
+        fun reversed(): Piece {
+            check(!closed) { "a whole ring keeps its direction" }
+            val m = xy.size / 2
+            return Piece(LongArray(xy.size) { xy[2 * (m - 1 - it / 2) + it % 2] }, false, widths?.reversedArray(), arc, step)
+        }
+    }
+
+    /**
+     * Where an arc of [circles] lies: in the region's [area]th connected piece, on its [ring]th circle from the middle, from
+     * the angle [from] (radians) on over [turn], counter-clockwise.
+     */
+    class Arc(val area: Int, val ring: Int, val from: Double, val turn: Double) {
+        /** Whether a ray from the middle meets both arcs somewhere. */
+        fun beside(o: Arc): Boolean = ahead(from, o.from) < turn || ahead(o.from, from) < o.turn
+        private fun ahead(a: Double, b: Double): Double { val d = (b - a) % (2 * Math.PI); return if (d < 0) d + 2 * Math.PI else d }
+    }
 
     /**
      * Rings in the order laid ([pieces]), each closed ring after the first started at its point nearest where the path
@@ -93,6 +112,78 @@ object SurfaceFill {
         }
         flush()
         return out
+    }
+
+    /**
+     * [pieces] (of [circles], in the order made: ring after ring from the middle out, [joined] or not) with their arcs laid
+     * back and forth, one group finished before the next; every piece laid once, as made or end to start ([Piece.reversed]).
+     *
+     * A whole ring, or a run of them joined, keeps its place and its direction: the arcs made before it are laid before it,
+     * those after it after it. Between two of them (and within one connected piece of the region), two arcs on successive
+     * circles are neighbors where a ray from the middle meets both ([Arc.beside]). An arc goes on its inner neighbor's
+     * group where each is the other's only neighbor there and both its ends lie within [maxHopUm] of that one's (its start
+     * of its start, its end of its end: cut by the same edges, a step along each). So a group ends where the stretch splits (a
+     * hole, a notch) or merges past one, where an end jumps to another edge, and where an edge runs so nearly along the
+     * circles that the next arc's end lies further along it than that; what lies beyond is another group.
+     *
+     * A group is laid from the middle out, each arc from the end beside where the last one stopped, so its direction
+     * alternates. Then the nearest of the groups that may be laid, entered at the nearer end of its first arc (the one made
+     * first and its start, of two as near): one whose first arc's inner neighbors are all laid, so no arc goes down before
+     * one right inside it. The first of all, with nothing laid before it, is the arc made first, as made.
+     */
+    fun backAndForth(pieces: List<Piece>, maxHopUm: Long): List<Piece> {
+        val out = ArrayList<Piece>(pieces.size)
+        var i = 0
+        while (i < pieces.size) {
+            val area = pieces[i].arc?.area
+            if (area == null) { out += pieces[i++]; continue }
+            var j = i
+            while (j < pieces.size && pieces[j].arc?.area == area) j++
+            layInGroups(pieces.subList(i, j), maxHopUm, out)
+            i = j
+        }
+        return out
+    }
+
+    /** [arcs] (one connected piece's, between two whole rings) added to [out] in groups, back and forth ([backAndForth]). */
+    private fun layInGroups(arcs: List<Piece>, maxHopUm: Long, out: MutableList<Piece>) {
+        val inner = Array(arcs.size) { ArrayList<Int>(1) }; val outer = Array(arcs.size) { ArrayList<Int>(1) }
+        val onRing = arcs.indices.groupBy { arcs[it].arc!!.ring }
+        for (b in arcs.indices) for (a in onRing[arcs[b].arc!!.ring - 1].orEmpty())
+            if (arcs[a].arc!!.beside(arcs[b].arc!!)) { inner[b] += a; outer[a] += b }
+        fun near(ax: Long, ay: Long, bx: Long, by: Long) = Math.hypot((bx - ax).toDouble(), (by - ay).toDouble())
+        // the arc each group goes on with after this one, or -1
+        val next = IntArray(arcs.size) { a ->
+            val b = outer[a].singleOrNull()
+            val p = arcs[a].xy; val q = if (b == null) p else arcs[b].xy
+            if (b != null && inner[b].size == 1 && near(p[0], p[1], q[0], q[1]) <= maxHopUm &&
+                near(p[p.size - 2], p[p.size - 1], q[q.size - 2], q[q.size - 1]) <= maxHopUm) b else -1
+        }
+        val goesOn = BooleanArray(arcs.size); for (b in next) if (b >= 0) goesOn[b] = true
+        // the groups' first arcs that may be laid: their inner neighbors all laid
+        val waits = IntArray(arcs.size) { inner[it].size }
+        val ready = java.util.TreeSet(arcs.indices.filter { waits[it] == 0 && !goesOn[it] })
+        while (ready.isNotEmpty()) {
+            var first = ready.first(); var turned = false
+            out.lastOrNull()?.let { l ->
+                val x = if (l.closed) l.xy[0] else l.xy[l.xy.size - 2]; val y = if (l.closed) l.xy[1] else l.xy[l.xy.size - 1]
+                var best = Double.POSITIVE_INFINITY
+                for (k in ready) for (end in listOf(false, true)) {
+                    val p = arcs[k].xy
+                    val d = if (end) near(x, y, p[p.size - 2], p[p.size - 1]) else near(x, y, p[0], p[1])
+                    if (d < best) { best = d; first = k; turned = end }
+                }
+            }
+            ready.remove(first)
+            var k = first
+            while (k >= 0) {
+                val p = if (turned) arcs[k].reversed() else arcs[k]
+                out += if (k == first) p else Piece(p.xy, false, p.widths, p.arc, step = true)
+                for (b in outer[k]) if (--waits[b] == 0 && !goesOn[b]) ready.add(b)
+                turned = !turned
+                k = next[k]
+            }
+        }
     }
 
     /**
@@ -194,7 +285,8 @@ object SurfaceFill {
      * from the middle, clipped to [region] (where a line's center may lie: its bead then reaches to the walls by plan): a
      * full circle where it fits, arcs where it does not. The middle is that of each piece's outline's box (a top with parts
      * standing on it is centered on its outline, not on them). Each circle starts at its back (the seams in one line) and
-     * runs counter-clockwise; pieces (a whole circle closed, without its first point repeated), each longer than [minLenUm].
+     * runs counter-clockwise; pieces (a whole circle closed, without its first point repeated; an arc with its place on its
+     * circle, [Piece.arc], by which [backAndForth] orders the arcs), each longer than [minLenUm].
      * The surface pattern "concentric-inside-out"; unlike "concentric-outside-in" ([concentricCut]: each loop the one outside
      * it moved in, so an oval's rings sharpen at its ends) the rings stay round.
      *
@@ -218,7 +310,8 @@ object SurfaceFill {
     fun circles(region: List<Polygon>, spacing: Long, minLenUm: Long, widthUm: Long = 0L, reach: List<Polygon> = emptyList(), overlap: Double = 0.0,
                 tolUm: Long = 0L): List<Piece> {
         val out = ArrayList<Piece>()
-        for ((outer, holes) in Polygons.group(region)) {
+        for ((area, group) in Polygons.group(region).withIndex()) {
+            val (outer, holes) = group
             val piece = listOf(outer) + holes
             val b = outer.bounds()
             val cx = (b[0] + b[2]) / 2.0; val cy = (b[1] + b[3]) / 2.0
@@ -229,6 +322,7 @@ object SurfaceFill {
             while (true) {
                 val r = spacing * (k + 0.5)
                 if (r - (if (band == null) 0 else widthUm / 2) > rMax) break
+                val ringFrom = out.size
                 // vertices so a chord strays at most CHORD_TOL_UM from the circle
                 val step = if (r <= CHORD_TOL_UM) Math.PI / 4 else minOf(Math.PI / 4, 2 * Math.sqrt(2 * CHORD_TOL_UM / r))
                 val n = Math.ceil(2 * Math.PI / step).toInt()
@@ -254,6 +348,13 @@ object SurfaceFill {
                     for (q in 2 until a.size step 2) len += Math.hypot((a[q] - a[q - 2]).toDouble(), (a[q + 1] - a[q - 1]).toDouble())
                     if (pc.closed) len += Math.hypot((a[0] - a[a.size - 2]).toDouble(), (a[1] - a[a.size - 1]).toDouble())
                     if (len >= minLenUm) out += pc
+                }
+                // where on the circle each arc lies ([backAndForth])
+                for (q in ringFrom until out.size) if (!out[q].closed) {
+                    val a = out[q].xy
+                    val from = Math.atan2(a[1] - cy, a[0] - cx)
+                    val turn = (Math.atan2(a[a.size - 1] - cy, a[a.size - 2] - cx) - from).let { if (it < 0) it + 2 * Math.PI else it }
+                    out[q] = Piece(a, false, out[q].widths, Arc(area, k, from, turn))
                 }
                 k++
             }

@@ -5160,3 +5160,49 @@ layers over wave overhangs, the quick times the retraction and pose decisions we
 checks of the g-code and of the filament plate's shelves, and the seam plate's inner walls. Other formulas of the visible
 lines' motion (a scarf's ramp, short walls, the purge tower, a wave overhang's cover) still read the plan's own line, not
 the machine's measured value.
+
+## 125. A round-ring surface's arcs are laid back and forth, one stretch of the surface finished before the next (2026-12-29)
+
+**Context.** A surface in round rings (`concentric-inside-out`) is whole circles in the middle and arcs where a circle does
+not fit. The arcs were laid ring by ring, each counter-clockwise. On an elongated surface most of it is arcs, in a group at
+each end: every arc of an end stopped in the same corner, leaving its blob and string there, and consecutive arcs lay at
+opposite ends, so before each one the head retracted, lifted, and crossed the surface.
+
+**Decision.**
+
+- Two arcs on successive circles are neighbors where a ray from the middle meets both. An arc goes on its inner
+  neighbor's group where each is the other's only neighbor there and its start and its end each lie within three line
+  spacings of that one's: cut by the same edges, a step along each. A group so ends where a hole or a notch splits a
+  stretch, where two stretches merge past one, where an end jumps to another edge, and where the edge runs so nearly
+  along the circles that the next arc ends further along it.
+- A group is laid from the middle out, each arc from the end beside where the last one stopped, and finished before
+  another is started. The next group is the nearest from there, by either end of its first arc, of those whose first
+  arc's inner neighbors are all laid: no arc goes down before the one right inside it. Of two as near, the one made
+  first. Where nothing of the surface is laid yet, the innermost arc, counter-clockwise.
+- Whole rings keep their place, their one direction, and their joining into one path. A surface that is all whole rings
+  is laid exactly as before. Separate pieces of a surface are laid one after another, as before.
+- "Inside out" holds for whole rings and within each group, not for the whole surface by radius; the setting's
+  description says so. The pattern keeps its name.
+- The step from arc to arc is the hop a surface in lines links from line to line with a bead along the edge, three
+  spacings long at most (`Planner.ANCHOR_SPACINGS`), with no stop between. An arc's step takes that limit and makes no
+  retraction, but lays nothing: a travel, checked to stay inside its island and to cross no wall, and retracted where it
+  does. Longer steps are travels like any other: they retract over the filament's `retract.travel.min`.
+- One rule for every surface the pattern lays: tops and bottoms, the first layer's too.
+
+**Rejected.** A bead for the step, as lines have: the arcs run on past their ends along the wall, narrowed to the ground left
+there (decision 64), so the ground a link would take is laid already (on a 60 by 40 mm oval all 24 steps ended at a
+narrowed end), and a link would lay plastic twice along the edge and tie the rings into a zigzag there. Ordering the arcs
+for travel alone, as other fills are: an arc may go down before the one inside it. Keeping every arc one way round and only
+grouping them: the stops stay in one corner, and each arc needs a travel back along its length. Retracting every step longer than
+`retract.travel.min`: a stop and a restart for a hop of little over a millimeter, where lines have none. A limit of its own for
+the step: a second number for the same hop.
+
+**Consequences.** Neighboring arcs run opposite ways, as a surface in lines does; under a raking light the two directions
+may read as faint bands, not yet judged on a print. The stops are halved between the two corners of an end, not gone. The
+steps lay some millimeters of unretracted travel beside the edge, which the string measure counts as across a top. On an
+oval of 3 to 2 the edge never leans more than 23 degrees to the circles, so near its sides and its tips the steps are
+longer than three spacings and still retract. The loops of `concentric-outside-in` cut at holes are cut by other code and
+keep their order; ironing is laid in lines. Tests: RingOrderTest (an oval, a rectangle with rounded ends, an oval with a
+hole, a circle: every arc laid once, stops by corner, travel, retractions, no arc before the one inside it; control, the
+same pieces in the order made; the g-code of a whole oval; the pre-print check on each). Sample toolpath:
+docs/renders/technique_round_rings.png.

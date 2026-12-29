@@ -1135,21 +1135,21 @@ oval top in rings	base	seams.jog_mm	0.000
 oval top in rings	base	seams.point	6
 oval top in rings	base	seams.scar_mm2	0.234
 oval top in rings	base	seams.scarf	0
-oval top in rings	base	strings.restart_starved_mm	215.00
-oval top in rings	base	strings.retractions	53
-oval top in rings	base	strings.travel_mm	685.93
-oval top in rings	base	strings.unretracted_across_tops_mm	0.54
+oval top in rings	base	strings.restart_starved_mm	35.00
+oval top in rings	base	strings.retractions	17
+oval top in rings	base	strings.travel_mm	185.02
+oval top in rings	base	strings.unretracted_across_tops_mm	21.70
 oval top in rings	base	strings.unretracted_over_air_mm	4.25
-oval top in rings	base	strings.unretracted_shown_mm	4.79
-oval top in rings	base	strings.unretracted_travels	19
-oval top in rings	base	strings.visible_restarts	43
+oval top in rings	base	strings.unretracted_shown_mm	25.95
+oval top in rings	base	strings.unretracted_travels	55
+oval top in rings	base	strings.visible_restarts	7
 oval top in rings	base	sweep.Bottom surface.lines	37
 oval top in rings	base	sweep.Bottom surface.reversed_lines	0
 oval top in rings	base	sweep.Internal solid infill.lines	188
 oval top in rings	base	sweep.Internal solid infill.reversed_lines	0
 oval top in rings	base	sweep.Top surface.lines	37
 oval top in rings	base	sweep.Top surface.reversed_lines	0
-oval top in rings	base	time_s	77.0
+oval top in rings	base	time_s	67.1
 oval top in rings	base	walls.doubled_mm2	0.1660
 oval top in rings	base	walls.largest_shift_mm	0.000
 oval top in rings	base	walls.layers	1

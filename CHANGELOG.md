@@ -146,6 +146,15 @@ section the release's version and date.
 
 ### Changed
 
+- A top or bottom in round rings (`concentric-inside-out`) lays its arcs, where a full circle does not fit, back and forth:
+  each arc starts beside where the last one stopped, and one stretch of the surface (an oval's end, one side of a hole) is
+  finished before the nearest next one. Before, every arc ran the same way round, ring by ring, so each stretch's arcs all
+  stopped in one corner, where blobs and strings may collect, and the head crossed the surface between one arc and the
+  next. The step from arc to arc retracts nothing where it is at most three line spacings long and crosses no wall; where
+  the edge runs nearly along the rings it is longer, a travel like any other. A flat oval 120 by 80 mm, its top in 0.3 mm
+  lines, prints with 53 retractions and 0.9 m of travel where it took 173 and 12.5 m. The arcs themselves, whole rings (a round
+  surface), and the other patterns are as before. Rings are laid from the middle out within a stretch, no longer over the
+  whole surface at once, and neighboring arcs run opposite ways, which may catch the light differently.
 - Planning and slicing large, detailed models is faster: the geometry under the walls, regions, bridges, and support does
   much less work for the same result. The g-code of a given plan is unchanged. A plan whose search used to reach its
   time limit (`method.search.time.max`) may now get further within it, and choose otherwise.
