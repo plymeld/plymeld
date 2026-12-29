@@ -150,13 +150,16 @@ object TomlEdit {
         return lines.filterIndexed { i, _ -> keep[i] }.joinToString("\n") to removed
     }
 
+    /** [rename] to one path. */
+    fun rename(text: String, oldPath: String, newPath: String, value: String): String = rename(text, oldPath, listOf(newPath to value))
+
     /**
-     * The line holding [oldPath] rewritten in place as [newPath] = [value], its comments (after it and above it) kept, when
-     * the table the line is under also prefixes [newPath]; else [oldPath] unset and [newPath] set ([unset], [set]). The
-     * text unchanged when the file has no such key.
+     * The line holding [oldPath] rewritten in place as a line for each of [to] (a path and its value), its comments (after it,
+     * on the first; and above it) kept, when the table the line is under also prefixes every new path; else [oldPath] unset
+     * and each new one set ([unset], [set]). The text unchanged when the file has no such key.
      */
-    fun rename(text: String, oldPath: String, newPath: String, value: String): String {
-        val target = segments(oldPath); val to = segments(newPath)
+    fun rename(text: String, oldPath: String, to: List<Pair<String, String>>): String {
+        val target = segments(oldPath); val paths = to.map { segments(it.first) }
         val lines = text.split("\n").toMutableList()
         var table: List<String> = emptyList()
         for ((i, raw) in lines.withIndex()) {
@@ -166,13 +169,15 @@ object TomlEdit {
             if (t.isEmpty() || t.startsWith("#")) continue
             val eq = keyEnd(raw); if (eq < 0) continue
             if (table + segments(raw.substring(0, eq).trim()) != target) continue
-            if (table.size < to.size && to.subList(0, table.size) == table) {
+            if (paths.all { table.size < it.size && it.subList(0, table.size) == table }) {
                 val indent = raw.takeWhile { it == ' ' || it == '\t' }
                 val (_, rest) = valueAndRest(raw.substring(eq + 1))
-                lines[i] = indent + to.drop(table.size).joinToString(".") { bare(it) } + " = " + quote(value) + rest
+                val end = if (raw.endsWith("\r")) "\r" else ""
+                lines[i] = paths.indices.joinToString("\n") { k ->
+                    indent + paths[k].drop(table.size).joinToString(".") { bare(it) } + " = " + quote(to[k].second) + (if (k == 0) rest else end) }
                 return lines.joinToString("\n")
             }
-            return set(unset(text, oldPath).first, newPath, value).text
+            return to.fold(unset(text, oldPath).first) { t, (path, value) -> set(t, path, value).text }
         }
         return text
     }

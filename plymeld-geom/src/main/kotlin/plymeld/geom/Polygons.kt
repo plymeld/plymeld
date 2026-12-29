@@ -36,20 +36,31 @@ object Polygons {
 
     /** Where (x, y) lies against [p], exactly: 1 inside, 0 on its boundary, -1 outside (crossing test, half-open on y). */
     private fun side(p: Polygon, x: Long, y: Long): Int {
-        var inside = false
+        val xy = p.xy
         val n = p.size
-        for (i in 0 until n) {
-            val j = (i + 1) % n
-            val xi = p.x(i); val yi = p.y(i); val xj = p.x(j); val yj = p.y(j)
-            // on-boundary: collinear and within the segment's box
-            if (orientation(IntPoint(xi, yi), IntPoint(xj, yj), IntPoint(x, y)) == 0 &&
-                x >= minOf(xi, xj) && x <= maxOf(xi, xj) && y >= minOf(yi, yj) && y <= maxOf(yi, yj)) return 0
-            if ((yi > y) != (yj > y)) {
-                // x-coordinate of the crossing vs x, exactly: compare (x - xi)*(yj - yi) with (xj - xi)*(y - yi)
-                val lhs = (x - xi) * (yj - yi); val rhs = (xj - xi) * (y - yi)
-                if (if (yj > yi) lhs < rhs else lhs > rhs) inside = !inside
-            }
+        if (n == 0) return -1
+        var inside = false
+        var xi = xy[2 * n - 2]; var yi = xy[2 * n - 1]
+        for (j in 0 until n) {
+            val xj = xy[2 * j]; val yj = xy[2 * j + 1]
+            val s = edgeSide(xi, yi, xj, yj, x, y)
+            if (s == 0) return 0
+            if (s < 0) inside = !inside
+            xi = xj; yi = yj
         }
         return if (inside) 1 else -1
+    }
+
+    /**
+     * What the edge (xi, yi)-(xj, yj) says of (x, y), exactly: 0 the point is on it, -1 the ray from the point toward +x
+     * crosses it, half-open on y, 1 neither.
+     */
+    internal fun edgeSide(xi: Long, yi: Long, xj: Long, yj: Long, x: Long, y: Long): Int {
+        // an edge wholly above or below the point's height is neither crossed nor touched
+        if ((yi > y && yj > y) || (yi < y && yj < y)) return 1
+        // which side of the edge's line the point lies on: 0 on it
+        val c = (xj - xi) * (y - yi) - (x - xi) * (yj - yi)
+        if (c == 0L) return if (x >= minOf(xi, xj) && x <= maxOf(xi, xj)) 0 else 1      // on it: collinear and within its box
+        return if ((yi > y) != (yj > y) && (yj > yi) == (c > 0)) -1 else 1
     }
 }

@@ -1,7 +1,7 @@
 package plymeld.core
 
+import plymeld.geom.PointLocator
 import plymeld.geom.Polygon
-import plymeld.geom.Polygons
 
 /**
  * How far a wall bead hangs over air: for each point of a wall centerline on layer i, the
@@ -10,15 +10,47 @@ import plymeld.geom.Polygons
  * 1 = entirely over air. plymeld's definition, used to grade the wall speed over an overhang.
  */
 object Overhangs {
-    /** The layer below as [fraction] reads it: its islands (each with its box) and its edges (each with its box). */
+    /** The layer below as [fraction] reads it: where a point lies on it, and its edges near a height. */
     class Below(val below: List<Polygon>) {
-        val groups = Polygons.group(below)
-        val boxes = groups.map { (o, _) -> o.bounds() }
+        val area = PointLocator(below)
         /** Per edge: ax, ay, bx, by. */
-        val edges: DoubleArray = DoubleArray(4 * below.sumOf { it.size }).also { e ->
+        private val edges: DoubleArray = DoubleArray(4 * below.sumOf { it.size }).also { e ->
             var k = 0
             for (p in below) for (i in 0 until p.size) { val j = (i + 1) % p.size
                 e[k++] = p.x(i).toDouble(); e[k++] = p.y(i).toDouble(); e[k++] = p.x(j).toDouble(); e[k++] = p.y(j).toDouble() }
+        }
+        // the edges by the horizontal bands their heights reach (about the square root of their count of them), so a point
+        // reads those near its own height: band k's are items from starts[k] until starts[k + 1]
+        private val n = edges.size / 4
+        private val count = Math.max(1, Math.sqrt(n.toDouble()).toInt())
+        private val y0 = (0 until n).minOfOrNull { minOf(edges[4 * it + 1], edges[4 * it + 3]) } ?: 0.0
+        private val height = Math.max(1.0, ((0 until n).maxOfOrNull { maxOf(edges[4 * it + 1], edges[4 * it + 3]) } ?: 0.0) - y0) / count
+        private fun band(y: Double) = Math.floor((y - y0) / height).toInt().coerceIn(0, count - 1)
+        private val starts = IntArray(count + 1)
+        private val items: IntArray
+        init {
+            fun each(f: (Int, Int) -> Unit) { for (i in 0 until n) for (k in band(minOf(edges[4 * i + 1], edges[4 * i + 3]))..band(maxOf(edges[4 * i + 1], edges[4 * i + 3]))) f(k, i) }
+            each { k, _ -> starts[k + 1]++ }
+            for (k in 0 until count) starts[k + 1] += starts[k]
+            items = IntArray(starts[count])
+            val at = starts.copyOf()
+            each { k, i -> items[at[k]++] = i }
+        }
+
+        /** How far (x, y) lies from the nearest edge whose box, [r] wider each way, holds it; infinite where none does. */
+        fun nearest(x: Double, y: Double, r: Double): Double {
+            var best = Double.POSITIVE_INFINITY
+            // an edge in several of the bands is measured in each: the same distance
+            for (band in band(y - r)..band(y + r)) for (q in starts[band] until starts[band + 1]) {
+                val k = 4 * items[q]
+                val ax = edges[k]; val ay = edges[k + 1]; val bx = edges[k + 2]; val by = edges[k + 3]
+                if (x < minOf(ax, bx) - r || x > maxOf(ax, bx) + r || y < minOf(ay, by) - r || y > maxOf(ay, by) + r) continue
+                val vx = bx - ax; val vy = by - ay; val l2 = vx * vx + vy * vy
+                val t = if (l2 == 0.0) 0.0 else (((x - ax) * vx + (y - ay) * vy) / l2).coerceIn(0.0, 1.0)
+                val d = Math.hypot(x - ax - t * vx, y - ay - t * vy)
+                if (d < best) best = d
+            }
+            return best
         }
     }
 
@@ -27,21 +59,8 @@ object Overhangs {
      * than 0 or 1 (inside or outside by more than half the bead), so only they are measured.
      */
     fun fraction(px: Long, py: Long, b: Below, widthUm: Long): Double {
-        val x = px.toDouble(); val y = py.toDouble(); val r = widthUm / 2.0
-        val inside = b.groups.indices.any { g -> val bx = b.boxes[g]
-            px >= bx[0] && px <= bx[2] && py >= bx[1] && py <= bx[3] && b.groups[g].let { (o, hs) -> Polygons.contains(o, px, py) && hs.none { Polygons.contains(it, px, py) } } }
-        var best = Double.POSITIVE_INFINITY
-        val e = b.edges
-        var k = 0
-        while (k < e.size) {
-            val ax = e[k]; val ay = e[k + 1]; val bx = e[k + 2]; val by = e[k + 3]; k += 4
-            if (x < minOf(ax, bx) - r || x > maxOf(ax, bx) + r || y < minOf(ay, by) - r || y > maxOf(ay, by) + r) continue
-            val vx = bx - ax; val vy = by - ay; val l2 = vx * vx + vy * vy
-            val t = if (l2 == 0.0) 0.0 else (((x - ax) * vx + (y - ay) * vy) / l2).coerceIn(0.0, 1.0)
-            val d = Math.hypot(x - ax - t * vx, y - ay - t * vy)
-            if (d < best) best = d
-        }
-        val signed = if (inside) -best else best
+        val best = b.nearest(px.toDouble(), py.toDouble(), widthUm / 2.0)
+        val signed = if (b.area.contains(px, py)) -best else best
         return ((signed + widthUm / 2.0) / widthUm).coerceIn(0.0, 1.0)
     }
 

@@ -8,8 +8,8 @@ import java.util.Locale
  * output alike). It knows the config's numbers, never
  * the program the writer was given. Checks, each with the first offending line:
  *
- *  - machine: every move on the bed and under its height; printing no faster than its print speed,
- *    travel no faster than its travel speed (moves in Z alone excepted: the firmware holds Z to its
+ *  - machine: every move on the bed and under its height; printing no faster than its print speed (an inner wall the config
+ *    sets faster no faster than its top speed, [Expect.maxInnerWallSpeed]), travel no faster than its travel speed (moves in Z alone excepted: the firmware holds Z to its
  *    own limit); every acceleration within its limit;
  *  - heights: every extrusion on its layer's height (an outer wall's scarf ramp, [Expect.scarfStart], down to its
  *    starting thickness above the layer's bottom); nothing below the layer being printed (the
@@ -58,7 +58,7 @@ object GcodeCheck {
 
     class Expect(
         val bedMinX: Double, val bedMinY: Double, val bedMaxX: Double, val bedMaxY: Double, val maxZ: Double,
-        /** mm/s: printing (hardware.machine.motion.print.speed) and travel (hardware.machine.motion.travel.speed) limits; mm/s²: acceleration. */
+        /** mm/s: printing (hardware.machine.motion.print.speed; an inner wall's own: [maxInnerWallSpeed]) and travel (hardware.machine.motion.travel.speed) limits; mm/s²: acceleration. */
         val maxPrintSpeed: Double, val maxTravelSpeed: Double, val maxAccel: Double,
         /** Retraction lengths the config gives (mm): every retraction must be one of them. */
         val retractLengths: Set<Double>,
@@ -127,6 +127,11 @@ object GcodeCheck {
         val pressureAdvance: PressureAdvanceRule? = null,
         /** Each picked tool hot and reheated in time ([ToolHeatCheck]); null = not judged. */
         val toolHeat: ToolHeatCheck.Rule? = null,
+        /**
+         * The fastest an inner wall may print (mm/s), where the config sets one above [maxPrintSpeed]
+         * (plan.mechanism.motion.inner_walls.speed): the machine's top speed. Null: no faster than [maxPrintSpeed], as every line.
+         */
+        val maxInnerWallSpeed: Double? = null,
     )
 
     /**
@@ -312,7 +317,11 @@ object GcodeCheck {
                                 feature == "Wave overhang, span layer" && !printZ.isNaN() && nz >= printZ - 1.5 * Z_STEP && nz <= printZ + 2 * layerH + 1.5 * Z_STEP
                             if (zaaOff != null) bad(ln, "a line below its layer (Z${fmt(z, 3)} to Z${fmt(nz, 3)} on the layer at ${fmt(layerZ, 3)}) off the model's top: Z${fmt(zaaOff[2], 3)} at (${fmt(zaaOff[0], 2)}, ${fmt(zaaOff[1], 2)}), where the model puts it at Z${fmt(zaaOff[3], 3)} (Z anti-aliasing lowers a line only onto the model's top within its layer)")
                             else if (!printZ.isNaN() && Math.abs(nz - printZ) > 1e-6 && !onScarf && !tackBelow && !onZaa && !onAbove) bad(ln, if (own != null) "printing '$cell' at Z${fmt(nz, 3)}, not its own height ${fmt(own, 3)}" else "printing at Z${fmt(nz, 3)} on the layer at ${fmt(layerZ, 3)}")
-                            if (f / 60 > e.maxPrintSpeed * 1.005 + 1e-6) bad(ln, "printing at ${fmt(f / 60, 1)} mm/s, over the machine's ${fmt(e.maxPrintSpeed)}")
+                            if (feature == "Inner wall" && e.maxInnerWallSpeed != null) {
+                                if (f / 60 > e.maxInnerWallSpeed * 1.005 + 1e-6) bad(ln, "an inner wall at ${fmt(f / 60, 1)} mm/s, over the machine's top speed ${fmt(e.maxInnerWallSpeed)} (hardware.machine.<key>.motion.speed.max; plan.mechanism.motion.inner_walls.speed)")
+                            } else if (f / 60 > e.maxPrintSpeed * 1.005 + 1e-6) {
+                                bad(ln, "printing at ${fmt(f / 60, 1)} mm/s, over the machine's ${fmt(e.maxPrintSpeed)}")
+                            }
                             // an arc (G2 / G3) as the nozzle goes, in pieces of at most ARC_PIECE_MM, not its chord: a chord cuts
                             // inside the arc, and a travel across the chord crosses no line printed (refused falsely on
                             // a tube's outer wall)

@@ -36,7 +36,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val pl = plan.layout.placed[k]; val t = plan.layout.techniques[k]
         val mesh = pl.parts.joinToString("+") { "${it.count}:${it.coords.contentHashCode()}" }
         val bands = t.bands.joinToString(",") { "${it.lo}-${it.hi}:${it.short}" }
-        val support = t.support?.spots?.joinToString(",") { s -> "${s.id}:${s.locked}:${s.order}:${s.region.x0},${s.region.x1},${s.region.y0},${s.region.y1},${s.region.fromMm},${s.region.toMm}" } ?: "-"
+        val support = t.support?.spots?.joinToString(",") { s -> "${s.id}:${s.locked}:${s.needed}:${s.order}:${s.region.x0},${s.region.x1},${s.region.y0},${s.region.y1},${s.region.fromMm},${s.region.toMm}" } ?: "-"
         val islands = t.islands.joinToString(",") { "${it.key}:${it.seedXMm},${it.seedYMm}:${it.startMm}:${it.layerMm}:${it.capId}" }
         "${pl.name}@${pl.cx},${pl.cy}:$mesh;bands=$bands;h=${t.layerHeightMm};cd=${t.curvedDepthAuto};sup=$support;ins=${t.inserts.size};isl=$islands"
     } + "|order=${plan.layout.order}|pauses=" + pauses.joinToString(",") { it.toString() }
@@ -138,7 +138,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val changeS = (plymeld.model.Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val s = plymeld.model.SliceSettings.of(setup)
         val written = Files.readString(output)
-        val prediction = Predict.gcode(written, s.machineDescription, changeS, Predict.limits(s)).withSeamScar(seamScar).withStrings(strings)
+        val prediction = Predict.gcode(written, s.machineDescription, changeS, Predict.limits(s, setup)).withSeamScar(seamScar).withStrings(strings)
         // which tool prints each part: the config's loadout, read on its own (not the setup the slice was made from)
         val partTools = pr.partTools(plan)
         // the machine's preview pictures (hardware.machine.gcode.pictures) and its own file header (the Creator 5's screen), from the
@@ -269,12 +269,13 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             plymeld.core.check.GcodeCheck.commentLines(text.lineSequence(), plymeld.model.SliceSettings.of(setup).gcodeCommentMax)
         val tG = (System.nanoTime() - t1) / 1_000_000 - tCut
         progress.check()
-        // the plan's support spots must have support printed in them (SupportCheck): x and y from the placed object's corner
+        // the plan's support spots must have support printed in them (SupportCheck), but the regions of support = "where_needed"
+        // no face of which needs it: x and y from the placed object's corner
         val spotProblems = plan.layout.placed.indices.flatMap { j ->
             val sp = plan.layout.techniques[j].support ?: return@flatMap emptyList()
             val pl = plan.layout.placed[j]
             val bx = pl.parts.minOf { it.bounds()[0] }; val by = pl.parts.minOf { it.bounds()[1] }
-            plymeld.core.check.SupportCheck.check(text, sp.spots.map { s -> plymeld.core.check.SupportCheck.Spot(s.id, bx + s.region.x0, bx + s.region.x1, by + s.region.y0, by + s.region.y1) })
+            plymeld.core.check.SupportCheck.check(text, sp.laid.map { s -> plymeld.core.check.SupportCheck.Spot(s.id, bx + s.region.x0, bx + s.region.x1, by + s.region.y0, by + s.region.y1) })
                 .map { "'${pl.name}': $it" }
         }
         // the model check: a lone object's whole file, or each of its frames; a plate's objects were read by PlateCheck

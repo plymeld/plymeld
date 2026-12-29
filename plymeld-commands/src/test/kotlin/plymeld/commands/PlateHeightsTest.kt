@@ -132,7 +132,7 @@ class PlateHeightsTest : StringSpec({
             plymeld.core.Job(plan.layout, setup, "test").write(out)
             val s = plymeld.model.SliceSettings.of(setup)
             val change = (plymeld.model.Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
-            val p = plymeld.core.Predict.gcode(out.toString(), s.machineDescription, change, plymeld.core.Predict.limits(s))
+            val p = plymeld.core.Predict.gcode(out.toString(), s.machineDescription, change, plymeld.core.Predict.limits(s, setup))
             free.decisions.last().alternatives.single { it.label == plan.layout.order.label }.score shouldContain "predicted $p"
         }
     }

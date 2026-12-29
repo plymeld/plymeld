@@ -12,8 +12,10 @@
 # candidate could still win. 9 is plymeld's choice, search effort only; the rounds also stop when
 # method.search.settle_rounds rounds in a row left the winner as it was (catalog default 2)
 layer.heights = "9"
-# the search log (method.search.log.enabled, .file) and the time limit (time.max) are catalog defaults, not set here:
-# every decision appends a line to search.log in plymeld's state folder (docs/user/reference/outputs.md)
+# catalog defaults, not set here: the finalists sliced in full before one is chosen (finalists.max, 3, and
+# finalists.early_stop, true), and the search log (log.enabled, .file: every decision appends a line to search.log in
+# plymeld's state folder). The search is capped by work alone: a time limit (time.max) is set only where wanted, since
+# where it cuts a search the plan depends on the machine
 
 [method.slicing]
 tolerance = "= tool.bore / 32"                 # outline simplification: far below a line's width
@@ -80,7 +82,8 @@ line.width = "= tool.bore * 1.1"
 [plan.layer.bridge]
 flow = "100%"
 
-# ---- motion: visible lines are capped, hidden lines print at the machine's fastest move, every move is capped by the filament's
+# ---- motion: visible lines are capped, hidden lines print at the machine's fastest move (inner walls at a speed of their
+# own, the same one here), every move is capped by the filament's
 # melt rate. PLACEHOLDERS, not measured: the visible cap is to be decided from the quality weight; until then a quarter of the
 # machine's top speed and highest acceleration (hardware.machine.<key>.motion.speed.max / .acceleration.max, its model's
 # where it sets none), so the cap follows what each machine can do rather than one number for every printer, and never
@@ -93,8 +96,11 @@ flow = "100%"
 speed.factor = "100%"
 visible.speed = "= min(machine.motion.speed.max / 4, machine.motion.print.speed)"
 visible.acceleration = "= min(machine.motion.acceleration.max / 4, machine.motion.print.acceleration)"
-# inner walls at the hidden lines' speed unless this says otherwise: whether their ripple shows through is not measured yet
-inner_walls.as_visible = "false"
+# inner walls at the hidden lines' speed and acceleration, as the infill: they are hidden, and whether their ripple shows
+# through the outer wall is not measured yet. "= plan.mechanism.motion.visible.speed" (and .acceleration) lays them as the
+# outer walls; a speed of your own, between or beyond the two
+inner_walls.speed = "= machine.motion.print.speed"
+inner_walls.acceleration = "= machine.motion.print.acceleration"
 # first_layer.speed: here only the stand-in for a machine and filament that set none. A filament's own
 # (hardware.filament.<key>.motion.first_layer.speed) wins, else the machine's (hardware.machine.<key>.motion.first_layer.speed);
 # a value set here in a config file of your own (or -cv) locks it over both
@@ -201,7 +207,7 @@ spacing = "1.5 mm"
 
 # ---- support (INHERITED values; the switch is a lock)
 # `enabled` is NOT set here: unset, the search decides per overhang (support's proposals weighed against the droop
-# without them, as laid or under wave overhangs, locked spots always supported); true locks support on wherever nothing
+# without them, as laid or under wave overhangs, regions' support rules kept); true locks support on wherever nothing
 # else lays the face (an overhang wave overhangs reach gets them, not support), false never. Support is one
 # style: a roof of interface under each face over a sparse body straight down, its lines `spacing` apart.
 [plan.support]

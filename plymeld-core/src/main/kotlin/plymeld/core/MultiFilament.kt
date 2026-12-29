@@ -128,8 +128,12 @@ object MultiFilament {
         // core part: 2 of the object's 4) had two wall widths of its infill read as uncovered, solid
         // on every layer. One set per distinct wall configuration.
         val refWalls = HashMap<List<Long>, Planner.WallsOut>()
-        fun wholeFor(st: SliceSettings) = Planner.Whole(union, refWalls.getOrPut(
-            listOf(st.wallLoops.toLong(), st.outerWallWidthUm, st.innerWallWidthUm, st.firstLayerWidthUm, st.elephantFootUm)) {
+        fun wallsKey(st: SliceSettings) = listOf(st.wallLoops.toLong(), st.outerWallWidthUm, st.innerWallWidthUm, st.firstLayerWidthUm, st.elephantFootUm)
+        // where the whole object may be sparse, layer by layer: the same for every group with those walls and shell layers
+        val cores = HashMap<List<Any>, Regions.Cores>()
+        fun coresFor(st: SliceSettings) = cores.getOrPut(listOf(wallsKey(st), st.topLayers, st.bottomLayers,
+            if (varyingLayers) Planner.shellCounts(st, layerTopsUm).let { it.top.toList() to it.bottom.toList() } else "even")) { Regions.Cores(n) }
+        fun wholeFor(st: SliceSettings) = Planner.Whole(union, refWalls.getOrPut(wallsKey(st)) {
             timed("whole walls") { Planner.walls(st, union, layerTopsUm, reference = true) } })
         val wholeW = wholeFor(s).w
         // the object-wide unit plans brim and supports even when no part is in it
@@ -137,14 +141,15 @@ object MultiFilament {
         class Mid(val u: String, val st: SliceSettings, val areas: List<List<Polygon>>, val w: Planner.WallsOut, val r: List<LayerRegions>)
         val unitAreas = order.map { u -> splits.map { it.bySpool[u] ?: emptyList() } }
         val unitSt = order.map { u -> unitSettings[u] ?: s }
-        val first = order.indices.map { k -> timed("walls") { Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], progress = progress, whole = union) } }
+        val insets = Walls.Insets(union)
+        val first = order.indices.map { k -> timed("walls") { Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], progress = progress, whole = union, insets = insets) } }
         // A pocket each filament's walls leave at a junction between parts (a tip pointing at a third part's edge, the corners
         // beside it) may each be narrower than a line's floor, and together one hole wider. Each filament's thin areas judge
         // their pockets again with the ground the OTHER filaments' walls left bare beside them, as first built: every
         // filament reads the others' first build only, so none depends on which filament goes first; where two filaments' tips
         // meet at one hole, only the one holding more of it lays a line there (BarePocketsTest)
         val walled = if (!pocketsBeside) first else timed("walls beside") { wallsBeside(order.indices.toList(), unitSt, unitAreas, first, pocketsInSequence) { k, beside ->
-            Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], whole = union, bareBeside = beside, prior = first[k]) } }
+            Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], whole = union, bareBeside = beside, prior = first[k], insets = insets) } }
         val mids = order.mapIndexed { k, u ->
             val st = unitSt[k]
             val areas = unitAreas[k]
@@ -156,7 +161,7 @@ object MultiFilament {
                     val a = partLayers[k][i]; val b = partLayers[k][i + 1]
                     if (a.isEmpty() || b.isEmpty()) emptyList() else Booleans.intersection(a, b) })
             } }
-            Mid(u, st, areas, w, timed("regions") { Planner.regions(st, w, wholeFor(st), if (varyingLayers) Planner.shellCounts(st, layerTopsUm) else null, selfCover, progress) })
+            Mid(u, st, areas, w, timed("regions") { Planner.regions(st, w, wholeFor(st), if (varyingLayers) Planner.shellCounts(st, layerTopsUm) else null, selfCover, progress, cores = coresFor(st)) })
         }
         // the sparse infill actually printed on each layer: every unit's (they do not overlap)
         val hs = Planner.heights(layerTopsUm)

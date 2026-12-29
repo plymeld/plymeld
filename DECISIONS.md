@@ -273,7 +273,8 @@ face that needs it, with no way to spare one.
 requirement); `support = "never"` keeps support off a region, whatever the switch or the weights say, and its faces'
 droop is counted as unsupported area. The switch keeps its three states: unset = weighed per region, `true` = every face
 that needs support, `false` = none (with an `"always"` region refused). Exceptions are regions, never another switch.
-An `"always"` and a `"never"` region over the same faces are refused. `facing` is not read with a support rule.
+An `"always"` and a `"never"` region over the same faces are refused (what "the same faces" is, and where an `"always"`
+region's support starts: decision 118). `facing` is not read with a support rule.
 
 **Rejected.** Keeping the locked spots beside the regions: two ways to say the same thing. `true` meaning "allowed,
 weighed": it nearly repeats unset, and loses the plain "support on". A second support setting choosing "weighed" beside
@@ -5042,6 +5043,168 @@ and acceleration, on straight, bent, and closed fronts, with the ordinary fill, 
 controls that fail, the slow speeds kept where arcs are fitted, and a job without waves unchanged; WaveOverhangSliceTest the same through `plymeld slice`; WaveShelvesTest
 the plate against a sliced mesh, and the layers of gauges alone against minimum layer times from 0 to 60 s, for one to five shelves. The sample toolpath is
 docs/renders/technique_wave_overhang_cover.png.
+
+## 118. An "always" region supports every downward face in it wherever a column is clear of the model; where none is, the plan refuses (2026-12-29)
+
+**Context.** A region's `support = "always"` means every downward face in it, whether or not it needs support (decision
+12). Two things left a steep underside without any. A plan file wrote the region's spot as a box like any chosen spot, and
+the slice that read it back took the box alone: the faces too steep to hold themselves up. And the roof goes right under
+the top gap, less the model grown by the side gap (decision 107): where a layer steps out by s, the roof's upper layer
+lies (g + 1) s out from the model beside it, g the top gap in layers. At 0.08 mm layers (g = 3) and a side gap of 0.4 mm, a face
+stepping out less than about 0.08 mm a layer lies within the side gap on both interface layers, and nothing was laid. The
+pre-print check found the empty spot, after the whole slice.
+
+**Decision.**
+
+- The region's rule holds as long as the job has the region, plan file or not. A plan file's spot with the region's box is
+  the region's own (`PoseFacts.planSpotFor`): the file gives its column's order, the region its rule. It is written under
+  the region's name. An `"always"` region the plan file does not hold is supported beside the file's spots.
+- In an `"always"` region, a face still within the side gap under the top gap keeps its column: it goes straight down
+  until it is clear of the model's side, and its roof starts there (`Supports.lateRoofs`). It is followed down to under the
+  region's lowest face: below that the model goes on straight, and what has not come clear never would. The side gap is
+  kept everywhere, so the support meets a steep face's side no closer than any other wall's.
+- So nothing is laid in the region only where, between its highest downward face and its lowest, no column is clear of the
+  side gap (a ledge narrower than the gap over a straight wall), or what is clear is too narrow for a line of support or
+  stands on nothing that holds it. The plan then refuses, naming the region, the gap, and the line width: the spot's
+  support is generated and its lines laid out on the plan's own layers, by the code the slice lays them by
+  (`IncrementalSlicer.bareLockedSpots`). It depends on the pose and the layer heights, so it is read once those are chosen,
+  before the object order is weighed and before anything is written.
+- An `"always"` and a `"never"` region hold the same faces where their boxes share volume, or where they share only a
+  height and a level face looking down over air lies on it. A side shared in x or y, or a height with no such face on it, is no
+  conflict: a sloped face crossing the height has a part in each. It is read before the search: in the pose, where it is
+  locked; else what holds in every pose (two boxes, or two height ranges, alone), and the rest once the pose is chosen.
+
+**Rejected.** Support only under the faces that need it: that is what leaving the region out means. A smaller side gap in
+an `"always"` region, so the roof fits right under the top gap: support laid closer to a wall than the setting asks fuses to
+it. A mark in the plan file for a region's spot: the region is in the job the plan is read with, and two places to say
+one rule can disagree. Starting lower for every overhang, not only an `"always"` region's: a face steep enough to need it
+holds itself up at the bundled values, and the change would move support in jobs that ask for none of this. At a shared
+height, one rule winning over the other: neither is the stronger word.
+
+**Consequences.** Support under a steep face starts further below it than `plan.support.gap.top` asks (the steeper, the
+lower), so it holds that face less closely than a level one's. A plan with an `"always"` region slices the object once more
+at the plan's end. LockedSteepUndersideTest: undersides stepping out 0.03, 0.065, and 0.1 mm a layer are supported under
+their whole width, clear of the model by the side gap, under 2 % of the interface unheld; with no locked spot they get
+none, and a 0.3 mm ledge none in a locked spot either. SupportAlwaysSteepTest holds the whole path: the plan file and the
+slice that reads it, the refusals and when they come, and touching regions.
+
+## 119. A region's "where_needed" locks support on under the faces that need it, by the limit support has everywhere (2026-12-29)
+
+**Context.** A region's `support = "always"` supports every downward face in it (decision 118). Over a large region most
+of those faces may hold themselves up, and the support under them costs plastic, time, and scars for nothing. Leaving the
+rule out hands the region to the search, which may leave a face it was wanted under. Nothing said "where it is needed, and
+surely".
+
+**Decision.** A third rule, `support = "where_needed"`, a requirement as `"always"` is: not weighed, refused with the
+switch off, kept through a plan file, named in the plan's facts. It holds the faces that need support, by the reading the
+generator and the search's survey have of a face everywhere:
+
+- A layer that steps out past the one below by more than the filament's `overhang.share` of the outer wall's line width
+  (`plymeld.model.Overhang`), in an overhang that, stacked, is somewhere as wide as `plan.support.column.width`. No number is
+  added: the plan's facts state the limit with each setting's value and source. A region reads its object's limit; neither
+  setting is one a region can hold.
+- Where the side gap takes a needed face's roof right under the top gap, the roof starts lower, as in an `"always"` region.
+- A region no face of which needs support lays nothing, which is what it asks for: the plan says so, and the pre-print
+  check does not look for support there. It is read on the plan's own layers, by the generator's own first step
+  (`Supports.anyNeeded`). Where a face does need support and no line can be laid, the plan refuses as for `"always"`.
+- With the switch on, a face in the region is supported even where wave overhangs reach it: the region's rule wins over the
+  switch, as `"always"` does.
+- Over the same faces as a `"never"` region it is refused, as `"always"` is, by the same rule. Where an `"always"` and a
+  `"where_needed"` region overlap, `"always"` holds: every face it supports includes the ones the other does, so both are
+  met.
+
+**Rejected.** A number of the region's own for how steep is too steep: the limit is the filament's, measured, and one more
+number beside it could disagree. (To let a region hold its own, the limit needs a `plan.support` setting that defaults to
+the filament's, which the survey and the generator then read by region.) Leaving out `plan.support.column.width`, as
+`"always"` does: specks no column can stand under are not faces that need support, and a region over fine engraving would
+fill with dabs; `"always"` still holds them. Refusing a region that needs no support, as `"always"` refuses one with no
+downward face: whether a face needs it moves with the layer height and the filament, and a rule that asks for support
+where it is needed is met where it is not.
+
+**Consequences.** SupportWhereNeededTest: one underside, gentle then flatter, looking to a region of each rule:
+`"where_needed"` supports the flatter part, `"always"` both, `"never"` none, in the slice and in the one that reads the plan
+file; the filament's share moved to 10 % brings in the gentle part, to 98 % leaves nothing to support, which the plan says.
+LockedSteepUndersideTest holds the generator's part.
+## 120. Inner walls have a speed and an acceleration of their own, in place of a switch between two others' (2026-12-29)
+
+**Context.** Every printing line took one of two speeds: a visible line the visible lines', any other the machine's print
+speed. `plan.mechanism.motion.inner_walls.as_visible` moved inner walls from the second to the first. An inner wall lies
+between the two in what it does to the surface: hidden, but right behind the outer wall, so its ripple may show through
+where the infill's does not. A print that wants outer walls at one speed, inner walls at a second, and infill at a third
+could not be written down.
+
+**Decision.**
+
+- `plan.mechanism.motion.inner_walls.speed` and `.inner_walls.acceleration`, beside `visible.speed` and
+  `visible.acceleration` and like them set for the plate, an object, or a part. The switch is gone.
+- Bundled, both are formulas of the machine's print speed and acceleration, what the switch's bundled "off" gave: how
+  slowly an inner wall must go for its ripple not to show is not measured, and a slower default would cost every print
+  time for a gain nobody has read. A config that sets neither prints as before.
+- A config that sets the switch reads as what it stood for: on, formulas of the visible lines' speed and acceleration;
+  off, of the machine's print ones; a formula, a formula that picks between them. The table of changes has a kind for it,
+  one setting that became several. Where one file sets the old name and a new one, the new one stands: a TOML file's keys
+  have no order.
+- An inner wall may be faster than the machine's print speed, which bounds every other printing line, up to the machine's
+  top speed (`hardware.machine.<key>.motion.speed.max`), and its acceleration up to `motion.acceleration.max`. The pre-print
+  check judges inner walls by those only where one is set above the print values, and by the print values, as every
+  line, otherwise. Where the machine gives no top speed, the faster of its print and travel speeds stands in.
+- In an inner wall's formula, `plan.mechanism.motion.visible.speed` (or `.acceleration`) is what the visible lines print
+  at: the machine's measured value where its motion plate gave one and the job sets none. Read as the plan's own line, it
+  would be plymeld's stand-in, and inner walls set to follow the outer ones would not.
+
+**Rejected.** Keeping the switch beside the speeds: two settings for one value, and a rule for which wins. An unset value
+meaning "as the infill" with no line in the defaults: a value that cannot be seen or read from a formula. Refusing an inner wall
+above the print speed: the print speed is the machine's usual fastest printing move, not what it can do. A speed for
+infill as well: it has one, the machine's print speed.
+
+**Consequences.** Everything that asked the switch asks the two values: the g-code's feeds and accelerations, the slow
+layers over wave overhangs, the quick times the retraction and pose decisions weigh, the time prediction's limits, the
+checks of the g-code and of the filament plate's shelves, and the seam plate's inner walls. Other formulas of the visible
+lines' motion (a scarf's ramp, short walls, the purge tower, a wave overhang's cover) still read the plan's own line, not
+the machine's measured value.
+## 121. The plan's search is capped by the work it does, not by the clock; finalists are sliced best first, until none left is expected to win (2026-12-29)
+
+**Context.** The search stopped measuring at `method.search.time.max`, 120 s of wall-clock time by default. What it had
+reached by then depended on the machine and on what else ran on it, and so did the plan: where only one finalist was
+predicted in time the quick estimates chose, and where two were their full predictions did. The same model and settings
+must give the same output. The number of finalists, 3, was a constant in the code, though it changes what is chosen.
+
+**Decision.**
+
+- `method.search.time.max` has no default: unset, no decision reads a clock. The caps that are left count work:
+  `method.search.finalists.max`, `method.search.layer.heights`, `method.search.settle_rounds`, the shortlist, and the bound that proves
+  the winner safe. Where a user sets the limit and it cuts the search, the plan's first warning, the window's summary, and the top of
+  the plan file say so, with what was not reached, and that another machine or run may choose a different plan.
+- `method.search.finalists.max` (3) is the most candidates sliced and predicted in full. It is also the number of sets the
+  dynamic program keeps per layer height and the rank a pose's best possible score is held to (decision 8), which exist
+  to keep every possible finalist in view. Under 2 nothing is sliced and the quick estimates decide.
+- The finalists are sliced best first, and with two predicted the next is sliced only where it can be expected to win. Its
+  quick score and the others' full scores are on one scale: both are the sum over the goals' measures of weight times
+  ln(value / the baseline's) (the measure's own scale where it can be 0), 0 the baseline, lower better; the full score has
+  the predicted time in place of the estimate, the filament, and the measures read off the written program, against the
+  baseline's own prediction. With C the largest |full - quick| among those predicted and L the lowest full score, a
+  candidate of quick score q is sliced where q - C <= L. No new number: the run's own errors set the allowance.
+  `method.search.finalists.early_stop = false` slices them all.
+- A finalist in the as-given pose, while another pose leads, is held to L plus `method.search.pose.keep_margin` (per unit
+  of weight in effect), since within that margin it is the one kept.
+- A candidate counts once among the finalists. Each round of the search measures the plan that follows the surfaces again, and
+  its copies took places of the three, sliced again for the same numbers.
+- With one candidate nothing is sliced, not the baseline either, and the decision says "not predicted: nothing to choose".
+  The seam decision scores a scarf's extra pass against the baseline's predicted time; where the search measured the
+  baseline but sliced nothing it takes the baseline's quick estimate, and says so. With the pose and the layers both
+  locked no baseline is measured, and the pass is not scored, as the decision says.
+
+**Rejected.** A longer default limit: it moves the size of job at which plans differ. Counting processor time: it differs
+between machines too. A fixed margin for the early stop: a number with no source, and how far the quick scores are off
+differs by job. Judging a candidate by the mean correction: with two to go by, one good guess would hide a bad one. A sound bound
+on a full score: none is known, the measures read off the written program having no estimate before it.
+
+**Consequences.** A large job may take longer to plan than the old limit allowed, and may choose otherwise. The early stop
+is a rule of thumb: a candidate whose quick score is off by more than any before it, in its favor, is missed. It saves
+little where the quick scores are far off: a finalist that surprises raises C, and the rest are then sliced. FinalistsTest
+counts the slices asked for, with a trailing candidate, a large correction, the rule off, and one candidate;
+SearchRepeatsTest plans a job twice, and on a clock that jumps an hour at each reading, to the same plan file, and under
+a time limit on that clock to another, which says it was cut short.
 
 ## 122. The hole rule judges the ground beside solid fills; only a sparse infill's gaps are by design (2026-12-29)
 

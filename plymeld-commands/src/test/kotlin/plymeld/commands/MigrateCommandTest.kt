@@ -10,7 +10,7 @@ import java.nio.file.Files
  * `plymeld migrate`: a config file with a renamed setting (its old name under its table, a comment above it and after it,
  * a keep mark, and a scoped one as a dotted key) rewritten in place: each under its new name and value, the comments and
  * every other line as they were; recorded in the journal, and `plymeld journal --undo` gives the file back byte for
- * byte. Controls: --dry-run writes nothing; a file with nothing to change is left alone.
+ * byte. A setting that became two is rewritten as a line for each. Controls: --dry-run writes nothing; a file with nothing to change is left alone.
  */
 class MigrateCommandTest : StringSpec({
     val original = """
@@ -49,6 +49,29 @@ class MigrateCommandTest : StringSpec({
         read["plan.object.box.layer.walls.order"] shouldBe ("outer_first" to false)
         run("journal", journal.toString(), "--undo").first shouldBe 0
         Files.readString(f) shouldBe original
+    }
+
+    "a setting that became two: a line for each where it stood, its comments kept; a new name the file sets too stands, wherever its line is" {
+        val dir = Files.createTempDirectory("plymeld-migrate")
+        val journal = dir.resolve("config.journal.json")
+        fun migrated(text: String): String {
+            val f = dir.resolve("motion.toml"); Files.writeString(f, text)
+            val (code, out) = run("migrate", f.toString(), "--journal", journal.toString())
+            println(out)
+            code shouldBe 0
+            return Files.readString(f)
+        }
+        migrated("[plan.mechanism.motion]\nvisible.speed = \"75 mm/s\"\n# as the outer\ninner_walls.as_visible = \"true\"  # quiet\nbridge.speed = \"30 mm/s\"\n") shouldBe
+            "[plan.mechanism.motion]\nvisible.speed = \"75 mm/s\"\n# as the outer\ninner_walls.speed = \"= plan.mechanism.motion.visible.speed\"  # quiet\n" +
+            "inner_walls.acceleration = \"= plan.mechanism.motion.visible.acceleration\"\nbridge.speed = \"30 mm/s\"\n"
+        migrated("[plan.object]\nbox.part.lid.mechanism.motion.inner_walls.as_visible = \"false\"\n") shouldBe
+            "[plan.object]\nbox.part.lid.mechanism.motion.inner_walls.speed = \"= machine.motion.print.speed\"\n" +
+            "box.part.lid.mechanism.motion.inner_walls.acceleration = \"= machine.motion.print.acceleration\"\n"
+        val speed = "speed = \"150 mm/s\"\n"; val switch = "as_visible = \"true\"\n"; val head = "[plan.mechanism.motion.inner_walls]\n"
+        val followSpeed = "speed = \"= plan.mechanism.motion.visible.speed\"\n"; val followAccel = "acceleration = \"= plan.mechanism.motion.visible.acceleration\"\n"
+        migrated(head + switch + speed) shouldBe head + followAccel + speed
+        migrated(head + speed + switch) shouldBe head + speed + followAccel
+        migrated(head + "acceleration = \"900 mm/s2\"\n" + switch) shouldBe head + "acceleration = \"900 mm/s2\"\n" + followSpeed
     }
 
     "controls: --dry-run writes nothing; a file with nothing to change is left alone" {

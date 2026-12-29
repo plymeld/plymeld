@@ -21,6 +21,8 @@ class IncrementalTest : StringSpec({
 
     val cases = listOf(
         Triple("plan.mechanism.motion.visible.speed", "120 mm/s", listOf("gcode")),
+        Triple("plan.mechanism.motion.inner_walls.speed", "120 mm/s", listOf("gcode")),
+        Triple("plan.mechanism.motion.inner_walls.acceleration", "2500 mm/s2", listOf("gcode")),
         // regions too: 100 % density turns sparse into solid there (and the infill's minimum area reads the sparse
         // pieces); the regions stage once ignored the density, so a change to or from 100 % could reuse stale regions
         Triple("plan.layer.infill.density", "35%", listOf("regions", "paths", "gcode")),

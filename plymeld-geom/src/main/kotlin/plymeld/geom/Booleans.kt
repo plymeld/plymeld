@@ -49,60 +49,111 @@ object Booleans {
         fun report() = "ops=${ops.sum()} inputEdges=${inputEdges.sum()} pieces=${pieces.sum()} split=%.0fms winding=%.0fms assemble=%.0fms".format(splitNs.sum() / 1e6, windingNs.sum() / 1e6, assembleNs.sum() / 1e6)
     }
 
-    /** Kept, oriented pieces (x0 y0 x1 y1 ...); `log` receives one line per piece when given. */
-    internal fun keptPieces(a: List<Polygon>, b: List<Polygon>, op: Op, log: StringBuilder?, positiveA: Boolean = false): LongArrayListG {
+    /**
+     * The kept pieces, each oriented with the filled side on its left: from point [from] to point [to] of [points], in the
+     * order of the pieces they are.
+     */
+    internal class Kept(val points: PointSet, pieces: Int) {
+        val from = IntList(pieces); val to = IntList(pieces)
+        val size: Int get() = from.size
+        fun x0(i: Int) = points.x(from[i]); fun y0(i: Int) = points.y(from[i]); fun x1(i: Int) = points.x(to[i]); fun y1(i: Int) = points.y(to[i])
+    }
+
+    /**
+     * Which pieces are kept, and their orientation; `log` receives one line per piece when given.
+     *
+     * The windings beside a piece are those beside the next one wherever the two meet at a point no other piece touches:
+     * nothing lies between them for the winding to change at. So they are measured once per CHAIN of such pieces (an
+     * outline nothing crosses is one chain), at its first piece. [chainsOf]: how the pieces make chains ([chains]); a log
+     * measures at every piece ([eachPiece]).
+     */
+    internal fun keptPieces(a: List<Polygon>, b: List<Polygon>, op: Op, log: StringBuilder?, positiveA: Boolean = false,
+                            chainsOf: (IntArray, IntArray, Int) -> IntArray = if (log != null) ::eachPiece else ::chains): Kept {
         fun inA(w: Int) = if (positiveA) w > 0 else w != 0
         val t0 = System.nanoTime()
         val input = Arrangement.edgesOf(a, b)
         val pieces = Arrangement.split(input)
         val t1 = System.nanoTime()
         Profile.splitNs.add(t1 - t0); Profile.inputEdges.add(input.size.toLong()); Profile.pieces.add(pieces.size.toLong())
+        val n = pieces.size
+        val points = PointSet(n)
+        val from = IntArray(n); val to = IntArray(n)
+        for (i in 0 until n) { from[i] = points.add(pieces.x0(i), pieces.y0(i)); to[i] = points.add(pieces.x1(i), pieces.y1(i)) }
+        val chain = chainsOf(from, to, points.size)
+        var chainCount = 0
+        for (i in 0 until n) if (chain[i] == i) chainCount++
         // Windings are measured against the SPLIT pieces of each input, not its original
         // edges: split points are rounded, so a piece's midpoint can sit a fraction of a
         // grid unit off the original edge and the side test there has an arbitrary sign.
         // Each input's pieces still form closed chains, and every piece contains its own
         // midpoint exactly. (Without it a union can come out empty.)
-        val edgesA = subset(pieces, 0)
-        val edgesB = subset(pieces, 1)
-        val idxA = BandIndex(edgesA)
-        val idxB = BandIndex(edgesB)
-        val kept = LongArrayListG()
-        val seen = HashSet<PieceKey>()   // EXACT coordinates: a hash key once dropped 4 distinct pieces (rig plate)
-        for (i in 0 until pieces.size) {
-            val p = pieces.p(i); val q = pieces.q(i)
-            val wa = windingBoth(edgesA, idxA, p, q); val wb = windingBoth(edgesB, idxB, p, q)
-            val wla = (wa shr 32).toInt(); val wra = wa.toInt()
-            val wlb = (wb shr 32).toInt(); val wrb = wb.toInt()
-            val fl = fill(op, inA(wla), wlb != 0); val fr = fill(op, inA(wra), wrb != 0)
-            log?.append("piece $i tag=${pieces.tag[i]} $p->$q  wA(L,R)=($wla,$wra) wB(L,R)=($wlb,$wrb) fill(L,R)=($fl,$fr) ${if (fl == fr) "drop" else if (fl) "keep" else "keep-reversed"}\n")
-            if (fl == fr) continue
-            val (s, t) = if (fl) p to q else q to p
-            if (!seen.add(PieceKey(s.x, s.y, t.x, t.y))) continue   // identical kept piece from the other input
-            kept.add(s.x); kept.add(s.y); kept.add(t.x); kept.add(t.y)
+        val windings = Windings(pieces, banded = chainCount > FEW_CHAINS)
+        val fills = ByteArray(n)                  // per chain's first piece: 1 filled on the left, 2 on the right, 3 both, 0 neither
+        val kept = Kept(points, n)
+        // the kept pieces leaving each point, linked: a piece kept from both inputs is kept once
+        val leaving = IntArray(points.size); val nextLeaving = IntList(n)
+        for (i in 0 until n) {
+            val c = chain[i]
+            if (c == i) {                         // a chain's first piece comes before its others
+                windings.beside(i)
+                val fl = fill(op, inA(windings.leftA), windings.leftB != 0); val fr = fill(op, inA(windings.rightA), windings.rightB != 0)
+                fills[i] = ((if (fl) 1 else 0) + (if (fr) 2 else 0)).toByte()
+                log?.append("piece $i tag=${pieces.tag[i]} ${pieces.p(i)}->${pieces.q(i)}  wA(L,R)=(${windings.leftA},${windings.rightA}) wB(L,R)=(${windings.leftB},${windings.rightB}) fill(L,R)=($fl,$fr) ${if (fl == fr) "drop" else if (fl) "keep" else "keep-reversed"}\n")
+            }
+            val f = fills[c].toInt()
+            if (f == 0 || f == 3) continue
+            val s = if (f == 1) from[i] else to[i]; val t = if (f == 1) to[i] else from[i]
+            var k = leaving[s]
+            while (k != 0 && kept.to[k - 1] != t) k = nextLeaving[k - 1]
+            if (k != 0) continue                  // identical kept piece from the other input
+            kept.from.add(s); kept.to.add(t)
+            nextLeaving.add(leaving[s]); leaving[s] = kept.size
         }
         Profile.windingNs.add(System.nanoTime() - t1)
         return kept
     }
 
+    /**
+     * Per piece, the first piece (the lowest number) of its chain: the pieces following each other through points where
+     * exactly one piece ends and one begins and no other touches.
+     */
+    internal fun chains(from: IntArray, to: IntArray, points: Int): IntArray {
+        val n = from.size
+        // the one piece leaving / reaching each point: its number + 1, 0 for none, -1 for several
+        val out = IntArray(points); val into = IntArray(points)
+        for (i in 0 until n) {
+            out[from[i]] = if (out[from[i]] == 0) i + 1 else -1
+            into[to[i]] = if (into[to[i]] == 0) i + 1 else -1
+        }
+        val chain = IntArray(n) { -1 }
+        for (i in 0 until n) {
+            if (chain[i] >= 0) continue
+            var p = i
+            while (p >= 0 && chain[p] < 0) { chain[p] = i; val v = to[p]; p = if (into[v] > 0 && out[v] > 0) out[v] - 1 else -1 }
+            p = if (into[from[i]] > 0 && out[from[i]] > 0) into[from[i]] - 1 else -1
+            while (p >= 0 && chain[p] < 0) { chain[p] = i; val v = from[p]; p = if (into[v] > 0 && out[v] > 0) into[v] - 1 else -1 }
+        }
+        return chain
+    }
+
+    /** Every piece a chain of its own ([chains]' form): the windings measured at each. */
+    @Suppress("UNUSED_PARAMETER")
+    internal fun eachPiece(from: IntArray, to: IntArray, points: Int): IntArray = IntArray(from.size) { it }
+
+    /** Up to this many chains, every piece is looked at for each (a comparison or two apiece) rather than a band index built. */
+    private const val FEW_CHAINS = 16
+
     /** Debug: runs the op, writes an SVG of inputs / kept pieces / result, returns a text log. */
     fun explain(a: List<Polygon>, b: List<Polygon>, op: Op, svg: java.nio.file.Path): String {
         val log = StringBuilder()
         val kept = keptPieces(a, b, op, log)
-        val keptArr = LongArray(kept.size) { kept[it] }
+        val keptArr = LongArray(kept.size * 4) { k -> val i = k / 4; when (k % 4) { 0 -> kept.x0(i); 1 -> kept.y0(i); 2 -> kept.x1(i); else -> kept.y1(i) } }
         val result = assemble(kept)
-        log.append("kept pieces: ${kept.size / 4}; result loops: ${result.size}; areas: ${result.map { "%.3f".format(it.signedAreaMm2()) }}\n")
+        log.append("kept pieces: ${kept.size}; result loops: ${result.size}; areas: ${result.map { "%.3f".format(it.signedAreaMm2()) }}\n")
         DebugSvg.write(svg,
             DebugSvg.Layer("A", "#1f77b4", a), DebugSvg.Layer("B", "#ff7f0e", b),
             DebugSvg.Layer("kept pieces", "#d62728", pieces = keptArr), DebugSvg.Layer("result", "#2ca02c", result))
         return log.toString()
-    }
-
-    private fun subset(e: Arrangement.Edges, tag: Int): Arrangement.Edges {
-        val n = e.tag.count { it == tag }
-        val xy = LongArray(4 * n); val t = IntArray(n) { tag }
-        var w = 0
-        for (i in 0 until e.size) if (e.tag[i] == tag) { System.arraycopy(e.xy, 4 * i, xy, 4 * w, 4); w++ }
-        return Arrangement.Edges(xy, t)
     }
 
     private fun fill(op: Op, inA: Boolean, inB: Boolean) = when (op) {
@@ -126,8 +177,8 @@ object Booleans {
         val ny = if (left) dx else -dx
         var w = 0
         val band = index.bandOf2(my2)
-        for (k in 0 until band.size) {
-            val i = band[k]
+        for (k in index.start(band) until index.end(band)) {
+            val i = index.edge(k)
             val ux2 = 2 * edges.x0(i); val uy2 = 2 * edges.y0(i)
             val vx2 = 2 * edges.x1(i); val vy2 = 2 * edges.y1(i)
             // uy <= Py  with Py = my + eps*ny
@@ -147,32 +198,58 @@ object Booleans {
     }
 
     /**
-     * Left and right winding in ONE pass over the band (same maths as [windingBeside], both
-     * perturbations evaluated per edge). Packed: left in the high 32 bits, right in the low.
+     * The windings of both inputs (tags 0 and 1 of [e]) just left and right of a piece's middle, in ONE pass over the pieces
+     * the ray may meet (same maths as [windingBeside]): all of them, or those of the ray's band ([banded]). A piece wholly
+     * to the left of the middle is never met by the ray to the right, and one that passes the ray's height strictly, clear
+     * of the middle, counts alike for both sides; only a piece through the middle, or ending at the ray's height, is told
+     * apart by the side's normal.
      */
-    internal fun windingBoth(edges: Arrangement.Edges, index: BandIndex, p: IntPoint, q: IntPoint): Long {
-        val mx2 = p.x + q.x; val my2 = p.y + q.y
-        val dx = q.x - p.x; val dy = q.y - p.y
-        var wl = 0; var wr = 0
-        val band = index.bandOf2(my2)
-        for (k in 0 until band.size) {
-            val i = band[k]
-            val ux2 = 2 * edges.x0(i); val uy2 = 2 * edges.y0(i)
-            val vx2 = 2 * edges.x1(i); val vy2 = 2 * edges.y1(i)
-            // quick reject: edge entirely above or below the midpoint line
-            if ((uy2 > my2 && vy2 > my2) || (uy2 < my2 && vy2 < my2)) continue
-            for (side in 0..1) {
-                val nx = if (side == 0) -dy else dy
-                val ny = if (side == 0) dx else -dx
-                val uLeq = if (uy2 != my2) uy2 < my2 else ny >= 0
-                val vGt = if (vy2 != my2) my2 < vy2 else ny < 0
-                val vLeq = if (vy2 != my2) vy2 < my2 else ny >= 0
-                val uGt = if (uy2 != my2) my2 < uy2 else ny < 0
-                if (uLeq && vGt) { if (sideOf(ux2, uy2, vx2, vy2, mx2, my2, nx, ny) > 0) { if (side == 0) wl++ else wr++ } }
-                else if (vLeq && uGt) { if (sideOf(ux2, uy2, vx2, vy2, mx2, my2, nx, ny) < 0) { if (side == 0) wl-- else wr-- } }
+    private class Windings(private val e: Arrangement.Edges, banded: Boolean) {
+        private val index = if (banded) BandIndex(e) else null
+        var leftA = 0; private set
+        var rightA = 0; private set
+        var leftB = 0; private set
+        var rightB = 0; private set
+
+        fun beside(piece: Int) {
+            leftA = 0; rightA = 0; leftB = 0; rightB = 0
+            val xy = e.xy
+            val mx2 = e.x0(piece) + e.x1(piece); val my2 = e.y0(piece) + e.y1(piece)            // doubled midpoint
+            val dx = e.x1(piece) - e.x0(piece); val dy = e.y1(piece) - e.y0(piece)
+            val band = index?.bandOf2(my2) ?: 0
+            val lo = index?.start(band) ?: 0; val hi = index?.end(band) ?: e.size
+            for (k in lo until hi) {
+                val i = index?.edge(k) ?: k
+                val uy2 = 2 * xy[4 * i + 1]; val vy2 = 2 * xy[4 * i + 3]
+                if ((uy2 > my2 && vy2 > my2) || (uy2 < my2 && vy2 < my2)) continue
+                val ux2 = 2 * xy[4 * i]; val vx2 = 2 * xy[4 * i + 2]
+                if (ux2 < mx2 && vx2 < mx2) continue
+                if (uy2 != my2 && vy2 != my2) {
+                    val up = uy2 < my2
+                    val o = (vx2 - ux2) * (my2 - uy2) - (vy2 - uy2) * (mx2 - ux2)
+                    if (o != 0L) {
+                        if (up && o > 0) count(e.tag[i], 1, 1) else if (!up && o < 0) count(e.tag[i], -1, -1)
+                        continue
+                    }
+                }
+                count(e.tag[i], crossing(ux2, uy2, vx2, vy2, mx2, my2, -dy, dx), crossing(ux2, uy2, vx2, vy2, mx2, my2, dy, -dx))
             }
         }
-        return (wl.toLong() shl 32) or (wr.toLong() and 0xFFFF_FFFFL)
+
+        private fun count(tag: Int, left: Int, right: Int) {
+            if (tag == 0) { leftA += left; rightA += right } else { leftB += left; rightB += right }
+        }
+
+        /** What the edge u-v adds to the winding at m + eps*n: 1 upward with the point on its left, -1 downward with it on its right. */
+        private fun crossing(ux2: Long, uy2: Long, vx2: Long, vy2: Long, mx2: Long, my2: Long, nx: Long, ny: Long): Int {
+            val uLeq = if (uy2 != my2) uy2 < my2 else ny >= 0
+            val vGt = if (vy2 != my2) my2 < vy2 else ny < 0
+            val vLeq = if (vy2 != my2) vy2 < my2 else ny >= 0
+            val uGt = if (uy2 != my2) my2 < uy2 else ny < 0
+            if (uLeq && vGt) return if (sideOf(ux2, uy2, vx2, vy2, mx2, my2, nx, ny) > 0) 1 else 0
+            if (vLeq && uGt) return if (sideOf(ux2, uy2, vx2, vy2, mx2, my2, nx, ny) < 0) -1 else 0
+            return 0
+        }
     }
 
     /** Sign of orientation(u, v, P) for P = m + eps*n, all in doubled coordinates. */
@@ -184,37 +261,37 @@ object Booleans {
         return if (o2 > 0) 1 else if (o2 < 0) -1 else 0
     }
 
-    /** Stitch directed pieces (x0 y0 x1 y1 ...) into loops, taking the tightest left turn at junctions. */
-    private fun assemble(kept: LongArrayListG): List<Polygon> {
-        val m = kept.size / 4
-        val starts = HashMap<Long, MutableList<Int>>()
-        fun key(x: Long, y: Long) = x * 0x9E3779B97F4A7C15uL.toLong() xor (y + 0x632BE59BD9B4E019L)
-        for (s in 0 until m) starts.getOrPut(key(kept[4 * s], kept[4 * s + 1])) { ArrayList(2) }.add(s)
+    /** Stitch the kept pieces into loops, taking the tightest left turn at junctions. */
+    private fun assemble(kept: Kept): List<Polygon> {
+        val m = kept.size
+        // the kept pieces leaving each point, linked in their order
+        val first = IntArray(kept.points.size); val next = IntArray(m)
+        for (s in m - 1 downTo 0) { val v = kept.from[s]; next[s] = first[v]; first[v] = s + 1 }
         val used = BooleanArray(m)
         val out = ArrayList<Polygon>()
-        val chain = ArrayList<Long>()
         for (s0 in 0 until m) {
             if (used[s0]) continue
-            chain.clear()
+            val chain = LongList(64)
             var s = s0
             used[s] = true
-            chain.add(kept[4 * s]); chain.add(kept[4 * s + 1])
+            chain.add(kept.x0(s), kept.y0(s))
             var closed = false
             while (true) {
-                val ex = kept[4 * s + 2]; val ey = kept[4 * s + 3]
-                if (ex == kept[4 * s0] && ey == kept[4 * s0 + 1]) { closed = true; break }
-                chain.add(ex); chain.add(ey)
-                val cands = starts[key(ex, ey)]
-                var best = -1; var bestAngle = 0.0
-                if (cands != null) {
-                    val inx = (ex - kept[4 * s]).toDouble(); val iny = (ey - kept[4 * s + 1]).toDouble()
-                    for (t in cands) {
-                        if (used[t] || kept[4 * t] != ex || kept[4 * t + 1] != ey) continue
-                        val ox = (kept[4 * t + 2] - ex).toDouble(); val oy = (kept[4 * t + 3] - ey).toDouble()
-                        // turn angle from incoming to outgoing, in (-pi, pi]; prefer the sharpest left turn
-                        val ang = Math.atan2(inx * oy - iny * ox, inx * ox + iny * oy)
-                        if (best < 0 || ang > bestAngle) { best = t; bestAngle = ang }
-                    }
+                val end = kept.to[s]
+                if (end == kept.from[s0]) { closed = true; break }
+                val ex = kept.points.x(end); val ey = kept.points.y(end)
+                chain.add(ex, ey)
+                var best = -1; var bestAngle = Double.NaN     // the angle is worked out only where there is a choice
+                var c = first[end]
+                while (c != 0) {
+                    val t = c - 1
+                    c = next[t]
+                    if (used[t]) continue
+                    if (best < 0) { best = t; continue }
+                    // turn angle from incoming to outgoing, in (-pi, pi]; prefer the sharpest left turn
+                    if (bestAngle.isNaN()) bestAngle = turnAngle(kept, s, best)
+                    val ang = turnAngle(kept, s, t)
+                    if (ang > bestAngle) { best = t; bestAngle = ang }
                 }
                 if (best < 0) break
                 used[best] = true
@@ -228,6 +305,14 @@ object Booleans {
         }
         return out
     }
+
+    /** The angle turned at the end of kept piece [s] to go on along kept piece [t], in (-pi, pi]. */
+    private fun turnAngle(kept: Kept, s: Int, t: Int): Double {
+        val ex = kept.x1(s); val ey = kept.y1(s)
+        val inx = (ex - kept.x0(s)).toDouble(); val iny = (ey - kept.y0(s)).toDouble()
+        val ox = (kept.x1(t) - ex).toDouble(); val oy = (kept.y1(t) - ey).toDouble()
+        return Math.atan2(inx * oy - iny * ox, inx * ox + iny * oy)
+    }
 }
 
 /**
@@ -237,7 +322,9 @@ object Booleans {
 class BandIndex(edges: Arrangement.Edges) {
     private val y0: Long
     private val h: Long
-    private val bands: Array<IntArray>
+    /** Band k's edges are [items] from [starts]\[k\] until [starts]\[k + 1\], in their order. */
+    private val starts: IntArray
+    private val items: IntArray
     init {
         var lo = Long.MAX_VALUE; var hi = Long.MIN_VALUE
         for (i in 0 until edges.size) { lo = minOf(lo, edges.y0(i), edges.y1(i)); hi = maxOf(hi, edges.y0(i), edges.y1(i)) }
@@ -245,21 +332,25 @@ class BandIndex(edges: Arrangement.Edges) {
         val n = Math.max(1, Math.sqrt(edges.size.toDouble()).toInt())
         y0 = 2 * lo
         h = Math.max(1, (2 * hi - 2 * lo) / n + 1)          // doubled units
-        val lists = Array(n + 1) { ArrayList<Int>() }
-        for (i in 0 until edges.size) {
-            val a = ((2 * minOf(edges.y0(i), edges.y1(i)) - y0) / h).toInt()
-            val b = ((2 * maxOf(edges.y0(i), edges.y1(i)) - y0) / h).toInt()
-            for (k in a..b) lists[k.coerceIn(0, n)].add(i)
-        }
-        bands = Array(n + 1) { lists[it].toIntArray() }
+        fun low(i: Int) = ((2 * minOf(edges.y0(i), edges.y1(i)) - y0) / h).toInt().coerceIn(0, n)
+        fun high(i: Int) = ((2 * maxOf(edges.y0(i), edges.y1(i)) - y0) / h).toInt().coerceIn(0, n)
+        starts = IntArray(n + 2)
+        for (i in 0 until edges.size) for (k in low(i)..high(i)) starts[k + 1]++
+        for (k in 0..n) starts[k + 1] += starts[k]
+        items = IntArray(starts[n + 1])
+        val at = starts.copyOf()
+        for (i in 0 until edges.size) for (k in low(i)..high(i)) items[at[k]++] = i
     }
-    private val empty = IntArray(0)
-    /** Edges whose y-range may contain the (doubled) height y2. */
-    fun bandOf2(y2: Long): IntArray {
-        if (y2 < y0) return empty
-        val k = ((y2 - y0) / h).toInt()
-        return if (k >= bands.size) empty else bands[k]
+    /** The band whose edges' y-range may contain the (doubled) height y2; -1 when none does. */
+    fun bandOf2(y2: Long): Int {
+        if (y2 < y0) return -1
+        val k = (y2 - y0) / h
+        return if (k >= starts.size - 1) -1 else k.toInt()
     }
+    /** Band [band]'s edges are [edge] of [start] until [end]. */
+    fun start(band: Int): Int = if (band < 0) 0 else starts[band]
+    fun end(band: Int): Int = if (band < 0) 0 else starts[band + 1]
+    fun edge(k: Int): Int = items[k]
 }
 
 /** Text dump of boolean operands: one polygon per line, "A|B x y x y ...", plus a header. */
@@ -278,14 +369,4 @@ object CrashDump {
         fun poly(l: String) = Polygon(l.substring(2).trim().split(' ').map { it.toLong() }.toLongArray())
         return Dump(lines.drop(1).filter { it.startsWith("A ") }.map(::poly), lines.drop(1).filter { it.startsWith("B ") }.map(::poly), op, pos)
     }
-}
-
-private data class PieceKey(val x0: Long, val y0: Long, val x1: Long, val y1: Long)
-
-/** Growable Long list without boxing (geom-local; the mesh module has its own). */
-class LongArrayListG(cap: Int = 64) {
-    private var a = LongArray(cap)
-    var size = 0; private set
-    operator fun get(i: Int) = a[i]
-    fun add(v: Long) { if (size == a.size) a = a.copyOf(a.size * 2); a[size++] = v }
 }

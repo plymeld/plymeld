@@ -14,7 +14,7 @@ import java.util.Locale
  * 4. the scoring: the baseline's values and, for the best few candidates, each measure's part as its log score and the
  *    plain difference; then the finalists through the full pipeline, when predicted;
  * 5. the decision: winner, runner-up, margin, deciding measures, locks and requirements, how the search stopped (the
- *    reason, its time, its rounds, and the winner's score after each), what the time limit cut short.
+ *    reason, its time, its rounds, and the winner's score after each), what a time limit cut short, where one was set.
  *
  * [text] is for a person; [tree] is the same content for `--explain-json`, the contract tests assert on. It is built from
  * what the search already measured: making it decides nothing and changes nothing printed.
@@ -96,9 +96,16 @@ class TechniqueExplain(
     /**
      * The finalists through the full pipeline: each one's predicted measures (time, filament)
      * in place of the quick estimates, scored against the baseline's own full prediction; [decided] says whether these
-     * numbers decided (false: why not, in [why]).
+     * numbers decided (false: why not, in [why]: too few predicted, or nothing sliced because there is nothing to choose;
+     * [baseline] then holds its quick time estimate, where it was measured). [notPredicted]: each finalist without a
+     * prediction, and why.
      */
-    class Finalists(val decided: Boolean, val why: String, val baseline: List<Outcome>, val scored: List<ScoredOut>, val notPredicted: List<String>)
+    class Finalists(val decided: Boolean, val why: String, val baseline: List<Outcome>, val scored: List<ScoredOut>, val notPredicted: List<NotPredicted>)
+
+    /** A finalist not predicted: [why] (not expected to win, its g-code not generated, or the time limit, [timeLimit]). */
+    class NotPredicted(val label: String, val why: String, val timeLimit: Boolean = false) {
+        override fun toString() = "$label: $why"
+    }
 
     val handoffs: List<Coordination.Handoff> get() = Coordination.handoffs(portions)
 
@@ -190,7 +197,7 @@ class TechniqueExplain(
         }
         decision.finalists?.let { fs ->
             append("    finalists through the full pipeline (" + (if (fs.decided) "these numbers decide" else "not decisive") + "): ${fs.why}\n")
-            if (fs.baseline.isNotEmpty()) append("    baseline predicted: " + fs.baseline.joinToString(", ") { outcome(it) } + "\n")
+            if (fs.baseline.isNotEmpty()) append("    baseline: " + fs.baseline.joinToString(", ") { outcome(it) } + "\n")
             for (s in fs.scored) {
                 append("    #${s.rank} ${s.label}: total %.3f; by goal: ".format(Locale.ROOT, s.total) + s.byGoal.entries.joinToString { "%s %.3f".format(Locale.ROOT, it.key, it.value) } + "\n")
                 append("      " + s.parts.joinToString(", ") { p -> "%s %.3f".format(Locale.ROOT, p.metric.id, p.part) + (p.plain?.let { " [$it]" } ?: "") } + "\n")
@@ -212,7 +219,7 @@ class TechniqueExplain(
         append("    stopped: ${st.reason.id}: ${st.reason.words}; ${st.what}\n")
         append("    search: %.2f s, %d round(s); the winner's score after each round: ".format(Locale.ROOT, st.elapsedS, st.rounds) +
             st.winnerScoreByRound.joinToString { "%.3f".format(Locale.ROOT, it) }.ifEmpty { "none (nothing measured)" } + "\n")
-        append("    time limit: " + decision.cutShort.ifEmpty { listOf("nothing cut short") }.joinToString("; ") + "\n")
+        append("    cut short by a time limit (method.search.time.max): " + decision.cutShort.ifEmpty { listOf("nothing") }.joinToString("; ") + "\n")
         for (a in after) append("    after: $a\n")
     }
 
@@ -259,7 +266,7 @@ class TechniqueExplain(
                 "finalists" to decision.finalists?.let { fs -> linkedMapOf("decided" to fs.decided, "why" to fs.why, "baseline" to fs.baseline.map(::outcome),
                     "scored" to fs.scored.map { s -> linkedMapOf("rank" to s.rank, "label" to s.label, "total" to s.total, "by_goal" to s.byGoal,
                         "parts" to s.parts.map { p -> linkedMapOf("measure" to p.metric.id, "goal" to p.metric.goal?.id, "log_score" to p.part, "plain" to p.plain) }) },
-                    "not_predicted" to fs.notPredicted) }),
+                    "not_predicted" to fs.notPredicted.map { it.toString() }) }),
             "after" to after,
         )
     }

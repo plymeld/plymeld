@@ -337,7 +337,9 @@ object Planner {
               onBed: List<Polygon>? = null, progress: Progress = Progress.NONE,
               /** The settings this stage reads, as text (IncrementalSlicer's WALL_KEYS): the layer cache's settings part; every setting read so far by default. */
               settingsKey: String = s.key(), whole: List<List<Polygon>>? = null,
-              bareBeside: List<List<Polygon>>? = null, prior: WallsOut? = null): WallsOut {
+              bareBeside: List<List<Polygon>>? = null, prior: WallsOut? = null,
+              /** [whole]'s layers shrunk, kept for the object's other filaments' walls. */
+              insets: Walls.Insets? = whole?.let { Walls.Insets(it) }): WallsOut {
         val hs = heights(layerTopsUm)
         val sk = settingsKey
         // layers are independent here: all cores, results in layer order; each layer's walls kept (LayerCache) by what they read
@@ -363,7 +365,8 @@ object Planner {
                 "arachne" -> Walls.arachne(o, s.wallLoops, wo, wi, h, s.minBeadUm, s.minFeatureUm, s.minLengthFactor, s.transitionLengthUm,
                     s.wallCornerMinDeg, s.wallCornerTurnDeg,
                     toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(wi),
-                    surface = whole?.get(i)?.let { if (first && s.elephantFootUm > 0) Offset.offset(it, -s.elephantFootUm) else it }, bareBeside = beside)
+                    surface = whole?.get(i)?.let { if (first && s.elephantFootUm > 0) Offset.offset(it, -s.elephantFootUm) else it },
+                    surfaceInset = if (insets == null || (first && s.elephantFootUm > 0)) null else { d -> insets.at(i, d) }, bareBeside = beside)
                 else -> error("wall style '${s.wallGenerator}' is not known (fixed_width or variable_width; classic or arachne in another slicer's file)")
             }
             }
@@ -381,7 +384,7 @@ object Planner {
 
     /**
      * Shell layers per layer when layer heights vary (adaptive layers): layer i is in the top shell
-     * of a surface up to top[i] layers above it — the fewest layers ABOVE i that are together
+     * where the part ends within top[i] layers above it — the fewest layers ABOVE i that are together
      * plan.layer.top.thickness thick, so layer i is solid exactly when less than that thickness of the
      * part lies above it (the surface layer counts toward the shell, layer i's own height does not:
      * counting it would leave the shell up to a layer short, a top of 0.75 mm where 0.8 mm is asked for).
@@ -442,13 +445,85 @@ object Planner {
      * surface runs under the OTHER parts standing on it: plan.layer.top.under_parts).
      */
     fun regions(s: SliceSettings, w: WallsOut, whole: Whole, shells: ShellCounts? = null, selfCover: List<List<Polygon>>? = null, progress: Progress = Progress.NONE,
-                settingsKey: String = s.key()): List<LayerRegions> =
+                settingsKey: String = s.key(), /** the whole object's cores, kept for its other filaments' areas (same [whole] walls and shell layers) */
+                cores: Regions.Cores = Regions.Cores(whole.w.effOutlines.size)): List<LayerRegions> =
         solidAtFull(s, Regions.classify(whole.w.effOutlines, w.walls.map { it.inner }, s.topLayers, s.bottomLayers,
             coverInners = whole.w.walls.map { it.inner }, topAt = shells?.top, bottomAt = shells?.bottom, topUnderParts = s.topUnderParts, selfCover = selfCover,
-            topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey))
+            topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey, cores = cores))
 
     /** The layers between support's top and the object at the settings' layer height (Supports.Laying.topGapLayers). */
     fun supportTopGapLayers(s: SliceSettings): Int = Supports.Laying.of(s).topGapLayers(s.layerHeightUm)
+
+    /**
+     * What a layer is laid onto besides the layer below, by the layer: a planned insert's cover ([covers], boxes whose z0 is
+     * the insert's top) on the first layer whose bottom is at or above it, and [standsOn] as given.
+     */
+    fun coverAt(covers: List<Supports.Box>, standsOn: Map<Int, List<Polygon>>, layerTopsUm: LongArray): Map<Int, List<Polygon>> = if (covers.isEmpty() && standsOn.isEmpty()) emptyMap() else {
+        val hs0 = heights(layerTopsUm)
+        (covers.mapNotNull { c -> layerTopsUm.indices.firstOrNull { i -> layerTopsUm[i] - hs0[i] >= c.z0 - 1 }?.let { it to c.polygon() } } +
+            standsOn.entries.flatMap { (i, ps) -> ps.map { i to it } })
+            .groupBy({ it.first }, { it.second }).mapValues { (_, ps) -> Booleans.union(ps, emptyList()) }
+    }
+
+    /**
+     * The object's support by the settings, one per layer: a roof of interface under each face and a sparse body straight
+     * down under it, plymeld's one style (Supports.generate), kept off the model it stands on. [printed]: the object's
+     * layers; [regions]: where support goes (null = everywhere it is needed); [covered]: [coverAt]. What the slice lays,
+     * and what the plan reads a locked spot by (IncrementalSlicer.bareLockedSpots).
+     */
+    fun supportOf(s: SliceSettings, printed: List<List<Polygon>>, layerTopsUm: LongArray, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): List<LayerSupport> {
+        val sp = supportParams(s, regions, covered)
+        // support on the model kept off it: bottom_z_gap, unset = one layer (1 µm leaves out exactly the layer on the
+        // model's top, Supports.clearAboveModel); "0 mm" = laid onto it
+        return Supports.generate(printed, heights(layerTopsUm), sp, layerTopsUm)
+            .let { gen -> (s.supportBottomZUm ?: 1L).takeIf { it > 0 }?.let { gap -> Supports.clearAboveModel(gen, printed, layerTopsUm, gap, s.supportInterfaceBottom) } ?: gen }
+    }
+
+    /** What the generator reads support by ([supportOf]), from the settings. */
+    fun supportParams(s: SliceSettings, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): Supports.Params =
+        Supports.Params(
+            // plymeld's rules: one support line clear of the object to the
+            // side, so a line of support never fuses to the wall it runs along; one layer under the
+            // object, the least that leaves a parting plane (plan.support.gap.side / top_z_gap when set)
+            Math.round(s.overhang.stepMm * 1000), supportSideGapUm(s),
+            supportTopGapLayers(s),
+            s.supportInterfaceTop, s.supportInterfaceBottom, s.supportOnPlateOnly, s.supportWidthUm, regions, covered,
+            // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, two support lines (the narrowest
+            // body whose loop closes with room inside it), is supported; plan.support.column.width when set
+            minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm, grid = Supports.Laying.of(s).grid(s.supportAngleDeg))
+
+    /** The gap kept between support and the model's side (µm): plan.support.gap.side, unset one support line. */
+    fun supportSideGapUm(s: SliceSettings): Long = s.supportXyUm ?: s.supportWidthUm
+
+    /**
+     * One layer's support [sup] as lines, [h] µm thick: the body's loop, its lines, and the interface, by the settings'
+     * pitches and angle ([laying], [grid]: Supports.Laying). [first]: the first layer, laid at its own line width.
+     */
+    fun supportPaths(s: SliceSettings, sup: LayerSupport, first: Boolean, h: Long, laying: Supports.Laying, grid: Supports.Grid): List<ToolPath> {
+        val paths = ArrayList<ToolPath>()
+        // support lines: base at support_angle, interfaces perpendicular; pitch = gap + width
+        val w = if (first) s.firstLayerWidthUm else s.supportWidthUm
+        fun lines(region: List<Polygon>, feature: Feature, pitchUm: Long, hatch: (List<Polygon>) -> Pair<LongArray, IntArray>) {
+            if (region.isEmpty()) return
+            val (segs, idx) = hatch(region)
+            // every line is kept, however short: a filter dropping lines under two widths would also drop the
+            // interface under small faces and the body under them, leaving them unsupported. Small dabs of
+            // support want a filter on the overhang REGIONS, never per line
+            for (chain in plymeld.geom.Linker.link(segs, idx, region, 3 * pitchUm)) paths.add(ToolPath(feature, chain, false, w, h))
+        }
+        for (loop in sup.walls) paths.add(ToolPath(Feature.SUPPORT, loop.xy, true, w, h))   // the body: its loop first
+        // the body's lines on its grid (one phase on every layer: Hatch's lines are fixed in the plate's frame), at the
+        // support line's pitch on the first layer too, so each line lies on the same line of the layer below
+        // (Supports.Laying: the pitches the search's estimate of support's plastic reads too)
+        lines(sup.base, Feature.SUPPORT, grid.pitchUm, grid::lines)
+        // interface: a solid layer for the object to rest on, lines at bead contact like any solid
+        // fill, across the body's; plan.support.interface.spacing when set
+        val itfPitch = laying.interfacePitchUm(w, h)
+        val across = { r: List<Polygon> -> Hatch.indexed(r, grid.angleDeg + 90, itfPitch) }
+        lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, itfPitch, across)
+        lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, itfPitch, across)
+        return paths
+    }
 
     fun plan(s: SliceSettings, outlines: List<List<Polygon>>, layerTopsUm: LongArray): List<LayerPlanOut> {
         val w = walls(s, outlines, layerTopsUm)
@@ -556,12 +631,7 @@ object Planner {
         // insert's cover: what that layer stands on there (its bottom a surface, not a bridge; no overhang for support). Not
         // merged into the printed layers: the cover is under the roof, not material of the layer below (which would then
         // overhang the socket itself)
-        val coverAt: Map<Int, List<Polygon>> = if (covers.isEmpty() && standsOn.isEmpty()) emptyMap() else {
-            val hs0 = heights(layerTopsUm)
-            (covers.mapNotNull { c -> (0 until n).firstOrNull { i -> layerTopsUm[i] - hs0[i] >= c.z0 - 1 }?.let { it to c.polygon() } } +
-                standsOn.entries.flatMap { (i, ps) -> ps.map { i to it } })
-                .groupBy({ it.first }, { it.second }).mapValues { (_, ps) -> Booleans.union(ps, emptyList()) }
-        }
+        val coverAt: Map<Int, List<Polygon>> = coverAt(covers, standsOn, layerTopsUm)
         // the object as a whole: what is below / above (== this object's own layers with one filament)
         val allPrinted = whole?.asPrinted ?: asPrinted
         val allOutlines = whole?.outlines ?: outlines
@@ -569,12 +639,13 @@ object Planner {
         val allSparse: List<List<Polygon>> = if (whole == null) regions.map { it.sparse } else requireNotNull(whole.sparse) { "the whole object's printed sparse infill is needed" }
         val out = ArrayList<LayerPlanOut>(n)
         // the support switch is a lock: on = everywhere (and every downward face of a locked
-        // box), off = nowhere, unset = the plan's spots: the chosen boxes, and the locked ones; never in a blocked box (a
+        // box), off = nowhere, unset = the plan's spots: the chosen boxes, and the locked ones (a region's support = "always",
+        // or "where_needed": the overhang in it alone); never in a blocked box (a
         // region's support = "never"); one style of support (Supports.generate)
         val supportOn = s.enableSupport ?: (support?.any == true)
         val supportRegions: Supports.Regions? = when {
             support == null -> null
-            s.enableSupport == true -> if (support.locked.isEmpty() && support.blocked.isEmpty()) null else Supports.Regions(null, support.locked, support.blocked)
+            s.enableSupport == true -> if (support.locked.isEmpty() && support.blocked.isEmpty() && support.needed.isEmpty()) null else Supports.Regions(null, support.locked, support.blocked, support.needed)
             else -> support
         }
         val supportTopGap = supportTopGapLayers(s)
@@ -583,23 +654,7 @@ object Planner {
         // support does not list these settings as used
         val supportLaying by lazy { Supports.Laying.of(s) }
         val supportGrid by lazy { supportLaying.grid(s.supportAngleDeg) }
-        val supports: List<LayerSupport>? = if (!supportOn || !objectWide) null else {
-            val sp = Supports.Params(
-                // plymeld's rules: one support line clear of the object to the
-                // side, so a line of support never fuses to the wall it runs along; one layer under the
-                // object, the least that leaves a parting plane (plan.support.gap.side / top_z_gap when set)
-                Math.round(s.overhang.stepMm * 1000), s.supportXyUm ?: s.supportWidthUm,
-                supportTopGap,
-                s.supportInterfaceTop, s.supportInterfaceBottom, s.supportOnPlateOnly, s.supportWidthUm, supportRegions, coverAt,
-                // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, two support lines (the narrowest
-                // body whose loop closes with room inside it), is supported; plan.support.column.width when set
-                minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm, grid = supportGrid)
-            // a roof of interface under each face and a sparse body straight down under it, plymeld's one style
-            Supports.generate(allPrinted, heights(layerTopsUm), sp, layerTopsUm)
-            // support on the model kept off it: bottom_z_gap, unset = one layer (1 µm leaves out exactly the layer on the
-            // model's top, Supports.clearAboveModel); "0 mm" = laid onto it
-                .let { gen -> (s.supportBottomZUm ?: 1L).takeIf { it > 0 }?.let { gap -> Supports.clearAboveModel(gen, allPrinted, layerTopsUm, gap, s.supportInterfaceBottom) } ?: gen }
-        }
+        val supports: List<LayerSupport>? = if (!supportOn || !objectWide) null else supportOf(s, allPrinted, layerTopsUm, supportRegions, coverAt)
         var endX = 0L; var endY = 0L
         val hs = heights(layerTopsUm)
         // the sparse patterns laid out from the object's middle (the whole object's for one filament's areas)
@@ -698,9 +753,10 @@ object Planner {
             // ends: between two pillars, a hole's roof) stays a bridge; only what hangs off one side is grown as waves
             val held = heldUnder(i)
             val bw0 = s.nozzleDiameterUm
+            val under = plymeld.geom.PointLocator(anchor)
             overAir = Polygons.group(overAir).filter { (o, hs0) ->
                 val piece = listOf(o) + hs0
-                (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, anchor, Walls.spacing(bw0, hs[i]), bw0)
+                (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, under, Walls.spacing(bw0, hs[i]), bw0)
             }.flatMap { (o, hs0) -> listOf(o) + hs0 }
             // the one generator (the filament plate's waved shelves are laid with it too)
             if (overAir.isEmpty()) null else WavePaths.lay(overAir, anchor, WaveFronts.overhangParams(s)).takeIf { it.beads.isNotEmpty() }
@@ -766,29 +822,7 @@ object Planner {
                     d += sp
                 }
             }
-            supports?.get(i)?.let { sup ->
-                // support lines: base at support_angle, interfaces perpendicular; pitch = gap + width
-                val w = if (first) s.firstLayerWidthUm else s.supportWidthUm
-                fun lines(region: List<Polygon>, feature: Feature, pitchUm: Long, hatch: (List<Polygon>) -> Pair<LongArray, IntArray>) {
-                    if (region.isEmpty()) return
-                    val (segs, idx) = hatch(region)
-                    // every line is kept, however short: a filter dropping lines under two widths would also drop the
-                    // interface under small faces and the body under them, leaving them unsupported. Small dabs of
-                    // support want a filter on the overhang REGIONS, never per line
-                    for (chain in plymeld.geom.Linker.link(segs, idx, region, 3 * pitchUm)) paths.add(ToolPath(feature, chain, false, w, h))
-                }
-                for (loop in sup.walls) paths.add(ToolPath(Feature.SUPPORT, loop.xy, true, w, h))   // the body: its loop first
-                // the body's lines on its grid (one phase on every layer: Hatch's lines are fixed in the plate's frame), at the
-                // support line's pitch on the first layer too, so each line lies on the same line of the layer below
-                // (Supports.Laying: the pitches the search's estimate of support's plastic reads too)
-                lines(sup.base, Feature.SUPPORT, supportGrid.pitchUm, supportGrid::lines)
-                // interface: a solid layer for the object to rest on, lines at bead contact like any solid
-                // fill, across the body's; plan.support.interface.spacing when set
-                val itfPitch = supportLaying.interfacePitchUm(w, h)
-                val across = { r: List<Polygon> -> Hatch.indexed(r, supportGrid.angleDeg + 90, itfPitch) }
-                lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, itfPitch, across)
-                lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, itfPitch, across)
-            }
+            supports?.get(i)?.let { sup -> paths.addAll(supportPaths(s, sup, first, h, supportLaying, supportGrid)) }
             // Wave overhangs (plan.faces.under.technique = "wave_overhang"): the layer's area over air, the walls' band
             // included, grown from the material under the layer beside it front by front (WaveFronts), each bead leaning on
             // the one before; the wall loops over that area give way to the beads (a wall in the air has nothing under it),

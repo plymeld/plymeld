@@ -325,15 +325,23 @@ object TravelRouter {
     private fun ringCrossings(rings: List<plymeld.geom.Polygon>, ax: Double, ay: Double, bx: Double, by: Double): List<DoubleArray> {
         val out = ArrayList<DoubleArray>()
         val dx = bx - ax; val dy = by - ay
-        for ((r, p) in rings.withIndex()) for (e in 0 until p.size) {
-            val cx = p.x(e).toDouble(); val cy = p.y(e).toDouble(); val ex = p.x((e + 1) % p.size).toDouble(); val ey = p.y((e + 1) % p.size).toDouble()
-            val fx = ex - cx; val fy = ey - cy
-            val den = dx * fy - dy * fx
-            if (Math.abs(den) < 1e-9) continue
-            val t = ((cx - ax) * fy - (cy - ay) * fx) / den
-            val u = ((cx - ax) * dy - (cy - ay) * dx) / den
-            val tEps = TOUCH_UM / Math.max(1.0, Math.hypot(dx, dy)); val uEps = TOUCH_UM / Math.max(1.0, Math.hypot(fx, fy))
-            if (t > tEps && t < 1 - tEps && u > -uEps && u < 1 + uEps) out.add(doubleArrayOf(t, r.toDouble(), e.toDouble()))
+        val tEps = TOUCH_UM / Math.max(1.0, Math.hypot(dx, dy))
+        for ((r, p) in rings.withIndex()) {
+            val n = p.size
+            for (e in 0 until n) {
+                val f = if (e == n - 1) 0 else e + 1
+                val cx = p.x(e).toDouble(); val cy = p.y(e).toDouble()
+                val fx = p.x(f).toDouble() - cx; val fy = p.y(f).toDouble() - cy
+                val den = dx * fy - dy * fx
+                if (Math.abs(den) < 1e-9) continue
+                val t = ((cx - ax) * fy - (cy - ay) * fx) / den
+                if (!(t > tEps && t < 1 - tEps)) continue
+                val u = ((cx - ax) * dy - (cy - ay) * dx) / den
+                // the edge's length, for how near its ends count, only where it may matter: most edges are far off
+                if (!(u > -TOUCH_UM && u < 1 + TOUCH_UM)) continue
+                val uEps = TOUCH_UM / Math.max(1.0, Math.hypot(fx, fy))
+                if (u > -uEps && u < 1 + uEps) out.add(doubleArrayOf(t, r.toDouble(), e.toDouble()))
+            }
         }
         out.sortBy { it[0] }
         return out

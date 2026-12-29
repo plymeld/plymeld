@@ -25,13 +25,15 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
            val notes: List<String> = emptyList(),
            /** Per object (the setup's order): whether support was decided per overhang (the switch unset, no spots locked): `plan -o` then writes what was chosen. */
            val supportDecided: List<Boolean> = emptyList(),
-           /** What the decisions leave for the user to know, said as warnings (support locked off over a cantilever). */
+           /** What the decisions leave for the user to know, said as warnings (a search cut short by a time limit; support locked off over a cantilever). */
            val warnings: List<String> = emptyList(),
            /** Per object (the setup's order): its weakest bond between layers as the search measured it (mm²), null where it measured nothing (a locked pose): bond-first cooling reads it. */
            val weakestBonds: List<Double?> = emptyList(),
            /** Per object (the setup's order): bond-first cooling, the seams, and the in-island retraction as decided here (ObjectDecisions); null where a decision could not be made for the object. */
            val bonds: List<Decision<BondCooling.Choice>?> = emptyList(), val seams: List<Decision<SeamDecision.Choice>?> = emptyList(),
-           val retractions: List<Decision<Boolean>?> = emptyList()) {
+           val retractions: List<Decision<Boolean>?> = emptyList(),
+           /** Each search a time limit (method.search.time.max) cut short, with what it left out: such a plan may differ on another machine or run. In [warnings] too. */
+           val cutShort: List<String> = emptyList()) {
     /** The object order decision (its value the layout), by kind. */
     val order: Decision<*> get() = decisions.first { it.kind == Decision.Kind.OBJECT_ORDER }
     fun describe(): String = decisions.joinToString("") { it.describe() } + notes.joinToString("") { "note: $it\n" } + warnings.joinToString("") { "warning: $it\n" } + timeLine() + "\n"
@@ -69,16 +71,21 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                          * those the job locks nothing for. Empty, or an object's entry missing: every surface technique locked by its lock
                          * (`investigate`: another slicer's settings lock them).
                          */
-                        val weighedSurfaceTechniques: List<Set<SurfaceTechnique>> = emptyList())
+                        val weighedSurfaceTechniques: List<Set<SurfaceTechnique>> = emptyList(),
+                        /** The clock (ns) a time limit (method.search.time.max) is read on: the system's, or a test's own. */
+                        val clock: () -> Long = System::nanoTime)
         /**
          * One object's locks: its pose (rotation; placed on the bed as decided), its techniques by height, its flat layer
          * height, and how flat layers set its heights (plan.technique.flat.heights).
          */
         class ObjectLocks(val pose: Pose? = null, val techniques: TechniquePlan? = null, /** a locked flat layer height (mm): no candidates */ val layerHeightMm: Double? = null,
                          val flatHeights: FlatLayers.Heights? = null,
-                         /** The spots the user forces support on (a region's support = "always"): requirements. */
+                         /** The spots the user forces support on (a region's support = "always" or "where_needed"): requirements. */
                          val lockedSpots: List<LockedSpot> = emptyList(),
-                         /** Support spots a plan file locks (plan.object.<key>.support.spot.<key>): the faces needing support within them get it, nothing else; null = none locked. */
+                         /**
+                          * Support spots a plan file locks (plan.object.<key>.support.spot.<key>): the faces needing support within them get it,
+                          * nothing else; null = none locked. The [lockedSpots] it holds too are theirs (PoseFacts.planSpotFor).
+                          */
                          val supportSpots: List<SupportPlan.Spot>? = null,
                          /** Planned inserts (plan.insert.<key>): sockets the print pauses at; requirements. */
                          val inserts: List<Insert> = emptyList(),
@@ -123,7 +130,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
         private fun quickUnits(setup: Setup, k: Int, partCount: Int): QuickUnits? = runCatching {
             fun speeds(ctx: plymeld.model.Context): QuickSpeeds {
                 val s = plymeld.model.SliceSettings.of(setup, ctx)
-                return QuickSpeeds(s.wallLoops, s.visibleSpeed, if (s.innerWallsAsVisible) s.visibleSpeed else s.hiddenSpeed, s.innerWallWidthUm / 1000.0, s.hiddenSpeed, s.sparseDensity,
+                return QuickSpeeds(s.wallLoops, s.visibleSpeed, s.innerWallSpeed, s.innerWallWidthUm / 1000.0, s.hiddenSpeed, s.sparseDensity,
                     s.sparseWidthUm / 1000.0,
                     s.topShellThicknessUm / 1000.0, s.bottomShellThicknessUm / 1000.0, s.hiddenSpeed, s.solidWidthUm / 1000.0)
             }
@@ -349,6 +356,16 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 return Overhang((share.value as Number).toDouble(), (width.value as Number).toDouble()) to
                     "share: the filament's, ${share.from}; width: the outer wall's, ${width.from}"
             }
+            /** When a face of object [k] needs support, in words: the limit a region's support = "where_needed" reads, each setting with its value and source. */
+            fun neededLimit(k: Int): String {
+                val (o1, _) = overhang(k)
+                fun from(id: String) = Resolver.resolve(setup, id, plymeld.model.Context(k)).from
+                val column = Resolver.resolveOrNull(setup, "plan.support.column.width", plymeld.model.Context(k))
+                val s = plymeld.model.SliceSettings.of(setup, plymeld.model.Context(k, record = false))
+                return "a face needs support where a layer steps out more than %s mm past the one below: %s %% (hardware.filament.overhang.share: %s) of the outer wall's %s mm line (plan.layer.walls.outer.line.width: %s); one nowhere %s mm across (plan.support.column.width%s) gets none"
+                    .format(Locale.ROOT, Control.fmt(o1.stepMm), Control.fmt(o1.share * 100), from("hardware.filament.overhang.share"), Control.fmt(o1.widthMm), from("plan.layer.walls.outer.line.width"),
+                        Control.fmt((s.supportMinWidthUm ?: (2 * s.supportWidthUm)) / 1000.0), column?.let { ": ${it.from}" } ?: ", unset: two support lines, plan.support.line.width: ${from("plan.support.line.width")}")
+            }
             val oh = overhang(0)
             // the plate's weights (the object order, the pose facts' defaults), not the first object's own
             val wr = Resolver.resolvePlate(setup, "job.priorities")
@@ -361,9 +378,9 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 num("hardware.machine.build.z"), oh.first, oh.second,
                 weights, supportSwitch(null))
             fun <T> named(d: Decision<T>, name: String) = if (objects.size == 1) d else d.renamed("${d.step.substringBefore(" (")} ($name)")
-            // method.search.time.max: wall-clock, from the start of planning
+            // method.search.time.max: wall-clock, from the start of planning; unset = no limit, so nothing decided here reads a clock
             val limitS = (Resolver.resolveOrNull(setup, "method.search.time.max")?.value as Number?)?.toDouble()
-            val deadline = limitS?.let { System.nanoTime() + (it * 1e9).toLong() }
+            val deadline = limitS?.let { o.clock() + (it * 1e9).toLong() }
             fun numOrNull(id: String, k: Int) = (Resolver.resolveOrNull(setup, id, plymeld.model.Context(k))?.value as Number?)?.toDouble()
             // wave overhangs as a way of laying an overhang region, beside support and as laid (WaveWay): where the undersides are
             // laid with them and their reach, droop share, spacing, speed, and narrowest area are all set; else null (not weighed)
@@ -405,7 +422,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 val refused = try { job.write(out); null }
                     catch (e: IllegalArgumentException) { e.message } catch (e: IllegalStateException) { e.message }
                 return if (refused != null) plymeld.core.Predict.Prediction(null, 0.0, "the plan's g-code cannot be generated yet: $refused")
-                else plymeld.core.Predict.gcode(out.toString(), machine, (Resolver.resolveOrNull(s, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble(), plymeld.core.Predict.limits(plymeld.model.SliceSettings.of(s)))
+                else plymeld.core.Predict.gcode(out.toString(), machine, (Resolver.resolveOrNull(s, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble(), plymeld.core.Predict.limits(plymeld.model.SliceSettings.of(s), s))
                     .withSeamScar(job.seamScar()).withStrings(job.strings)   // the seam, stringing, and restart measures of what was written
             }
             val filament = filamentBasis(setup)
@@ -415,6 +432,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             val notes = ArrayList<String>()
             // what the decisions leave for the user to know (support locked off over a cantilever: said, never refused)
             val warnings = ArrayList<String>()
+            // each search a time limit cut short, and what it left out: said first among the warnings, and in the plan file
+            val cutShort = ArrayList<String>()
             // each object's decision facts and screened techniques
             val factsOf = ArrayList<Pair<PoseFacts, List<Pair<PrintTechnique, String?>>>>()
             val explains = ArrayList<TechniqueExplain>()
@@ -422,6 +441,19 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             val bondsOf = ArrayList<Double?>()
             // each object's curved islands decision (null: not made)
             val islandDecisionsOf = ArrayList<Decision<*>?>()
+            // what the regions' support rules alone refuse, before any object's search
+            for ((k, ob) in objects.withIndex()) {
+                val locksK = o.objects.getOrNull(k) ?: continue
+                // a locked spot is a requirement: the switch locked off cannot meet it
+                if (supportSwitch(k) == false && locksK.lockedSpots.isNotEmpty()) error("'${ob.first}': plan.support.enabled = false forbids support, but support is locked on " +
+                    locksK.lockedSpots.joinToString { "spot '${it.key}' (${it.source})" } + ": a locked spot is a requirement; leave the switch unset (decided per overhang) or set it to true, or remove the spot")
+                // support kept off faces it is also locked on: no rule wins over the other. In the pose where it is locked; where it
+                // is decided, what holds in every pose (the rest once it is chosen, below)
+                val pose = locksK.pose ?: o.pose
+                val c = try { Region.conflict(locksK.regions, pose, if (locksK.regions.none { it.support == Region.NEVER }) null else pose?.let { p -> ob.second.map(p::apply) }) }
+                    catch (e: IllegalArgumentException) { error("'${ob.first}': ${e.message}") }
+                if (c != null) error("'${ob.first}': $c")
+            }
             val chosen = objects.mapIndexed { k, (name, parts) ->
                 val ohk = overhang(k)
                 val sd = supportDensity(setup, k)
@@ -432,9 +464,6 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 val ironSpeed = Resolver.resolveOrNull(setup, "plan.technique.ironing.speed", plymeld.model.Context(k))
                 val locksK = o.objects.getOrNull(k)
                 val switchK = supportSwitch(k)
-                // a locked spot is a requirement: the switch locked off cannot meet it, so the plan refuses here, before searching
-                if (switchK == false && locksK?.lockedSpots?.isNotEmpty() == true) error("'$name': plan.support.enabled = false forbids support, but support is locked on " +
-                    locksK.lockedSpots.joinToString { "spot '${it.key}' (${it.source})" } + ": a locked spot is a requirement; leave the switch unset (decided per overhang) or set it to true, or remove the spot")
                 // support's controls, locked at the settings (named as their keys): the bundled values are stand-ins until measured
                 val supportControls = Support.CONTROL_KEYS.mapNotNull { (id, unit) -> Resolver.resolveOrNull(setup, id, plymeld.model.Context(k))?.let { v ->
                     Control(id, unit, Control.Range.Steps(listOf((v.value as Number).toDouble())), v.from) } }
@@ -453,6 +482,9 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     layerHeightCandidates = heightControls[k]?.let { (c, n) -> FlatLayers.coarse(c, baselines[k].first, n) },
                     layerHeightControl = heightControls[k]?.first, layerHeightBudget = heightControls[k]?.second ?: 1,
                     settleRounds = numOrNull("method.search.settle_rounds", k)?.toInt() ?: 0,
+                    finalistsMax = Resolver.resolve(setup, "method.search.finalists.max", plymeld.model.Context(k)).let { r -> (r.value as Number).toInt()
+                        .also { if (it < 0) error("method.search.finalists.max is a number of candidates, 0 or more (got $it, ${r.from})") } },
+                    finalistsEarlyStop = Resolver.resolve(setup, "method.search.finalists.early_stop", plymeld.model.Context(k)).value as Boolean,
                     supportDensity = sd.first, supportDensitySource = sd.second,
                     baselineLayerMm = baselines[k].first, baselineWhat = baselines[k].second,
                     heightRatio = numOrNull("plan.technique.flat.height_ratio", k),
@@ -506,8 +538,10 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 }
                 val tSearch = System.nanoTime()
                 val d = PoseDecision.decideWithTechnique(parts, pfk, screened, locks?.pose ?: o.pose, o.technique, deadline, locks?.techniques,
-                    locks?.flatHeights ?: o.flatHeights, predictFinalist).let { PoseDecision.Posed(it.pose.took((System.nanoTime() - tSearch) / 1e9), it.technique, it.explain, it.surfaceTechniques, it.weakestBondMm2) }
+                    locks?.flatHeights ?: o.flatHeights, predictFinalist, o.clock).let { PoseDecision.Posed(it.pose.took((System.nanoTime() - tSearch) / 1e9), it.technique, it.explain, it.surfaceTechniques, it.weakestBondMm2) }
                 explains += d.explain.named(name)
+                if (d.explain.decision.cutShort.isNotEmpty()) cutShort += "'$name': the search for a plan was cut short by the time limit (method.search.time.max, %s s): %s. Another run or another machine may choose a different plan; unset the limit for a plan that repeats"
+                    .format(Locale.ROOT, Control.fmt(limitS ?: 0.0), d.explain.decision.cutShort.joinToString("; "))
                 surfaceTechniquesOf += d.surfaceTechniques
                 bondsOf += d.weakestBondMm2
                 // support locked off: what only support could lay, said
@@ -605,18 +639,23 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     val bs = posed[k].second.map { it.bounds() }
                     val bounds = doubleArrayOf(bs.minOf { it[0] }, bs.minOf { it[1] }, bs.minOf { it[2] }, bs.maxOf { it[3] }, bs.maxOf { it[4] }, bs.maxOf { it[5] })
                     val pr = rs.map { r -> try { r.posed(poses[k].value, bounds) } catch (e: IllegalArgumentException) { error("'${objects[k].first}': ${e.message}") } }
-                    // support kept off a region that also locks it on: no rule wins over the other
-                    for (a in pr.filter { it.support == Region.ALWAYS }) for (b in pr.filter { it.support == Region.NEVER }) if (a.region.overlaps(b.region))
-                        error("'${objects[k].first}': region '${a.key}' (${a.source}) locks support on, and region '${b.key}' (${b.source}) keeps it off, over the same faces: move one, or drop one rule")
+                    // support kept off faces it is also locked on, in the pose the search chose (a locked one was read before it)
+                    Region.conflict(rs, poses[k].value, posed[k].second)?.let { error("'${objects[k].first}': $it") }
                     Decision(d.step, d.value.withRegions(pr), d.why,
                         d.facts + rs.map { r -> "region '${r.key}' (${r.source}): ${r.words}; " + listOfNotNull(r.speedMax?.let { "lines in it at most %s mm/s".format(Locale.ROOT, Control.fmt(it)) },
-                            r.accelMax?.let { "accelerating at most %s mm/s²".format(Locale.ROOT, Control.fmt(it)) }).joinToString(", ") },
+                            r.accelMax?.let { "accelerating at most %s mm/s²".format(Locale.ROOT, Control.fmt(it)) },
+                            when (r.support) {
+                                Region.ALWAYS -> "support locked on under every downward face in it (support = \"always\")"
+                                Region.WHERE_NEEDED -> "support locked on where it is needed (support = \"where_needed\"): ${neededLimit(k)}"
+                                Region.NEVER -> "no support under the faces in it (support = \"never\")"
+                                else -> null
+                            }).joinToString(", ") },
                         d.alternatives, d.standIns, d.overridden)
                 }
             }
             // curved islands a plan locks: each found on the posed object by
             // the point on its cap, carried on its technique plan to the slice (its own layers, merged by height with the flat ones)
-            val techniques = techniques2.mapIndexed { k, d ->
+            val techniques3 = techniques2.mapIndexed { k, d ->
                 val locked = o.objects.getOrNull(k)?.islands.orEmpty()
                 if (locked.isEmpty()) d else {
                     val name = objects[k].first
@@ -648,6 +687,29 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                                     .format(Locale.ROOT, i.key, i.layerMm, p.layerMm, -i.gainMm3, i.startMm) },
                         d.alternatives, d.standIns, d.overridden)
                 }
+            }
+            // a locked spot is a requirement: where the layers and the pose chosen leave no room for a line of support under its
+            // faces, the plan says so here, not the pre-print check once the object is sliced; and where a region of support =
+            // "where_needed" holds no face that needs it, that nothing is laid there
+            val techniques = techniques3.mapIndexed { k, d ->
+                if (d.value.support?.locked.isNullOrEmpty()) return@mapIndexed d
+                val st = withLayerHeights(setup, objects.indices.map { if (it == k) d.value.layerHeightMm else null }, "decided: the plan's flat layer height")
+                val bare = plymeld.core.IncrementalSlicer(posed[k].second, "plan", objects[k].first, k, d.value).bareLockedSpots(st)
+                if (bare.refused.isEmpty()) return@mapIndexed if (d.value.support.locked.none { it.needed }) d else {
+                    val none = bare.notNeeded.map { it.id }.toSet()
+                    val read = d.value.withSupport(SupportPlan(d.value.support.spots.map { it.needing(none = it.locked && it.id in none) }))
+                    if (none.isEmpty()) return@mapIndexed Decision(d.step, read, d.why, d.facts, d.alternatives, d.standIns, d.overridden)
+                    val words = "no face in " + bare.notNeeded.joinToString { "region '${it.id}'" } + " needs support, so none is laid there"
+                    Decision(d.step, read, "${d.why}; $words",
+                        d.facts + "$words (support = \"where_needed\"): ${neededLimit(k)}", d.alternatives, d.standIns, d.overridden)
+                }
+                val s = plymeld.model.SliceSettings.of(st, plymeld.model.Context(k, record = false))
+                val source = o.objects.getOrNull(k)?.lockedSpots.orEmpty().associate { it.key to it.source }
+                error("'${objects[k].first}': " + bare.refused.joinToString("; ") { "region '${it.id}' (${source[it.id]}) locks support on" + (if (it.needed) " where it is needed, and faces in it need it" else "") + ", but no support can be laid in it (${it.region.words})" } +
+                    ". Support stands under a downward face where its column is clear of the model's side by plan.support.gap.side (%s mm), lies at least plan.support.gap.top under the face, and is wide enough for a support line (plan.support.line.width, %s mm)"
+                        .format(Locale.ROOT, Control.fmt(plymeld.core.Planner.supportSideGapUm(s) / 1000.0), Control.fmt(s.supportWidthUm / 1000.0)) +
+                    (if (s.supportOnPlateOnly) ", straight up from the bed (plan.support.from_bed_only = true)" else "") +
+                    ": nowhere in the region at these layers. Make the region larger, make the side gap smaller, or remove the region's support rule")
             }
             // each object keeps its own techniques and layers in either order (a height shared over the plate is
             // gone): printed together, the Job merges them by height in each object's own order
@@ -717,7 +779,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             val slicers = objects.indices.map { k -> plymeld.core.IncrementalSlicer(placedParts(k), "plan", objects[k].first, k, techniques[k].value) }
             @Suppress("UNCHECKED_CAST")
             val seams = objects.indices.map { k -> timed { ObjectDecisions.seams(sDecided, k, objects[k].first, slicers[k],
-                explains[k].decision.finalists?.baseline?.firstOrNull { it.metric == Metric.TIME }?.value, o.objects.getOrNull(k)?.seam, o.objects.getOrNull(k)?.scarf) } as Decision<SeamDecision.Choice>? }
+                explains[k].decision.finalists?.baseline?.let { b -> b.firstOrNull { it.metric == Metric.TIME }?.let { it.value to "the baseline's predicted time from the technique decision's finalists" }
+                    ?: b.firstOrNull { it.metric == Metric.TIME_ESTIMATE }?.let { it.value to "the baseline's quick time estimate: the technique decision sliced nothing in full" } }, o.objects.getOrNull(k)?.seam, o.objects.getOrNull(k)?.scarf) } as Decision<SeamDecision.Choice>? }
             val seamWhy = "decided: the seams, weighed by the job's weights (seam_scar against the scarf's extra pass)"
             // what the weights decided (a lock's half is the config's already)
             val sSeamed = withObjectValue(withObjectValue(sDecided, "plan.seam", seams.map { d -> d?.takeIf { !it.overridden && !it.value.placementLocked }?.value?.placement?.start }, seamWhy),
@@ -739,7 +802,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             }
             val weighedOf = factsOf.map { (pfk, _) -> if (PoseDecision.ironingWeighed(pfk)) setOf(SurfaceTechnique.IRONING) else emptySet() }
             return Plan(chosen.indices.flatMap { listOfNotNull(chosen[it].first, techniques[it], islandDecisionsOf.getOrNull(it)) } + bonds.filterNotNull() + seams.filterNotNull() + retractions.filterNotNull() + order,
-                order.value, explains, surfaceTechniquesOf, weighedOf, notes, factsOf.map { (pfk, _) -> pfk.supportSearched }, warnings, bondsOf, bonds, seams, retractions)
+                order.value, explains, surfaceTechniquesOf, weighedOf, notes, factsOf.map { (pfk, _) -> pfk.supportSearched }, cutShort + warnings, bondsOf, bonds, seams, retractions, cutShort)
         }
     }
 }

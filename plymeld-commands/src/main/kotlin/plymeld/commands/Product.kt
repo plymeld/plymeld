@@ -49,13 +49,12 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
      * The boxes of the kept support spots (x0, x1, y0, y1, z0, z1 mm in the posed frame): a spot's number is its survey order, so a kept
      * spot is written back marked by its BOX, wherever it lands in the new numbering.
      */
-    private val keptSpotBoxes: List<DoubleArray> = stack.all.filter { it.key in keptKeys && it.path.size == 7 && it.path[0] == "plan" && it.path[1] == "object" && it.path[3] == "support" && it.path[4] == "spot" }
+    private val keptSpotBoxes: List<plymeld.core.decide.Coordination.Volume.Region> = stack.all.filter { it.key in keptKeys && it.path.size == 7 && it.path[0] == "plan" && it.path[1] == "object" && it.path[3] == "support" && it.path[4] == "spot" }
         .groupBy { it.path.take(6) }.values.mapNotNull { es ->
             val (lo, hi) = listOf("min", "max").map { c -> es.firstOrNull { it.path[6] == c }?.value?.let { plymeld.config.Units.point(it, plymeld.config.Dimension.LENGTH, "kept spot").first } }
-            if (lo == null || hi == null) null else doubleArrayOf(lo[0], hi[0], lo[1], hi[1], lo[2], hi[2])
+            if (lo == null || hi == null) null else plymeld.core.decide.Coordination.Volume.Region(lo[2], hi[2], lo[0], hi[0], lo[1], hi[1])
         }
-    private fun keptSpot(r: plymeld.core.decide.Coordination.Volume.Region) = keptSpotBoxes.any { b ->
-        Math.abs(b[0] - r.x0) < 2e-3 && Math.abs(b[1] - r.x1) < 2e-3 && Math.abs(b[2] - r.y0) < 2e-3 && Math.abs(b[3] - r.y1) < 2e-3 && Math.abs(b[4] - r.fromMm) < 2e-3 && Math.abs(b[5] - r.toMm) < 2e-3 }
+    private fun keptSpot(r: plymeld.core.decide.Coordination.Volume.Region) = keptSpotBoxes.any { it.sameBox(r) }
     /** Each object of the model files, once (a copy is the same model). */
     private val inputs: List<ModelInput> = modelFiles.flatMap { loadModel(it, plateNumber) }
     val config: Config
@@ -114,7 +113,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
     }
 
     /** Locks from the config's plan (and job.allowed_techniques), for the decisions. */
-    fun overrides(): Plan.Companion.Overrides {
+    fun overrides(/** The clock a time limit on the search is read on ([Plan.Companion.Overrides.clock]). */ clock: () -> Long = System::nanoTime): Plan.Companion.Overrides {
         fun plan(rest: String) = config.entry(("plan.$rest").split('.'))?.value as String?
         val pose = when (plan("pose")) {
             "as-given" -> if (plan("placement") == "center") Pose.asGivenCentered() else Pose.asGiven()
@@ -129,7 +128,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
             gapMm = config.entry(listOf("plan", "objects", "gap"))?.let { config.quantity(it, Dimension.LENGTH, Site()) },
             objects = plate.map { (o, _) -> locks(o) },
             decideLayerHeight = true, decidedInfillAngle = plate.map { (o, _) -> !lockedInfillAngle(o) },
-            weighedSurfaceTechniques = plate.map { (o, _) -> unlockedSurfaceTechniques(o) })
+            weighedSurfaceTechniques = plate.map { (o, _) -> unlockedSurfaceTechniques(o) }, clock = clock)
     }
 
     /** Whether the job locks nothing under `job.<key>` for [o], neither for the object nor for any of its parts. */
@@ -224,8 +223,6 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
         if (bandHeight != null && locked != null && Math.abs(bandHeight - locked) > 1e-9) throw UsageError(
             "'${o.key}': its flat bands' layer height (${mmText(bandHeight)}) differs from plan.technique.flat.layer.height (${mmText(locked)}): the bands print with one, so give them the same")
         val h = bandHeight ?: locked
-        // a plan file's spots carry the config's locked spots already (planText writes them first): with them given, the config's are
-        // not added again (they would double)
         val planSpots = lockedSupportSpots(o)
         val seamLock = config.scoped("plan", listOf("seam"), Site(obj = o))?.let { plymeld.core.decide.SeamDecision.Lock(it.value as String, "${it.key} (${it.source})") }
         // scarf seams locked on (their where) or off ("none"); the where itself is a value beside the lock
@@ -234,10 +231,11 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
             val where = if (on) config.scoped("plan", listOf("technique", "scarf_seam", "where"), Site(obj = o))?.value as String? ?: "smooth" else "none"
             plymeld.core.decide.SeamDecision.Lock(where, "${e.key} (${e.source})") }
         val bondLock = config.scoped("plan", listOf("bond_cooling"), Site(obj = o))?.let { e -> when (e.value) { "on" -> true; "off" -> false; else -> null }?.let { it to "${e.key} (${e.source})" } }
-        // the regions; those with support = "always" are the spots support is locked on (a plan file's spots carry them already)
+        // the regions; those with support = "always" or "where_needed" are the spots support is locked on, whether or not a plan file is read: its
+        // spots hold their boxes and orders too, and the plan takes those as the region's own (PoseFacts.planSpotFor)
         val rs = regions(o)
-        val lockedSpots = rs.filter { it.support == plymeld.core.decide.Region.ALWAYS }.map { plymeld.core.decide.LockedSpot(it.key, it, it.source) }
-        return Plan.Companion.ObjectLocks(pose, techniques?.first?.at(h), h, flatHeights(o), if (planSpots != null) emptyList() else lockedSpots, planSpots, inserts(o),
+        val lockedSpots = rs.filter { it.support in plymeld.core.decide.Region.LOCKS_ON }.map { plymeld.core.decide.LockedSpot(it.key, it, it.source) }
+        return Plan.Companion.ObjectLocks(pose, techniques?.first?.at(h), h, flatHeights(o), lockedSpots, planSpots, inserts(o),
             seam = seamLock, scarf = scarfLock, bondCooling = bondLock, islands = islands(o), regions = rs)
     }
 
@@ -418,18 +416,19 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
     private fun mmText(v: Double) = String.format(Locale.ROOT, "%.6f", v).trimEnd('0').trimEnd('.') + " mm"
 
     /**
-     * The keys the plan writes object [k]'s support spots under:
-     * the part whose box, as placed, holds the spot's top center, where the object has several parts; else the box's rounded
+     * The keys the plan writes object [k]'s support spots under: the locked ones' region keys ([locked]), then, for each of the
+     * others ([regions]), the part whose box, as placed, holds the spot's top center, where the object has several parts; else the box's rounded
      * center, `at_x<x>_y<y>_z<z>` (whole mm, in the spot's own frame: x, y from the posed object's corner, z from its bottom).
-     * Two spots alike get `_2`, `_3`. A part name that is not a bare TOML key is quoted. The box stays the spot's identity
+     * Two spots alike get `_2`, `_3`. A name that is not a bare TOML key is quoted. The box stays the spot's identity
      * (a kept spot is found by its box, never by its name): the name is for reading.
      */
-    private fun spotNames(p: Plan, k: Int, regions: List<plymeld.core.decide.Coordination.Volume.Region>): List<String> {
+    private fun spotNames(p: Plan, k: Int, locked: List<String>, regions: List<plymeld.core.decide.Coordination.Volume.Region>): List<String> {
         val placed = p.layout.placed.getOrNull(p.layout.objectIndex.indexOf(k))
         val names = plate[k].second.partNames
         val bounds = placed?.parts?.map { it.bounds() }
         val ox = bounds?.minOf { it[0] } ?: 0.0; val oy = bounds?.minOf { it[1] } ?: 0.0; val oz = bounds?.minOf { it[2] } ?: 0.0
-        val out = ArrayList<String>()
+        fun key(name: String) = Config.safeKey(name).let { if (Regex("[A-Za-z0-9_-]+").matches(it)) it else "\"${it.replace("\"", "'")}\"" }
+        val out = ArrayList<String>(locked.map(::key))
         for (r in regions) {
             val cx = (r.x0 + r.x1) / 2; val cy = (r.y0 + r.y1) / 2; val cz = r.toMm
             var name: String? = null
@@ -437,7 +436,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
                 val hit = bounds.indices.filter { i -> val b = bounds[i]
                     cx >= b[0] - ox - 1e-6 && cx <= b[3] - ox + 1e-6 && cy >= b[1] - oy - 1e-6 && cy <= b[4] - oy + 1e-6 && cz >= b[2] - oz - 0.5 && cz <= b[5] - oz + 0.5 }
                     .minByOrNull { i -> val b = bounds[i]; (b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2]) }
-                if (hit != null) name = Config.safeKey(names[hit]).let { if (Regex("[A-Za-z0-9_-]+").matches(it)) it else "\"${it.replace("\"", "'")}\"" }
+                if (hit != null) name = key(names[hit])
             }
             if (name == null) name = "at_x%d_y%d_z%d".format(Locale.ROOT, Math.round(cx), Math.round(cy), Math.round(cz))
             var unique = name; var n = 2
@@ -631,7 +630,10 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
         fun comment(text: String) = text.lines().joinToString("\n") { "# $it" }
         append("# Written by `plymeld plan`: the decisions it made. For `plymeld slice` every value here is a LOCK: it prints\n")
         append("# as planned and decides nothing again. For `plymeld plan` every value here is decided AGAIN, except one you\n")
-        append("# write as \"!value\": that one is kept (a kept band, island, support spot, or infill angle keeps the pose too).\n\n")
+        append("# write as \"!value\": that one is kept (a kept band, island, support spot, or infill angle keeps the pose too).\n")
+        // a search the time limit cut short: this plan may not repeat, so the file says so at its top
+        for (c in p.cutShort) append("#\n" + comment("CUT SHORT: $c") + "\n")
+        append("\n")
         val order = p.order
         append("[plan]\n")
         append(comment(order.why) + "\n")
@@ -709,12 +711,13 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
                     // the locked spots are written as the plan's own spots too (first), so `slice` decides nothing again and never meets
                     // the switch locked off beside a locked spot (that plan file was refused by plymeld's own rule)
                     append(comment((if (decidedHere) "support decided per overhang (plan.support.enabled unset): " else "support locked by the plan given (its spots, kept or as given): ") +
-                        (if (locked.isEmpty()) "" else "${locked.size} locked spot(s) (a region's support = \"always\", the job's requirement, written here in the posed frame) and ") +
-                        "${chosen.size} spot(s) ${if (decidedHere) "chosen" else "locked"}, each the faces needing support within its box " +
+                        (if (locked.isEmpty()) "" else "${locked.size} locked spot(s) (a region's support = \"always\" or \"where_needed\", under the region's name: every downward face in its box, or the faces needing support there, as long as the job has the region) and ") +
+                        "${chosen.size} spot(s) ${if (decidedHere) "chosen" else "locked"} (the faces needing support within its box), each with its box " +
                         "(x, y from the posed object's corner, z from its bottom) and its column's print order beside the model's layers") + "\n")
-                    // each spot named by what it holds up: the part whose box holds the spot's top center, when
-                    // the object has several parts; else the box's rounded center. The box stays the spot's identity (keeps, re-plans)
-                    val names = spotNames(p, k, (locked + chosen).map { it.region })
+                    // a locked spot under its region's name; the others named by what they hold up: the part whose box holds the
+                    // spot's top center, when the object has several parts; else the box's rounded center. The box stays the
+                    // spot's identity (keeps, re-plans)
+                    val names = spotNames(p, k, locked.map { it.id }, chosen.map { it.region })
                     for ((i, sp) in (locked + chosen).withIndex()) {
                         val n = names[i]; val r = sp.region
                         val mark = if (keptSpot(r)) "!" else ""
@@ -807,7 +810,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
             val dropped = fromPlan.filter { it !in kept }
             say("plan file${if (planFiles.size > 1) "s" else ""} ${planFiles.joinToString()}: ${kept.size} value(s) kept (!)" +
                 (if (kept.isEmpty()) "" else ": " + kept.joinToString { it.key }) + "; ${dropped.count { it.path.getOrNull(1) != "source_fingerprint" }} decided again")
-            return ConfigStack(given.all.filter { it !in dropped }) to (kept.map { it.key }.toSet() + given.all.filter { it.keep && it !in fromPlan }.map { it.key })
+            return ConfigStack(given.all.filter { it !in dropped }, given.migrated) to (kept.map { it.key }.toSet() + given.all.filter { it.keep && it !in fromPlan }.map { it.key })
         }
 
         /** [text] (a plan file) with `!` on every value whose key is in [kept]: `key = "!value"`. */

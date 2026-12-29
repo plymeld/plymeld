@@ -69,7 +69,9 @@ object Catalog {
         s("hardware.machine.firmware.arc_segment", MACHINE, LENGTH, "the length of the pieces the firmware cuts an arc into: no arc shorter than it is written; unset = not known")
         s("hardware.plate.first_layer.squish", MACHINE, LENGTH, "shrink the first layer's outline by this (the bed squashes it outward)")
         s("hardware.machine.motion.travel.speed", MACHINE, SPEED, "speed of non-printing moves")
-        s("hardware.machine.motion.print.speed", MACHINE, SPEED, "the machine's fastest printing move (travel: hardware.machine.motion.travel.speed): hidden lines (inner walls, infill, solid, and the support's body unless plan.support.speed sets its own) print at it unless the filament's melt rate caps them first")
+        s("hardware.machine.motion.print.speed", MACHINE, SPEED, "the machine's fastest printing move (travel: hardware.machine.motion.travel.speed): hidden lines (infill, solid, the inner walls unless plan.mechanism.motion.inner_walls.speed sets their own, and the support's body unless plan.support.speed does) print at it unless the filament's melt rate caps them first")
+        s("hardware.machine.motion.speed.max", MACHINE, SPEED, "the machine's top speed: the fastest an inner wall's own speed (plan.mechanism.motion.inner_walls.speed) may be; unset = the faster of its print and travel speeds")
+        s("hardware.machine.motion.acceleration.max", MACHINE, ACCEL, "the machine's highest acceleration: the most an inner wall's own acceleration (plan.mechanism.motion.inner_walls.acceleration) may be; unset = the higher of its print and travel accelerations")
         s("hardware.machine.motion.print.acceleration", MACHINE, ACCEL, "acceleration when no feature sets one")
         s("hardware.machine.motion.travel.acceleration", MACHINE, ACCEL, "acceleration of non-printing moves")
         s("hardware.machine.motion.z.speed.max", MACHINE, SPEED, "fastest Z move, for time predictions; unset = the machine's model's")
@@ -231,8 +233,13 @@ object Catalog {
             "a weakest bond between layers this large (after the bond factor) counts as strong enough: bond.strength gains nothing above it, so cooling is given up for the bond only on objects whose thinnest section is smaller",
             50.0, "placeholder: without it the plan traded cooling for bond strength on every object under equal weights, a 10 x 10 mm block included; not measured here")
         s("method.search.time.max", INTENT, TIME,
-            "how long the search for how to build (poses, techniques) may run before it settles on its best plan so far (wall-clock)",
-            120.0, "120 s (was 30 s), overridable")
+            "how long the search for how to build (poses, techniques) may run, wall-clock, before it settles on its best plan so far; unset = no limit: the search is capped by the work it does (method.search.finalists.max, layer.heights, settle_rounds), so the same input gives the same plan on any machine. A search this cuts short says so, and may choose another plan on another machine or run")
+        s("method.search.finalists.max", INTENT, COUNT,
+            "how many of the best candidates by the quick estimates are at most sliced and predicted in full before one is chosen (the baseline beside them); also how many sets of techniques the search keeps per layer height, and the rank a pose's best possible score is held to before its estimates. 2 is the least that allows a comparison: under 2 none is sliced and the quick estimates decide",
+            3, "plymeld's choice of search effort: each finalist costs one full slice of the object; not measured against other counts")
+        s("method.search.finalists.early_stop", INTENT, BOOL,
+            "whether a finalist is left unsliced once it is not expected to win: with two predicted, the next is sliced only if its quick score is within the largest correction seen so far (how far a predicted finalist's full score was from its quick one) of the best full score; a rule of thumb, not a guarantee; false = every finalist is sliced",
+            true, "plymeld's choice of search effort: a full slice is the search's most expensive step; the rule has no number of its own, it reads how far the quick scores were off in this run")
         s("method.search.layer.heights", INTENT, COUNT,
             "how many layer heights of flat layers (one height throughout) the search tries per pose across the tool's range (its thinnest to thickest layer), coarse to fine: the range's ends and the baseline (else the middle) in every pose, then, round by round, the midpoint of the interval next to the leading candidate that could still win; unset = the layer height as set")
         s("method.search.settle_rounds", INTENT, COUNT,
@@ -320,7 +327,8 @@ object Catalog {
         s("plan.mechanism.motion.speed.max", INTENT, SPEED, "the fastest any line prints, whatever its own speed; unset = no cap")
         s("plan.mechanism.motion.speed.factor", INTENT, FRACTION, "every printing speed plymeld decides, times this (travels and retractions as they are; above 100 % never past the machine's printing speed)")
         s("plan.mechanism.motion.acceleration.max", INTENT, ACCEL, "the most any line accelerates, whatever its own acceleration; unset = no cap")
-        s("plan.mechanism.motion.inner_walls.as_visible", INTENT, BOOL, "inner walls at the visible lines' speed and acceleration (plan.mechanism.motion.visible.*), so their ripple does not show through the outer wall in front of them; off: at the hidden lines'")
+        s("plan.mechanism.motion.inner_walls.speed", INTENT, SPEED, "speed of inner walls: every wall but the outer one, whose ripple may show through it; unset (an imported profile without one) = the hidden lines' (hardware.machine.motion.print.speed)")
+        s("plan.mechanism.motion.inner_walls.acceleration", INTENT, ACCEL, "acceleration of inner walls; unset (an imported profile without one) = the machine's printing acceleration (hardware.machine.motion.print.acceleration)")
         s("plan.mechanism.cooling.slowdown.style", INTENT, CHOICE, "how a layer is slowed to its minimum layer time: hidden_first (the hidden lines first, the visible only for the rest) or even (every line by one factor)",
             "hidden_first", "plymeld's rule (a gap found reviewing a slice): a visible line's speed changing layer to layer shows as bands; a hidden line's does not")
         s("plan.mechanism.cooling.dwell.enabled", INTENT, BOOL, "a layer still short of its minimum layer time at the minimum speed: the head waits out the rest (true) or not",
@@ -333,7 +341,7 @@ object Catalog {
         s("plan.mechanism.motion.bridge.speed", INTENT, SPEED, "bridge speed; a wall line slows toward it as more of it hangs over air")
         s("plan.mechanism.motion.melt.buffer", INTENT, FRACTION, "the share of the filament's maximum flow kept unused: every move's flow is capped at the maximum flow less this share")
         s("plan.technique.ironing.speed", INTENT, SPEED, "ironing speed")
-        s("plan.mechanism.motion.visible.acceleration", INTENT, ACCEL, "acceleration of visible lines (outer walls, top and bottom surfaces); the rest print at the machine's printing acceleration")
+        s("plan.mechanism.motion.visible.acceleration", INTENT, ACCEL, "acceleration of visible lines (outer walls, top and bottom surfaces); inner walls have their own (plan.mechanism.motion.inner_walls.acceleration), the rest print at the machine's printing acceleration")
         s("plan.mechanism.motion.detour.margin", INTENT, LENGTH, "avoid_crossing: how far outside an island's outer wall a detour runs (beyond the wall's center line plus half its width)",
             1.0, "a placeholder ('hard-code good default sub options for now'); a setting with provenance")
         s("plan.mechanism.motion.detour.ratio.max", INTENT, FRACTION, "avoid_crossing: a detour longer than this many times the straight travel plus detour.extra.max is not taken",

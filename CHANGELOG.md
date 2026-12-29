@@ -11,6 +11,20 @@ section the release's version and date.
 
 ### Added
 
+- A region's `support = "where_needed"`: support locked on like `"always"`, but only under the faces in the region too steep
+  to hold themselves up. The limit is the one support has everywhere (the filament's `overhang.share` of the outer wall's
+  line width, and `plan.support.column.width`); `plymeld plan` states it with each value's source. Where no face in the
+  region needs support, none is laid and the plan says so; where faces need it and none can be laid, the plan refuses, as
+  it does for `"always"`. Where the two overlap, `"always"` holds. `plymeld plan` also says each region's support rule.
+- `plan.mechanism.motion.inner_walls.speed` and `plan.mechanism.motion.inner_walls.acceleration`: inner walls at a speed
+  and an acceleration of their own, for the plate, an object, or a part, so outer walls, inner walls, and infill can each
+  have theirs. Unset, inner walls print as the infill does, at the machine's print speed and acceleration, as before. They
+  may go faster than the machine's print speed, up to its top speed (`hardware.machine.<key>.motion.speed.max`; the
+  acceleration up to `motion.acceleration.max`), past which the check of the g-code refuses the file. They take the
+  place of the switch `plan.mechanism.motion.inner_walls.as_visible`: a config that sets it reads as the speed and
+  acceleration it stood for (on: the visible lines'; off: the machine's print values), with a note saying so, and
+  `plymeld migrate` rewrites the file. An imported profile's inner wall speed and acceleration are read into them, where
+  they were listed as not read.
 - A wave overhang's consecutive fronts are laid back and forth as one path: at a front's end a short extruded link beside
   the overhang's edge leads to the next front, laid the other way, with no stop, retraction, or lift between them. Where
   the ends do not meet (a front splits, merges, or closes on itself, or the edge leans more than 45 degrees to the
@@ -132,6 +146,23 @@ section the release's version and date.
 
 ### Changed
 
+- Planning and slicing large, detailed models is faster: the geometry under the walls, regions, bridges, and support does
+  much less work for the same result. The g-code of a given plan is unchanged.
+- The same job gives the same plan on any machine, however busy. The search for a plan stopped after 120 s of wall-clock
+  time, so a faster or idler machine could get further and choose another plan. It is now capped by the work it does, and
+  has no time limit unless you set one: `method.search.time.max` is unset by default, and a config that sets it keeps its
+  value. Where a limit you set cuts the search short, `plan`, `slice`, the window, and the top of the plan file say what
+  was not reached and that another machine or run may choose a different plan. A large job whose search used to reach
+  120 s may take longer to plan, and may choose otherwise.
+- How many of the best candidates are sliced in full before one is chosen is a setting, `method.search.finalists.max` (3,
+  as before; 2 is the least that allows a comparison, and under 2 the quick estimates decide). They are sliced best first,
+  and once two are, the next is left unsliced where it is not expected to win: where its quick score trails the best full
+  score by more than any quick score was off so far. That is a rule of thumb, not a guarantee; `--explain` names each one
+  left out with the numbers, and `method.search.finalists.early_stop = false` slices them all. A plan the search measured in several
+  rounds used to take more than one of the three places; each now takes one, so a job may choose otherwise.
+- Where one candidate is left, `--explain` says that nothing was sliced to choose. Where the search measured its baseline
+  but sliced nothing, seams score a scarf's extra pass against the baseline's quick time estimate, where the pass went
+  unscored before; with the pose and the layers both locked there is no baseline, and it is still not scored.
 - Wave overhangs are weighed against support, overhang region by overhang region. A region they reach whole (anchored
   on one side, every layer's area over air at most `plan.technique.wave_overhang.reach` from what it grows from and at
   least `neck.min` across) is laid with them and gets no support with `plan.support.enabled = true` too: the switch on
@@ -242,6 +273,21 @@ section the release's version and date.
   out only what a sparse infill's line borders, and names the kinds of line beside the hole. The limit is as before
   (the narrowest place a line is laid in, `plan.layer.walls.feature.min` and the slicing tolerance a side), so files
   whose solid fills leave wider ground bare, which passed, are refused.
+- Where a top surface runs under other parts standing on it (`plan.layer.top.under_parts`), the solid under them is as
+  deep as under the rest of the top: `plan.layer.top.thickness`, the top layer counted. It was one layer deeper, so the
+  sparse infill, and the bridge layer over it, lay a layer lower there than beside it.
+- A region with `support = "always"` gets support under every downward face in it when the slice reads a plan file, as it
+  does when the slice decides its own plan. Read from a plan file, the region's spot supported only the faces too steep to
+  hold themselves up, so a region over a steep underside got none and the pre-print check refused the slice. A plan file
+  names such a spot after its region, keeps its column's order, and a region added after the plan file was written is
+  supported too.
+- In an `"always"` region, a steep underside is supported at thin layers. Right under `plan.support.gap.top` its faces lie
+  within `plan.support.gap.side` of the model, where no support may be laid, and they got none; their support now starts
+  lower, where its column is clear of the model's side. Where no line of support can be laid in the region at all,
+  `plymeld plan` refuses, saying why, instead of the pre-print check once everything is sliced.
+- An `"always"` and a `"never"` region that only touch are no longer refused as over the same faces, unless a level face
+  looking down lies on the height they share. Regions over the same faces are refused before the search, not after it;
+  with the pose left to the search, that is said before it where it holds in every pose, else once the pose is chosen.
 - A surface in round rings (`concentric-inside-out`) no longer stops the slice with an error (`Index -1 out of bounds`)
   where the ground left for a ring between two of its arcs is so small that it holds a single point of the line. Nothing
   is laid there.
@@ -250,6 +296,9 @@ section the release's version and date.
 - A calibration plate's first layer takes the filament's whole minimum layer time where that is longer than the layer. Its
   wait was short by one travel from the parking place, about a tenth of a second, which the first layer does not make, and
   the plate could be refused by its own check. The end g-code's moves no longer count as the last layer's time in that check.
+- `slice`, `plan`, and the window's slice say when a config uses a setting's old name, or one that was removed. The
+  note was lost on its way.
+- A file that sets a setting under its old name and its new one reads as the new one says, whichever line comes first.
 - The layers over a wave overhang keep their slow speeds on machines that read arcs. A path fitted to arcs was laid whole
   at its feature's speed, so inner walls and solid fill over the beads ran at full speed (111 mm/s on a Benchy where 4
   was planned); only outer walls and straight lines were slowed. A lifted bridge's layers after its first were open to the same.

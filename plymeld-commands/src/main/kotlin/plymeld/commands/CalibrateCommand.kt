@@ -252,7 +252,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val pa = setup.pressureAdvanceByTool()
         val text = plate.gcode(s, setup.foreignTemplateVars, PlymeldVersion.value, pa)
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
-        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
+        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s, setup))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
         writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val b = plate.bounds()
@@ -322,7 +322,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val plate = plymeld.core.calibrate.FlowPlate(sp)
         val text = plate.gcode(s, setup.foreignTemplateVars, PlymeldVersion.value, setup.pressureAdvanceByTool())
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
-        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
+        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s, setup))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
         writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val b = plate.bounds()
@@ -620,7 +620,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             mt.label(b, sf, k) to (spec.meltReadLayer(b) * h + mt.heightsUm[k] + (spec.firstLayerUm - h)) / 1000.0 } } }.toMap() } ?: emptyMap()
         val expect = plymeld.core.check.Expectations.forSetup(setup).let { e ->
             plymeld.core.check.GcodeCheck.Expect(e.bedMinX, e.bedMinY, e.bedMaxX, e.bedMaxY, e.maxZ, e.maxPrintSpeed, e.maxTravelSpeed, e.maxAccel,
-                e.retractLengths + (strings?.lengthsMm?.toSet() ?: emptySet()), e.startTemplate, e.endTemplate, e.onSurface, e.ownZ, standing = standing)
+                e.retractLengths + (strings?.lengthsMm?.toSet() ?: emptySet()), e.startTemplate, e.endTemplate, e.onSurface, e.ownZ, standing = standing, maxInnerWallSpeed = e.maxInnerWallSpeed)
         }
         // the frame against the config, not the specification: the machine's print speed and acceleration, the filament's
         // maximum flow; the first layer: its configured speed, held to the filament's maximum flow
@@ -765,9 +765,9 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         }
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val machineDesc = s.machineDescription
-        val prediction = plymeld.core.Predict.gcode(text, machineDesc, changeS, plymeld.core.Predict.limits(s))
+        val prediction = plymeld.core.Predict.gcode(text, machineDesc, changeS, plymeld.core.Predict.limits(s, setup))
         // each family's cost, by the g-code's cells; what no family owns is shared. They must add up to the plate's
-        val costs = partCosts(text, spec, machineDesc, changeS, plymeld.core.Predict.limits(s), prediction)
+        val costs = partCosts(text, spec, machineDesc, changeS, plymeld.core.Predict.limits(s, setup), prediction)
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
         writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         say("$kind plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C): ${n(h / 1000.0)} mm layers, ${n(w / 1000.0)} mm lines " +
@@ -1194,7 +1194,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // the read-back checks: the plate's specification and the config (every cell named at its own heights on the first layer)
         val expect = plymeld.core.check.Expectations.forSetup(setup).let { e ->
             plymeld.core.check.GcodeCheck.Expect(e.bedMinX, e.bedMinY, e.bedMaxX, e.bedMaxY, e.maxZ, e.maxPrintSpeed, e.maxTravelSpeed, e.maxAccel, e.retractLengths, e.startTemplate, e.endTemplate, e.onSurface,
-                ownZ = firstLayerOwnZ(spec))
+                ownZ = firstLayerOwnZ(spec), maxInnerWallSpeed = e.maxInnerWallSpeed)
         }
         fun allProblems(t: String) = plymeld.core.calibrate.FirstLayerCheck.check(spec, t) + plymeld.core.check.GcodeCheck.check(t, expect)
         val problems = allProblems(text)
@@ -1237,7 +1237,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             error(msg.toString().trimEnd())
         }
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
-        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
+        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s, setup))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
         writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val g = plymeld.core.calibrate.FirstLayerGeometry
@@ -1455,9 +1455,9 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         }
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val machineDesc = s.machineDescription
-        val prediction = plymeld.core.Predict.gcode(text, machineDesc, changeS, plymeld.core.Predict.limits(s))
+        val prediction = plymeld.core.Predict.gcode(text, machineDesc, changeS, plymeld.core.Predict.limits(s, setup))
         // the ironing's share of the time, by the zones' cells
-        val (cellTime, _) = plymeld.core.Predict.byCell(text, machineDesc, changeS, plymeld.core.Predict.limits(s))
+        val (cellTime, _) = plymeld.core.Predict.byCell(text, machineDesc, changeS, plymeld.core.Predict.limits(s, setup))
         val ironS = cellTime?.filterKeys { it.startsWith("zone ") }?.values?.sum()
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
         writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
@@ -1519,7 +1519,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val cornerDeg = s.seamCornerDeg ?: throw IllegalArgumentException("plan.technique.corner_seam.corner_angle is not set: the page says what the slicer counts as a corner")
         // the values: the slab's first layer at its configured speed held to the filament's maximum flow; its layers above at the
         // frame's; the outer walls at a visible wall's speed and acceleration (the condition the seams are read under); the inner
-        // walls at the machine's print speed; every speed held to the maximum flow
+        // walls at a slice's inner walls' (plan.mechanism.motion.inner_walls); every speed held to the maximum flow
         val hm = h / 1000.0; val fhm = s.firstLayerHeightUm / 1000.0
         fun meltCap(lw: Long, lh: Double) = s.maxVolumetric / (lh * (lw / 1000.0 - lh * (1 - Math.PI / 4)) * s.flowRatio)
         val firstSpeed = Math.min(s.firstLayerSpeed, meltCap(s.firstLayerWidthUm, fhm))
@@ -1527,7 +1527,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         fun spec(ox: Long, oy: Long) = try {
             plymeld.core.calibrate.SeamSpec(spool.tool, spool.id, plymeld.core.calibrate.SeamPiece.STANDARD, h, s.firstLayerHeightUm, w, wi, s.firstLayerWidthUm, s.filamentDiameterMm, s.flowRatio, printC, s.nozzleTempFirstC, s.fanMinPct,
                 adhesion = PathValues(firstSpeed, s.defaultAccel, s.flowRatio, s.retractMm), frame = PathValues(Math.min(s.hiddenSpeed, meltCap(w, hm)), s.defaultAccel, s.flowRatio, s.retractMm),
-                outer = PathValues(Math.min(s.visibleSpeed, meltCap(w, hm)), s.visibleAccel, s.flowRatio, s.retractMm), inner = PathValues(Math.min(s.hiddenSpeed, meltCap(wi, hm)), s.defaultAccel, s.flowRatio, s.retractMm),
+                outer = PathValues(Math.min(s.visibleSpeed, meltCap(w, hm)), s.visibleAccel, s.flowRatio, s.retractMm), inner = PathValues(Math.min(s.innerWallSpeed, meltCap(wi, hm)), s.innerWallAccel, s.flowRatio, s.retractMm),
                 scarfUm = scarfUm, scarfStart = scarfStart, cornerDeg = cornerDeg, liftUm = s.zHopUm, originXUm = ox, originYUm = oy, levelGcode = level)
         } catch (e: IllegalArgumentException) { throw IllegalArgumentException(e.message ?: "the seam plate's values") }
         fun bed(k: String) = (Resolver.resolve(setup, "hardware.machine.build.$k").value as Number).toDouble()
@@ -1578,7 +1578,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         }
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val machineDesc = s.machineDescription
-        val prediction = plymeld.core.Predict.gcode(text, machineDesc, changeS, plymeld.core.Predict.limits(s))
+        val prediction = plymeld.core.Predict.gcode(text, machineDesc, changeS, plymeld.core.Predict.limits(s, setup))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
         writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         say("seam plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): " +
@@ -1909,7 +1909,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             error(msg.toString().trimEnd())
         }
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
-        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
+        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s, setup))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
         writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val values = spec.walls.mapNotNull { it.value }.distinct().sorted()
@@ -2114,7 +2114,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             error(msg.toString().trimEnd())
         }
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
-        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
+        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s, setup))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
         writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val g = plymeld.core.calibrate.MotionGeometry

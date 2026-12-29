@@ -53,7 +53,8 @@ object Catalog {
      */
     val POCKET_WINDOW = Fragments.Window(CX - 4.0, CY - Models.POCKET_FACE_MM - 0.4, CX + 4.0, CY + 1.8)
     /** The leaning letters' walls: 2 mm thick (five lines of the walls rig), the inner walls laid as the visible lines are. */
-    val LETTER_WALLS: List<Pair<String, Any>> = listOf("plan.layer.walls.thickness" to "2 mm", "plan.mechanism.motion.inner_walls.as_visible" to true)
+    val LETTER_WALLS: List<Pair<String, Any>> = listOf("plan.layer.walls.thickness" to "2 mm", "plan.mechanism.motion.inner_walls.speed" to "= plan.mechanism.motion.visible.speed",
+        "plan.mechanism.motion.inner_walls.acceleration" to "= plan.mechanism.motion.visible.acceleration")
     /** The oval's top layer alone (0.2 mm layers: its middle at 1.1 mm), on 0.02 mm cells (at the walls' 5 microns the oval's grid is 23 million cells). */
     val OVAL_TOP_LAYER = WallRead(1.05, 1.2, cellMm = 0.02)
 
