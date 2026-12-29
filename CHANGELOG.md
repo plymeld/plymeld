@@ -243,6 +243,9 @@ section the release's version and date.
 
 ### Fixed
 
+- Where a top surface runs under other parts standing on it (`plan.layer.top.under_parts`), the solid under them is as
+  deep as under the rest of the top: `plan.layer.top.thickness`, the top layer counted. It was one layer deeper, so the
+  sparse infill, and the bridge layer over it, lay a layer lower there than beside it.
 - A region with `support = "always"` gets support under every downward face in it when the slice reads a plan file, as it
   does when the slice decides its own plan. Read from a plan file, the region's spot supported only the faces too steep to
   hold themselves up, so a region over a steep underside got none and the pre-print check refused the slice. A plan file

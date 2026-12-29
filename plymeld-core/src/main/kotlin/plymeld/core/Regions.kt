@@ -63,8 +63,8 @@ object Regions {
     /**
      * A top surface printed as if nothing stood on it, in the same pattern as with nothing on top: the holes inside a top surface that are this layer's own
      * area and where ANOTHER part stands (not where a part of this region carries on: [selfCover]) become
-     * top surface too, so its pattern runs through unbroken; under them the top shell's layers are solid,
-     * as under the rest of the top, so the surface rests on solid and not on sparse cells. A top
+     * top surface too, so its pattern runs through unbroken; under them the top shell's other layers are solid,
+     * as deep as under the rest of the top, so the surface rests on solid and not on sparse cells. A top
      * surface's notches at its edge and real holes (no area of this layer) are left as they are, and so
      * is every layer without an exposed top (a color band stacked on another gets no hidden skin).
      * Counting the part's own continuation as "standing on it" filled the inside of a thin top sliver
@@ -94,9 +94,10 @@ object Regions {
             if (f.isEmpty()) continue
             top[i] = Booleans.union(top[i], f)
             solid[i] = Booleans.difference(solid[i], f); sparse[i] = Booleans.difference(sparse[i], f)
-            // layer j is in the top shell of a surface up to topAt[j] layers above it (Planner.shellCounts)
+            // layer j is in the top shell where the part ends within topAt[j] layers above it (Planner.shellCounts), so of a
+            // surface fewer than that many layers above it: the surface layer is one of the shell's, as under the exposed top
             var j = i - 1
-            while (j >= 0 && i - j <= (topAt?.get(j) ?: topLayers)) {
+            while (j >= 0 && i - j < (topAt?.get(j) ?: topLayers)) {
                 val g = Booleans.difference(Booleans.intersection(f, r[j].inner), Booleans.union(top[j], r[j].bottomSurface))
                 if (g.isNotEmpty()) { solid[j] = Booleans.union(solid[j], g); sparse[j] = Booleans.difference(sparse[j], g) }
                 j--
