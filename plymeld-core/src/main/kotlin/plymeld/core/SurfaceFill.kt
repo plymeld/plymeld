@@ -607,18 +607,25 @@ object SurfaceFill {
             val j0 = ((minOf(ay, by) - y0) / cell).toInt().coerceIn(0, ny - 1); val j1 = ((maxOf(ay, by) - y0) / cell).toInt().coerceIn(0, ny - 1)
             for (i in i0..i1) for (j in j0..j1) f(i * ny + j)
         }
-        /** Parameters t in [0, 1) where segment a->b crosses an edge (edge parameter half-open, so a shared vertex counts once). */
+        /**
+         * Parameters t in [0, 1] where segment a->b crosses an edge: its ends on different sides of the edge's line, and the
+         * edge's ends on different sides of its own, a point on a line counted to one side of it. So a vertex two edges share
+         * counts once, and a polyline whose vertex touches an edge without crossing it (a circle against a flat side, at one of
+         * its own points) crosses it not at all, or there and back: never once, which would take the ground past it for the
+         * other side's.
+         */
         fun crossings(ax: Double, ay: Double, bx: Double, by: Double): List<Double> {
             val seen = HashSet<Int>(); val ts = ArrayList<Double>()
             forCells(ax, ay, bx, by) { c ->
                 for (k in bins[c]) if (seen.add(k)) {
                     val e = ex[k]
                     val dx = bx - ax; val dy = by - ay; val fx = e[2] - e[0]; val fy = e[3] - e[1]
-                    val den = dx * fy - dy * fx
-                    if (den == 0.0) continue
-                    val t = ((e[0] - ax) * fy - (e[1] - ay) * fx) / den
-                    val u = ((e[0] - ax) * dy - (e[1] - ay) * dx) / den
-                    if (t >= 0 && t < 1 && u >= 0 && u < 1) ts.add(t)
+                    // the side of the edge's line each end lies on (one formula for a point two segments share), then the
+                    // side of the segment's line each of the edge's ends does
+                    val sa = (ax - e[0]) * fy - (ay - e[1]) * fx; val sb = (bx - e[0]) * fy - (by - e[1]) * fx
+                    if ((sa >= 0) == (sb >= 0)) continue
+                    val s0 = (e[0] - ax) * dy - (e[1] - ay) * dx; val s1 = (e[2] - ax) * dy - (e[3] - ay) * dx
+                    if ((s0 >= 0) != (s1 >= 0)) ts.add(sa / (sa - sb))
                 }
             }
             ts.sort()

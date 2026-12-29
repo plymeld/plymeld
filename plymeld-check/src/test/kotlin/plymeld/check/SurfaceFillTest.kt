@@ -1,5 +1,6 @@
 package plymeld.check
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
@@ -167,6 +168,24 @@ class SurfaceFillTest : StringSpec({
             closed shouldBe false
             (widths!!.any { it < w }) shouldBe true
             for (k in 0 until xy.size / 2) { (Math.abs(xy[2 * k]) <= 1_050) shouldBe true; (Math.abs(xy[2 * k + 1]) in 4_300..tip + 50) shouldBe true }
+        }
+    }
+
+    "a circle that touches the region's side at one of its own points stays in the region; control: a region a little wider" {
+        // a rectangle whose half width is a circle's radius: that circle touches both sides in their middles, and leaves over
+        // the top and the bottom. What it lays inside: two arcs of 2 asin(half height / radius)
+        val s = 450L; val half = 1_000L
+        for (k in 3..40) for (more in listOf(0L, 7L)) {
+            val a = s * (2 * k + 1) / 2
+            val region = listOf(Polygon(longArrayOf(-a - more, -half, a + more, -half, a + more, half, -a - more, half)))
+            val laid = SurfaceFill.circles(region, s, 0)
+            withClue("radius $a um, sides $more um past it") {
+                laid.all { p -> (0 until p.xy.size / 2).all { Math.abs(p.xy[2 * it]) <= a + more + 1 && Math.abs(p.xy[2 * it + 1]) <= half + 1 } } shouldBe true
+                // the circle that touches: its points lie on its radius (its chords' points within their tolerance)
+                val own = laid.filter { p -> Math.abs(Math.hypot(p.xy[0].toDouble(), p.xy[1].toDouble()) - a) < s / 4 }
+                val length = own.sumOf { p -> (1 until p.xy.size / 2).sumOf { Math.hypot((p.xy[2 * it] - p.xy[2 * it - 2]).toDouble(), (p.xy[2 * it + 1] - p.xy[2 * it - 1]).toDouble()) } }
+                length shouldBe ((4 * a * Math.asin(half.toDouble() / a)) plusOrMinus a * 0.02)
+            }
         }
     }
 

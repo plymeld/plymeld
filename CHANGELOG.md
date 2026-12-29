@@ -245,6 +245,8 @@ section the release's version and date.
 - A surface in round rings (`concentric-inside-out`) no longer stops the slice with an error (`Index -1 out of bounds`)
   where the ground left for a ring between two of its arcs is so small that it holds a single point of the line. Nothing
   is laid there.
+- A ring of such a surface that just touches the end of its region, as at a pointed corner's tip, stays inside the region.
+  The rest of the ring was laid over the walls and a little past the model's outline.
 - A calibration plate's first layer takes the filament's whole minimum layer time where that is longer than the layer. Its
   wait was short by one travel from the parking place, about a tenth of a second, which the first layer does not make, and
   the plate could be refused by its own check. The end g-code's moves no longer count as the last layer's time in that check.
