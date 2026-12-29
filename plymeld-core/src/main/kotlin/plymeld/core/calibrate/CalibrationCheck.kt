@@ -70,8 +70,7 @@ object CalibrationCheck {
         // (a scarf seam's ramp there rises to its layer's top)
         val byLayer = moves.groupBy { if (meltStrip(it.cell) != null || it.cell.startsWith(Waves.SHELF_CELL)) it.layerZUm else it.zUm }
         val layers = (spec.topUm / spec.layerUm).toInt()
-        // each layer's moves without its pause (s)
-        val movingS by lazy { layerTimes(gcode.lineSequence().filter { !it.startsWith("G4") }.joinToString("\n")) }
+        val times by lazy { timed(gcode, parks = spec.minLayerTimeS > 0) }
         for ((z, ms) in byLayer) if (z % spec.layerUm != 0L || z <= 0 || z > spec.topUm) bad("${ms.size} extrusion move(s) at z ${z / 1000.0}, which is no layer of the plate (cells ${ms.map { it.cell }.distinct().joinToString()})")
         // the bands start above the bases (their first read layer on top of them)
         if (spec.bands.first().fromUm < spec.baseLayers * spec.layerUm) bad("band 1 starts at z ${spec.bands.first().fromUm / 1000.0}, inside the ${spec.baseLayers}-layer bases")
@@ -135,11 +134,9 @@ object CalibrationCheck {
             }
             // (the gauges too, on those layers: they print with the shelves, after the switch)
             fun isShelfCell(c: String) = c == "wave spine" || c.startsWith(Waves.SHELF_CELL) || c == "wave gauge" || c.startsWith("waves ") || c.startsWith("as laid ")
-            // the wave gauges and the ruler post alone on a layer: slowed for the layer's time as a slice slows one ([gaugeSpeed]; that times
-            // the travels without their accelerations, so the plate, which counts them, may lay the lines somewhat slower)
-            val alone = spec.waves?.job?.takeIf { j -> j.slowDownForCooling && layer > 0 && Waves.gaugesAlone(have) }?.let { gaugeSpeed(spec, it, here, movingS.getOrElse(layer) { 0.0 }) }
-            if (alone != null) here.firstOrNull { val v = it.fMmMin / 60; v > 1.05 * alone || v < 0.8 * alone }?.let {
-                bad("layer $layer (z ${z / 1000.0}): the wave gauges alone: '${it.cell}' at ${fmt(it.fMmMin / 60, 2)} mm/s, not ${fmt(alone, 2)} (slowed for the minimum layer time, ${fmt(spec.minLayerTimeS, 1)} s)") }
+            // the wave gauges and the ruler post alone on a layer: slowed for the minimum layer time as a slice slows one ([gaugeLayer])
+            val alone = spec.waves?.job?.takeIf { j -> j.slowDownForCooling && layer > 0 && Waves.gaugesAlone(have) }
+            if (alone != null) gaugeLayer(spec, alone, here, times.getOrElse(layer) { LayerTime() })?.let { bad("layer $layer (z ${z / 1000.0}): the wave gauges alone: $it") }
             for (mv in here) {
                 if (!wanted(mv.cell)) continue      // reported above
                 val sc = shelfConditions?.takeIf { isShelfCell(mv.cell) }
@@ -185,8 +182,7 @@ object CalibrationCheck {
         }
         // every layer at least the minimum layer time: its moves at their feed rates (a lower bound) and its pause
         if (spec.minLayerTimeS > 0) {
-            val times = layerTimes(gcode)
-            val short = times.withIndex().filter { it.value < spec.minLayerTimeS - 0.05 }
+            val short = times.map { it.total }.withIndex().filter { it.value < spec.minLayerTimeS - TIME_TOL }
             if (short.isNotEmpty()) bad("${short.size} layer(s) shorter than the minimum layer time ${fmt(spec.minLayerTimeS, 1)} s, e.g. layer ${short.first().index} at ${fmt(short.first().value, 1)} s")
         }
         return problems + geometry(spec, gcode) + baseFill(spec, gcode) + ringRetractions(spec, gcode)
@@ -253,31 +249,59 @@ object CalibrationCheck {
     private fun overWaves(job: plymeld.model.SliceSettings, up: Int): Double? =
         if (up == 1) job.waveCoverSpeed else job.bridgeRampListed.map { minOf(it, job.bridgeSpeed) }.filter { it > job.waveCoverSpeed }.getOrNull(up - 2)
 
-    /** Each layer's time (s) by the g-code: every move at its feed rate (accelerations left out: a lower bound) plus its dwells. */
-    fun layerTimes(gcode: String): List<Double> {
-        val out = ArrayList<Double>()
+    /**
+     * One layer's time by the g-code (s), accelerations left out: [wait], its dwells; [total], every move at its feed rate and
+     * the dwells; and [direct], what the layer takes at the least without its wait: its lines ([lines]) and, between them and to the wait,
+     * straight travels without their lifts or detours, as a slice's cooling counts a layer.
+     */
+    private class LayerTime { var total = 0.0; var wait = 0.0; var lines = 0.0; var travels = 0.0; val direct get() = lines + travels }
+
+    /**
+     * Each layer's [LayerTime]. The end g-code's moves are no part of the last layer: where every layer parks ([parks]: the plate has a minimum
+     * layer time) it ends once the head has parked and waited after the plate's last line (its first travel from there, and the wait
+     * before any other move), else with that line.
+     */
+    private fun timed(gcode: String, parks: Boolean): List<LayerTime> {
+        val out = ArrayList<LayerTime>()
         var x = Double.NaN; var y = Double.NaN; var z = Double.NaN; var f = 0.0
-        for (raw in gcode.lineSequence()) {
+        // the travel since the last line (or the layer's start): where it began, and its fastest feed rate (mm/min)
+        var fromX = Double.NaN; var fromY = Double.NaN; var fast = 0.0
+        fun travelled() { out.lastOrNull()?.let { if (fast > 0 && !fromX.isNaN()) it.travels += Math.hypot(x - fromX, y - fromY) / (fast / 60) }; fromX = x; fromY = y; fast = 0.0 }
+        val all = gcode.lines(); val lastLine = all.indexOfLast { it.trim() == "; CELL END" }
+        var parked = false
+        for ((i, raw) in all.withIndex()) {
+            if (!parks && lastLine in 0 until i) break
             val l = raw.trim()
-            if (l.startsWith(";LAYER_CHANGE") || l.startsWith("; CHANGE_LAYER")) { out += 0.0; continue }
+            if (l.startsWith(";LAYER_CHANGE") || l.startsWith("; CHANGE_LAYER")) { travelled(); out += LayerTime(); continue }
             val c = l.substringBefore(';').trim(); if (c.isEmpty()) continue
             val ws = c.split(Regex("\\s+"))
             fun num(ch: Char) = ws.drop(1).firstOrNull { it.isNotEmpty() && it[0] == ch }?.substring(1)?.toDoubleOrNull()
             when (ws[0]) {
                 "G0", "G1" -> {
+                    if (parked) break
                     num('F')?.let { f = it }
                     val nx = num('X') ?: x; val ny = num('Y') ?: y; val nz = num('Z') ?: z
+                    val across = nx != x || ny != y
                     if (out.isNotEmpty() && !x.isNaN() && f > 0) {
-                        val d = Math.sqrt((nx - x) * (nx - x) + (ny - y) * (ny - y) + (if (z.isNaN()) 0.0 else (nz - z) * (nz - z)))
-                        out[out.size - 1] += d / (f / 60)
+                        val s = Math.sqrt((nx - x) * (nx - x) + (ny - y) * (ny - y) + (if (z.isNaN()) 0.0 else (nz - z) * (nz - z))) / (f / 60)
+                        out.last().total += s
+                        if (across && (num('E') ?: 0.0) > 0) { travelled(); out.last().lines += s; fromX = nx; fromY = ny } else if (across) fast = maxOf(fast, f)
                     }
                     x = nx; y = ny; z = nz
+                    if (fromX.isNaN()) { fromX = x; fromY = y }
+                    if (across && num('E') == null && lastLine in 0 until i) parked = true
                 }
-                "G4" -> if (out.isNotEmpty()) out[out.size - 1] += (num('P') ?: 0.0) / 1000 + (num('S') ?: 0.0)
+                "G4" -> if (out.isNotEmpty()) { val s = (num('P') ?: 0.0) / 1000 + (num('S') ?: 0.0); out.last().total += s; out.last().wait += s; if (parked) break }
             }
         }
+        travelled()
         return out
     }
+
+    /** Each layer's time (s) by the g-code of a plate with a minimum layer time: every move at its feed rate (accelerations left out: a lower bound) plus its dwells; the end g-code's are not the last layer's. */
+    fun layerTimes(gcode: String): List<Double> = timed(gcode, parks = true).map { it.total }
+    /** Each layer's wait (s) by the g-code of a plate with a minimum layer time, as [layerTimes] counts it. */
+    fun layerWaits(gcode: String): List<Double> = timed(gcode, parks = true).map { it.wait }
 
     /**
      * The plate's geometry as the g-code lays it, against [PlateGeometry] and the specification:
@@ -1501,17 +1525,29 @@ object CalibrationCheck {
     }
 
     /**
-     * The speed (mm/s) of the wave gauges' lines [here], alone on a layer whose moves take [movingS] s, by the job's cooling: the frame's where the
-     * layer lasts the minimum layer time at it, else as much slower as the time asks, down to the job's minimum speed. What the
-     * layer takes besides its lines (the travels, as the g-code goes) is that less the lines' at the speed they have.
+     * What is wrong with a layer that holds the wave gauges and the ruler post alone, its lines [here] and its time [time] by the g-code, against
+     * the rule a slice slows a short layer by (null = nothing): its lines slowed first, evenly, the wait only for what
+     * slowing cannot give. So every line runs at one speed, no faster than the frame's and no slower than the
+     * filament's slowest ([job]'s) where that is below the frame's; the layer takes the minimum layer time; it waits only with
+     * its lines at the slowest speed; and lines slower than the frame's leave the layer no longer than the minimum.
      */
-    private fun gaugeSpeed(spec: CalibrationSpec, job: plymeld.model.SliceSettings, here: List<Move>, movingS: Double): Double {
-        val mm = here.sumOf { it.lenMm }
-        val travelS = movingS - here.sumOf { it.lenMm / (it.fMmMin / 60) }
-        val room = spec.minLayerTimeS - travelS
-        val v = if (room <= 0) spec.frame.speed else minOf(spec.frame.speed, mm / room)
-        return maxOf(v, minOf(job.slowDownMinSpeed, spec.frame.speed))
+    private fun gaugeLayer(spec: CalibrationSpec, job: plymeld.model.SliceSettings, here: List<Move>, time: LayerTime): String? {
+        val fast = spec.frame.speed; val least = minOf(job.slowDownMinSpeed, fast); val min = spec.minLayerTimeS
+        val v0 = here.minOf { it.fMmMin } / 60; val v1 = here.maxOf { it.fMmMin } / 60
+        val tol = 1.0 / 60 + 1e-9       // a feed rate is a whole number of mm/min
+        fun at(v: Double) = "${fmt(v, 2)} mm/s"
+        return when {
+            v1 - v0 > tol -> "lines at ${at(v0)} to ${at(v1)}, not one speed"
+            v1 > fast + tol -> "${at(v1)}, faster than the frame's ${at(fast)}"
+            v0 < least - tol -> "${at(v0)}, slower than the filament's slowest, ${at(least)}"
+            time.total < min - TIME_TOL -> "${fmt(time.total, 2)} s with its wait, shorter than the minimum layer time, ${fmt(min, 2)} s"
+            time.wait > TIME_TOL && v1 > least + tol -> "a wait of ${fmt(time.wait, 2)} s with the lines at ${at(v1)}, not slowed to the filament's slowest, ${at(least)}, first"
+            v0 < fast - tol && time.direct > min + TIME_TOL + time.lines * tol / v0 -> "${at(v0)}, slower than the minimum layer time, ${fmt(min, 2)} s, asks (${fmt(time.direct, 2)} s without a wait)"
+            else -> null
+        }
     }
+    /** How far (s) a layer's time by the g-code may lie from the time asked: its feed rates, places, and waits are rounded. */
+    private const val TIME_TOL = 0.05
 
     /** The values a cell prints with, by the specification. */
     private fun values(spec: CalibrationSpec, cell: String): PathValues = when {

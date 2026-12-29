@@ -634,8 +634,14 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val noPause = without("pause")
         val ownTimes = CalibrationCheck.layerTimes(noPause)
         val pauseMatters = spec.minLayerTimeS > 0 && ownTimes.any { it < spec.minLayerTimeS - 0.05 }
-        // the wave gauges' own layers slowed for the layer's time (where the frame's speed already takes it, nothing is left to miss)
-        val gaugesSlowed = waves != null && without("gaugefast") != gcodeOf(plate)
+        // the wave gauges' own layers slowed for the layer's time; the control that they are not runs where one, laid at the frame's
+        // speed, would wait for longer than the plate's does, by more than the check's rounding (where the frame's speed takes the
+        // time, or all but, nothing is left to miss)
+        val gaugesFast = if (waves != null) without("gaugefast") else null
+        val gaugesSlowed = gaugesFast != null && gaugesFast != gcodeOf(plate)
+        val slowingMatters = gaugesFast != null && CalibrationCheck.layerWaits(gaugesFast).zip(CalibrationCheck.layerWaits(text)).any { (fast, own) -> fast > own + 0.2 }
+        // ... and the control that they are cut short, at the frame's speed with no wait (the other layers keep theirs)
+        val gaugesShort = waves != null && spec.minLayerTimeS > 0 && CalibrationCheck.layerTimes(without("gaugeshort")).any { it < spec.minLayerTimeS - 0.05 }
         val oneFan = bands.map { it.fanPct }.distinct().size == 1
         // each control a copy of the whole plate, made when it is checked and dropped after: a large plate's twenty-odd
         // copies held at once would take several times the memory of the plate itself
@@ -701,16 +707,21 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "the layer over the waves filled as any solid layer, not with their cover" to { without("shelfcover") },
             "the layers above the waves at their features' speeds over them too" to { without("shelfspeed") },
             "the wave gauges' fronts left uncut" to { without("gaugeflat") },
-            "the wave pairs as close as a pair's own shelves and gauge" to { without("wavepairgap") },
             "wave pair 1's labels left out" to { without("wavelabel") },
             (if (waves.hasControl(0)) "wave pair 1's W and C swapped" else "wave pair 1's W a C (it has no control)") to { without("wavemark") },
             "the wave gauges' up-steps as wide as their steps down (no shoulder at 0)" to { without("gaugewide") },
             "the wave gauges ending at the shelves' underside (no up-steps)" to { without("gaugedown") },
-        )) + (if (!gaugesSlowed) emptyList() else listOf(
+        )) + (if (!slowingMatters) emptyList() else listOf(
             "the wave gauges' own layers at the frame's speed, not slowed for the minimum layer time" to { without("gaugefast") },
+        )) + (if (!slowingMatters || s.slowDownMinSpeed < 0.1) emptyList() else listOf(
+            "the wave gauges' own layers at half the filament's slowest speed" to { without("gaugeslow") },
+        )) + (if (!gaugesShort) emptyList() else listOf(
+            "the wave gauges' own layers at the frame's speed with no wait, shorter than the minimum layer time" to { without("gaugeshort") },
         )) + (if (waves == null || waves.reachesUm.indices.all { waves.hasControl(it) }) emptyList() else listOf(
             "an as-laid control laid beside every wave shelf, where the plate gives some none" to { without("wavecontrol") },
         )) + (if (waves == null || waves.reachesUm.size < 2) emptyList() else listOf(
+            // one shelf alone has no next pair to stand too close to, nor another reach to be labeled with
+            "the wave pairs as close as a pair's own shelves and gauge" to { without("wavepairgap") },
             "wave pair 1 labeled with the last pair's reach" to { without("wavereach") },
         )) + (if (waves == null || !waves.switches(bands[waves.band])) emptyList() else listOf(
             // only where the band's conditions differ from the shelves': where they are the same there is no switch to leave out

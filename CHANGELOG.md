@@ -235,6 +235,9 @@ section the release's version and date.
 
 ### Fixed
 
+- A calibration plate's first layer takes the filament's whole minimum layer time where that is longer than the layer. Its
+  wait was short by one travel from the parking place, about a tenth of a second, which the first layer does not make, and
+  the plate could be refused by its own check. The end g-code's moves no longer count as the last layer's time in that check.
 - The layers over a wave overhang keep their slow speeds on machines that read arcs. A path fitted to arcs was laid whole
   at its feature's speed, so inner walls and solid fill over the beads ran at full speed (111 mm/s on a Benchy where 4
   was planned); only outer walls and straight lines were slowed. A lifted bridge's layers after its first were open to the same.

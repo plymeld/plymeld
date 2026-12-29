@@ -17,6 +17,7 @@ import java.nio.file.Path
  * from the plate's g-code; the control, the post beside them on the same layers, at its band's, which differ. The wave
  * shelves alone: one temperature from the bases' top to the last layer, the plate's top the gauges' (their steps up above
  * the shelves' top, nothing else there), no ruler post.
+ * They are written whatever the filament's minimum layer time, the number of shelves, and the moves the machine's end g-code makes.
  * Every plate's first layer, the bands' and the shelves' alike, at the filament's first-layer temperature (the sample's:
  * the print temperature + 5 C), and what follows it at its own, waited for before the first layer that is read.
  */
@@ -64,10 +65,10 @@ class WaveShelvesConditionsTest : StringSpec({
         }
         return out
     }
-    fun run(args: List<String>): String {
+    fun run(args: List<String>, configs: List<String> = emptyList()): String {
         val out = d.resolve("${args.hashCode()}.gcode")
         val lines = ArrayList<String>()
-        val status = Commands.invoke(args + cfs.flatMap { listOf("-cf", it) } + own.flatMap { listOf("-cv", it) } + listOf("-o", out.toString()), { lines += it }, { lines += it })
+        val status = Commands.invoke(args + (cfs + configs).flatMap { listOf("-cf", it) } + own.flatMap { listOf("-cv", it) } + listOf("-o", out.toString()), { lines += it }, { lines += it })
         withClue(lines.joinToString("\n")) { status shouldBe 0 }
         return plymeld.gcode.CommentLines.join(Files.readString(out))   // its long comments joined back
     }
@@ -84,6 +85,15 @@ class WaveShelvesConditionsTest : StringSpec({
         waved.shouldNotBeEmpty()
         sliceTemp shouldBe listOf(207)
         sliceFan shouldBe listOf(60L)
+    }
+
+    "the wave shelves alone are written at any minimum layer time, for one shelf or several, with an end g-code that lifts and moves away" {
+        val end = d.resolve("end.toml")
+        Files.writeString(end, "[hardware.machine.example-corexy]\ngcode.end = \"\"\"\nG1 Z{max_layer_z + 10}\nG1 X150 Y150 E-1.2\nM104 S0\n\"\"\"\n")
+        // run() fails where the plate's check refuses it, or a control is not caught
+        for ((time, reaches) in listOf("3 s" to "15,20,25,30", "3 s" to "20", "0 s" to "15,20", "30 s" to "15,20")) withClue("$time, $reaches")
+            { run(listOf("calibrate", "filament", "--tests", "waves", "--no-level", "--wave-reaches", reaches,
+                "-cv", "hardware.filament.pla-white.cooling.layer.time.min=$time"), listOf(end.toString())).contains("G1 X150 Y150") shouldBe true }
     }
 
     "the plate's wave shelves print at the slice's wave overhangs' temperature and fan; the post beside them at its band's (control)" {

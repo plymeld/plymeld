@@ -783,7 +783,7 @@ object PlateGeometry {
 }
 
 /**
- * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "firsttemp": the first layer at band 0's temperature, not the first layer's; "band1wait": band 0's temperature set at its first layer without a wait (M104); "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "wavesoneway": the waved shelves' fronts each a path of its own, all laid the same way, a retraction between each two; "shelfrings": the shelves' upper layers in concentric rings to the middle, every layer alike, not as a slice lays them; "shelfparallel": each of those layers laid as the one above the waves, so their fill does not cross; "shelfcover": the layer over the waves filled as any solid layer, not with their cover; "shelfspeed": those layers at their features' speeds over the waves too, without a slice's slow cover and ramp; "gaugefast": the wave gauges' own layers at the frame's speed, the head only waiting after; "gaugeflat": the wave gauges left uncut; "gaugewide": their up-steps as wide as their steps down (no shoulder at the shelves' underside); "gaugedown": the gauges ending at the shelves' underside (no up-steps, the plate's height left as it is); "wavepairgap": the wave pairs as close as a pair's own shelves and gauge; "wavelabel": wave pair 1's labels left out; "wavemark": its W and C swapped (its W a C where it has no control); "wavereach": it labeled with the last pair's reach; "wavecontrol": every wave pair's control laid, whether the spec gives it one or not; "waveband": the wave shelves at their band's temperature and fan, not their own; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
+ * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "firsttemp": the first layer at band 0's temperature, not the first layer's; "band1wait": band 0's temperature set at its first layer without a wait (M104); "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "wavesoneway": the waved shelves' fronts each a path of its own, all laid the same way, a retraction between each two; "shelfrings": the shelves' upper layers in concentric rings to the middle, every layer alike, not as a slice lays them; "shelfparallel": each of those layers laid as the one above the waves, so their fill does not cross; "shelfcover": the layer over the waves filled as any solid layer, not with their cover; "shelfspeed": those layers at their features' speeds over the waves too, without a slice's slow cover and ramp; "gaugefast": the wave gauges' own layers at the frame's speed, the head only waiting after; "gaugeslow": their lines at half the slowest speed the filament allows; "gaugeshort": their lines at the frame's speed with no wait; "gaugeflat": the wave gauges left uncut; "gaugewide": their up-steps as wide as their steps down (no shoulder at the shelves' underside); "gaugedown": the gauges ending at the shelves' underside (no up-steps, the plate's height left as it is); "wavepairgap": the wave pairs as close as a pair's own shelves and gauge; "wavelabel": wave pair 1's labels left out; "wavemark": its W and C swapped (its W a C where it has no control); "wavereach": it labeled with the last pair's reach; "wavecontrol": every wave pair's control laid, whether the spec gives it one or not; "waveband": the wave shelves at their band's temperature and fan, not their own; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
  * first layer's ordinary lines at the plate's own width, not the first layer's; "tubefirst": one tube's first layer at the
  * first layer's width, not its own; the melt test's: "meltmidfast": the MID surface at the FAST speed; "meltwidth": band 1's
  * FAST strip 3 0.05 mm wider than the plate's line width; "meltheight": that strip 0.04 mm above its thickness; "melt2read":
@@ -897,9 +897,10 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
             if ((spec.minLayerTimeS > 0 || (layer + 1 < layers && waitsAt(layer + 1))) && "pause" !in without) {
                 val park = parkUm()
                 val from = steps.indexOfLast { it is LayerStart }
-                if ("gaugefast" !in without) slowGauges(steps, from, park)
+                if ("gaugefast" !in without && "gaugeshort" !in without) slowGauges(steps, from, park)
                 val paths = steps.subList(from, steps.size).filterIsInstance<Extrude>()
-                steps += plymeld.program.Park(park.first, park.second, maxOf(0.0, spec.minLayerTimeS - layerTimeS(paths, park)))
+                val unwaited = "gaugeshort" in without && Waves.gaugesAlone(paths.map { it.exact!!.label })
+                steps += plymeld.program.Park(park.first, park.second, if (unwaited) 0.0 else maxOf(0.0, spec.minLayerTimeS - layerTimeS(paths, park, fromPark = layer > 0)))
             }
         }
         val bb = bounds().let { longArrayOf(it[0] + ox, it[1] + oy, it[2] + ox, it[3] + oy) }
@@ -1786,7 +1787,8 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
         val mm = paths.sumOf { p -> (Planner.polylineLength(p.xy) + if (p.closed) Math.hypot((p.xy[0] - p.xy[p.xy.size - 2]).toDouble(), (p.xy[1] - p.xy[p.xy.size - 1]).toDouble()) else 0.0) / 1000.0 }
         // the travels take what they take; the lines have the rest of the time
         val rest = spec.minLayerTimeS - (layerTimeS(paths, park) - mm / fast)
-        val slow = maxOf(minOf(job.slowDownMinSpeed, fast), if (rest > 0) minOf(fast, mm / rest) else fast)
+        val least = minOf(job.slowDownMinSpeed, fast)
+        val slow = if ("gaugeslow" in without) least / 2 else maxOf(least, if (rest > 0) minOf(fast, mm / rest) else fast)
         if (slow >= fast) return
         for (i in from until steps.size) (steps[i] as? Extrude)?.let { e -> val x = e.exact!!
             steps[i] = e.withExact(Exact(x.label, doubleArrayOf(slow), x.accel, x.flowRatio, x.retractMm)) }
@@ -1794,9 +1796,10 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
 
     /**
      * A layer's own time (s), a lower bound: its paths at their speeds, the travels between them and to the
-     * park and back at the travel speed, accelerations left out (so the pause is, if anything, long).
+     * park and back at the travel speed, accelerations left out (so the pause is, if anything, long). Not [fromPark]: the first layer, which
+     * the head comes to from the start g-code, from a place unknown here: no travel into it is counted.
      */
-    private fun layerTimeS(paths: List<Extrude>, park: Pair<Long, Long>): Double {
+    private fun layerTimeS(paths: List<Extrude>, park: Pair<Long, Long>, fromPark: Boolean = true): Double {
         var t = 0.0
         var lx = Double.NaN; var ly = Double.NaN
         val travel = if (spec.travelSpeed > 0) spec.travelSpeed else Double.POSITIVE_INFINITY
@@ -1812,7 +1815,7 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
         }
         val first = paths.firstOrNull() ?: return 0.0
         val px = park.first / 1000.0; val py = park.second / 1000.0
-        return t + (Math.hypot(px - lx, py - ly) + Math.hypot(first.xy[0] / 1000.0 - px, first.xy[1] / 1000.0 - py)) / travel
+        return t + (Math.hypot(px - lx, py - ly) + if (fromPark) Math.hypot(first.xy[0] / 1000.0 - px, first.xy[1] / 1000.0 - py) else 0.0) / travel
     }
 
     /** The plate's extent before it is placed (µm: x0, y0, x1, y1): every part's footprint, the ledges, and the bases included. */

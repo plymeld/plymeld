@@ -5021,7 +5021,10 @@ speeds: 170 mm/s there on the sample config. Whether speed, acceleration, direct
 - A plate's layers that hold only the wave gauges (and the ruler post), above everything read, are slowed for the filament's
   minimum layer time as a slice's short layers are, down to its slowest speed, before the head waits out the rest parked. The
   wait alone let each of them be laid in a fraction of a second. On every other layer the plate still only waits: a line that is
-  read keeps the speed the page says.
+  read keeps the speed the page says. The plate's check holds such a layer to the rule and not to a speed of its own: its lines at one speed,
+  no faster than the frame's and no slower than the filament's slowest, the layer at least the minimum layer time, a wait only
+  with the lines at the slowest speed, and lines slower than the frame's only as far as the time asks. It times the layer from the g-code,
+  accelerations left out as the plate and a slice leave them out, and the last layer without the end g-code's moves.
 
 **Rejected.** Joining the cover's lines back and forth: fewer stops, but half the lines start at the free edge; worth measuring.
 Cutting the wall loops where they leave the waves: two more ends per loop on the surface. Two crossing layers of cover:
@@ -5035,5 +5038,5 @@ retraction per line, where a zigzag had few. On the sample config the wave shelv
 the slow walls over the beads or the slow layers after it. WaveCoverTest holds the cover's direction, order, starts, speed,
 and acceleration, on straight, bent, and closed fronts, with the ordinary fill, and the same lines turned round, as the
 controls that fail, the slow speeds kept where arcs are fitted, and a job without waves unchanged; WaveOverhangSliceTest the same through `plymeld slice`; WaveShelvesTest
-the plate against a sliced mesh, and a layer of gauges alone against the minimum layer time. The sample toolpath is
+the plate against a sliced mesh, and the layers of gauges alone against minimum layer times from 0 to 60 s, for one to five shelves. The sample toolpath is
 docs/renders/technique_wave_overhang_cover.png.

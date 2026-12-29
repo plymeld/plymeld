@@ -453,39 +453,48 @@ class WaveShelvesTest : StringSpec({
         problems("shelfspeed").let { ps -> withClue(ps) { ps.any { it.contains("above wave beads") } shouldBe true } }
     }
 
-    "a layer of the wave gauges alone is laid slowly enough to take the minimum layer time, down to the job's slowest, the rest of it waited; controls: at the frame's speed, and without the wait, are caught" {
-        val minS = 6.0
-        fun timed(wv: Waves) = CalibrationSpec(0, "test", bands, h, w, 1.75, adhesion = PathValues(40.0, 5000.0, 1.0, 0.8), frame = PathValues(100.0, 5000.0, 1.0, 0.8),
-            melt = null, flowRatio = 1.0, retractMm = 0.8, originXUm = 100_000, originYUm = 100_000, waves = wv, minLayerTimeS = minS)
-        // the slowest lines allowed far below what the time asks, and above it
-        for ((least, waits) in listOf("1 mm/s" to false, "40 mm/s" to true)) withClue("at least $least") {
+    "a layer of the wave gauges alone is slowed for the minimum layer time as a slice's short layers are, then waits, whatever the time, the shelves, and the end g-code; controls: at the frame's speed, below the slowest speed, slower than the time asks, and cut short, are caught" {
+        val frame = 100.0; val end = "G1 Z{max_layer_z + 10} F600\nG1 X150 Y150\nG4 P500\nM104 S0"
+        // what the time asks lies above the slowest speed, at it, or below it, by the minimum layer time and the shelves
+        val seen = HashSet<String>()
+        for (least in listOf(20.0, 1.0)) {
             val job = SliceSettings.of(testSetup("plan.mechanism.adhesion.prime.enabled" to false, "plan.faces.under.technique" to "wave_overhang",
-                "hardware.filament.test-pla.cooling.speed.min" to least), Context(0))
-            val sp = timed(waves(depths, job = job))
-            fun gcode(vararg c: String) = CalibrationPlate(sp, without = c.toSet()).gcode(job, setup.foreignTemplateVars, "test")
-            /** Each layer above the shelves (the gauges, and the ruler post beside them): its speeds (mm/s) and its time, waits included (s). */
-            fun alone(g: String): List<Pair<Set<Double>, Double>> {
-                val top = sp.waves!!.firstLayer(bands, h) + sp.waves!!.shelfLayers
-                val times = CalibrationCheck.layerTimes(g)
-                return (top until times.size).map { i ->
-                    val ps = laid(g, java.math.BigDecimal((i + 1) * h).movePointLeft(3).stripTrailingZeros().toPlainString(), "")
-                    moves(g).filter { it.zUm == (i + 1) * h }.map { it.cell }.let { Waves.gaugesAlone(it) } shouldBe true
-                    ps.shouldNotBeEmpty()
-                    ps.flatMap { p -> p.f.map { Math.round(it.toDouble() / 60 * 10) / 10.0 } }.toSet() to times[i] }
+                "hardware.filament.test-pla.cooling.speed.min" to "$least mm/s", "hardware.machine.tm.gcode.end" to end), Context(0))
+            // every count of shelves alone on the plate; the band's, and the slow filament's, at fewer
+            for (n in 1..5) for (minS in listOf(0.0, 0.5, 3.0, 6.0, 60.0)) for (alone in listOf(true, false)) if ((alone && least == 20.0) || (n in setOf(1, 4) && minS in setOf(3.0, 6.0))) withClue("$n shelves, at least $minS s, no slower than $least mm/s, ${if (alone) "alone" else "in band 2, with the post"}") {
+                val reaches = LongArray(n) { 4_000L + 2_000L * it }
+                // the shelves alone on the plate, as --tests waves makes it (one band, no post, a base), or in the second of three bands
+                val bs = if (alone) Waves.aloneTopUm(3 * h, 2_400, 600, h, 3, 3, 5).let { listOf(plymeld.core.calibrate.Band(0, SHELF_C, SHELF_FAN, 3 * h, it, it)) } else bands
+                fun specAt(minS: Double) = CalibrationSpec(0, "test", bs, h, w, 1.75, adhesion = PathValues(40.0, 5000.0, 1.0, 0.8), frame = PathValues(frame, 5000.0, 1.0, 0.8),
+                    melt = null, flowRatio = 1.0, retractMm = 0.8, originXUm = 100_000, originYUm = 100_000,
+                    waves = waves(reaches, controls = BooleanArray(n), band = if (alone) 0 else 1, job = job),
+                    minLayerTimeS = minS, travelSpeed = job.travelSpeed, baseLayers = if (alone) 3 else 0, ruler = !alone)
+                val sp = specAt(minS)
+                fun gcode(vararg c: String, of: CalibrationSpec = sp) = CalibrationPlate(of, without = c.toSet()).gcode(job, setup.foreignTemplateVars, "test")
+                val g = gcode()
+                CalibrationCheck.check(sp, g).shouldBeEmpty()
+                // the speeds (mm/s) of each layer above the shelves (the gauges, and the post beside them)
+                fun speeds(g: String): List<Set<Double>> = (sp.waves!!.firstLayer(bs, h) + sp.waves!!.shelfLayers until (sp.topUm / h).toInt()).map { i ->
+                    laid(g, java.math.BigDecimal((i + 1) * h).movePointLeft(3).stripTrailingZeros().toPlainString(), "")
+                        .also { it.shouldNotBeEmpty() }.flatMap { p -> p.f.map { it.toDouble() / 60 } }.toSet() }
+                val vs = speeds(g)
+                vs.shouldNotBeEmpty()
+                for (v in vs) { v.size shouldBe 1; (v.single() >= least - 0.01 && v.single() <= frame + 0.01) shouldBe true
+                    seen += if (v.single() > frame - 0.01) "as fast as the frame" else if (v.single() < least + 0.01) "as slow as allowed" else "between" }
+                if (minS == 0.0) vs.forEach { it.single() shouldBe (frame plusOrMinus 0.01) }
+                if (minS == 60.0 && least == 20.0) vs.forEach { it.single() shouldBe (least plusOrMinus 0.01) }
+                // on every such layer, the last too, which the end g-code's moves and wait must not lengthen
+                fun caught(what: String, g: String) = CalibrationCheck.check(sp, g).let { ps -> withClue("$what: $ps") { ps.count { it.contains("the wave gauges alone") } shouldBe vs.size } }
+                if (minS > 0) caught("below the slowest", gcode("gaugeslow"))
+                if (minS >= 3.0) {
+                    speeds(gcode("gaugefast")).forEach { it.single() shouldBe (frame plusOrMinus 0.01) }
+                    caught("at the frame's speed, waiting after", gcode("gaugefast"))
+                    caught("neither slowed nor waited for", gcode("gaugeshort"))
+                    if (least == 1.0) caught("slowed for twice the time", gcode(of = specAt(2 * minS)))
+                }
             }
-            val g = gcode(); val ls = alone(g)
-            println("gauges alone, at least $least: " + ls)
-            ls.shouldNotBeEmpty()
-            ls.forEach { (_, t) -> withClue(t) { (t >= minS - 0.05) shouldBe true } }
-            ls.forEach { (v, _) -> if (waits) v shouldBe setOf(40.0) else (v.max() < 40.0) shouldBe true }
-            CalibrationCheck.check(sp, g).shouldBeEmpty()
-            // the frame's speed, the head waiting after: long enough, but its lines are not slowed
-            val fast = gcode("gaugefast")
-            alone(fast).forEach { (v, _) -> v shouldBe setOf(100.0) }
-            CalibrationCheck.check(sp, fast).let { ps -> withClue(ps) { ps.any { it.contains("the wave gauges alone") } shouldBe true } }
-            // neither slowed nor waited: too short
-            alone(gcode("gaugefast", "pause")).forEach { (_, t) -> (t < minS) shouldBe true }
         }
+        seen shouldBe setOf("as fast as the frame", "as slow as allowed", "between")
     }
 
     "the shelves' upper layers cross and stack no starts on them; controls: rings to the middle, and one layer's fill over the same, are caught" {
