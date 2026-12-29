@@ -979,6 +979,8 @@ class JobState(val viewer: ViewerState) {
             is PauseLock.Before -> "a pause before ${pl.name}"
             is PauseLock.After -> "a pause after ${pl.name}"
         }
+        // a search the time limit cut short (Plan.cutShort): what it left out is in the plan's text
+        if (p.cutShort.isNotEmpty()) out += "the search was cut short by the time limit (method.search.time.max): another run or machine may choose a different plan"
         return out
     }
 

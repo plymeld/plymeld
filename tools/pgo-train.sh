@@ -62,8 +62,7 @@ job slice-coupon slice "${cf[@]}" -cf "$plans/coupon_supp.plan.toml" -cv plan.su
 job slice-fuzzy slice "${cf[@]}" -cf "$plans/hole_fuzzy.plan.toml" -cv plan.faces.side.technique=fuzzy_skin \
   -m "$models/holeblock.stl" -o "$W/fuzzy.gcode"
 job slice-ironing slice "${cf[@]}" -cv plan.faces.flat_top.technique=ironing -m "$models/holeblock.stl" -o "$W/ironing.gcode"
-# (the search's time limit out of reach: an instrumented executable is slower, and the search should run to its end)
-job plan-holeblock plan "${cf[@]}" -cv "method.search.time.max=3600 s" -m "$models/holeblock.stl" -o "$W/holeblock.plan.toml"
+job plan-holeblock plan "${cf[@]}" -m "$models/holeblock.stl" -o "$W/holeblock.plan.toml"
 job calibrate-flow calibrate flow "${cf[@]}" -o "$W/flow.gcode"
 [ $failed = 0 ] || exit 1
 echo "training: $((SECONDS - t0)) s"

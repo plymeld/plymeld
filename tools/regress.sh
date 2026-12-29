@@ -9,7 +9,7 @@
 # compared joined back (a comment continued on `;+` lines, docs/gcode-format.md): where a line breaks is not a
 # difference, what it says is. Each case is a model in test-models/ sliced with the sample config (test-models/config/0*.toml) and a few
 # values of its own, from a plan file kept in tools/regress/ (`plymeld plan -o`), so slicing decides nothing again: what
-# is compared is the slicing, not a search that may stop at a different point on a busier machine. After a deliberate
+# is compared is the slicing alone, not what the search chose. After a deliberate
 # change to the decisions, `tools/regress.sh plans` writes the plans again.
 #
 # usage:

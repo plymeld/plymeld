@@ -77,7 +77,7 @@ plymeld separates five kinds of value:
 | Hardware | what you have: machine, plate, tools, filaments, what is loaded where | `hardware.filament.pla-red.melt.flow.max` |
 | Job | what you want this time: priorities, hard requirements, which techniques may be used | `job.priorities.quality = "10"` |
 | Plan | how to build it: decided by plymeld, lockable by you | `plan.technique.flat.layer.height = "0.2 mm"` |
-| Method | how plymeld's own algorithms behave: tolerances, search effort | `method.search.time.max = "120 s"` |
+| Method | how plymeld's own algorithms behave: tolerances, search effort | `method.search.finalists.max = 3` |
 
 - **[Built]** The five kinds, one path per value, units on values (`"0.2 mm"`, `"4 h"`), formulas in place of
   numbers.
@@ -152,8 +152,9 @@ chosen per region of an object together with its pose.
 The test suite is a deliverable in its own right: every check has a control case, something deliberately wrong
 that it must catch; a feature's presence is asserted, not assumed; a reference must be independent of the code
 under test (reference values computed outside plymeld: the Benchy's mesh facts, the geometry kernel's answers on
-random polygons); the same model, settings, and plan file give byte-identical g-code (a plan search stopped by its
-time limit can end elsewhere on a busier machine, so a plan written with `plan -o` is what repeats exactly).
+random polygons); the same model and settings give the same plan, and with it byte-identical g-code: the plan search is
+capped by the work it does, not by the clock (a time limit the user sets on it, `method.search.time.max`, can stop it
+elsewhere on a busier machine, and the plan then says so).
 
 - **[Built]** Determinism is asserted for incremental re-slicing, which must match a from-scratch slice byte
   for byte, and `tools/regress.sh` compares a fixed set of slices byte for byte with a baseline (the version that

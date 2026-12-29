@@ -12,8 +12,8 @@ import java.nio.file.Path
  * it: what the print reads ([UsedEntries.inPrint]): of the hardware, its machine and that machine's tools, model, plate, and
  * filaments and what they take values from; no value plymeld does not use yet. With the same version, models and values plymeld writes the same g-code (byte-identical output is a project rule), so
  * a reader of a paper can reproduce a print from the file alone. The plan is written too, as `plymeld plan -o` writes it:
- * without a plan file the search runs within a time limit and may decide differently on a busier computer
- *, and slicing with the plan as a config file decides nothing again.
+ * slicing with it as a config file decides nothing again, which saves the search, and holds where a time limit was set on
+ * the search (method.search.time.max), which may stop it elsewhere on a busier computer.
  *
  * The layout, line by line, is docs/gcode-format.md: a format line second ([FORMAT]), comment lines (`; #`) that readers
  * skip, then the parts. Both parts are TOML once their leading "; " is removed, each on its own (the config part as one

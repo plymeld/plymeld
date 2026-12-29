@@ -25,13 +25,15 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
            val notes: List<String> = emptyList(),
            /** Per object (the setup's order): whether support was decided per overhang (the switch unset, no spots locked): `plan -o` then writes what was chosen. */
            val supportDecided: List<Boolean> = emptyList(),
-           /** What the decisions leave for the user to know, said as warnings (support locked off over a cantilever). */
+           /** What the decisions leave for the user to know, said as warnings (a search cut short by a time limit; support locked off over a cantilever). */
            val warnings: List<String> = emptyList(),
            /** Per object (the setup's order): its weakest bond between layers as the search measured it (mm²), null where it measured nothing (a locked pose): bond-first cooling reads it. */
            val weakestBonds: List<Double?> = emptyList(),
            /** Per object (the setup's order): bond-first cooling, the seams, and the in-island retraction as decided here (ObjectDecisions); null where a decision could not be made for the object. */
            val bonds: List<Decision<BondCooling.Choice>?> = emptyList(), val seams: List<Decision<SeamDecision.Choice>?> = emptyList(),
-           val retractions: List<Decision<Boolean>?> = emptyList()) {
+           val retractions: List<Decision<Boolean>?> = emptyList(),
+           /** Each search a time limit (method.search.time.max) cut short, with what it left out: such a plan may differ on another machine or run. In [warnings] too. */
+           val cutShort: List<String> = emptyList()) {
     /** The object order decision (its value the layout), by kind. */
     val order: Decision<*> get() = decisions.first { it.kind == Decision.Kind.OBJECT_ORDER }
     fun describe(): String = decisions.joinToString("") { it.describe() } + notes.joinToString("") { "note: $it\n" } + warnings.joinToString("") { "warning: $it\n" } + timeLine() + "\n"
@@ -69,7 +71,9 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                          * those the job locks nothing for. Empty, or an object's entry missing: every surface technique locked by its lock
                          * (`investigate`: another slicer's settings lock them).
                          */
-                        val weighedSurfaceTechniques: List<Set<SurfaceTechnique>> = emptyList())
+                        val weighedSurfaceTechniques: List<Set<SurfaceTechnique>> = emptyList(),
+                        /** The clock (ns) a time limit (method.search.time.max) is read on: the system's, or a test's own. */
+                        val clock: () -> Long = System::nanoTime)
         /**
          * One object's locks: its pose (rotation; placed on the bed as decided), its techniques by height, its flat layer
          * height, and how flat layers set its heights (plan.technique.flat.heights).
@@ -361,9 +365,9 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 num("hardware.machine.build.z"), oh.first, oh.second,
                 weights, supportSwitch(null))
             fun <T> named(d: Decision<T>, name: String) = if (objects.size == 1) d else d.renamed("${d.step.substringBefore(" (")} ($name)")
-            // method.search.time.max: wall-clock, from the start of planning
+            // method.search.time.max: wall-clock, from the start of planning; unset = no limit, so nothing decided here reads a clock
             val limitS = (Resolver.resolveOrNull(setup, "method.search.time.max")?.value as Number?)?.toDouble()
-            val deadline = limitS?.let { System.nanoTime() + (it * 1e9).toLong() }
+            val deadline = limitS?.let { o.clock() + (it * 1e9).toLong() }
             fun numOrNull(id: String, k: Int) = (Resolver.resolveOrNull(setup, id, plymeld.model.Context(k))?.value as Number?)?.toDouble()
             // wave overhangs as a way of laying an overhang region, beside support and as laid (WaveWay): where the undersides are
             // laid with them and their reach, droop share, spacing, speed, and narrowest area are all set; else null (not weighed)
@@ -415,6 +419,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             val notes = ArrayList<String>()
             // what the decisions leave for the user to know (support locked off over a cantilever: said, never refused)
             val warnings = ArrayList<String>()
+            // each search a time limit cut short, and what it left out: said first among the warnings, and in the plan file
+            val cutShort = ArrayList<String>()
             // each object's decision facts and screened techniques
             val factsOf = ArrayList<Pair<PoseFacts, List<Pair<PrintTechnique, String?>>>>()
             val explains = ArrayList<TechniqueExplain>()
@@ -453,6 +459,9 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     layerHeightCandidates = heightControls[k]?.let { (c, n) -> FlatLayers.coarse(c, baselines[k].first, n) },
                     layerHeightControl = heightControls[k]?.first, layerHeightBudget = heightControls[k]?.second ?: 1,
                     settleRounds = numOrNull("method.search.settle_rounds", k)?.toInt() ?: 0,
+                    finalistsMax = Resolver.resolve(setup, "method.search.finalists.max", plymeld.model.Context(k)).let { r -> (r.value as Number).toInt()
+                        .also { if (it < 0) error("method.search.finalists.max is a number of candidates, 0 or more (got $it, ${r.from})") } },
+                    finalistsEarlyStop = Resolver.resolve(setup, "method.search.finalists.early_stop", plymeld.model.Context(k)).value as Boolean,
                     supportDensity = sd.first, supportDensitySource = sd.second,
                     baselineLayerMm = baselines[k].first, baselineWhat = baselines[k].second,
                     heightRatio = numOrNull("plan.technique.flat.height_ratio", k),
@@ -506,8 +515,10 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 }
                 val tSearch = System.nanoTime()
                 val d = PoseDecision.decideWithTechnique(parts, pfk, screened, locks?.pose ?: o.pose, o.technique, deadline, locks?.techniques,
-                    locks?.flatHeights ?: o.flatHeights, predictFinalist).let { PoseDecision.Posed(it.pose.took((System.nanoTime() - tSearch) / 1e9), it.technique, it.explain, it.surfaceTechniques, it.weakestBondMm2) }
+                    locks?.flatHeights ?: o.flatHeights, predictFinalist, o.clock).let { PoseDecision.Posed(it.pose.took((System.nanoTime() - tSearch) / 1e9), it.technique, it.explain, it.surfaceTechniques, it.weakestBondMm2) }
                 explains += d.explain.named(name)
+                if (d.explain.decision.cutShort.isNotEmpty()) cutShort += "'$name': the search for a plan was cut short by the time limit (method.search.time.max, %s s): %s. Another run or another machine may choose a different plan; unset the limit for a plan that repeats"
+                    .format(Locale.ROOT, Control.fmt(limitS ?: 0.0), d.explain.decision.cutShort.joinToString("; "))
                 surfaceTechniquesOf += d.surfaceTechniques
                 bondsOf += d.weakestBondMm2
                 // support locked off: what only support could lay, said
@@ -717,7 +728,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             val slicers = objects.indices.map { k -> plymeld.core.IncrementalSlicer(placedParts(k), "plan", objects[k].first, k, techniques[k].value) }
             @Suppress("UNCHECKED_CAST")
             val seams = objects.indices.map { k -> timed { ObjectDecisions.seams(sDecided, k, objects[k].first, slicers[k],
-                explains[k].decision.finalists?.baseline?.firstOrNull { it.metric == Metric.TIME }?.value, o.objects.getOrNull(k)?.seam, o.objects.getOrNull(k)?.scarf) } as Decision<SeamDecision.Choice>? }
+                explains[k].decision.finalists?.baseline?.let { b -> b.firstOrNull { it.metric == Metric.TIME }?.let { it.value to "the baseline's predicted time from the technique decision's finalists" }
+                    ?: b.firstOrNull { it.metric == Metric.TIME_ESTIMATE }?.let { it.value to "the baseline's quick time estimate: the technique decision sliced nothing in full" } }, o.objects.getOrNull(k)?.seam, o.objects.getOrNull(k)?.scarf) } as Decision<SeamDecision.Choice>? }
             val seamWhy = "decided: the seams, weighed by the job's weights (seam_scar against the scarf's extra pass)"
             // what the weights decided (a lock's half is the config's already)
             val sSeamed = withObjectValue(withObjectValue(sDecided, "plan.seam", seams.map { d -> d?.takeIf { !it.overridden && !it.value.placementLocked }?.value?.placement?.start }, seamWhy),
@@ -739,7 +751,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             }
             val weighedOf = factsOf.map { (pfk, _) -> if (PoseDecision.ironingWeighed(pfk)) setOf(SurfaceTechnique.IRONING) else emptySet() }
             return Plan(chosen.indices.flatMap { listOfNotNull(chosen[it].first, techniques[it], islandDecisionsOf.getOrNull(it)) } + bonds.filterNotNull() + seams.filterNotNull() + retractions.filterNotNull() + order,
-                order.value, explains, surfaceTechniquesOf, weighedOf, notes, factsOf.map { (pfk, _) -> pfk.supportSearched }, warnings, bondsOf, bonds, seams, retractions)
+                order.value, explains, surfaceTechniquesOf, weighedOf, notes, factsOf.map { (pfk, _) -> pfk.supportSearched }, cutShort + warnings, bondsOf, bonds, seams, retractions, cutShort)
         }
     }
 }

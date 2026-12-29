@@ -12,8 +12,10 @@
 # candidate could still win. 9 is plymeld's choice, search effort only; the rounds also stop when
 # method.search.settle_rounds rounds in a row left the winner as it was (catalog default 2)
 layer.heights = "9"
-# the search log (method.search.log.enabled, .file) and the time limit (time.max) are catalog defaults, not set here:
-# every decision appends a line to search.log in plymeld's state folder (docs/user/reference/outputs.md)
+# catalog defaults, not set here: the finalists sliced in full before one is chosen (finalists.max, 3, and
+# finalists.early_stop, true), and the search log (log.enabled, .file: every decision appends a line to search.log in
+# plymeld's state folder). The search is capped by work alone: a time limit (time.max) is set only where wanted, since
+# where it cuts a search the plan depends on the machine
 
 [method.slicing]
 tolerance = "= tool.bore / 32"                 # outline simplification: far below a line's width
