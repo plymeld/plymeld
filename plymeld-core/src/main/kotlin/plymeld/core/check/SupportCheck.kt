@@ -2,9 +2,10 @@ package plymeld.core.check
 
 /**
  * The pre-print check of the plan's support: every support spot the plan has (chosen by the search, locked
- * by the plan, or by the user) must have support printed in it. The model check cannot catch a missing spot (a spot of no
- * height under a flat underside matches no layer, Supports.Box.spans): it judges the model's lines against the model,
- * never support against the plan.
+ * by the plan, or by the user) must have support printed in it. A region's support = "always" in which none can be laid is
+ * refused by the plan already (IncrementalSlicer.bareLockedSpots); this reads what was written. The model check cannot
+ * catch a missing spot (a spot of no height under a flat underside matches no layer, Supports.Box.spans): it judges the
+ * model's lines against the model, never support against the plan.
  */
 object SupportCheck {
     /** One planned spot: its name and its footprint on the bed (mm). */

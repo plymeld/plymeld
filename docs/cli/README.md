@@ -150,8 +150,11 @@ mechanism.motion.acceleration.max = "2000 mm/s2"
 The values a region takes today are the motion caps, `mechanism.motion.speed.max` and `.acceleration.max`, and a support
 rule: `support = "always"` supports every downward face in the region whatever `plan.support.enabled` or the weights
 decide, and `support = "never"` keeps support off it, even with support switched on (give a support rule a region of its
-own: `facing` is not read with it). plymeld refuses any other value under a region, a region that lies outside the
-object, and an `"always"` and a `"never"` region over the same faces. `plymeld plan` lists each region and what it sets.
+own: `facing` is not read with it). Under a steep face, support starts lower than `plan.support.gap.top`, where it is clear
+of the model's side by `plan.support.gap.side`. plymeld refuses any other value under a region, a region that lies outside
+the object, an `"always"` region in which no line of support can be laid (the plan says so, before a slice), and an
+`"always"` and a `"never"` region over the same faces. Regions that only touch are both kept, unless a level face looking
+down lies on the height they share: it is in both. `plymeld plan` lists each region and what it sets.
 
 ## Talk to the printer
 

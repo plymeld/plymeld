@@ -111,7 +111,8 @@ class PoseFacts(
     val blocked: List<Region> = emptyList(),
     /**
      * Support spots a plan locks (plan.object.<key>.support.spot.<key>, what `plan -o` wrote): the overhang faces needing
-     * support within each are supported, nothing else is searched; null = none locked (the search decides where the switch is unset).
+     * support within each are supported, nothing else is searched; null = none locked (the search decides where the switch is
+     * unset). A plan file holds the locked spots' boxes too: those are the locked spots, not spots beside them ([planSpotFor]).
      */
     val supportSpotsLocked: List<SupportPlan.Spot>? = null,
     /** Support's controls, each locked at the setting (density, gap, interface, angle: the bundled values are stand-ins until measured), for the record. */
@@ -158,6 +159,13 @@ class PoseFacts(
      * ([WaveReach]) get none.
      */
     val wavesUnderSupportOn: Boolean get() = supportEnabled == true && waves != null
+
+    /**
+     * The plan's spot that is a locked spot ([region]: the locked spot as posed), written by `plan -o` with its column's
+     * order: the same box. The region's rule stays what it is, every downward face in the box supported, where the spot
+     * alone would mean the faces needing support; the plan's order is kept. Null = the plan holds none for it.
+     */
+    fun planSpotFor(region: Coordination.Volume.Region): SupportPlan.Spot? = supportSpotsLocked?.firstOrNull { it.region.sameBox(region) }
 }
 
 /** What one locked spot holds in one pose ([PoseDecision.Measure.lockedStats]): its downward area (over air, above the first layer), the plastic support lays under it ([SupportPlastic]), what it stands on. */
@@ -1257,9 +1265,9 @@ object PoseDecision {
          */
         fun baseSupport(pose: Pose, b: DoubleArray): SupportPlan? {
             if (f.lockedSpots.isEmpty() && f.supportSpotsLocked.isNullOrEmpty()) return null
-            val locked = f.lockedSpots.map { s -> val r = s.posed(pose, b)
-                SupportPlan.Spot(s.key, r, true, Coordination.Order.INTERLEAVED, "the bed or the model (found once measured)", r.fromMm) }
-            return SupportPlan(locked + f.supportSpotsLocked.orEmpty())
+            val locked = f.lockedSpots.map { s -> val r = s.posed(pose, b); val planned = f.planSpotFor(r)
+                SupportPlan.Spot(s.key, r, true, planned?.order ?: Coordination.Order.INTERLEAVED, "the bed or the model (found once measured)", r.fromMm, why = planned?.why ?: "") }
+            return SupportPlan(locked + f.supportSpotsLocked.orEmpty().filter { s -> locked.none { it.region.sameBox(s.region) } })
         }
         fun planOf(k: Pair<PrintTechnique, Boolean>, h: Double?) = TechniquePlan.whole(k.first, k.second).at(if (k.second) null else h)
         /** The locked spots that hold no downward face in [m]'s pose: support cannot be generated there, so the decision refuses. */
@@ -1329,8 +1337,8 @@ object PoseDecision {
         fun chosenWhole(p: Coordination.Proposal, why: String) = TechniqueExplain.ProposalOut(p, TechniqueExplain.Fate.CHOSEN, why)
         /**
          * A locked decision's plan with its support: the locked and locked spots, each locked spot checked to hold
-         * something in the locked pose (nothing is searched here, so the columns are interleaved), with the measure the
-         * record reads.
+         * something in the locked pose (nothing is searched here, so the columns are interleaved, or in the plan file's
+         * order), with the measure the record reads.
          */
         fun lockedWithSupport(plan: TechniquePlan): Pair<TechniquePlan, Measure?> {
             val b = override!!.apply(soup).bounds()
@@ -1339,8 +1347,8 @@ object PoseDecision {
                 withSections = false, plansFor = { _, _ -> listOf(plan.withSupport(base)) }, partTriangles = parts.map { it.count }.toIntArray()).single()
             refuseUnsupportable(override, m)
             val stats = m.lockedStats.orEmpty().associateBy { it.spot.key }
-            val spots = base.spots.map { s -> stats[s.id]?.let { st -> SupportPlan.Spot(s.id, st.region, true, Coordination.Order.INTERLEAVED, st.standsOn, st.columnMm, st.standsOnMm,
-                "nothing searched (the pose and the plan are locked): the safe order") } ?: s }
+            val spots = base.spots.map { s -> stats[s.id]?.let { st -> SupportPlan.Spot(s.id, st.region, true, s.order, st.standsOn, st.columnMm, st.standsOnMm,
+                s.why.ifEmpty { "nothing searched (the pose and the plan are locked): the safe order" }) } ?: s }
             val withSupport = plan.withSupport(SupportPlan(spots))
             return withSupport to Measure(m.contactMm2, m.needsSupportMm2, m.heightMm, m.sizeX, m.sizeY, m.tipOffsetMm, m.sealedMm2, m.surfaceStepMm, null, null, m.supportVolumeMm3, withSupport, m.layerTops,
                 m.layerLinesMm, m.flatTopMm2, emptySet(), m.heldMm2, m.supportHeldMm3, m.lockedExtraMm2, m.supportOnMm3, m.overhangs, m.lockedStats, m.heldBaseMm2, m.lockedBaseMm2, m.droopSeverityMm2, m.heldSeverityMm2, m.slenderness, m.firstLayerIslands, m.heightErrorMm,
@@ -1439,16 +1447,17 @@ object PoseDecision {
             }
             plans.distinct()
         }
-        /** The plan [uses] make at height [h] with support beside it: the bands' plan, and the support uses' spots (the locked ones with the order chosen for them) over [base]'s locked spots. */
+        /** The plan [uses] make at height [h] with support beside it: the bands' plan, and the support uses' spots (the locked ones with the order chosen for them) with [base]'s spots locked by a plan. */
         fun planWithSupport(co: Coordinated, uses: List<Coordination.Use>, h: Double?, base: SupportPlan?, bands: TechniquePlan = planOfUses(uses.filter { it.volume is Coordination.Volume.ZBand }, h)): TechniquePlan {
             val spots = uses.filter { it.volume is Coordination.Volume.Under }.map { co.spotOf.getValue(it.proposal) }
-            val sp = if (base == null && spots.isEmpty()) null else SupportPlan(spots.filter { it.locked } + f.supportSpotsLocked.orEmpty() + spots.filter { !it.locked })
+            val sp = if (base == null && spots.isEmpty()) null else SupportPlan(spots.filter { it.locked } + base?.chosen.orEmpty() + spots.filter { !it.locked })
             return bands.withSupport(sp)
         }
         /**
          * Support's proposals in [pose] at height [h]: the air under each overhang region of
          * [sample] (the flat plan's survey there, [OverhangRegion]) and under each locked spot, each in the print orders
-         * the head's clearance allows (Support.firstBlocked): interleaved, and finished first where it saves travel. A
+         * the head's clearance allows (Support.firstBlocked): interleaved, and finished first where it saves travel; a locked
+         * spot a plan file holds, in the plan's order alone. A
          * locked spot's proposals are requirements sharing one requirement, so one order of it is always chosen. Their
          * outcomes' differences are kept for the linearised cost ([Coordinated.supportStats]).
          */
@@ -1501,6 +1510,7 @@ object PoseDecision {
                 val interleavedWhy = blocked ?: if (saving == null) "the travel speed is not known (hardware.machine.motion.travel.speed): finishing it first has nothing to weigh"
                     else "$firstWhy, which the weights' exchange rate did not take (speed has no weight here, or the saving rounds to nothing)"
                 val orders = listOfNotNull(Coordination.Order.INTERLEAVED to interleavedWhy, if (blocked == null && saving != null && saving > 0) Coordination.Order.FIRST to firstWhy else null)
+                    .let { os -> (if (locked) f.planSpotFor(region) else null)?.let { s -> listOf(s.order to s.why) } ?: os }
                 for ((order, why) in orders) {
                     val p = Coordination.Proposal("$id, ${order.id}" + (if (under.isEmpty()) "" else " ($under)"), PrintTechnique.SUPPORT, null, Coordination.Volume.Under(region, standsOn),
                         reason + "; ${order.words}" + (if (order == Coordination.Order.FIRST) "" else blocked?.let { ": $it" } ?: ""), by, rank = area, locked = locked, requirement = requirement, order = order)

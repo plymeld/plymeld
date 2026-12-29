@@ -18,7 +18,10 @@ import plymeld.geom.Polygons
  *     judged as its stack, never strip by strip: an opening that judges each layer's strip, which on a slope is one
  *     layer's advance wide, would drop nearly every sloped overhang; a per-line filter would drop the interface under
  *     small faces and the columns under them. What this drops: specks (a narrow engraved groove's
- *     ceiling a fraction of a line wide) and faces narrower than a column, which get no support at all. A locked spot (a region's support = "always") is never filtered; a blocked box (support = "never") gets none.
+ *     ceiling a fraction of a line wide) and faces narrower than a column, which get no support at all. A locked spot
+ *     (a region's support = "always") is never filtered: every downward face in it is supported, however little each
+ *     layer steps out and however narrow, wherever a column clears the model's side gap under it ([lateRoofs]); a
+ *     blocked box (support = "never") gets none.
  *  2. The faces support is judged by ([Faces]): the overhang's pieces joined across the layers as the speck filter
  *     stacks them, so a sloped face's per-layer strips are one face.
  *  3. The roof and the body under it ([generate]), and support standing on the model kept clear of it
@@ -354,6 +357,9 @@ object Supports {
      *    none of whose pieces stands (no body can be put under it: a narrow hole's ceiling, everything under it within
      *    the side gap of the model) gets no roof, and the body under it goes with it.
      *
+     *  - A locked spot's faces whose roof would lie within the side gap of the model under them (a steep underside) get it
+     *    lower, where their column first clears the gap ([lateRoofs]).
+     *
      * Deterministic: the same input gives the same output.
      */
     fun generate(outlines: List<List<Polygon>>, heightsUm: LongArray, p: Params, layerTopsUm: LongArray? = null): List<LayerSupport> {
@@ -376,13 +382,18 @@ object Supports {
             val zone = inRegions(k, Booleans.intersection(Booleans.difference(outlines[k], under), Offset.offset(overhang[k], p.overhangStepUm)), p, layerTopsUm)
             wanted[k] = if (zone.isEmpty()) overhang[k] else Booleans.union(overhang[k], zone)
         }
-        // each layer's roof, in pieces, each with its face
+        // each layer's roof, in pieces, each with its face; the locked spots' faces whose roof starts lower among them
+        val late = lateRoofs(outlines, p, layerTopsUm, ::grownAt)
         val pieces = Array<MutableList<RoofPiece>>(n) { ArrayList() }
         for (j in 0 until n) {
             val from = j + 1 + p.topGapLayers
-            val to = minOf(n - 1, j + p.topGapLayers + p.interfaceTopLayers)
+            var to = minOf(n - 1, j + p.topGapLayers + p.interfaceTopLayers)
             var r: List<Polygon> = emptyList()
             for (k in from..to) wanted[k]?.let { r = if (r.isEmpty()) it else Booleans.union(r, it) }
+            if (late != null) for (t in j..minOf(n - 1, j + p.interfaceTopLayers - 1)) late[t]?.let { l ->
+                r = if (r.isEmpty()) l.area else Booleans.union(r, l.area)
+                to = maxOf(to, l.highest)
+            }
             if (r.isEmpty()) continue
             for ((o, hs) in Polygons.group(Booleans.difference(r, grownAt(j)))) {
                 val piece = listOf(o) + hs
@@ -418,6 +429,50 @@ object Supports {
             // a face nothing holds up: its roof goes, and the body under it with it
             for (ps in pieces) ps.retainAll(::keep)
         }
+    }
+
+    /** A roof starting on a layer for faces further up ([lateRoofs]): its [area], and the [highest] layer of the faces it is for. */
+    private class LateRoof(val area: List<Polygon>, val highest: Int)
+
+    /**
+     * The roofs of the locked spots' faces that start lower than the top gap under their face, by the layer they start on;
+     * null where there is none. A steep underside steps out so little a layer that right under the top gap each face still
+     * lies within the side gap of the model under it, where no support may be laid. In a locked spot such a face keeps its
+     * column: it goes straight down until it is clear of the side gap, and its roof starts there. What meets the model on
+     * the way down is dropped, and so is what is still within the side gap under the spot's lowest face: beside a wall
+     * that goes on straight down the column would never clear it. So a locked spot's face gets no support only where no
+     * column clears the side gap between the spot's highest face and its lowest, or the whole of the column is too narrow
+     * to be laid.
+     */
+    private fun lateRoofs(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray?, grownAt: (Int) -> List<Polygon>): Array<LateRoof?>? {
+        val locked = p.regions?.locked.orEmpty()
+        if (locked.isEmpty()) return null
+        val n = outlines.size
+        val out = arrayOfNulls<LateRoof>(n)
+        for (box in locked) {
+            val area = listOf(box.polygon())
+            val faces = arrayOfNulls<List<Polygon>>(n)
+            for (k in 1 until n) {
+                if (outlines[k].isEmpty() || !box.spans(layerTopsUm!![k - 1], layerTopsUm[k])) continue
+                val under = p.covered[k]?.let { Booleans.union(outlines[k - 1], it) } ?: outlines[k - 1]
+                faces[k] = Booleans.intersection(Booleans.difference(outlines[k], under), area).ifEmpty { null }
+            }
+            val lowest = faces.indexOfFirst { it != null }
+            if (lowest < 0) continue
+            // top down: what is still within the side gap on the layer above, and the faces whose roof would start on this one
+            var waiting: List<Polygon> = emptyList(); var highest = -1
+            for (j in n - 1 downTo maxOf(0, lowest - 1 - p.topGapLayers)) {
+                if (waiting.isNotEmpty()) {
+                    val clear = Booleans.difference(waiting, grownAt(j))
+                    if (clear.isNotEmpty()) out[j] = out[j]?.let { LateRoof(Booleans.union(it.area, clear), maxOf(it.highest, highest)) } ?: LateRoof(clear, highest)
+                }
+                val k = j + 1 + p.topGapLayers
+                val fresh = if (k < n) faces[k] else null
+                if (fresh != null) { if (waiting.isEmpty()) highest = k; waiting = if (waiting.isEmpty()) fresh else Booleans.union(waiting, fresh) }
+                if (waiting.isNotEmpty()) waiting = Booleans.intersection(waiting, grownAt(j)).let { if (it.isEmpty() || outlines[j].isEmpty()) it else Booleans.difference(it, outlines[j]) }
+            }
+        }
+        return if (out.all { it == null }) null else out
     }
 
     /** A piece of a layer's roof, the [face] its overhang belongs to ([Faces.of]), and whether it [stands] by itself. */

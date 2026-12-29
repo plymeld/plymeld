@@ -7897,7 +7897,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "min": {
-                    "description": "a support spot the plan locks (what `plymeld plan -o` wrote of the search's choice): the faces too steep to hold themselves up within the box get support, nothing else does; the box's least corner: x and y from the posed object's corner (its least x and y), z from the object's bottom as posed — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
+                    "description": "a support spot the plan locks (what `plymeld plan -o` wrote of the search's choice): the faces too steep to hold themselves up within the box get support, nothing else does; a spot with the box of a region whose support = \"always\" is that region's, every downward face in it supported; the box's least corner: x and y from the posed object's corner (its least x and y), z from the object's bottom as posed — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
                     "anyOf": [
                       {
                         "type": "string"
@@ -8017,7 +8017,7 @@
                 }
               },
               "support": {
-                "description": "support under the region's downward faces whatever plan.support.enabled or the weights decide: always = every downward face in it gets support, whether or not it needs it (a requirement: refused with the switch off, and where nothing in the region can be supported); never = no support under them (their droop counted as unsupported area); unset = the object's own rule",
+                "description": "support under the region's downward faces whatever plan.support.enabled or the weights decide: always = every downward face in it gets support, whether or not it needs it, starting as close under it as its column is clear of the model's side (plan.support.gap.side; under a steep face, lower than the top gap); a requirement: refused with the switch off, where the region holds no such face, and, once planned, where no line of support can be laid in it; never = no support under them (their droop counted as unsupported area); unset = the object's own rule. An always and a never region over the same faces are refused; regions that only touch are not, unless a level downward face lies on the height they share",
                 "enum": [
                   "always",
                   "never"

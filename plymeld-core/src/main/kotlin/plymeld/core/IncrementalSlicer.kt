@@ -1670,6 +1670,35 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         return Triple(plannedOutlines(sl.first, sl.second), wallsStage.get(), sl.second)
     }
 
+    /**
+     * The plan's locked support spots in which the slice would lay no support line: read before the slice from its own layers
+     * and its own support generator, the locked spots' alone ([Planner.supportOf], [Planner.supportPaths]), a spot having
+     * support where a line of it reaches a point in the spot's box, as the pre-print check asks (check.SupportCheck). The
+     * layers are the object's as cut, its parts together; only those up to the highest spot are read.
+     */
+    fun bareLockedSpots(setup: Setup): List<plymeld.core.decide.SupportPlan.Spot> {
+        val spots = technique.support?.locked.orEmpty()
+        if (spots.isEmpty()) return emptyList()
+        this.setup = setup
+        val st = SliceSettings.of(setup, ctx)
+        s = st
+        val (layers, tops) = sliceStage.get()
+        val rg = supportRegions()!!
+        val hs = Planner.heights(tops)
+        val n = tops.indices.count { i -> rg.locked.any { tops[i] - 2 * hs[i] < it.z1 } }
+        val topsN = tops.copyOf(n)
+        val covered = Planner.coverAt(coverBoxes(), stripCovers(tops), tops).filterKeys { it < n }
+        val sup = Planner.supportOf(st, plannedOutlines(layers, tops).subList(0, n), topsN, Supports.Regions(emptyList(), rg.locked, rg.blocked), covered)
+        val laying = Supports.Laying.of(st); val grid = laying.grid(st.supportAngleDeg)
+        val seen = BooleanArray(spots.size)
+        for (i in 0 until n) {
+            if (seen.all { it }) break
+            for (pt in Planner.supportPaths(st, sup[i], i == 0, hs[i], laying, grid)) for ((k, b) in rg.locked.withIndex())
+                if (!seen[k]) seen[k] = (0 until pt.xy.size / 2).any { q -> pt.xy[2 * q] in b.x0..b.x1 && pt.xy[2 * q + 1] in b.y0..b.y1 }
+        }
+        return spots.filterIndexed { k, _ -> !seen[k] }
+    }
+
     fun planned(setup: Setup): List<LayerPlanOut> {
         this.setup = setup
         s = SliceSettings.of(setup, ctx)

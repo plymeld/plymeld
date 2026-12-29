@@ -15,7 +15,8 @@ import java.util.Locale
  * - [Overhangs.survey] finds the overhang regions of a posed model under one plan's layers: the faces needing support,
  *   clustered by shared vertices, each cluster an XY box within a height range ([Coordination.Volume.Region]).
  * - [LockedSpot] is a region the user locks support on (`plan.object.<key>.region.<key>.support = "always"`): a requirement,
- *   never weighed away; every downward face inside it is supported, whether or not it needs support.
+ *   never weighed away; every downward face inside it is supported, whether or not it needs support, and a plan under
+ *   which no line of support can be laid in it is refused (plymeld.core.IncrementalSlicer.bareLockedSpots).
  * - [order] is the print order of a support column beside the model's layers (searched, not assumed): finished first
  *   where the head clears it, or interleaved layer by layer.
  */

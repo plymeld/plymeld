@@ -78,7 +78,10 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                          val flatHeights: FlatLayers.Heights? = null,
                          /** The spots the user forces support on (a region's support = "always"): requirements. */
                          val lockedSpots: List<LockedSpot> = emptyList(),
-                         /** Support spots a plan file locks (plan.object.<key>.support.spot.<key>): the faces needing support within them get it, nothing else; null = none locked. */
+                         /**
+                          * Support spots a plan file locks (plan.object.<key>.support.spot.<key>): the faces needing support within them get it,
+                          * nothing else; null = none locked. The [lockedSpots] it holds too are theirs (PoseFacts.planSpotFor).
+                          */
                          val supportSpots: List<SupportPlan.Spot>? = null,
                          /** Planned inserts (plan.insert.<key>): sockets the print pauses at; requirements. */
                          val inserts: List<Insert> = emptyList(),
@@ -422,6 +425,19 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             val bondsOf = ArrayList<Double?>()
             // each object's curved islands decision (null: not made)
             val islandDecisionsOf = ArrayList<Decision<*>?>()
+            // what the regions' support rules alone refuse, before any object's search
+            for ((k, ob) in objects.withIndex()) {
+                val locksK = o.objects.getOrNull(k) ?: continue
+                // a locked spot is a requirement: the switch locked off cannot meet it
+                if (supportSwitch(k) == false && locksK.lockedSpots.isNotEmpty()) error("'${ob.first}': plan.support.enabled = false forbids support, but support is locked on " +
+                    locksK.lockedSpots.joinToString { "spot '${it.key}' (${it.source})" } + ": a locked spot is a requirement; leave the switch unset (decided per overhang) or set it to true, or remove the spot")
+                // support kept off faces it is also locked on: no rule wins over the other. In the pose where it is locked; where it
+                // is decided, what holds in every pose (the rest once it is chosen, below)
+                val pose = locksK.pose ?: o.pose
+                val c = try { Region.conflict(locksK.regions, pose, if (locksK.regions.none { it.support == Region.NEVER }) null else pose?.let { p -> ob.second.map(p::apply) }) }
+                    catch (e: IllegalArgumentException) { error("'${ob.first}': ${e.message}") }
+                if (c != null) error("'${ob.first}': $c")
+            }
             val chosen = objects.mapIndexed { k, (name, parts) ->
                 val ohk = overhang(k)
                 val sd = supportDensity(setup, k)
@@ -432,9 +448,6 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 val ironSpeed = Resolver.resolveOrNull(setup, "plan.technique.ironing.speed", plymeld.model.Context(k))
                 val locksK = o.objects.getOrNull(k)
                 val switchK = supportSwitch(k)
-                // a locked spot is a requirement: the switch locked off cannot meet it, so the plan refuses here, before searching
-                if (switchK == false && locksK?.lockedSpots?.isNotEmpty() == true) error("'$name': plan.support.enabled = false forbids support, but support is locked on " +
-                    locksK.lockedSpots.joinToString { "spot '${it.key}' (${it.source})" } + ": a locked spot is a requirement; leave the switch unset (decided per overhang) or set it to true, or remove the spot")
                 // support's controls, locked at the settings (named as their keys): the bundled values are stand-ins until measured
                 val supportControls = Support.CONTROL_KEYS.mapNotNull { (id, unit) -> Resolver.resolveOrNull(setup, id, plymeld.model.Context(k))?.let { v ->
                     Control(id, unit, Control.Range.Steps(listOf((v.value as Number).toDouble())), v.from) } }
@@ -605,9 +618,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     val bs = posed[k].second.map { it.bounds() }
                     val bounds = doubleArrayOf(bs.minOf { it[0] }, bs.minOf { it[1] }, bs.minOf { it[2] }, bs.maxOf { it[3] }, bs.maxOf { it[4] }, bs.maxOf { it[5] })
                     val pr = rs.map { r -> try { r.posed(poses[k].value, bounds) } catch (e: IllegalArgumentException) { error("'${objects[k].first}': ${e.message}") } }
-                    // support kept off a region that also locks it on: no rule wins over the other
-                    for (a in pr.filter { it.support == Region.ALWAYS }) for (b in pr.filter { it.support == Region.NEVER }) if (a.region.overlaps(b.region))
-                        error("'${objects[k].first}': region '${a.key}' (${a.source}) locks support on, and region '${b.key}' (${b.source}) keeps it off, over the same faces: move one, or drop one rule")
+                    // support kept off faces it is also locked on, in the pose the search chose (a locked one was read before it)
+                    Region.conflict(rs, poses[k].value, posed[k].second)?.let { error("'${objects[k].first}': $it") }
                     Decision(d.step, d.value.withRegions(pr), d.why,
                         d.facts + rs.map { r -> "region '${r.key}' (${r.source}): ${r.words}; " + listOfNotNull(r.speedMax?.let { "lines in it at most %s mm/s".format(Locale.ROOT, Control.fmt(it)) },
                             r.accelMax?.let { "accelerating at most %s mm/s²".format(Locale.ROOT, Control.fmt(it)) }).joinToString(", ") },
@@ -648,6 +660,21 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                                     .format(Locale.ROOT, i.key, i.layerMm, p.layerMm, -i.gainMm3, i.startMm) },
                         d.alternatives, d.standIns, d.overridden)
                 }
+            }
+            // a locked spot is a requirement: where the layers and the pose chosen leave no room for a line of support under its
+            // faces, the plan says so here, not the pre-print check once the object is sliced
+            for ((k, d) in techniques.withIndex()) {
+                if (d.value.support?.locked.isNullOrEmpty()) continue
+                val st = withLayerHeights(setup, objects.indices.map { if (it == k) d.value.layerHeightMm else null }, "decided: the plan's flat layer height")
+                val bare = plymeld.core.IncrementalSlicer(posed[k].second, "plan", objects[k].first, k, d.value).bareLockedSpots(st)
+                if (bare.isEmpty()) continue
+                val s = plymeld.model.SliceSettings.of(st, plymeld.model.Context(k, record = false))
+                val source = o.objects.getOrNull(k)?.lockedSpots.orEmpty().associate { it.key to it.source }
+                error("'${objects[k].first}': " + bare.joinToString("; ") { "region '${it.id}' (${source[it.id]}) locks support on, but no support can be laid in it (${it.region.words})" } +
+                    ". Support stands under a downward face where its column is clear of the model's side by plan.support.gap.side (%s mm), lies at least plan.support.gap.top under the face, and is wide enough for a support line (plan.support.line.width, %s mm)"
+                        .format(Locale.ROOT, Control.fmt(plymeld.core.Planner.supportSideGapUm(s) / 1000.0), Control.fmt(s.supportWidthUm / 1000.0)) +
+                    (if (s.supportOnPlateOnly) ", straight up from the bed (plan.support.from_bed_only = true)" else "") +
+                    ": nowhere in the region at these layers. Make the region larger, make the side gap smaller, or remove the region's support rule")
             }
             // each object keeps its own techniques and layers in either order (a height shared over the plate is
             // gone): printed together, the Job merges them by height in each object's own order

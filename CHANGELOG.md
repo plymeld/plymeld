@@ -235,6 +235,18 @@ section the release's version and date.
 
 ### Fixed
 
+- A region with `support = "always"` gets support under every downward face in it when the slice reads a plan file, as it
+  does when the slice decides its own plan. Read from a plan file, the region's spot supported only the faces too steep to
+  hold themselves up, so a region over a steep underside got none and the pre-print check refused the slice. A plan file
+  names such a spot after its region, keeps its column's order, and a region added after the plan file was written is
+  supported too.
+- In an `"always"` region, a steep underside is supported at thin layers. Right under `plan.support.gap.top` its faces lie
+  within `plan.support.gap.side` of the model, where no support may be laid, and they got none; their support now starts
+  lower, where its column is clear of the model's side. Where no line of support can be laid in the region at all,
+  `plymeld plan` refuses, saying why, instead of the pre-print check once everything is sliced.
+- An `"always"` and a `"never"` region that only touch are no longer refused as over the same faces, unless a level face
+  looking down lies on the height they share. Regions over the same faces are refused before the search, not after it;
+  with the pose left to the search, that is said before it where it holds in every pose, else once the pose is chosen.
 - A calibration plate's first layer takes the filament's whole minimum layer time where that is longer than the layer. Its
   wait was short by one travel from the parking place, about a tenth of a second, which the first layer does not make, and
   the plate could be refused by its own check. The end g-code's moves no longer count as the last layer's time in that check.
