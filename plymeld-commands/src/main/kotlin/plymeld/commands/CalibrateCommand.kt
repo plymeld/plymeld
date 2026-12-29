@@ -1513,7 +1513,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val s = SliceSettings.of(setup, plymeld.model.Context(0))
         val spool = setup.spool(setup.objects[0].spool)
         val h = s.layerHeightUm; val w = s.outerWallWidthUm; val wi = s.innerWallWidthUm
-        // the scarf as the config has it (plan.technique.scarf_seam.length, .start) and the slicer's corner (corner_seam.corner_angle)
+        // the scarf as the config has it (plan.technique.scarf_seam.length, .start, .step, .speed, .flow) and the slicer's corner (corner_seam.corner_angle)
         val scarfUm = s.scarfLengthUm ?: throw IllegalArgumentException("the seam plate prints plymeld's scarf seam, whose length plan.technique.scarf_seam.length is not set")
         val scarfStart = s.scarfStart ?: throw IllegalArgumentException("the seam plate prints plymeld's scarf seam, whose starting thickness plan.technique.scarf_seam.start is not set")
         val cornerDeg = s.seamCornerDeg ?: throw IllegalArgumentException("plan.technique.corner_seam.corner_angle is not set: the page says what the slicer counts as a corner")
@@ -1528,7 +1528,9 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             plymeld.core.calibrate.SeamSpec(spool.tool, spool.id, plymeld.core.calibrate.SeamPiece.STANDARD, h, s.firstLayerHeightUm, w, wi, s.firstLayerWidthUm, s.filamentDiameterMm, s.flowRatio, printC, s.nozzleTempFirstC, s.fanMinPct,
                 adhesion = PathValues(firstSpeed, s.defaultAccel, s.flowRatio, s.retractMm), frame = PathValues(Math.min(s.hiddenSpeed, meltCap(w, hm)), s.defaultAccel, s.flowRatio, s.retractMm),
                 outer = PathValues(Math.min(s.visibleSpeed, meltCap(w, hm)), s.visibleAccel, s.flowRatio, s.retractMm), inner = PathValues(Math.min(s.innerWallSpeed, meltCap(wi, hm)), s.innerWallAccel, s.flowRatio, s.retractMm),
-                scarfUm = scarfUm, scarfStart = scarfStart, cornerDeg = cornerDeg, liftUm = s.zHopUm, originXUm = ox, originYUm = oy, levelGcode = level)
+                scarfUm = scarfUm, scarfStart = scarfStart, scarfStepUm = s.scarfStepUm,
+                // no faster than the wall it is part of, as a slice lays it
+                scarfSpeed = minOf(s.scarfSpeed, s.visibleSpeed, meltCap(w, hm)), scarfFlow = s.scarfFlow, cornerDeg = cornerDeg, liftUm = s.zHopUm, originXUm = ox, originYUm = oy, levelGcode = level)
         } catch (e: IllegalArgumentException) { throw IllegalArgumentException(e.message ?: "the seam plate's values") }
         fun bed(k: String) = (Resolver.resolve(setup, "hardware.machine.build.$k").value as Number).toDouble()
         val bedW = bed("right") - bed("left"); val bedD = bed("back") - bed("front")
@@ -1560,6 +1562,8 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "the pieces in reverse order" to without("order"),
             "each outer wall before its inner" to without("outerfirst"),
             "the slab's upper layers at the outer wall's speed" to without("slabspeed"),
+            // (the same plate where the scarf's speed is the outer wall's)
+            if (spec.outer.speed - spec.scarfSpeed > 0.1) "the scarfs' ramps at the outer wall's speed, not their own" to without("scarfspeed") else null,
             if (spec.firstTempC != spec.tempC) "the slab's first layer at the pieces' temperature" to without("firsttemp") else null,
             if (spec.firstTempC != spec.tempC) "no wait for the pieces' temperature before them" to without("piecewait") else null,
             "a piece's outer wall at 1.5x its speed" to alterTileSpeed(text, spec.outerLabel(2)),
@@ -1587,7 +1591,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             (if (spec.firstTempC != printC) ", the slab's first layer at ${spec.firstTempC} C (its temperature.first_layer), waited for with the head parked before the pieces" else "") + ", part fan ${n(spec.fanPct)} % from the second layer")
         for (p in spec.pieces) say("  piece ${p.index + 1}: ${spec.describe(p.index)}")
         say("values: the slab's first layer ${n(firstSpeed)} mm/s, its layers above ${n(spec.frame.speed)} mm/s and ${n(spec.frame.accel)} mm/s2; the outer walls ${n(spec.outer.speed)} mm/s and ${n(spec.outer.accel)} mm/s2 (a visible wall's, held to the maximum flow; no overhang slow-down on the leaning faces); the inner walls ${n(spec.inner.speed)} mm/s; " +
-            "the scarf ${n(scarfUm / 1000.0)} mm long starting ${n(scarfStart * 100)} % of the layer thick (plan.technique.scarf_seam); a corner ${n(cornerDeg)} deg (plan.technique.corner_seam.corner_angle)")
+            "the scarf ${n(scarfUm / 1000.0)} mm long starting ${n(scarfStart * 100)} % of the layer thick (plan.technique.scarf_seam), ${plymeld.core.calibrate.SeamInstructions.rampWords(spec)}; a corner ${n(cornerDeg)} deg (plan.technique.corner_seam.corner_angle)")
         say("plate: ${n(plateW)} x ${n(plateD)} mm, centered on the ${n(bedW)} x ${n(bedD)} mm bed; piece 1 at the chamfered front-left corner, a tick between each pair of pieces, every ${plymeld.core.calibrate.SeamGeometry.tickLongEvery}th long")
         val lv = levelling(config, s)
         plymeld.core.calibrate.Levelling.said(lv)?.let { say(it) }
@@ -1597,7 +1601,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             ?: Resolver.resolveOrNull(setup, "hardware.machine.pressure_advance", plymeld.model.Context(0))?.let { "the machine's, ${it.from}" }
         say(pa[spool.tool]?.let { v -> "pressure advance: $v s ($paFrom)" }
             ?: ownPaEcho(setup) ?: "pressure advance: not set, so the printer's own value applies, unknown to plymeld (set the machine's, the tool's, or the filament's pressure_advance to state it)")
-        say("check: the layers and cells; every slab layer's and wall's height, speed, width, and filament per mm; each piece's seam where specified on every layer, a point seam's loop flat and closed, a scarf's ramp from the starting thickness to the top over the scarf length and laid again; the leaning faces' step-out; the pieces in order, inner wall first; the slab's size, chamfer, and ticks; the temperatures (the slab's first layer's and the pieces'), each waited for, and the fan; no travel across a piece at its layer's height; and the g-code as the config says. Controls caught: ${controls.joinToString { it.first }}")
+        say("check: the layers and cells; every slab layer's and wall's height, speed, width, and filament per mm; each piece's seam where specified on every layer, a point seam's loop flat and closed, a scarf's ramp from the starting thickness to the top over the scarf length and laid again, both at the scarf's speed; the leaning faces' step-out; the pieces in order, inner wall first; the slab's size, chamfer, and ticks; the temperatures (the slab's first layer's and the pieces'), each waited for, and the fan; no travel across a piece at its layer's height; and the g-code as the config says. Controls caught: ${controls.joinToString { it.first }}")
         val page = output.resolveSibling(output.fileName.toString().substringBeforeLast('.') + ".md")
         val paText = pa[spool.tool]?.let { v -> "$v s (${paFrom?.substringBefore(',')})" } ?: ownPaPage(setup) ?: "not set: the printer's own, unknown to plymeld (write down what it was if you know)"
         plymeld.core.calibrate.SeamInstructions.write(page, spec, plate, plymeld.core.calibrate.PlateInstructions.Info(
@@ -2201,7 +2205,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             add("; slab = ${n(spec.slabW / 1000.0)} x ${n(spec.slabD / 1000.0)} mm, ${g.slabLayers} layers (the first ${n(spec.firstLayerUm / 1000.0)} mm, then ${n(spec.layerUm / 1000.0)} mm), the first layer ${n(spec.firstWidthUm / 1000.0)} mm lines at ${n(spec.adhesion.speed)} mm/s, the layers above ${n(spec.widthUm / 1000.0)} mm at ${n(spec.frame.speed)} mm/s and ${n(spec.frame.accel)} mm/s2; flow_ratio = ${n(spec.flowRatio)}")
             add("; pieces = ${spec.pieces.size} of ${n(g.piece / 1000.0)} mm, ${n(g.gap / 1000.0)} mm apart, ${n(spec.pieceLayers * spec.layerUm / 1000.0)} mm tall (${spec.pieceLayers} layers of ${n(spec.layerUm / 1000.0)} mm), piece 1 at the chamfered front-left corner; ticks ${n(g.tickW / 1000.0)} mm wide between the pieces in the front and back edges, ${n(g.tickIn / 1000.0)} mm deep, every ${g.tickLongEvery}th ${n(g.tickLongIn / 1000.0)} mm")
             add("; walls = outer ${n(spec.widthUm / 1000.0)} mm at ${n(spec.outer.speed)} mm/s and ${n(spec.outer.accel)} mm/s2 (no overhang slow-down), inner ${n(spec.innerWidthUm / 1000.0)} mm at ${n(spec.inner.speed)} mm/s and ${n(spec.inner.accel)} mm/s2, the inner seams at the back")
-            add("; scarf = ${n(spec.scarfUm / 1000.0)} mm long, starting ${n(spec.scarfStart * 100)} % of the layer thick (plan.technique.scarf_seam.length, .start); corner = ${n(spec.cornerDeg)} deg (plan.technique.corner_seam.corner_angle)")
+            add("; scarf = ${n(spec.scarfUm / 1000.0)} mm long, starting ${n(spec.scarfStart * 100)} % of the layer thick (plan.technique.scarf_seam.length, .start), ${plymeld.core.calibrate.SeamInstructions.rampWords(spec)}; corner = ${n(spec.cornerDeg)} deg (plan.technique.corner_seam.corner_angle)")
             add("; pressure_advance = ${pa?.let { "$it s" } ?: "the printer's own (not set: unknown)"}, bed = ${s.bedTempFirstC} C, retraction = ${n(spec.outer.retractMm)} mm, lift = ${n(spec.liftUm / 1000.0)} mm")
             for (p in spec.pieces) add("; piece ${p.index + 1} = ${spec.describe(p.index)}")
             add("; CALIBRATION_PLATE_END")
