@@ -205,7 +205,7 @@ spacing = "1.5 mm"
 
 # ---- support (INHERITED values; the switch is a lock)
 # `enabled` is NOT set here: unset, the search decides per overhang (support's proposals weighed against the droop
-# without them, as laid or under wave overhangs, locked spots always supported); true locks support on wherever nothing
+# without them, as laid or under wave overhangs, regions' support rules kept); true locks support on wherever nothing
 # else lays the face (an overhang wave overhangs reach gets them, not support), false never. Support is one
 # style: a roof of interface under each face over a sparse body straight down, its lines `spacing` apart.
 [plan.support]
