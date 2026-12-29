@@ -132,6 +132,8 @@ section the release's version and date.
 
 ### Changed
 
+- Planning and slicing large, detailed models is faster: the geometry under the walls, regions, bridges, and support does
+  much less work for the same result. The g-code is unchanged.
 - Wave overhangs are weighed against support, overhang region by overhang region. A region they reach whole (anchored
   on one side, every layer's area over air at most `plan.technique.wave_overhang.reach` from what it grows from and at
   least `neck.min` across) is laid with them and gets no support with `plan.support.enabled = true` too: the switch on

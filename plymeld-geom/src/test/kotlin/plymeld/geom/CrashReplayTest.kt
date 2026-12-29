@@ -20,12 +20,12 @@ class CrashReplayTest : StringSpec({
             // diagnostics first, so a failure shows WHERE the balance breaks
             val kept = Booleans.keptPieces(d.a, d.b, d.op, null, d.positiveA)
             val bal = HashMap<Pair<Long, Long>, Int>()
-            for (i in 0 until kept.size / 4) {
-                bal.merge(kept[4 * i] to kept[4 * i + 1], 1, Int::plus)
-                bal.merge(kept[4 * i + 2] to kept[4 * i + 3], -1, Int::plus)
+            for (i in 0 until kept.size) {
+                bal.merge(kept.x0(i) to kept.y0(i), 1, Int::plus)
+                bal.merge(kept.x1(i) to kept.y1(i), -1, Int::plus)
             }
             val bad = bal.filterValues { it != 0 }
-            println("crash replay ${f.fileName}: op=${d.op} A=${d.a.size} B=${d.b.size} kept=${kept.size / 4}; unbalanced vertices: ${bad.size} ${bad.entries.take(6)}")
+            println("crash replay ${f.fileName}: op=${d.op} A=${d.a.size} B=${d.b.size} kept=${kept.size}; unbalanced vertices: ${bad.size} ${bad.entries.take(6)}")
             if (bad.isNotEmpty()) {
                 val log = StringBuilder()
                 Booleans.keptPieces(d.a, d.b, d.op, log, d.positiveA)
