@@ -77,8 +77,9 @@ object GcodeReader {
         var headerFilament: Double? = null
         var lineNo = 0
 
-        while (true) {
-            val raw = reader.readLine() ?: break
+        // a long comment (the header's lists) continued on the lines after it, `;+`, read joined back at its first line, each
+        // line keeping its number (plymeld.gcode.CommentLines)
+        for (raw in plymeld.gcode.CommentLines.joinInPlace(generateSequence { reader.readLine() })) {
             lineNo++
             val line = raw.trim()
             if (line.isEmpty()) continue

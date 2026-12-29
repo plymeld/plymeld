@@ -56,11 +56,13 @@ object ModelCheck {
     private val TOOL = Regex("T\\d+")
     /** Features that are the model itself (both dialects' names). */
     internal val MODEL = setOf("Outer wall", "Inner wall", "Overhang wall", "Sparse infill", "Internal solid infill", "Solid infill",
-        "Top surface", "Bottom surface", "Bridge", "Internal Bridge", "Gap infill", "Ironing", "Wave overhang", ABOVE)
+        "Top surface", "Bottom surface", "Bridge", "Internal Bridge", "Gap infill", "Ironing", "Wave overhang", ABOVE, COVER)
     /** What stands along the model's outline: a wall, or a wave bead carrying the edge over air (its last bead runs along the far edge, half a bead in). */
     private val WALLS = setOf("Outer wall", "Overhang wall", "Wave overhang", ABOVE)
     /** A wave bead laid one layer above its own (IncrementalSlicer.WAVE_ABOVE): one of the next layer's lines. */
     private const val ABOVE = "Wave overhang, layer above"
+    /** The fill of the layer right over a wave overhang's beads (Feature.COVER): a fill as any, laid on them. */
+    private const val COVER = "Wave overhang, cover"
 
     /**
      * A layer whose thickness varies along it (a curved layer read flat in warped space, CurvedCheck): its real thickness
@@ -87,7 +89,7 @@ object ModelCheck {
     }
     /** The features that fill an area (infill, surfaces, bridges, ironing), as against the walls. */
     private val INFILL = setOf("Sparse infill", "Internal solid infill", "Solid infill", "Top surface", "Bottom surface", "Bridge", "Internal Bridge",
-        "Gap infill", "Ironing")
+        "Gap infill", "Ironing", COVER)
     /** A wave bead (laid in its own layer or carried into the one above): a layer with one lays the area over air ([airProblems]). */
     private val WAVES = setOf("Wave overhang", ABOVE)
     /** Support and its interface, as the file names them: not the model's, read for what they hold up ([bridgeProblems]). */

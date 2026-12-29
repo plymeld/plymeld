@@ -16,7 +16,6 @@ import plymeld.program.LiftTo
 import plymeld.program.PrintObject
 import plymeld.program.PrintProgram
 import plymeld.program.SetFan
-import plymeld.program.SetTemp
 import plymeld.program.Step
 
 /**
@@ -459,11 +458,9 @@ class IroningPlate(private val spec: IroningSpec, private val without: Set<Strin
         val steps = ArrayList<Step>()
         val ox = spec.originXUm; val oy = spec.originYUm
         spec.levelGcode?.let { steps += plymeld.program.Custom("bed levelling (hardware.machine.<key>.gcode.level)", it) }
-        // the first layer at the first-layer temperature ("firsttemp": at the top's; the start template heats to it: this wait
-        // is a guard); the part fan off on the first layer
+        // the first layer at the first-layer temperature ("firsttemp": at the top's; [FirstLayerTemperature]), the part fan off
         val firstC = if ("firsttemp" in without) spec.tempC else spec.firstTempC
-        steps += SetTemp(spec.tool, firstC, wait = true)
-        steps += SetFan(0.0)
+        steps += FirstLayerTemperature.start(spec.tool, firstC)
         for (layer in 0 until spec.layers) {
             val z = spec.zTop(layer); val hz = spec.heightOf(layer)
             val first = layer == 0; val top = layer == spec.layers - 1
@@ -471,11 +468,9 @@ class IroningPlate(private val spec: IroningSpec, private val without: Set<Strin
             // layer was at another, lift, park in front of the plate and wait for it ("topwait": no wait)
             if (!first && firstC != spec.tempC) {
                 if (top && "topwait" !in without) {
-                    steps += LiftTo(spec.zTop(layer - 1) + spec.liftUm)
                     val (px, py) = parkUm()
-                    steps += plymeld.program.Park(px, py, 0.0)
-                    steps += SetTemp(spec.tool, spec.tempC, wait = true)
-                } else if (layer == 1) steps += SetTemp(spec.tool, spec.tempC, wait = false)
+                    steps += FirstLayerTemperature.waitParked(spec.tool, spec.tempC, spec.zTop(layer - 1) + spec.liftUm, px, py)
+                } else if (layer == 1) steps += FirstLayerTemperature.heatToward(spec.tool, firstC, spec.tempC)
             }
             steps += LayerStart(layer, z, hz)
             if (layer == 1) steps += SetFan(spec.fanPct)

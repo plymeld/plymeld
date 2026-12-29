@@ -437,7 +437,7 @@ object Palette {
         "Internal solid infill" to 0xA55EEA, "Solid infill" to 0xA55EEA, "Top surface" to 0xEB3B5A, "Bottom surface" to 0x4B7BEC,
         "Bridge" to 0x20BF6B, "Internal Bridge" to 0x0FB9B1, "Gap infill" to 0xFED330, "Ironing" to 0xFA8231,
         "Support" to 0x8E8E8E, "Support interface" to 0x5F5F5F, "Prime tower" to 0x778CA3, "Skirt" to 0x45AAF2, "Brim" to 0x45AAF2,
-        "Prime line" to 0x111827, "Wave overhang" to 0x26C6DA,
+        "Prime line" to 0x111827, "Wave overhang" to 0x26C6DA, "Wave overhang, cover" to 0x7E57C2,
     )
     fun rgb(feature: String): Int = named[feature] ?: 0x9AA0A6
     /** RGB as the color buffer stores it: R, G, B, A bytes in memory order (an int written little-endian). */

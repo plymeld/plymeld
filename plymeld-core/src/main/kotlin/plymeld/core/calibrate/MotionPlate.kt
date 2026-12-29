@@ -9,7 +9,6 @@ import plymeld.program.Park
 import plymeld.program.PrintObject
 import plymeld.program.PrintProgram
 import plymeld.program.SetFan
-import plymeld.program.SetTemp
 import plymeld.program.Step
 
 /**
@@ -378,14 +377,15 @@ class MotionPlate(private val spec: MotionSpec, private val without: Set<String>
         val steps = ArrayList<Step>()
         val ox = spec.originXUm; val oy = spec.originYUm
         spec.levelGcode?.let { steps += plymeld.program.Custom("bed levelling (hardware.machine.<key>.gcode.level)", it) }
+        // the slab's first layer at the first-layer temperature ("firsttemp": at the tower's), heating to the tower's from its
+        // second layer ([FirstLayerTemperature])
         val firstC = if ("firsttemp" in without) spec.tempC else spec.firstTempC
-        steps += SetTemp(spec.tool, firstC, wait = true)
-        steps += SetFan(0.0)
+        steps += FirstLayerTemperature.start(spec.tool, firstC)
         val park = parkUm()
         for (layer in 0 until g.slabLayers) {
             val z = spec.zTop(layer); val hz = spec.heightOf(layer)
             steps += LayerStart(layer, z, hz)
-            if (layer == 1) { steps += SetFan(spec.fanPct); if (firstC != spec.tempC) steps += SetTemp(spec.tool, spec.tempC, wait = false) }
+            if (layer == 1) { steps += SetFan(spec.fanPct); steps += FirstLayerTemperature.heatToward(spec.tool, firstC, spec.tempC) }
             val first = layer == 0
             val pv = if (first) spec.adhesion else if ("slabspeed" in without) PathValues(spec.speeds.last(), spec.frame.accel, spec.frame.flowRatio, spec.frame.retractMm) else spec.frame
             val lw = if (first) spec.firstWidthUm else spec.widthUm
@@ -396,11 +396,7 @@ class MotionPlate(private val spec: MotionSpec, private val without: Set<String>
         }
         // the tower at its one temperature from its first line: where the slab's first layer was at another, lift, park in front
         // of the slab and wait for it
-        if (firstC != spec.tempC && "towerwait" !in without) {
-            steps += LiftTo(spec.slabTop + spec.liftUm)
-            steps += Park(park.first, park.second, 0.0)
-            steps += SetTemp(spec.tool, spec.tempC, wait = true)
-        }
+        if (firstC != spec.tempC && "towerwait" !in without) steps += FirstLayerTemperature.waitParked(spec.tool, spec.tempC, spec.slabTop + spec.liftUm, park.first, park.second)
         val h = spec.layerUm
         for (i in 0 until spec.towerLayers) {
             val z = spec.slabTop + (i + 1) * h

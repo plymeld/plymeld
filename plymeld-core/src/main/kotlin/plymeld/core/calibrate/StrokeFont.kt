@@ -7,7 +7,7 @@ import plymeld.geom.Polygon
  * A plain stroke font for text printed on a calibration plate as raised geometry: each glyph is a few straight strokes on a
  * grid 6 units tall, drawn as bars [stroke] wide with square ends and joined into polygons. Only what a plate's legend needs:
  * the digits, `.`, `%`, `°`, `=`, `/`, `m`, `s`, a space, and the plate's mark symbols (`|` a bar notch, `#` a square notch,
- * `v` a V notch, `u` a round-bottomed notch, `\` a slanted notch). Text printed this small is only legible with strokes of two lines (0.8 mm or more from a 0.4 mm nozzle) and
+ * `v` a V notch, `u` a round-bottomed notch, `\` a slanted notch), and the wave shelves' marks (`W` a waved shelf, `C` its control). Text printed this small is only legible with strokes of two lines (0.8 mm or more from a 0.4 mm nozzle) and
  * gaps the nozzle can leave open, so neighboring glyphs stand [GAP] units apart: at 5 mm glyphs and 0.8 mm strokes the
  * narrowest gap, between glyphs or inside one, is about 0.87 mm. A character not here is refused, so a legend never prints a
  * gap where a character was meant.
@@ -52,6 +52,9 @@ object StrokeFont {
         'u' to g(3.0, p(0.0, 3.0, 0.0, 1.5, 0.44, 0.44, 1.5, 0.0, 2.56, 0.44, 3.0, 1.5, 3.0, 3.0)),
         '\\' to g(3.0, p(0.0, 3.0, 3.0, 0.0)),
         '°' to g(2.0, p(0.0, 6.0, 2.0, 6.0, 2.0, 4.0, 0.0, 4.0, 0.0, 6.0)),
+        // the wave shelves' marks: W a waved shelf, C its control
+        'W' to g(6.0, p(0.0, 6.0, 1.5, 0.0, 3.0, 4.0, 4.5, 0.0, 6.0, 6.0)),
+        'C' to g(4.0, p(4.0, 6.0, 0.0, 6.0, 0.0, 0.0, 4.0, 0.0)),
     )
 
     /** Whether every character of [text] is in the font. */

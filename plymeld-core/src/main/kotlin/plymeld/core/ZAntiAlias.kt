@@ -93,7 +93,7 @@ object ZAntiAlias {
     const val PROBE_MM = 0.001
 
     /** The features that are lowered onto a top (above). */
-    val FEATURES = setOf(Feature.OUTER_WALL, Feature.INNER_WALL, Feature.TOP, Feature.BOTTOM, Feature.SOLID, Feature.SPARSE, Feature.IRONING)
+    val FEATURES = setOf(Feature.OUTER_WALL, Feature.INNER_WALL, Feature.TOP, Feature.BOTTOM, Feature.SOLID, Feature.SPARSE, Feature.IRONING, Feature.COVER)
 
     /**
      * The height (mm, in the frame of [cols] less [base]) at which a line at (x, y) of the flat layer from [bottom] to [top]

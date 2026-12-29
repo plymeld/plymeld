@@ -144,9 +144,9 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         // the machine's preview pictures (hardware.machine.gcode.pictures) and its own file header (the Creator 5's screen), from the
         // finished file and its prediction
         val pictured = withPictures(written, plan.parts, partTools, setup, s, echo)
-        // what the file was made from (version, models, config, plan), at its end, for anyone reproducing it (SourceBlock)
-        val text = SourceBlock.append(withMachineHeader(pictured, pr.config, setup, s, prediction), PlymeldVersion.value, pr.usedStack, pr.modelPaths, pr.planFile(plan), pr.config.machine, pr.usedKeys)
-        Files.writeString(output, text)
+        // what the file was made from (version, models, config, plan), at its end, for anyone reproducing it (SourceBlock);
+        // written with every comment line within the machine's cap (writeGcode)
+        val text = writeGcode(output, SourceBlock.append(withMachineHeader(pictured, pr.config, setup, s, prediction), PlymeldVersion.value, pr.usedStack, pr.modelPaths, pr.planFile(plan), pr.config.machine, pr.usedKeys), s)
         prediction.lines().forEach { echo(it) }
         // where the time goes, by feature (a feature that costs more than it should is hidden in the total alone)
         prediction.byFeature()?.let { echo("predicted by feature: $it") }
@@ -264,7 +264,9 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         // where the config names the support's filaments, the tools each support and interface line may be laid by
         val supportTools = plymeld.config.LoadoutTools.supportFilamentTools(pr.config)
         val gProblems = plymeld.core.check.GcodeCheck.check(checkText, plymeld.core.check.Expectations.forSetup(setup, onSurface, partTools.toSet(), allowedTools, lifted, zaa,
-            supportTools = supportTools?.first, interfaceTools = supportTools?.second))
+            supportTools = supportTools?.first, interfaceTools = supportTools?.second)) +
+            // the file as written, every line: no comment line longer than the machine's cap (hardware.machine.<key>.gcode.comment.max)
+            plymeld.core.check.GcodeCheck.commentLines(text.lineSequence(), plymeld.model.SliceSettings.of(setup).gcodeCommentMax)
         val tG = (System.nanoTime() - t1) / 1_000_000 - tCut
         progress.check()
         // the plan's support spots must have support printed in them (SupportCheck): x and y from the placed object's corner

@@ -20,6 +20,10 @@ import java.nio.file.Path
  * file, the plan part as another): every value quoted, as in a config file, a kept value with its "!". Left out of the config part: a
  * machine's `connection` group (addresses, SSH, where credentials are found: nothing about the print, and nothing to hand to
  * whoever reads the file), and every source's directory (a file's name and line only).
+ *
+ * The block is made here line by line, whatever their length; the file is written with each line longer than the machine's
+ * comment cap continued on the lines after it (writeGcode, plymeld.gcode.CommentLines), and [read] joins them back first,
+ * so the config part's fingerprint is of its lines as made here.
  */
 internal object SourceBlock {
     const val START = "; PLYMELD_SOURCE_BLOCK_START"
@@ -110,7 +114,9 @@ internal object SourceBlock {
 
     /** The block of g-code [text] (file name [name], for sources); an error when it has none. */
     fun read(text: String, name: String): Read {
-        val lines = text.lines().dropWhile { it != START }.drop(1).takeWhile { it != END }
+        // a long line (a template's value, a plan's explanation) continued on the lines after it, `;+` (plymeld.gcode.CommentLines),
+        // is read joined back; a file written before such lines reads as it is
+        val lines = plymeld.gcode.CommentLines.lines(text).dropWhile { it != START }.drop(1).takeWhile { it != END }
         require(lines.isNotEmpty()) { "$name has no plymeld source block ($START ... $END): only g-code `plymeld slice -o` wrote can be sliced again" }
         val format = lines.first().let { Regex("""^; format = "(.*)"$""").find(it)?.groupValues?.get(1) }
         require(format == FORMAT) {

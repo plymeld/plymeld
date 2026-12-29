@@ -19,7 +19,7 @@ import plymeld.config.Site
  * recorded in the config journal for `plymeld journal --undo`; `--dry-run` stops after the check.
  */
 abstract class FilamentValuesCommand(private val plateName: String) : ConfigCommand("values") {
-    private val toolOpt by option("--tool", metavar = "N", help = "the machine's tool (its index, from 1) the plate printed with; default: 1 (the first-layer plate: the tool its g-code names)")
+    private val toolOpt by option("--tool", metavar = "N", help = "the machine's tool (its index, from 1) the plate printed with; default: the tool the plate's g-code or readings sheet names, else 1")
     private val filament by option("--filament", metavar = "NAME", help = "the filament the plate printed; default: the one the machine's loadout puts on --tool")
     protected val plateGcode by option("--plate-gcode", metavar = "PLATE", help = "the $plateName's g-code, as plymeld wrote it: named, with the plymeld that made it, in the comment").path(mustExist = true)
     private val dryRun by option("--dry-run", help = "print the change and check it; write nothing").flag()
@@ -64,7 +64,7 @@ abstract class FilamentValuesCommand(private val plateName: String) : ConfigComm
     }
 
     /** "PLATE, made by plymeld ..." for the comment, when --plate-gcode names the plate; null otherwise. */
-    protected fun madeBy(): String? = plateGcode?.let { p -> MadeBy.text(java.nio.file.Files.readAllLines(p), MadeBy.dateOf(p))?.let { "${p.fileName}, made by $it" } ?: p.fileName.toString() }
+    protected fun madeBy(): String? = plateGcode?.let { p -> MadeBy.text(plymeld.gcode.CommentLines.lines(java.nio.file.Files.readString(p)), MadeBy.dateOf(p))?.let { "${p.fileName}, made by $it" } ?: p.fileName.toString() }
 
     /**
      * [value] (a value or a formula) written at [path] in [t]'s file with [comment] above it, after checking that the file

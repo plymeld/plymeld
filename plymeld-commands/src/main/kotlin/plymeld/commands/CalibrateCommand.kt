@@ -94,8 +94,10 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
     protected open val spans: String? get() = null
     /** --bridge-flows: a plate of the kinds that take it declares the option; null for the rest. */
     protected open val bridgeFlows: String? get() = null
-    /** --wave-depths: a plate of the kinds that take it declares the option; null for the rest. */
-    protected open val waveDepths: String? get() = null
+    /** --wave-reaches: a plate of the kinds that take it declares the option; null for the rest. */
+    protected open val waveReaches: String? get() = null
+    /** --wave-controls: a plate of the kinds that take it declares the option; null for the rest. */
+    protected open val waveControls: String? get() = null
     /** --flow-ratios: a plate of the kinds that take it declares the option; null for the rest. */
     protected open val flowRatios: String? get() = null
     /** --first-speeds: a plate of the kinds that take it declares the option; null for the rest. */
@@ -252,7 +254,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val b = plate.bounds()
         val apart = n(flows[1] - flows[0])
         say("melt plate: '${spool.material}' on tool ${toolN} of '${Resolver.resolve(setup, "hardware.machine.model").value}' (bed ${s.bedTempFirstC} C)")
@@ -322,7 +324,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val b = plate.bounds()
         say("flow plate: '${spool.material}' on tool $toolN of '${Resolver.resolve(setup, "hardware.machine.model").value}' (bed ${s.bedTempFirstC} C)")
         say("  base at the filament's own temperatures: ${s.nozzleTempFirstC} C on the first layer (temperature.first_layer), then ${s.nozzleTempC} C (temperature.print); " +
@@ -364,7 +366,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val meltFanOff = when (meltFan?.trim()) { null, "on" -> false; "off" -> true; else -> throw UsageError("--melt-fan is 'on' (the filament's own fan, the default) or 'off' (got '$meltFan')") }
         if (kind == "filament") {
             val valueOptions = listOf(Part.OVERHANGS to listOf("--overhangs" to overhangs),
-                Part.BRIDGES to listOf("--spans" to spans, "--bridge-flows" to bridgeFlows), Part.WAVES to listOf("--wave-depths" to waveDepths),
+                Part.BRIDGES to listOf("--spans" to spans, "--bridge-flows" to bridgeFlows), Part.WAVES to listOf("--wave-reaches" to waveReaches, "--wave-controls" to waveControls),
                 Part.STRINGING to listOf("--retractions" to retractions), Part.LINE_WIDTH to listOf("--widths" to widths), Part.FIT to listOf("--peg" to peg, "--holes" to holes))
             fun onPlate() = selected.sortedBy { Part.FILAMENT_TESTS.indexOf(it) }.joinToString(",") { it.key }
             for ((p, opts) in valueOptions) for ((o, v) in opts) {
@@ -375,7 +377,12 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             // the band nearest the print temperature: the fit test's and the wave shelves'
             if (printTemp != null && Part.FIT !in selected && Part.WAVES !in selected)
                 throw UsageError("--print-temp: neither the fit test nor the wave shelves are on this plate (--tests ${onPlate()}): add 'fit' or 'waves' to --tests, or leave --print-temp out")
+            // the wave shelves alone: one temperature, the shelves' own, so no bands to set
+            if (selected == setOf(Part.WAVES)) for ((o, v) in listOf("--temps" to temps, "--step" to step, "--fans" to fans)) if (v != null)
+                throw UsageError("$o: the wave shelves alone print at one temperature and fan, a slice's wave overhangs' (the filament's print temperature, or --print-temp, and its part fan), with no bands: leave $o out, or add another family to --tests")
         }
+        // the wave shelves alone (the filament plate's --tests waves): one band, at the shelves' own conditions, up to their top
+        val wavesAlone = kind == "filament" && selected == setOf(Part.WAVES)
         // the filament as the config has it (before the plate sets its temperatures to the first band's): its range and
         // its own print temperature
         val plain = ConfigSetup.setup(plateConfig(toolN, null).first).setup
@@ -383,15 +390,28 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // the filament's own print temperature: given (--print-temp), or its temperature.print; null = it has none
         val printC: Int? = printTemp?.let { whole(it.trim().removeSuffix("C").trim().toDoubleOrNull() ?: throw UsageError("--print-temp is whole degrees C (got '$it')"), "--print-temp") }
             ?: ((plainMt?.get("hardware.filament.temperature.print")?.value as Number?)?.toDouble()?.let { whole(it, "the filament's temperature.print") })
-        // the range: given, or the filament's own (the spool's label)
-        val (lowC, highC) = temps?.let { range(it, "--temps").let { (a, b) -> whole(a, "--temps") to whole(b, "--temps") } } ?: run {
+        // the range: given, or the filament's own (the spool's label); the wave shelves alone: their one temperature
+        val (lowC, highC) = if (wavesAlone) (printC ?: throw IllegalArgumentException("the wave shelves print at the filament's own temperature (temperature.print), which it has none of: give --print-temp")).let { it to it }
+        else temps?.let { range(it, "--temps").let { (a, b) -> whole(a, "--temps") to whole(b, "--temps") } } ?: run {
             val sp = plain.spool(plain.objects[0].spool)
             val lo = (plainMt?.get("hardware.filament.temperature.min")?.value as Number?)?.toDouble(); val hi = (plainMt?.get("hardware.filament.temperature.max")?.value as Number?)?.toDouble()
             if (lo == null || hi == null) throw IllegalArgumentException("which temperatures? '${sp.material}' has no range (temperature.min / temperature.max, the spool's label): give --temps LOW-HIGH")
             whole(lo, "the filament's temperature.min") to whole(hi, "the filament's temperature.max")
         }
-        // hot to cold: the first band, and the start template's temperature, is the hottest
-        val (config, slotN) = plateConfig(toolN, highC)
+        // the first layer at the filament's own first-layer temperature, as a print with this filament resolves it (the plan's or
+        // the filament's temperature.first_layer, else its temperature.print), worked out at --print-temp where given (as the
+        // motion plate's slab), whatever the bands' (DECISIONS 112); band 1's only where the filament gives no temperature at all
+        val ownConfig = (if (printTemp != null) plateConfig(toolN, printC, "--print-temp", firstC = null) else plateConfig(toolN, null)).first
+        val ownSlot = ConfigSetup.slots(ownConfig, ownConfig.machine!!, ArrayList()).single()
+        val ownSite = plymeld.config.Site(machine = ownConfig.machine, plate = plateName, tool = ownSlot.tool, filament = ownSlot.filament)
+        val firstE = ConfigSetup.firstLayerTemperature(ownConfig, ownSite)
+        val firstC = firstE?.let { whole(ownConfig.quantity(it, Dimension.TEMPERATURE, ownSite), "the filament's first-layer temperature") } ?: highC
+        val firstTempFrom = firstE?.let { "the filament's first-layer temperature: ${ConfigSetup.valueFrom(ownConfig, it, ownSite)}" } ?: "the first band: the filament has no first-layer or print temperature"
+        // set on the plate's config only where it would resolve otherwise there (worked out from the print temperature, which
+        // the plate sets to the first band's, or taken from it); a value of the filament's or the plan's own stays as it is
+        val setFirst = firstE == null || plymeld.config.Formula.isFormula(firstE.value) || !firstE.key.endsWith(".temperature.first_layer")
+        // hot to cold: the first band is the hottest; the start template heats to the first layer's temperature
+        val (config, slotN) = plateConfig(toolN, highC, "the first band", if (setFirst) firstC else null, firstTempFrom)
         val result = try { ConfigSetup.setup(config) } catch (e: ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" }) }
         val setup = result.setup
         val s = SliceSettings.of(setup, plymeld.model.Context(0))
@@ -411,11 +431,16 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         //    at its temperature (CalibrationPlate);
         //  - melt: band 1 a 1 mm body and its read layer, each later band two layers (its wait before the
         //    first, a settling layer, its read layer: CalibrationSpec.meltBands)
+        //  - the wave shelves alone: one band, the shelves' own temperature and fan, from the bases up to the top of the
+        //    filament plate's lowest band with room for their gauge (Waves.aloneTopUm), the shelves its top layers
         val baseLayers = PlateGeometry.baseLayers
         val readUm = Math.round(2400.0 / h) * h; val settleUm = 4 * h
+        val shelfLayers = PlateGeometry.baseLayers; val stepLayers = PlateGeometry.gaugeStepLayers(h)
         fun bandsFrom(startUm: Long): List<plymeld.core.calibrate.Band> = try {
-            when (kind) {
-                "melt" -> CalibrationSpec.meltBands(lowC, highC, stepC, fanPair.first, startUm, h)
+            when {
+                kind == "melt" -> CalibrationSpec.meltBands(lowC, highC, stepC, fanPair.first, startUm, h)
+                wavesAlone -> plymeld.core.calibrate.Waves.aloneTopUm(startUm, readUm, settleUm, h, baseLayers, shelfLayers, stepLayers)
+                    .let { top -> listOf(plymeld.core.calibrate.Band(0, lowC, s.fanMinPct, startUm, top, top)) }
                 else -> CalibrationSpec.bands(lowC, highC, stepC, fanPair, startUm, readUm, settleUm)
             }
         } catch (e: IllegalStateException) { throw IllegalArgumentException(e.message ?: "--temps, --step") } catch (e: IllegalArgumentException) { throw IllegalArgumentException(e.message ?: "--temps, --step") }
@@ -503,33 +528,40 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
                 .also { r -> if (r.zipWithNext().any { (a, b) -> b <= a }) throw UsageError("--holes must rise, small to large (got '$holes')") } } ?: (0..4).map { pegUm + it * 100L }
             plymeld.core.calibrate.Fit(pegUm, hl.toLongArray(), surfaceSpeed, s.visibleAccel, ownLast - ownFirst + 1, ownLast + 1, fromLayer = ownFirst)
         }
-        // the wave shelves: given depths, or the shares of the configured reach that bracket it (Waves.REACH_SHARES: a third to
-        // five thirds of it); in the band nearest the filament's own print temperature (as the fit test) among those with room
-        // under the shelves for the gauge's least steps; the shelves as thick as the bases (the plate's own solid slab), the
+        // the wave shelves: given reaches, or the shares of the filament's reach (the setting) that bracket it (Waves.REACH_SHARES:
+        // a third to five thirds of it); an as-laid control beside the reaches --wave-controls names (none by default: a
+        // control is expected to fail at any reach waves are needed for, and its loose strands may disturb the readings beside
+        // it); in the band nearest the filament's own print temperature (as the fit test) among those with room
+        // under the shelves for the gauge's least steps down (its steps up rise above the shelves, above the bands' top where
+        // need be); the shelves as thick as the bases (the plate's own solid slab), the
         // gauge's step a ruler notch's height in whole layers. The beads grown by the product's own generator with the job's
         // wave settings (spacing, overlap, neck, least area, the bore wide, line.area in section, at their speed held to the
-        // maximum flow); the controls laid as a slice lays a one-sided area as laid: bridge lines the bore wide at the bridge
-        // speed and the flow ratio times the bridge flow (held to the maximum flow); the shelves above their first layer at a
-        // visible surface's speed
+        // maximum flow and the acceleration the writer lays a wave overhang, and a bridge, at); the controls laid as a slice lays a one-sided area as laid: bridge lines the bore wide at the bridge
+        // speed and the flow ratio times the bridge flow (held to the maximum flow); the shelves above their first layer as a
+        // slice of the spine and shelves lays them with the job's settings (Waves.job)
         val waveReach = if (Part.WAVES !in selected) null else Resolver.resolveOrNull(setup, "plan.technique.wave_overhang.reach", plymeld.model.Context(0))
         val waves = if (Part.WAVES !in selected) null else {
             val bore = s.nozzleDiameterUm
-            val depths = waveDepths?.let { v -> v.split(',').map { Math.round((it.trim().removeSuffix("mm").trim().toDoubleOrNull()?.takeIf { d -> d > 0 }
-                ?: throw UsageError("--wave-depths is shelf depths in mm, shallow to deep, e.g. 4,8,12 (got '$v')")) * 1000) }
-                .also { r -> if (r.zipWithNext().any { (a, b) -> b <= a }) throw UsageError("--wave-depths must rise, shallow to deep (got '$v')") } }
-                ?: plymeld.core.calibrate.Waves.defaultDepths((waveReach?.value as Number?)?.toDouble()
-                    ?: throw IllegalArgumentException("the wave shelves' depths bracket the waves' reach (plan.technique.wave_overhang.reach), which the config does not give: give --wave-depths"))
-            depths.firstOrNull { it < bore }?.let { throw IllegalArgumentException("a wave shelf ${n(it / 1000.0)} mm deep is narrower than one wave bead (the ${n(bore / 1000.0)} mm bore): give --wave-depths from ${n(bore / 1000.0)} mm") }
-            val c = printC ?: throw IllegalArgumentException("the wave shelves print in the band nearest the filament's own temperature (temperature.print), which it has none of: give --print-temp")
-            val shelfLayers = PlateGeometry.baseLayers; val stepLayers = PlateGeometry.gaugeStepLayers(h)
+            val reaches = waveReaches?.let { v -> v.split(',').map { Math.round((it.trim().removeSuffix("mm").trim().toDoubleOrNull()?.takeIf { d -> d > 0 }
+                ?: throw UsageError("--wave-reaches is the shelves' reaches in mm, short to long, e.g. 4,8,12 (got '$v')")) * 1000) }
+                .also { r -> if (r.zipWithNext().any { (a, b) -> b <= a }) throw UsageError("--wave-reaches must rise, short to long (got '$v')") } }
+                ?: plymeld.core.calibrate.Waves.defaultReaches((waveReach?.value as Number?)?.toDouble()
+                    ?: throw IllegalArgumentException("the wave shelves' reaches bracket the filament's reach (the setting plan.technique.wave_overhang.reach), which the config does not give: give --wave-reaches"))
+            reaches.firstOrNull { it < bore }?.let { throw IllegalArgumentException("a wave shelf reaching ${n(it / 1000.0)} mm is narrower than one wave bead (the ${n(bore / 1000.0)} mm bore): give --wave-reaches from ${n(bore / 1000.0)} mm") }
+            val controls = waveControlsOf(waveControls, reaches)
+            val c = printC ?: throw IllegalArgumentException("the wave shelves print at the filament's own temperature (temperature.print), which it has none of: give --print-temp")
             fun steps(bd: plymeld.core.calibrate.Band) = ((bd.readToUm / h).toInt() - shelfLayers - baseLayers) / stepLayers
             val roomy = bands.filter { steps(it) >= plymeld.core.calibrate.Waves.MIN_STEPS }
             if (roomy.isEmpty()) throw IllegalArgumentException("no band has room under the wave shelves for their gauge's ${plymeld.core.calibrate.Waves.MIN_STEPS} steps of ${n(stepLayers * h / 1000.0)} mm: more bands (--temps, --step), or leave 'waves' out of --tests")
             val band = roomy.minBy { Math.abs(it.tempC - c) }
-            val lineFlow = s.flowRatio * s.bridgeFlow
+            val lineFlow = s.flowRatio * s.bridgeFlow; val waveJob = plymeld.core.calibrate.Waves.jobOf(setup)
             val bm = hm * (bore / 1000.0 - hm * (1 - Math.PI / 4))
-            plymeld.core.calibrate.Waves(depths.toLongArray(), band.index, shelfLayers, stepLayers, plymeld.core.WaveFronts.overhangParams(s), s.waveLineAreaMm2,
-                Math.min(s.waveSpeed, s.maxVolumetric / s.waveLineAreaMm2), bore, Math.min(s.bridgeSpeed, s.maxVolumetric / (bm * lineFlow)), lineFlow, surfaceSpeed, s.visibleAccel)
+            plymeld.core.calibrate.Waves(reaches.toLongArray(), band.index, shelfLayers, stepLayers, plymeld.core.WaveFronts.overhangParams(s), s.waveLineAreaMm2,
+                Math.min(s.waveSpeed, s.maxVolumetric / s.waveLineAreaMm2), bore, Math.min(s.bridgeSpeed, s.maxVolumetric / (bm * lineFlow)), lineFlow,
+                waveJob, plymeld.gcode.KlipperWriter(waveJob, emptyMap(), "").accelOfFeature(plymeld.core.Feature.WAVE.label),
+                // the conditions a slice lays wave overhangs at: the filament's print temperature (or --print-temp) and its
+                // part fan (the writer sets no other fan for them, and its overhang fan is for overhang walls)
+                tempC = c, fanPct = s.fanMinPct, controls = controls)
         }
         fun bed(k: String) = (Resolver.resolve(setup, "hardware.machine.build.$k").value as Number).toDouble()
         val level = s.levelGcode?.takeIf { !noLevel }
@@ -552,8 +584,11 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             minLayerTimeS = s.slowDownLayerTimeS, travelSpeed = s.travelSpeed, levelGcode = level,
             ledges = ledges, bridges = bridges, strings = strings, tubes = tubes, fit = fit, waves = waves,
             packWidthUm = Math.round(bedW * 1000), packDepthUm = Math.round((bedD - 2 * park) * 1000), baseLayers = baseLayers, firstLayerUm = firstH,
-            // the melt plate has no ruler post: its steps mark the bands (plymeld's choice; CalibrationSpec.ruler)
-            ruler = kind != "melt")
+            // the first layer's temperature, the one the start template heats to (the bases above it heat toward band 1's)
+            firstTempC = s.nozzleTempFirstC,
+            // the melt plate has no ruler post: its steps mark the bands (plymeld's choice; CalibrationSpec.ruler); nor the
+            // wave shelves alone: one band, so nothing to mark, and the gauges are the shelves' own ruler
+            ruler = kind != "melt" && !wavesAlone)
         val melt = meltSpec
         val draft = undrafted.withMelt(melt)
         val draftPlate = CalibrationPlate(draft)
@@ -575,7 +610,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val plate = CalibrationPlate(spec)
         val pa = setup.pressureAdvanceByTool()
         fun gcodeOf(p: CalibrationPlate) = p.gcode(s, setup.foreignTemplateVars, PlymeldVersion.value, pa)
-        val text = withConditions(gcodeOf(plate), spec, plate, spool.material, slotN, s, pa[spool.tool])
+        val text = withConditions(gcodeOf(plate), spec, plate, spool.material, slotN, s, pa[spool.tool], firstTempFrom)
         // the read-back checks: the plate's specification (cells, temperatures, fans, geometry) and the config (machine,
         // retraction, travels, start and end); each with controls, copies deliberately wrong, that must fail them
         // the plate's own retraction lengths (the stringing ring's) are lengths it is meant to use, beside the config's
@@ -599,6 +634,14 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val noPause = without("pause")
         val ownTimes = CalibrationCheck.layerTimes(noPause)
         val pauseMatters = spec.minLayerTimeS > 0 && ownTimes.any { it < spec.minLayerTimeS - 0.05 }
+        // the wave gauges' own layers slowed for the layer's time; the control that they are not runs where one, laid at the frame's
+        // speed, would wait for longer than the plate's does, by more than the check's rounding (where the frame's speed takes the
+        // time, or all but, nothing is left to miss)
+        val gaugesFast = if (waves != null) without("gaugefast") else null
+        val gaugesSlowed = gaugesFast != null && gaugesFast != gcodeOf(plate)
+        val slowingMatters = gaugesFast != null && CalibrationCheck.layerWaits(gaugesFast).zip(CalibrationCheck.layerWaits(text)).any { (fast, own) -> fast > own + 0.2 }
+        // ... and the control that they are cut short, at the frame's speed with no wait (the other layers keep theirs)
+        val gaugesShort = waves != null && spec.minLayerTimeS > 0 && CalibrationCheck.layerTimes(without("gaugeshort")).any { it < spec.minLayerTimeS - 0.05 }
         val oneFan = bands.map { it.fanPct }.distinct().size == 1
         // each control a copy of the whole plate, made when it is checked and dropped after: a large plate's twenty-odd
         // copies held at once would take several times the memory of the plate itself
@@ -613,7 +656,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             },
             if (spec.ruler) "the notches left out" to { without("notches") } else null,
             "a retraction shortened" to { alterRetraction(text) },
-            "a travel across ${if (melt != null) "a melt strip" else "the post"} at print height" to { addLowTravel(text, spec, plate) },
+            "a travel across ${if (melt != null) "a melt strip" else if (spec.ruler) "the post" else "the wave spine"} at print height" to { addLowTravel(text, spec, plate) },
             endLifted?.let { "the end's lift removed" to { it } },
             // with one part on the plate (the melt plate) there is no gap to leave out
             if (spec.parts.size > 1) "the parts packed with no gap between them" to { without("familygap") } else null,
@@ -626,7 +669,11 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "a base's lines out of monotonic order (the back half of the sweep first)" to { without("basehalves") },
             "a base's lines across its notch" to { without("basenotchfill") },
             "the bands not moved up above the bases" to { gcodeOf(CalibrationPlate(spec.withBands(bandsFrom(h)))) },
-        ) + (if (melt == null) emptyList() else listOf(
+        ) + (if (spec.firstTempC == bands[0].tempC) emptyList() else listOf(
+            // where the first layer's temperature is band 1's there is nothing to change or wait for: these only differ otherwise
+            "the first layer at band 1's temperature, not the first layer's" to { without("firsttemp") },
+            "band 1's temperature not waited for before its first layer" to { without("band1wait") },
+        )) + (if (melt == null) emptyList() else listOf(
             "the melt test's MID surface at the FAST speed" to { without("meltmidfast") },
             "a melt strip 0.05 mm wider than the plate's line width" to { without("meltwidth") },
             "a melt strip 0.04 mm above its thickness" to { without("meltheight") },
@@ -655,7 +702,30 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "the top band's bridge decks half a deck over the band below's" to { without("deckoverlap") },
         )) + (if (waves == null) emptyList() else listOf(
             "the waved shelves laid as laid (no waves)" to { without("nowaves") },
+            "the waved shelves' fronts each a path of its own, all laid the same way" to { without("wavesoneway") },
+            "the wave shelves' upper layers in rings to the middle, not as a slice lays them" to { without("shelfrings") },
+            "the layer over the waves filled as any solid layer, not with their cover" to { without("shelfcover") },
+            "the layers above the waves at their features' speeds over them too" to { without("shelfspeed") },
             "the wave gauges' fronts left uncut" to { without("gaugeflat") },
+            "wave pair 1's labels left out" to { without("wavelabel") },
+            (if (waves.hasControl(0)) "wave pair 1's W and C swapped" else "wave pair 1's W a C (it has no control)") to { without("wavemark") },
+            "the wave gauges' up-steps as wide as their steps down (no shoulder at 0)" to { without("gaugewide") },
+            "the wave gauges ending at the shelves' underside (no up-steps)" to { without("gaugedown") },
+        )) + (if (!slowingMatters) emptyList() else listOf(
+            "the wave gauges' own layers at the frame's speed, not slowed for the minimum layer time" to { without("gaugefast") },
+        )) + (if (!slowingMatters || s.slowDownMinSpeed < 0.1) emptyList() else listOf(
+            "the wave gauges' own layers at half the filament's slowest speed" to { without("gaugeslow") },
+        )) + (if (!gaugesShort) emptyList() else listOf(
+            "the wave gauges' own layers at the frame's speed with no wait, shorter than the minimum layer time" to { without("gaugeshort") },
+        )) + (if (waves == null || waves.reachesUm.indices.all { waves.hasControl(it) }) emptyList() else listOf(
+            "an as-laid control laid beside every wave shelf, where the plate gives some none" to { without("wavecontrol") },
+        )) + (if (waves == null || waves.reachesUm.size < 2) emptyList() else listOf(
+            // one shelf alone has no next pair to stand too close to, nor another reach to be labeled with
+            "the wave pairs as close as a pair's own shelves and gauge" to { without("wavepairgap") },
+            "wave pair 1 labeled with the last pair's reach" to { without("wavereach") },
+        )) + (if (waves == null || !waves.switches(bands[waves.band])) emptyList() else listOf(
+            // only where the band's conditions differ from the shelves': where they are the same there is no switch to leave out
+            "the wave shelves at their band's temperature and fan, not a slice's wave overhangs'" to { without("waveband") },
         )) + (if (strings == null || strings.lengthsMm.size < 2) emptyList() else listOf(
             "a stringing hop's retraction given another length" to { alterRingRetraction(text, strings) },
             "the stringing ring's lengths in reverse order" to { without("ringreverse") },
@@ -699,17 +769,23 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // each family's cost, by the g-code's cells; what no family owns is shared. They must add up to the plate's
         val costs = partCosts(text, spec, machineDesc, changeS, plymeld.core.Predict.limits(s), prediction)
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         say("$kind plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C): ${n(h / 1000.0)} mm layers, ${n(w / 1000.0)} mm lines " +
             "(on the first layer ${n(spec.firstWidthUm / 1000.0)} mm, plan.mechanism.adhesion.first_layer.line.width), flow ratio ${n(s.flowRatio)}")
         say("families: ${spec.parts.filter { it != Part.POST }.joinToString { it.key }}" + (if (kind != "filament") "" else Part.FILAMENT_TESTS.filter { it !in selected }.takeIf { it.isNotEmpty() }?.let { "; left out (--tests): ${it.joinToString { p -> p.key }}" } ?: ""))
         say("bases: ${baseLayers} layers under every family (${n(baseLayers * h / 1000.0)} mm, ${n(PlateGeometry.baseMargin / 1000.0)} mm past each test), each layer ${PlateGeometry.frameWalls} outline rings and then solid lines one bead spacing apart in one monotonic sweep, at 45 and 135 degrees on alternate layers; one notch in each base's front edge (above its first layer) in front of the test's first item; the bands start above them")
         say("layout: ${n(plateW)} x ${n(plateD)} mm, packed ${n(PlateGeometry.familyGap / 1000.0)} mm apart, centered on the ${n(bedW)} x ${n(bedD)} mm bed: " +
             plate.parts.joinToString { "${it.title} ${plymeld.core.calibrate.PlateInstructions.where(plate, it)}" })
+        // the first layer and the bases: at the first layer's temperature, then heating to band 1's, waited for before it
+        val basesText = if (spec.firstTempC == bands[0].tempC) "the bases at ${bands[0].tempC} C, fan off"
+            else "the first layer at ${spec.firstTempC} C (the filament's first-layer temperature), the bases above it heating to band 1's ${bands[0].tempC} C, " +
+                "waited for with the head parked before band 1's first layer (z ${n((bands[0].fromUm + spec.firstLayerUm - h) / 1000.0)}-${n((bands[0].fromUm + spec.firstLayerUm) / 1000.0)} mm), fan off"
         say(when (kind) {
             "melt" -> "bands (bottom to top, hot to cold): band 1 a ${n(PlateGeometry.meltBodyLayers(h) * h / 1000.0)} mm body (${PlateGeometry.meltBodyLayers(h)} layers, its top layer the step's solid floor) and its step's read layer; each later band 2 layers, " +
-                "its wait (M109) for its temperature before the first (the head parked), then its step's solid floor (the other steps' bodies rising beside it) and its read layer; the bases at ${bands[0].tempC} C, fan off:"
-            else -> "bands (bottom to top, hot to cold), ${n(readUm / 1000.0)} mm read + ${n(settleUm / 1000.0)} mm settling each (2 layers changing, a wait, 2 at the new temperature); the bases at ${bands[0].tempC} C, fan off:"
+                "its wait (M109) for its temperature before the first (the head parked), then its step's solid floor (the other steps' bodies rising beside it) and its read layer; $basesText:"
+            else -> if (wavesAlone) "one band (the wave shelves alone: their own temperature and fan, no steps), from the bases to the shelves' top, as high as the filament plate's lowest band with room for their gauge, " +
+                "the gauges' steps up above it to z ${n(spec.topUm / 1000.0)} mm; $basesText:"
+                else "bands (bottom to top, hot to cold), ${n(readUm / 1000.0)} mm read + ${n(settleUm / 1000.0)} mm settling each (2 layers changing, a wait, 2 at the new temperature); $basesText:"
         })
         for (bd in bands) say("  band ${bd.index + 1}: z ${n(bd.fromUm / 1000.0)}-${n(bd.readToUm / 1000.0)} mm  ${bd.tempC} C  fan ${n(bd.fanPct)} %" +
             (melt?.let { mt -> "  wait (M109) before the layer at z ${n((bd.fromUm + h) / 1000.0)} mm; floor's top z ${n(spec.meltReadLayer(bd.index) * h / 1000.0)} mm, " +
@@ -729,6 +805,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             for (k in 0 until mt.count) say("    ${k + 1}: ${n(mt.heightsUm[k] / 1000.0)} mm  ${(0 until 3).joinToString(" / ") { n(spec.stripFlow(k, it)) }}")
         }
         say(if (spec.ruler) "ruler post (front-left, its front-left corner chamfered = the origin): a notch per band, every fourth long"
+            else if (wavesAlone) "no ruler post: one band, so no bands to mark; the wave gauges are the shelves' own ruler"
             else "no ruler post: the steps mark the bands (band 1 at the front and lowest, each next behind and 2 layers higher), and the bands are too short for its notches")
         ledges?.let { lg -> say("overhang ledges: shares ${lg.shares.joinToString { n(it) }} of a ${n(w / 1000.0)} mm line (steps ${lg.shares.joinToString { n(it * w / 1000.0) }} mm a layer), " +
             "each band's read layers, at ${n(lg.speed)} mm/s (${if (s.overhangSpeed != null) "the filament's hardware.filament.overhang.speed" else "a visible surface's: the filament has no hardware.filament.overhang.speed"})") }
@@ -737,10 +814,15 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "front at flow ${n(br.flows[0])}, back at ${n(br.flows[1])}, ${n(br.speed)} mm/s (the bridge speed, plan.mechanism.motion.bridge.speed${if (br.speed < s.bridgeSpeed - 1e-9) ", held to the filament's maximum flow" else ""})") }
         waves?.let { wv ->
             val bd = bands[wv.band]; val first = wv.firstLayer(bands, h)
-            say("wave shelves: depths ${wv.depthsUm.joinToString { n(it / 1000.0) }} mm (${if (waveDepths != null) "--wave-depths" else "a third to five thirds of the waves' reach, ${n((waveReach!!.value as Number).toDouble())} mm from ${waveReach.from}"}), " +
-                "each a shelf laid with wave overhangs and its control laid as laid, a gauge between them; in band ${bd.index + 1} (${bd.tempC} C, fan ${n(bd.fanPct)} %, nearest the filament's ${printC} C with room for the gauge), " +
-                "${wv.shelfLayers} layers from z ${n(first * h / 1000.0)} mm; waves ${n(wv.params.spacingUm / 1000.0)} mm apart, ${n(wv.params.beadUm / 1000.0)} mm beads of ${n(wv.beadAreaMm2)} mm2 at ${n(wv.waveSpeed)} mm/s (plan.technique.wave_overhang); " +
-                "as laid: ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)} and ${n(wv.lineSpeed)} mm/s; gauge ${wv.steps(bands, h, baseLayers)} steps of ${n(wv.stepLayers * h / 1000.0)} mm (${wv.stepLayers} layers), every other one cut ${n(PlateGeometry.notchDepth / 1000.0)} mm, the first under the shelves cut")
+            say("wave shelves: reaches ${wv.reachesUm.joinToString { n(it / 1000.0) }} mm (${if (waveReaches != null) "--wave-reaches" else "a third to five thirds of the filament's reach, ${n((waveReach!!.value as Number).toDouble())} mm from ${waveReach.from}"}), " +
+                "each a pair: a shelf laid with wave overhangs (marked ${plymeld.core.calibrate.Waves.WAVED}) and its gauge right of it with the reach in front; " + waveControlsSaid(wv) + ", " +
+                "${n(PlateGeometry.shelfGap / 1000.0)} mm apart within a pair and ${n(PlateGeometry.wavePairGap / 1000.0)} mm between pairs; " +
+                "at ${wv.tempC} C, fan ${n(wv.fanPct)} % (a slice's wave overhangs': ${if (printTemp != null) "--print-temp" else "the filament's temperature.print"} and its part fan, cooling.fan)" +
+                (if (wavesAlone) ", the plate's one temperature" else " in band ${bd.index + 1} (${bd.tempC} C, fan ${n(bd.fanPct)} %, the band nearest that temperature with room for the gauge" +
+                    (if (wv.switches(bd)) "; on the shelves' layers they print last, after a parked wait for their temperature, the band's other tests at the band's)" else ")")) + ", " +
+                "${wv.shelfLayers} layers from z ${n(first * h / 1000.0)} mm; waves at most ${n(wv.params.spacingUm / 1000.0)} mm apart${waveFrontsCondition(wv, plate)}, ${n(wv.params.beadUm / 1000.0)} mm beads of ${n(wv.beadAreaMm2)} mm2 at ${n(wv.waveSpeed)} mm/s (plan.technique.wave_overhang), the layers above them as a slice of the spine and shelves lays them, the first of them the waves' cover, from the spine out at ${n(wv.job.waveCoverSpeed)} mm/s and at most ${n(wv.job.waveCoverAccel)} mm/s2 (plan.technique.wave_overhang.cover); " +
+                (if (wv.controls.any { it }) "as laid: ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)} and ${n(wv.lineSpeed)} mm/s; " else "") + "gauge ${wv.steps(bands, h, baseLayers)} steps of ${n(wv.stepLayers * h / 1000.0)} mm (${wv.stepLayers} layers) down " +
+                "and ${plymeld.core.calibrate.Waves.UP_STEPS} up from the shelves' underside (above it ${n(PlateGeometry.gaugeUpW / 1000.0)} mm wide, not ${n(PlateGeometry.gaugeW / 1000.0)}: the shoulder its 0), every other one cut ${n(PlateGeometry.notchDepth / 1000.0)} mm, the first each way cut")
         }
         fit?.let { f -> say("fit: holes ${f.holesUm.joinToString { n(it / 1000.0) }} mm in a ${n(f.blockLayers * h / 1000.0)} mm block on a pedestal (z ${n(f.fromLayer * h / 1000.0)}-${n((f.fromLayer + f.blockLayers) * h / 1000.0)} mm, band ${ownBand!!.index + 1}, ${ownBand.tempC} C, nearest the filament's $ownC C; blind holes), a ${n(f.pegUm / 1000.0)} mm peg column to ${n(f.pegLayers * h / 1000.0)} mm beside it (its top ${n(f.blockLayers * h / 1000.0)} mm in that band: the end to use), as drawn (no compensation)") }
         tubes?.let { tb -> say("line-width tubes: ${tb.widthsUm.joinToString { n(it / 1000.0) }} mm lines, ${n(PlateGeometry.tube / 1000.0)} mm square, to ${n(tb.layers * h / 1000.0)} mm (every band), at ${n(tb.speed)} mm/s") }
@@ -748,7 +830,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "retraction speed ${n(s.retractSpeed)} mm/s, travel ${n(s.travelSpeed)} mm/s, lift ${n(s.zHopUm / 1000.0)} mm (the filament's and tool's own)") }
         say(when {
             spec.minLayerTimeS <= 0 -> "no cooling pause (hardware.filament.<key>.cooling.layer.time.min is 0)"
-            pauseMatters -> "cooling pause: every layer at least ${n(spec.minLayerTimeS)} s (the filament's minimum layer time, hardware.filament.<key>.cooling.layer.time.min), the head parked in front of the plate for the rest; temperature waits parked too"
+            pauseMatters -> "cooling pause: every layer at least ${n(spec.minLayerTimeS)} s (the filament's minimum layer time, hardware.filament.<key>.cooling.layer.time.min), the head parked in front of the plate for the rest${if (gaugesSlowed) ", the layers of the wave gauges alone laid slower first (cooling.speed.min at the slowest)" else ""}; temperature waits parked too"
             else -> "cooling pause: none needed: every layer takes at least ${n(ownTimes.filter { it > 0 }.minOrNull() ?: 0.0)} s on its own, past the filament's minimum layer time (hardware.filament.<key>.cooling.layer.time.min) of ${n(spec.minLayerTimeS)} s (the head still parks between layers; temperature waits parked there)"
         })
         val lv = levelling(config, s)
@@ -788,7 +870,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             ?: ownPaEcho(setup) ?: "pressure advance: not set, so the printer's own value applies, unknown to plymeld (the results will not say what it was; set the machine's, the tool's, or the filament's pressure_advance to state it)")
         say("check: every cell, temperature, fan, and the plate's geometry (the bases and their notches, the packing) as specified, and the g-code as the config says (machine, retraction, travels, start and end), the frame at the machine's print speed (held to the maximum flow) and acceleration, the first layer within its speed and the maximum flow" +
             (if (melt != null) ", every melt strip at its height on a solid floor and every move clear of the strips laid" else "") +
-            "; ${spec.bands.size} bands, ${spec.topUm / h} layers. Controls caught: ${(controls + frameControls + firstControls).joinToString { it.first }}")
+            "; ${spec.bands.size} band${if (spec.bands.size == 1) "" else "s"}, ${spec.topUm / h} layers. Controls caught: ${(controls + frameControls + firstControls).joinToString { it.first }}")
         say("predicted cost by family (by the g-code's cells: each family's lines, its base, and the travels into them; shared: layer changes, the parked cooling pause, temperature waits counted as 0, start and end):")
         for (c in costs) say("  ${(c.part?.title ?: "shared").padEnd(20)} ${c.timeS?.let { n(it / 60) + " min" } ?: "time not predicted"}, ${n(c.filamentMm / 1000)} m" +
             (if (c.part == null) "" else " (its base ${c.baseTimeS?.let { n(it / 60) + " min, " } ?: ""}${n(c.baseFilamentMm / 1000)} m)"))
@@ -800,7 +882,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             prediction.timeS?.let { it / 60 }, paText, s.bedTempFirstC, firstSpeed, frameSpeed, s.retractMm,
             plate = plateName, levels = lv.levels, levelSkipped = lv.skipped, levelsOnStart = lv.onStart, warnings = warnings, costs = costs,
             maxFlowKey = maxFlowKey, maxFlowNow = maxFlowNow, maxFlowPlaceholder = maxFlowPlaceholder, maxFlowEnterKey = maxFlowEnterKey, printTempC = printTempC,
-            frameAccel = frameAccel, frameParts = frameParts, frameWhy = frameWhy))
+            frameAccel = frameAccel, frameParts = frameParts, frameWhy = frameWhy, firstTempFrom = firstTempFrom))
         say("-> $output")
         say("-> $page (and ${page.fileName.toString().removeSuffix(".md")}.png): before printing, the conditions, the picture, how to read it")
         prediction.lines().forEach { say(it) }
@@ -834,6 +916,52 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
      * fit, each a --tests list: the families largest first, each into the first plate it fits on with the others already
      * there (packed as the plate packs them), else a plate of its own; a family too big for the bed alone is named.
      */
+    /**
+     * --wave-controls [v] for the shelves' [reachesUm]: which have an as-laid control. "none" (also when not given) or
+     * "all", or reaches in mm, each one of the shelves' (else refused, naming them).
+     */
+    private fun waveControlsOf(v: String?, reachesUm: List<Long>): BooleanArray {
+        val t = v?.trim()?.lowercase()
+        if (t == null || t == plymeld.core.calibrate.Waves.CONTROLS_NONE) return BooleanArray(reachesUm.size)
+        if (t == plymeld.core.calibrate.Waves.CONTROLS_ALL) return BooleanArray(reachesUm.size) { true }
+        val named = t.split(',').map { Math.round((it.trim().removeSuffix("mm").trim().toDoubleOrNull()?.takeIf { d -> d > 0 }
+            ?: throw UsageError("--wave-controls is ${plymeld.core.calibrate.Waves.CONTROLS_NONE}, ${plymeld.core.calibrate.Waves.CONTROLS_ALL}, or reaches in mm that get a control, e.g. 4,8 (got '$v')")) * 1000) }
+        val off = named.filter { it !in reachesUm }
+        if (off.isNotEmpty()) throw UsageError("--wave-controls: ${off.joinToString { n(it / 1000.0) }} mm ${if (off.size == 1) "is not one of" else "are not among"} the shelves' reaches, ${reachesUm.joinToString { n(it / 1000.0) }} mm")
+        return BooleanArray(reachesUm.size) { reachesUm[it] in named }
+    }
+    /** Which shelves have a control, as the plate's report says it. */
+    private fun waveControlsSaid(wv: plymeld.core.calibrate.Waves): String {
+        val at = wv.reachesUm.indices.filter { wv.hasControl(it) }
+        val c = plymeld.core.calibrate.Waves.CONTROL
+        return when (at.size) {
+            0 -> "no as-laid controls (--wave-controls none, the default: a control is expected to fail at any reach waves are needed for, and its loose strands may disturb the readings beside it; a control measures the droop share)"
+            wv.reachesUm.size -> "each with its as-laid control right of the gauge (marked $c, --wave-controls all)"
+            else -> "an as-laid control right of the gauge (marked $c) at ${at.joinToString { n(wv.reachesUm[it] / 1000.0) }} mm only (--wave-controls)"
+        }
+    }
+    /**
+     * How the waved shelves' fronts are laid, as the conditions say it: joined or separate (plan.technique.wave_overhang.fronts)
+     * and, where a shelf's fronts lie closer than the spacing, how far apart they lie at its reach (FilamentRecord reads it back).
+     */
+    private fun waveFrontsCondition(wv: plymeld.core.calibrate.Waves, plate: CalibrationPlate): String {
+        // to the micrometre: the difference is a few hundredths of a millimetre or less
+        fun mm(um: Double) = java.math.BigDecimal(Math.round(um)).movePointLeft(3).stripTrailingZeros().toPlainString()
+        val closer = wv.reachesUm.indices.filter { Math.round(plate.frontSpacingUm(it)) != wv.params.spacingUm }
+        return ", fronts ${if (wv.params.joined) "joined" else "separate"}" +
+            (if (closer.isEmpty()) "" else " (laid ${closer.joinToString(", ") { "${mm(plate.frontSpacingUm(it))} mm apart at ${n(wv.reachesUm[it] / 1000.0)} mm" }})")
+    }
+
+    /** Which shelves have a control, as the conditions line says it (FilamentRecord reads it back): nothing added where all do. */
+    private fun waveControlsCondition(wv: plymeld.core.calibrate.Waves): String {
+        val at = wv.reachesUm.indices.filter { wv.hasControl(it) }
+        return when (at.size) {
+            0 -> "; no as-laid controls"
+            wv.reachesUm.size -> ", its as-laid control marked ${plymeld.core.calibrate.Waves.CONTROL}"
+            else -> "; an as-laid control marked ${plymeld.core.calibrate.Waves.CONTROL} at ${at.joinToString(", ") { n(wv.reachesUm[it] / 1000.0) }} mm only"
+        }
+    }
+
     private fun splitMessage(draft: CalibrationSpec, plateW: Double, plateD: Double, bedW: Double, bedD: Double): String {
         val park = PlateGeometry.parkFront / 1000.0
         fun size(keep: Set<Part>) = CalibrationPlate(draft.keeping(keep)).bounds().let { (it[2] - it[0]) / 1000.0 to (it[3] - it[1]) / 1000.0 }
@@ -854,9 +982,12 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
     /**
      * The config the plate is made with: the user's files and values, with the loadout replaced by one
      * filament on one tool. The filament need not be loaded, nor even in the config: any the config or
-     * plymeld's bundled set defines, or a new one started from another (--like).
+     * plymeld's bundled set defines, or a new one started from another (--like). [printC]: the filament's print temperature
+     * for the plate, set over its own (null: its own), [printFrom] saying where the plate took it (e.g. "the first band",
+     * "--print-temp"); [firstC]: its first-layer temperature likewise (null: as the filament works it out), [firstFrom] where
+     * from. Each is set with its source in those words, so a message naming the value names where it came from.
      */
-    private fun plateConfig(toolN: Int, firstBandC: Int?, firstLayerToo: Boolean = true): Pair<Config, Int> {
+    private fun plateConfig(toolN: Int, printC: Int?, printFrom: String = "", firstC: Int? = printC, firstFrom: String = printFrom): Pair<Config, Int> {
         fun problems(e: ConfigError) = IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" })
         val files = ConfigFiles.bundled() + try { ConfigFiles.readFiles(files()) } catch (e: ConfigError) { throw problems(e) }
         val values = configValues.map { ConfigFiles.value(it) }
@@ -893,11 +1024,12 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         }
         // the machines' own loadouts (plate, tools, slots) are left out: the plate loads only this filament
         fun ownLoadout(e: ConfigFiles.Entry) = e.path.size >= 4 && e.path[0] == "hardware" && e.path[1] == "machine" && e.path[3] == "loadout"
-        // the start template heats to the filament's temperatures: the plate's first band's (last, so nothing overrides them);
-        // with ![firstLayerToo] only its print temperature, its first layer's then worked out from it as the filament says
-        val bandTemps = if (firstBandC == null) emptyList() else
-            (if (firstLayerToo) listOf("print", "first_layer") else listOf("print")).map { ConfigFiles.value("hardware.filament.${key(name)}.temperature.$it=\"$firstBandC C\"", "$src (the first band)") }
-        val stack = ConfigStack(files.filterNot(::ownLoadout) + injected + values.filterNot(::ownLoadout) + bandTemps)
+        // the start template heats to the filament's temperatures: the plate's (last, so nothing overrides them), each with
+        // where the plate took it; a first-layer temperature not given is worked out from the print temperature as the
+        // filament says
+        val plateTemps = listOfNotNull(printC?.let { ConfigFiles.value("hardware.filament.${key(name)}.temperature.print=\"$it C\"", "$src ($printFrom)") },
+            firstC?.let { ConfigFiles.value("hardware.filament.${key(name)}.temperature.first_layer=\"$it C\"", "$src ($firstFrom)") })
+        val stack = ConfigStack(files.filterNot(::ownLoadout) + injected + values.filterNot(::ownLoadout) + plateTemps)
         val model = ModelObject("calibration", listOf("plate"), listOf(index(tk)), src)
         plateName = plateKey
         machineName = machine
@@ -913,7 +1045,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
      * conditions written down with the plate), so the file says what it was printed with whatever happens
      * to its page.
      */
-    private fun withConditions(text: String, spec: CalibrationSpec, plate: CalibrationPlate, filament: String, tool: Int, s: SliceSettings, pa: Double?): String {
+    private fun withConditions(text: String, spec: CalibrationSpec, plate: CalibrationPlate, filament: String, tool: Int, s: SliceSettings, pa: Double?, firstFrom: String): String {
         val m = spec.melt
         val block = buildList {
             add("; CALIBRATION_PLATE_START")
@@ -923,6 +1055,9 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             add("; first_layer_height = ${n(spec.firstLayerUm / 1000.0)} mm (the plate's layers shifted up by ${n((spec.firstLayerUm - spec.layerUm) / 1000.0)} mm from its design), layer.height = ${n(spec.layerUm / 1000.0)} mm, line.width = ${n(spec.widthUm / 1000.0)} mm, first_layer_line_width = ${n(spec.firstWidthUm / 1000.0)} mm (the bases${if (spec.ruler) " and the post" else ""}), flow_ratio = ${n(spec.flowRatio)}")
             add("; pressure_advance = ${pa?.let { "$it s" } ?: "the printer's own (not set: unknown)"}, bed = ${s.bedTempFirstC} C, retraction = ${n(spec.retractMm)} mm")
             add("; layer.time.min = ${n(spec.minLayerTimeS)} s (a parked pause makes up the rest)")
+            // the first layer's temperature and where the plate changes to band 1's (DECISIONS 112)
+            add("; first_layer_temperature = ${spec.firstTempC} C, fan off ($firstFrom); " + (if (spec.firstTempC == spec.bands[0].tempC) "band 1's own"
+                else "the layers above it heating to band 1's ${spec.bands[0].tempC} C, waited for (M109) with the head parked before band 1's first layer, z ${n((spec.bands[0].fromUm + spec.firstLayerUm - spec.layerUm) / 1000.0)}-${n((spec.bands[0].fromUm + spec.firstLayerUm) / 1000.0)} mm as printed"))
             if (spec.baseLayers > 0) add("; bases = ${spec.baseLayers} layers, ${n(PlateGeometry.baseMargin / 1000.0)} mm past each test, a notch ${n(PlateGeometry.baseNotchW / 1000.0)} mm wide and ${n(PlateGeometry.baseNotchIn / 1000.0)} mm in, in each base's front edge above its first layer, in front of the test's first item")
             m?.let { mt -> add("; melt_test = a step per band (band 1 at the front), its top one read layer on a solid floor; surfaces fast, mid, slow at ${mt.speeds.joinToString(", ") { n(it) }} mm/s " +
                 "(${if (mt.machineHeld) "fast = the machine's print speed" else "fast centered on ${n(mt.centerFlow)} mm3/s, the filament's maximum flow at the first band"}), ${n(mt.accel)} mm/s2; " +
@@ -933,11 +1068,15 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             spec.strings?.let { st -> add("; stringing_ring = ${st.posts} posts, hops counter-clockwise from post 1 with retractions ${st.lengthsMm.joinToString(", ") { n(it) }} mm, the open gap (post ${st.posts} to 1) never crossed, ${n(PlateGeometry.ringPostGap / 1000.0)} mm gaps, retraction speed ${n(s.retractSpeed)} mm/s, travel ${n(s.travelSpeed)} mm/s, lift ${n(s.zHopUm / 1000.0)} mm") }
             spec.bridges?.let { br -> add("; bridges = spans ${br.spansUm.joinToString(", ") { n(it / 1000.0) }} mm (left to right), decks at flow ${n(br.flows[0])} (front) and ${n(br.flows[1])} (back), ${n(br.speed)} mm/s, ${n(br.accel)} mm/s2, on every band's top read layer, terraced (band k's decks in deck strip k from the front and from the back)") }
             spec.waves?.let { wv -> val bd = spec.bands[wv.band]; val first = wv.firstLayer(spec.bands, spec.layerUm)
-                add("; wave_shelves = depths ${wv.depthsUm.joinToString(", ") { n(it / 1000.0) }} mm (left to right, each a waved shelf, its gauge, its as-laid control), " +
-                    "band ${bd.index + 1} (${bd.tempC} C, fan ${n(bd.fanPct)} %), ${wv.shelfLayers} layers from z ${n(first * spec.layerUm / 1000.0)} mm, " +
-                    "gauge ${wv.steps(spec.bands, spec.layerUm, spec.baseLayers)} steps of ${n(wv.stepLayers * spec.layerUm / 1000.0)} mm (every other one cut, the first under the shelves cut), " +
-                    "waves spacing ${n(wv.params.spacingUm / 1000.0)} mm, overlap ${n(wv.params.overlapUm / 1000.0)} mm, neck.min ${n(wv.params.minNeckUm / 1000.0)} mm, bead ${n(wv.params.beadUm / 1000.0)} mm, line.area ${n(wv.beadAreaMm2)} mm2, ${n(wv.waveSpeed)} mm/s; " +
-                    "as laid ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)}, ${n(wv.lineSpeed)} mm/s; ${n(wv.accel)} mm/s2") }
+                add("; wave_shelves = reaches ${wv.reachesUm.joinToString(", ") { n(it / 1000.0) }} mm (left to right, each a pair ${n(PlateGeometry.wavePairGap / 1000.0)} mm from the next: " +
+                    "a waved shelf marked ${plymeld.core.calibrate.Waves.WAVED}, its gauge with the reach in front" + waveControlsCondition(wv) + "), " +
+                    "band ${bd.index + 1}, the shelves at ${wv.tempC} C, fan ${n(wv.fanPct)} % (a slice's wave overhangs': the filament's print temperature and its part fan" +
+                    (if (wv.switches(bd)) "; the band's ${bd.tempC} C, fan ${n(bd.fanPct)} % for the rest of their layers" else ", the band's own") + "), " +
+                    "${wv.shelfLayers} layers from z ${n(first * spec.layerUm / 1000.0)} mm, " +
+                    "gauge ${wv.steps(spec.bands, spec.layerUm, spec.baseLayers)} steps of ${n(wv.stepLayers * spec.layerUm / 1000.0)} mm down (every other one cut, the first under the shelves cut) " +
+                    "and ${plymeld.core.calibrate.Waves.UP_STEPS} up (${n(PlateGeometry.gaugeUpW / 1000.0)} mm wide above the shelves' underside, the shoulder its 0, the first above it cut), " +
+                    "bore ${n(s.nozzleDiameterUm / 1000.0)} mm, waves spacing ${n(wv.params.spacingUm / 1000.0)} mm${waveFrontsCondition(wv, plate)}, overlap ${n(wv.params.overlapUm / 1000.0)} mm, neck.min ${n(wv.params.minNeckUm / 1000.0)} mm, bead ${n(wv.params.beadUm / 1000.0)} mm, line.area ${n(wv.beadAreaMm2)} mm2, ${n(wv.waveSpeed)} mm/s; " +
+                    "as laid ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)}, ${n(wv.lineSpeed)} mm/s; ${n(wv.accel)} mm/s2; the layers above the first as a slice of the spine and shelves lays them, the first of them over the waves (their cover) at ${n(wv.job.waveCoverSpeed)} mm/s, at most ${n(wv.job.waveCoverAccel)} mm/s2") }
             spec.ledges?.let { lg -> add("; overhang_ledges = shares ${lg.shares.joinToString(", ") { n(it) }} of the line width (left to right), ${n(lg.speed)} mm/s, ${n(lg.accel)} mm/s2, every band") }
             for (b in spec.bands) add("; band ${b.index + 1} = z ${n(b.fromUm / 1000.0)}-${n(b.readToUm / 1000.0)} mm, ${b.tempC} C, fan ${n(b.fanPct)} %" +
                 (m?.let { mt -> ", wait (M109) before the layer at z ${n((b.fromUm + spec.layerUm) / 1000.0)} mm, melt floor top at z ${n(spec.meltReadLayer(b.index) * spec.layerUm / 1000.0)} mm, " +
@@ -989,7 +1128,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         if (highC < lowC) throw UsageError("--temps: the range must rise, LOW-HIGH (got $lowC-$highC)")
         val tempList = try { CalibrationSpec.temperatures(lowC, highC, stepC) } catch (e: IllegalStateException) { throw IllegalArgumentException(e.message ?: "--step") } catch (e: IllegalArgumentException) { throw IllegalArgumentException(e.message ?: "--step") }
         // the start template heats to the coolest column's temperature (the first printed)
-        val (config, slotN) = plateConfig(toolN, lowC)
+        val (config, slotN) = plateConfig(toolN, lowC, "the coolest column")
         val result = try { ConfigSetup.setup(config) } catch (e: ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" }) }
         val setup = result.setup
         val s = SliceSettings.of(setup, plymeld.model.Context(0))
@@ -1014,7 +1153,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // (plan.mechanism.motion.melt.buffer); a constant gives the same limit in every column, a formula of the temperature
         // its value there
         val capPairs = tempList.map { tc ->
-            val cs = try { ConfigSetup.setup(plateConfig(toolN, tc).first).setup } catch (e: ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s) at $tc C:\n" + e.problems.joinToString("\n") { "  $it" }) }
+            val cs = try { ConfigSetup.setup(plateConfig(toolN, tc, "the column's").first).setup } catch (e: ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s) at $tc C:\n" + e.problems.joinToString("\n") { "  $it" }) }
             val v = Resolver.resolveOrNull(cs, "hardware.filament.melt.flow.max", plymeld.model.Context(0)) ?: throw IllegalArgumentException("'${spool.material}' has no maximum flow (melt.flow.max): the tiles over it cannot be left out")
             (v.value as Number).toDouble() * (1 - s.meltBuffer) to "${v.from}, with temperature.print = $tc C (the column's), less the melt buffer ${n(s.meltBuffer * 100)} %"
         }
@@ -1100,7 +1239,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val g = plymeld.core.calibrate.FirstLayerGeometry
         say("first-layer plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): one layer of tiles, one piece, a frame over their walls and a border round the base, part fan off, flow ratio ${n(s.flowRatio)}")
         say("columns (print order, coolest first, left to right): ${spec.tempsC.joinToString(", ") { "$it C" }}, each temperature raised on the base in front of its column")
@@ -1225,7 +1364,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // the first layer at the filament's first-layer temperature, worked out from it
         val printC = (plainMt?.get("hardware.filament.temperature.print")?.value as Number?)?.toDouble()?.let { whole(it, "the filament's temperature.print") }
             ?: throw IllegalArgumentException("the ironing plate prints at the filament's own temperature (temperature.print), which '${plain.spool(plain.objects[0].spool).material}' has none of")
-        val (config, slotN) = plateConfig(toolN, printC, firstLayerToo = false)
+        val (config, slotN) = plateConfig(toolN, printC, if (printTemp != null) "--print-temp" else "the filament's temperature.print", firstC = null)
         val result = try { ConfigSetup.setup(config) } catch (e: ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" }) }
         val setup = result.setup
         val s = SliceSettings.of(setup, plymeld.model.Context(0))
@@ -1321,7 +1460,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val (cellTime, _) = plymeld.core.Predict.byCell(text, machineDesc, changeS, plymeld.core.Predict.limits(s))
         val ironS = cellTime?.filterKeys { it.startsWith("zone ") }?.values?.sum()
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         say("ironing plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): " +
             "one piece ${n(spec.pieceW / 1000.0)} x ${n(spec.pieceD / 1000.0)} mm with a ${n(brimMm)} mm brim: ${spec.slabs} slabs ${n(spec.slabW / 1000.0)} x ${n(spec.slabD / 1000.0)} x ${n(spec.topZ / 1000.0)} mm (${plymeld.core.calibrate.IroningGeometry.rows} per speed, a row of zones each) on a base of the first ${plymeld.core.calibrate.IroningGeometry.baseLayers} layers, the legend behind them " +
             "(${spec.layers} layers: the first ${n(spec.firstLayerUm / 1000.0)} mm, then ${n(h / 1000.0)} mm), ${n(w / 1000.0)} mm lines (the first layer ${n(spec.firstWidthUm / 1000.0)} mm), flow ratio ${n(s.flowRatio)}, the top and its ironing at $printC C (the filament's temperature.print)" +
@@ -1368,7 +1507,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // the slab's first layer at the filament's first-layer temperature, worked out from it
         val printC = (plainMt?.get("hardware.filament.temperature.print")?.value as Number?)?.toDouble()?.let { whole(it, "the filament's temperature.print") }
             ?: throw IllegalArgumentException("the seam plate prints at the filament's own temperature (temperature.print), which '${plain.spool(plain.objects[0].spool).material}' has none of")
-        val (config, slotN) = plateConfig(toolN, printC, firstLayerToo = false)
+        val (config, slotN) = plateConfig(toolN, printC, if (printTemp != null) "--print-temp" else "the filament's temperature.print", firstC = null)
         val result = try { ConfigSetup.setup(config) } catch (e: ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" }) }
         val setup = result.setup
         val s = SliceSettings.of(setup, plymeld.model.Context(0))
@@ -1441,7 +1580,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val machineDesc = s.machineDescription
         val prediction = plymeld.core.Predict.gcode(text, machineDesc, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         say("seam plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): " +
             "one slab ${n(plateW)} x ${n(plateD)} mm (${plymeld.core.calibrate.SeamGeometry.slabLayers} layers: the first ${n(spec.firstLayerUm / 1000.0)} mm, then ${n(h / 1000.0)} mm) with ${spec.pieces.size} pieces ${n(plymeld.core.calibrate.SeamGeometry.piece / 1000.0)} mm across and ${n(spec.pieceLayers * h / 1000.0)} mm tall (${spec.pieceLayers} layers), " +
             "outer walls ${n(w / 1000.0)} mm, inner ${n(wi / 1000.0)} mm, flow ratio ${n(s.flowRatio)}, the pieces at $printC C (the filament's temperature.print)" +
@@ -1497,7 +1636,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val plainMt = plain.spool(plain.objects[0].spool).let { sp -> plain.materialTool[sp.material to sp.tool] }
         val printC = (plainMt?.get("hardware.filament.temperature.print")?.value as Number?)?.toDouble()?.let { whole(it, "the filament's temperature.print") }
             ?: throw IllegalArgumentException("the pressure-advance plate prints at the filament's own temperature (temperature.print), which '${plain.spool(plain.objects[0].spool).material}' has none of")
-        val (config, slotN) = plateConfig(toolN, printC, firstLayerToo = false)
+        val (config, slotN) = plateConfig(toolN, printC, if (printTemp != null) "--print-temp" else "the filament's temperature.print", firstC = null)
         val result = try { ConfigSetup.setup(config) } catch (e: ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" }) }
         val setup = result.setup
         val s = SliceSettings.of(setup, plymeld.model.Context(0))
@@ -1772,7 +1911,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val values = spec.walls.mapNotNull { it.value }.distinct().sorted()
         val lv = levelling(config, s)
         // one thing a line; each limit's setting cited once
@@ -1874,7 +2013,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             ?: (plainMt?.get("hardware.filament.temperature.print")?.value as Number?)?.toDouble()?.let { whole(it, "the filament's temperature.print") }
             ?: throw IllegalArgumentException("the motion plate prints at the filament's own temperature (temperature.print), which '${plain.spool(plain.objects[0].spool).material}' has none of: give --print-temp")
         // the slab's first layer at the filament's first-layer temperature, worked out from the plate's print temperature
-        val (config, slotN) = plateConfig(toolN, printC, firstLayerToo = false)
+        val (config, slotN) = plateConfig(toolN, printC, if (printTemp != null) "--print-temp" else "the filament's temperature.print", firstC = null)
         val result = try { ConfigSetup.setup(config) } catch (e: ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" }) }
         val setup = result.setup
         val s = SliceSettings.of(setup, plymeld.model.Context(0))
@@ -1977,7 +2116,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
         val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s))
         output.parent?.let { java.nio.file.Files.createDirectories(it) }
-        java.nio.file.Files.writeString(output, withMachineHeader(text, config, setup, s, prediction))
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
         val g = plymeld.core.calibrate.MotionGeometry
         say("motion plate for machine '$machineName' ($machineDesc), filament '${spool.material}' on tool $slotN, build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): " +
             "one cross-shaped tower ${n(3 * g.arm / 1000.0)} x ${n(3 * g.arm / 1000.0)} mm on a ${n(plateSize)} mm slab, ${spec.bands} bands of ${n(spec.bandLayers * h / 1000.0)} mm (${spec.layers} layers), " +
@@ -2288,15 +2427,21 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
 
     /**
      * A control: mid-print, a travel at print height across a visible line: with the melt test, after band 1's FAST strip 1,
-     * across that strip's lines (front to back through its middle); without it, after a post layer, across the post's front face.
+     * across that strip's lines (front to back through its middle); without it, after a post layer, across the post's front face;
+     * with neither (the wave shelves alone), after a wave spine layer, across the spine.
      */
     private fun addLowTravel(text: String, spec: CalibrationSpec, plate: CalibrationPlate): String {
         val lines = text.lines().toMutableList()
         val mt = spec.melt
-        val cell = if (mt != null) "; CELL: ${mt.label(0, 0, 0)}" else "; CELL: post"
+        val cell = if (mt != null) "; CELL: ${mt.label(0, 0, 0)}" else if (spec.ruler) "; CELL: post" else "; CELL: wave spine"
         val cells = lines.indices.filter { lines[it] == cell }
         val end = (cells[cells.size / 2] until lines.size).first { lines[it] == "; CELL END" }
-        if (mt != null) {
+        if (mt == null && !spec.ruler) {
+            // across the wave spine (front to back, 5 mm either side), behind the first pair's gauge (the spine is a piece per pair)
+            val g = plate.gaugeBox(0, cut = false); val x = (spec.originXUm + (g[0] + g[2]) / 2) / 1000.0
+            val y0 = (spec.originYUm + plate.waveSpineY) / 1000.0 - 5; val y1 = (spec.originYUm + plate.waveSpineY + PlateGeometry.waveSpineD) / 1000.0 + 5
+            lines.addAll(end + 1, listOf("G1 X${n(x)} Y${n(y0)} F6000", "G1 X${n(x)} Y${n(y1)} F6000"))
+        } else if (mt != null) {
             // from 1 mm in front of the step to past strip 1's last line
             val b = plate.meltBox(0, 0); val x = (spec.originXUm + (b[0] + b[2]) / 2) / 1000.0
             val y0 = (spec.originYUm + b[1]) / 1000.0 - 1; val y1 = (spec.originYUm + b[1] + plate.meltLineY(0, mt.lines - 1)) / 1000.0 + 1
@@ -2438,12 +2583,12 @@ class MotionPlateCommand : PlateCommand("motion", "motion") {
     override val invokeWithoutSubcommand = true
     override val motionSpeeds: String? by option("--motion-speeds", metavar = "S,S,S,S,S,S", help = "motion plate: the six speeds (mm/s), slow to fast, each on one face along X and one along Y; default: the machine's print speed held to the filament's maximum flow on the outer wall (the control), and a sixth of it, two sixths ... rounded down to 5 mm/s (plymeld's choice)")
     override val motionAccels: String? by option("--motion-accels", metavar = "A,A,...", help = "motion plate: one acceleration (mm/s2) per band, bottom to top, rising; default: $MOTION_BANDS bands, the machine's print acceleration at the top (the control) and each band below half the one above (plymeld's choice)")
-    override val printTemp: String? by option("--print-temp", metavar = "C", help = "motion plate: the tower's temperature (the slab's first layer follows the filament's first-layer temperature, worked out from it); filament plate: the fit test stands on a pedestal up to the band nearest this temperature, and the wave shelves are laid in the band nearest it with room for their gauge; default: the filament's temperature.print")
+    override val printTemp: String? by option("--print-temp", metavar = "C", help = "motion plate: the tower's temperature (the slab's first layer follows the filament's first-layer temperature, worked out from it); filament plate: the fit test stands on a pedestal up to the band nearest this temperature, and the wave shelves print at it (the temperature a slice lays wave overhangs at), in the band nearest it with room for their gauge, or alone at it as the plate's one temperature (the first layer at the filament's first-layer temperature, worked out from it); default: the filament's temperature.print")
 }
 
 /** `plymeld calibrate filament`, with `readings` and `values` (FilamentReadings.kt: so far the wave shelves read back). */
 class FilamentPlateCommand : PlateCommand("filament", "filament") {
-    override fun help(context: com.github.ajalt.clikt.core.Context) = "The filament plate, once its melt rate and flow ratio are measured: the filament's other families of tests (--tests: overhangs, bridges, wave shelves, stringing, line widths, fit) with the temperature varied by band of height, each family on a base of its own, packed to fit the bed, with each family's predicted time and filament. `filament readings` writes the sheet to fill in and `filament values` turns the filled-in sheet into values; so far the wave shelves read back (the wave overhangs' reach and droop share, written as the filament's), the other families from the plate's page."
+    override fun help(context: com.github.ajalt.clikt.core.Context) = "The filament plate, once its melt rate and flow ratio are measured: the filament's other families of tests (--tests: overhangs, bridges, wave shelves, stringing, line widths, fit) with the temperature varied by band of height (the wave shelves alone: one band, at the temperature and fan a slice lays wave overhangs at), each family on a base of its own, packed to fit the bed, with each family's predicted time and filament; the first layer at the filament's first-layer temperature, band 1's waited for before its first layer. `filament readings` writes the sheet to fill in and `filament values` turns the filled-in sheet into values; so far the wave shelves read back (the wave overhangs' reach and droop share, written as the filament's), the other families from the plate's page."
     init { subcommands(FilamentReadingsCommand(), FilamentPlateValuesCommand()) }
     override val invokeWithoutSubcommand = true
     override val temps: String? by option("--temps", metavar = "LOW-HIGH", help = "the temperature range, whole degrees C, e.g. 195-225: a band each, hottest at the bottom; default: the filament's (temperature.min to temperature.max, the spool's label)")
@@ -2451,10 +2596,11 @@ class FilamentPlateCommand : PlateCommand("filament", "filament") {
     override val fans: String? by option("--fans", metavar = "LOW,HIGH", help = "filament plate: the two part-fan levels (%) the bands alternate between; default: half the filament's fan, and 1.5x it (at most 100)")
     override val tests: String? by option("--tests", metavar = "T,T,...", help = "filament plate: the families of tests on it, any of ${Part.FILAMENT_TESTS.joinToString(",") { it.key }} (default: all of them); " +
         "this is the way to leave a family out. The melt test and the motion test are plates of their own (`calibrate melt`, `calibrate motion`). " +
-        "The ruler post is on every filament plate (the bands' ruler); every family stands on a base of its own; the families are packed to fit the bed, and a plate that does not fit is refused with a split to make instead")
+        "The ruler post is on every filament plate of more than one band (the bands' ruler); the wave shelves alone are one band at their own temperature and fan, with no ruler post and no --temps, --step or --fans; every family stands on a base of its own; the families are packed to fit the bed, and a plate that does not fit is refused with a split to make instead")
     override val overhangs: String? by option("--overhangs", metavar = "S,S,...", help = "filament plate: the overhang ledges' shares of a line, low to high (e.g. 0.3,0.5,0.7); default: the filament's overhang.share (hardware.filament.<key>.overhang.share) x 0.7, 1, 1.3, 1.6, 1.9 (below 1)")
-    override val printTemp: String? by option("--print-temp", metavar = "C", help = "motion plate: the tower's temperature (the slab's first layer follows the filament's first-layer temperature, worked out from it); filament plate: the fit test stands on a pedestal up to the band nearest this temperature, and the wave shelves are laid in the band nearest it with room for their gauge; default: the filament's temperature.print")
-    override val waveDepths: String? by option("--wave-depths", metavar = "MM,MM,...", help = "filament plate: the wave shelves' depths (mm), shallow to deep, a waved shelf and its as-laid control each; default: a third to five thirds of the waves' reach (plan.technique.wave_overhang.reach) in thirds, to 0.1 mm (4 to 20 mm for a 12 mm reach)")
+    override val printTemp: String? by option("--print-temp", metavar = "C", help = "motion plate: the tower's temperature (the slab's first layer follows the filament's first-layer temperature, worked out from it); filament plate: the fit test stands on a pedestal up to the band nearest this temperature, and the wave shelves print at it (the temperature a slice lays wave overhangs at), in the band nearest it with room for their gauge, or alone at it as the plate's one temperature (the first layer at the filament's first-layer temperature, worked out from it); default: the filament's temperature.print")
+    override val waveReaches: String? by option("--wave-reaches", metavar = "MM,MM,...", help = "filament plate: the wave shelves' reaches (mm: how far each stands out from the spine), short to long, a pair each: a waved shelf (marked W) and its gauge, the reach raised in front of the gauge, and an as-laid control (marked C) where --wave-controls gives one; default: a third to five thirds of the filament's reach (the setting plan.technique.wave_overhang.reach) in thirds, to 0.1 mm (4 to 20 mm for a 12 mm reach); where every waved shelf holds, `calibrate filament values` gives the next plate's longer reaches")
+    override val waveControls: String? by option("--wave-controls", metavar = "none|all|MM,MM,...", help = "filament plate: which wave shelves get an as-laid control (marked C) right of their gauge, to measure the droop share against: none, all, or reaches in mm, each one of --wave-reaches'; default: none (a control is expected to fail at any reach waves are needed for, and its loose strands may disturb the readings beside it; without one, `calibrate filament values` writes the reach and no droop share)")
     override val peg: String? by option("--peg", metavar = "MM", help = "filament plate: the fit test's peg diameter (mm); default: 5")
     override val holes: String? by option("--holes", metavar = "MM,MM,...", help = "filament plate: the fit test's hole diameters (mm), small to large; default: the peg and 0.1 to 0.4 mm larger")
     override val widths: String? by option("--widths", metavar = "MM,MM,...", help = "filament plate: the line-width tubes' widths (mm), narrow to wide; default: the nozzle bore x 0.625 to 1.875 in steps of 0.125 (0.25 to 0.75 mm on a 0.4 mm nozzle)")

@@ -128,7 +128,8 @@ object PlateCheck {
             layerOf[i] = layers - 1
             when {
                 raw.startsWith(KlipperWriter.OBJECT_START) -> {
-                    val name = raw.removePrefix(KlipperWriter.OBJECT_START)
+                    // a long name's marker continued on the lines after it (plymeld.gcode.CommentLines), read joined back
+                    val name = plymeld.gcode.CommentLines.at(lines, i).removePrefix(KlipperWriter.OBJECT_START)
                     cur = objects.indexOfFirst { plymeld.core.IncrementalSlicer.namesObject(name, it.name) }
                     if (cur < 0) problems += "line ${i + 1}: a block of an object not on the plate: '$name'"
                 }

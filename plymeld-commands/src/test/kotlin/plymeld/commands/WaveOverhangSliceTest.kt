@@ -73,7 +73,7 @@ class WaveOverhangSliceTest : StringSpec({
     }
 
     /** Each feature's extruding moves, with their F (mm/min) and E per mm. */
-    class Move(val feature: String, val x: Double, val y: Double, val f: Double, val ePerMm: Double)
+    class Move(val feature: String, val x: Double, val y: Double, val f: Double, val ePerMm: Double, val length: Double)
     fun moves(g: String): List<Move> {
         val out = ArrayList<Move>()
         var feature = ""; var x = 0.0; var y = 0.0; var f = 0.0
@@ -83,7 +83,7 @@ class WaveOverhangSliceTest : StringSpec({
             fun v(c: Char) = Regex(" $c(-?[0-9.]+)").find(line)?.groupValues?.get(1)?.toDouble()
             val nx = v('X') ?: x; val ny = v('Y') ?: y; v('F')?.let { f = it }
             val e = v('E')
-            if (e != null && e > 0 && (nx != x || ny != y)) out += Move(feature, nx, ny, f, e / Math.hypot(nx - x, ny - y))
+            if (e != null && e > 0 && (nx != x || ny != y)) out += Move(feature, nx, ny, f, e / Math.hypot(nx - x, ny - y), Math.hypot(nx - x, ny - y))
             x = nx; y = ny
         }
         return out
@@ -100,7 +100,9 @@ class WaveOverhangSliceTest : StringSpec({
         // the technique's speed (2 mm/s = 120 mm/min) and flow: 0.16 mm2 of filament per mm, in E of a 1.75 mm filament
         waves.all { it.f == 120.0 } shouldBe true
         val ePerMm = 0.16 / (Math.PI * 1.75 * 1.75 / 4)
-        waves.all { Math.abs(it.ePerMm - ePerMm) < 0.02 * ePerMm } shouldBe true
+        // the fronts (the spacing divides the shelf: each a whole strip); the links between them less, nothing more
+        waves.filter { it.length > 5 }.all { Math.abs(it.ePerMm - ePerMm) < 0.02 * ePerMm } shouldBe true
+        waves.all { it.ePerMm < 1.02 * ePerMm } shouldBe true
         // about 8 mm / 0.35 mm of beads across the shelf: the distinct y of the beads' moves on a ledge along x
         val ys = waves.map { Math.round(it.y * 20) / 20.0 }.distinct().size
         println("wave overhang: %d bead moves, about %d bead rows, %.4f mm/mm".format(Locale.ROOT, waves.size, ys, waves[0].ePerMm))
@@ -183,6 +185,38 @@ class WaveOverhangSliceTest : StringSpec({
         // control: over the base (away from the beads), the layer above the waves keeps its usual speeds
         val baseY = beads.minOf { it.y } - 3.0
         (zMoves(g).filter { Math.abs(it.first - 4.4) < 1e-6 && it.second < baseY }.map { it.third }.toSet() intersect setOf(4.0)).isEmpty() shouldBe true
+    }
+
+    // the layer right over the beads: its fill their cover, by the job's config alone; control: the bridged ledge has none
+    "the fill right over the beads is their cover: straight out from the base, before the walls, at the cover's speed and acceleration; both settings reach it; an as-laid ledge has none" {
+        val d = dir("hw.toml" to hardware, "ledge.stl" to ledge, "laid.toml" to "[plan.faces]\nunder.technique = \"as_laid\"\n",
+            "own.toml" to "[plan.technique.wave_overhang]\ncover.speed = \"9 mm/s\"\ncover.acceleration = \"700 mm/s2\"\n")
+        /** The layer from 4.2 to 4.4 mm: each extruding move's feature, direction, F (mm/s), and the acceleration in force. */
+        class Line(val feature: String, val dx: Double, val dy: Double, val v: Double, val accel: Double)
+        fun over(g: String): List<Line> {
+            val out = ArrayList<Line>(); var z = ""; var feature = ""; var x = 0.0; var y = 0.0; var f = 0.0; var a = 0.0
+            for (line in g.lines()) {
+                Regex("^(?:;Z:|; Z_HEIGHT: ?)(.*)").find(line)?.let { z = it.groupValues[1].trim() }
+                Regex("^(?:;TYPE:|; FEATURE: ?)(.*)").find(line)?.let { feature = it.groupValues[1].trim() }
+                Regex("ACCEL=([0-9.]+)|^M204 S([0-9.]+)").find(line)?.let { a = (it.groupValues[1] + it.groupValues[2]).toDouble() }
+                if (!line.startsWith("G1 ")) continue
+                fun v(c: Char) = Regex(" $c(-?[0-9.]+)").find(line)?.groupValues?.get(1)?.toDouble()
+                v('F')?.let { f = it / 60 }
+                val nx = v('X') ?: x; val ny = v('Y') ?: y; val e = v('E')
+                if (z == "4.4" && e != null && e > 0 && (nx != x || ny != y)) out += Line(feature, nx - x, ny - y, f, a)
+                x = nx; y = ny
+            }
+            return out
+        }
+        // unset: the lifted bridge's print speed and the visible lines' acceleration (here a quarter of the machine model's most)
+        for ((cfs, want) in listOf(listOf("hw.toml") to (4.0 to 5000.0), listOf("hw.toml", "own.toml") to (9.0 to 700.0))) {
+            val ls = over(slice(d, cfs, "cover.gcode")); val cover = ls.filter { it.feature == "Wave overhang, cover" }
+            (cover.size > 30) shouldBe true
+            cover.all { it.dx == 0.0 && it.dy > 6 } shouldBe true
+            cover.map { it.v to it.accel }.toSet() shouldBe setOf(want)
+            (ls.indexOfLast { it.feature == "Wave overhang, cover" } < ls.indexOfFirst { it.feature.endsWith("wall") }) shouldBe true
+        }
+        over(slice(d, listOf("hw.toml", "laid.toml"), "plain.gcode")).let { ls -> ls.shouldNotBeEmpty(); ls.filter { it.feature == "Wave overhang, cover" }.shouldBeEmpty() }
     }
 
     // the surface technique limited by height; the shelf's first layer over air is

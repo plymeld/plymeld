@@ -29,6 +29,19 @@ internal fun withMachineHeader(text: String, config: Config, setup: Setup, s: Sl
 }
 
 /**
+ * Writes [text], a g-code file plymeld made, to [output] as every g-code file is written: each comment line held to the
+ * machine's cap (hardware.machine.<key>.gcode.comment.max), a longer one continued on the lines after it
+ * (plymeld.gcode.CommentLines). Returns the text as written.
+ */
+internal fun writeGcode(output: java.nio.file.Path, text: String, s: SliceSettings): String {
+    val written = plymeld.gcode.CommentLines.wrap(text, s.gcodeCommentMax)
+    // the rule the pre-print check applies, where the file is written: nothing leaves plymeld over the cap
+    plymeld.core.check.GcodeCheck.commentLines(written.lineSequence(), s.gcodeCommentMax).firstOrNull()?.let { error("$output: $it; not written (plymeld's fault)") }
+    java.nio.file.Files.writeString(output, written)
+    return written
+}
+
+/**
  * [text] with the machine's preview pictures (hardware.machine.gcode.pictures; PrinterPicture) of [parts] in their printed pose, each
  * part in the color of the filament its tool ([partTools], 0-based) holds, else a neutral gray. A machine that asks for none
  * gets [text] as it is. [log] gets the time the pictures took.

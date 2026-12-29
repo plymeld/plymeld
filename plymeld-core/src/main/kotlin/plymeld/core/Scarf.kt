@@ -49,7 +49,7 @@ object Scarf {
 
     /** [p] (at the layer top [zTopUm]) as its extrusions: the three scarf runs when [ToolPath.scarfUm] asks for one, else one. */
     fun extrudes(p: ToolPath, zTopUm: Long, tool: Int): List<Extrude> {
-        val whole = Extrude(p.feature.label, p.xy, p.closed, zTopUm, p.widthUm, p.heightUm, tool, p.overhangShare, p.ePerMmOverride, p.retractBefore, p.widths, hopOnly = p.hopOnly)
+        val whole = Extrude(p.feature.label, p.xy, p.closed, zTopUm, p.widthUm, p.heightUm, tool, p.overhangShare, p.ePerMmOverride, p.retractBefore, p.widths, hopOnly = p.hopOnly, flowShares = p.flowShares)
         val r = ramp(p) ?: return listOf(whole)
         val m = p.xy.size / 2
         fun x(i: Int) = p.xy[2 * (i % m)]

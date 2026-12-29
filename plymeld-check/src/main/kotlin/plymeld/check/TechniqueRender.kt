@@ -105,7 +105,8 @@ object TechniqueRender {
         var fan = 0.0; var temp = Double.NaN; var obj: String? = null; var pendingLayer = false; var diameter = Double.NaN; var tool = 0
         val pauses = ArrayList<Int>()
         fun num(parts: List<String>, c: Char): Double? = parts.drop(1).firstOrNull { it.isNotEmpty() && it[0].uppercaseChar() == c }?.substring(1)?.toDoubleOrNull()
-        for (raw in gcode.lineSequence()) {
+        // a long comment (an object marker's name) continued on the lines after it, `;+`, read joined back (plymeld.gcode.CommentLines)
+        for (raw in plymeld.gcode.CommentLines.join(gcode.lineSequence())) {
             val line = raw.trim()
             if (line.isEmpty()) continue
             if (line[0] == ';') {
@@ -232,7 +233,7 @@ object TechniqueRender {
     /** The tools, T0 first (blue, red, green, purple). */
     internal val TOOL_COLORS = listOf(Color(0x2C, 0x5A, 0xA0), Color(0xC8, 0x32, 0x32), Color(0x33, 0xA0, 0x2C), Color(0x6A, 0x3D, 0x9A))
     internal val EXTRA = mapOf(
-        "Wave overhang" to Color(0x1C, 0x9C, 0xD8), "Bridge tack" to Color(0xD6, 0x4F, 0x8F), "Prime tower" to Color(0x80, 0x80, 0x80),
+        "Wave overhang" to Color(0x1C, 0x9C, 0xD8), "Wave overhang, cover" to Color(0x7A, 0x3F, 0xA0), "Bridge tack" to Color(0xD6, 0x4F, 0x8F), "Prime tower" to Color(0x80, 0x80, 0x80),
         "Custom" to Color(0xAA, 0xAA, 0xAA))
     internal val FALLBACK = listOf(Color(0x6A, 0x3D, 0x9A), Color(0xB1, 0x59, 0x28), Color(0x33, 0xA0, 0x2C), Color(0xFB, 0x9A, 0x99))
     /** A gradient, first to last (dark blue, teal, yellow-green, orange, red). */

@@ -698,7 +698,7 @@ object MultiFilament {
             if (towerOf[i] != 0 || cap == null) { out += Scarf.extrudes(p, towerZ(i), t); return }
             val m = p.xy.size / 2
             out += plymeld.program.Extrude(p.feature.label, p.xy, p.closed, towerZ(i), p.widthUm, p.heightUm, t, p.overhangShare, p.ePerMmOverride,
-                p.retractBefore, p.widths, hopOnly = p.hopOnly, speedMax = DoubleArray(if (p.closed) m else m - 1) { cap })
+                p.retractBefore, p.widths, hopOnly = p.hopOnly, speedMax = DoubleArray(if (p.closed) m else m - 1) { cap }, flowShares = p.flowShares)
         }
         /** Object [o]'s planned paths of [sp] on layer [i]. */
         fun pathsOf(o: Int, sp: String, i: Int): List<ToolPath> = byspool[o][sp].orEmpty().flatMap { f -> f.layers.getOrNull(i)?.paths.orEmpty() }

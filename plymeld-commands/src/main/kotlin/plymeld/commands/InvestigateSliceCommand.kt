@@ -106,7 +106,7 @@ class InvestigateSliceCommand : CliktCommand(name = "slice") {
             fun oncePlate() {
                 val t0 = System.nanoTime()
                 job.pauses = pauses
-                Files.newBufferedWriter(output).use { w -> job.write(w) }
+                plymeld.gcode.CommentLines.Wrapping(Files.newBufferedWriter(output), SliceSettings.of(setup).gcodeCommentMax).use { w -> job.write(w) }
                 job.pausesLanded.forEach { echo("pause $it") }
                 val stages = job.stageMs.flatMap { it.keys }.groupingBy { it }.eachCount()
                 echo("${inputs.size} objects: ${(System.nanoTime() - t0) / 1_000_000} ms, stages run: " +
@@ -139,7 +139,7 @@ class InvestigateSliceCommand : CliktCommand(name = "slice") {
         inc.partRangesMm = inputs.single().partNames.zip(soups).associate { (n, soup) -> soup.bounds().let { b -> n to doubleArrayOf(b[2] - zBase, b[5] - zBase) } }
         fun once() {
             val t0 = System.nanoTime()
-            val ran = Files.newBufferedWriter(output).use { w -> inc.slice(setup, w) }
+            val ran = plymeld.gcode.CommentLines.Wrapping(Files.newBufferedWriter(output), SliceSettings.of(setup).gcodeCommentMax).use { w -> inc.slice(setup, w) }
             inc.pausesLanded.forEach { echo("pause $it") }
             // a decision made when sliced (the in-island retraction): said here as `slice` says it
             inc.retractionDecision?.let { echo("decided ${it.step}: ${if (it.overridden) "(locked) " else ""}${it.why}") }
@@ -152,7 +152,7 @@ class InvestigateSliceCommand : CliktCommand(name = "slice") {
         for (r in 2..repeat) {
             val fresh = IncrementalSlicer(soups, PlymeldVersion.value, objectName, technique = technique)
             val t0 = System.nanoTime()
-            Files.newBufferedWriter(output).use { w -> fresh.slice(setup, w) }
+            plymeld.gcode.CommentLines.Wrapping(Files.newBufferedWriter(output), SliceSettings.of(setup).gcodeCommentMax).use { w -> fresh.slice(setup, w) }
             echo("repeat $r: ${(System.nanoTime() - t0) / 1_000_000} ms (${fresh.stageMs.entries.joinToString { "${it.key} ${it.value}" }})")
         }
         setup.importReport?.let { echo("settings: ${it.mapped.size} of ${it.mapped.size + it.unmapped.size} keys in ${it.source} mapped onto plymeld settings") }

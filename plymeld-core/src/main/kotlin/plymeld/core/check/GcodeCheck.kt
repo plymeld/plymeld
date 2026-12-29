@@ -28,6 +28,9 @@ import java.util.Locale
  *  - numbers ([unreadable], BadNumbers), every line, the templates' too: every parameter a finite number where one stands,
  *    every move's feed rate above 0 (a printer stops the print at F0), no temperature, fan, or wait below 0, no
  *    acceleration of 0 or below; no NaN or Infinity where plymeld's comments hold a number (a broken estimate);
+ *  - comment lines ([commentLines], run on the file as written): none longer than the machine's cap
+ *    (hardware.machine.<key>.gcode.comment.max); plymeld continues a longer comment on the lines after it (`;+`,
+ *    plymeld.gcode.CommentLines), and the rules that read a comment's words (the templates', the header's) read it joined back;
  *  - start: the start template's own lines in order before the first layer, no placeholder left in
  *    any command, the nozzle heated (M109) before the first line is printed, relative extrusion (M83) set
  *    before anything is extruded;
@@ -166,12 +169,13 @@ object GcodeCheck {
         if (firstLayer < 0) return listOf("no layer markers: not a layered print")
         if (lastExtrusion < 0) throw NoSuchElementException("no line printed in the g-code")
 
-        // start template: its own lines (no placeholders) in order before the first layer
-        inOrder(e.startTemplate, head)?.let { bad(1, "start template line '$it' missing or out of order before the first layer") }
-        inOrder(e.endTemplate, tail)?.let { bad(lastExtrusion + 2, "end template line '$it' missing or out of order after the last line printed") }
+        // start template: its own lines (no placeholders) in order before the first layer (a template's long comment line
+        // continued on the lines after it, CommentLines, read joined back as the template has it)
+        inOrder(e.startTemplate, plymeld.gcode.CommentLines.join(head.asSequence()).toList())?.let { bad(1, "start template line '$it' missing or out of order before the first layer") }
+        inOrder(e.endTemplate, plymeld.gcode.CommentLines.join(tail.asSequence()).toList())?.let { bad(lastExtrusion + 2, "end template line '$it' missing or out of order after the last line printed") }
         head.clear(); tail.clear()
         for ((i, l) in text.lineSequence().withIndex()) { if (PLACEHOLDER.containsMatchIn(l.substringBefore(';'))) bad(i + 1, "placeholder left in a command: '${l.trim()}'") }
-        unreadable(text.lineSequence()).forEach { (ln, s) -> bad(ln, s) }
+        unreadable(plymeld.gcode.CommentLines.joinInPlace(text.lineSequence())).forEach { (ln, s) -> bad(ln, s) }
         e.toolHeat?.let { r -> ToolHeatCheck.check(text.lineSequence(), r, ::isLayer).problems.forEach { bad(it.line, it.text) } }
 
         var x = Double.NaN; var y = Double.NaN; var z = Double.NaN; var f = 0.0
@@ -360,9 +364,18 @@ object GcodeCheck {
         e.partTools?.filter { (printedBy[it] ?: 0) == 0 }?.forEach { t ->
             bad(firstLayer + 1, "T$t (tool ${t + 1}) prints nothing, though the config's loadout assigns it a part; lines printed by ${printedBy.keys.sorted().joinToString { "T$it" }.ifEmpty { "no tool" }}")
         }
-        headerProblems(text.lineSequence(), netE).forEach { (ln, s) -> bad(ln, s) }
+        headerProblems(plymeld.gcode.CommentLines.joinInPlace(text.lineSequence()), netE).forEach { (ln, s) -> bad(ln, s) }
         return out
     }
+
+    /**
+     * Every comment line of [lines] (a file as written, its continuations as they are) longer than [max] characters, the
+     * machine's cap (hardware.machine.<key>.gcode.comment.max, plymeld.gcode.CommentLines): "line N: ..." with its length,
+     * the cap, and the setting; empty when none is. Some printers' firmware reads a file's lines into a buffer of fixed
+     * size and may stop at, or misread, a longer one. Commands are not judged by it.
+     */
+    fun commentLines(lines: Sequence<String>, max: Int): List<String> =
+        plymeld.gcode.CommentLines.tooLong(lines, max, limit = 40).map { (ln, len) -> "line $ln: ${plymeld.gcode.CommentLines.tooLongWords(len, max)}" }
 
     /**
      * The numbers in every line as a printer's firmware reads them, and those plymeld writes in its comments (BadNumbers, the

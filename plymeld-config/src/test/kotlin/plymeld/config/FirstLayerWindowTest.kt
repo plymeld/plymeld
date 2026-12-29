@@ -99,6 +99,43 @@ class FirstLayerWindowTest : StringSpec({
         setup(*window.toTypedArray()).warnings shouldBe emptyList()
     }
 
+    "a window not used for its temperature names the temperature the first layer prints at and where it was set, for each source it can have" {
+        // entries with sources of their own: a plate's (the first band, an option), the filament's setting, the plan's
+        fun setupFrom(vararg extra: Triple<String, Any, String>): ConfigSetup.Result {
+            val entries = ConfigFiles.bundled() + (machine + window).map { (k, v) -> ConfigFiles.Entry(ConfigFiles.value("$k=0").path, v, "test") } +
+                extra.map { (k, v, src) -> ConfigFiles.Entry(ConfigFiles.value("$k=0").path, v, src) }
+            return ConfigSetup.setup(Config(ConfigStack(entries), listOf(box)))
+        }
+        fun warning(r: ConfigSetup.Result): String { first(r) shouldBe (0.2 to 80.0); r.firstLayer shouldBe emptyList(); return r.warnings.single() }
+        // what the warning must say: the temperature, then in its parentheses the value's key and where it was set (a
+        // formula: the formula, then each value it reads with where that was set)
+        fun names(msg: String, c: Int, vararg from: String) = msg.contains("the first layer prints at $c C (${from.joinToString("; with ")}), outside that: not used")
+        fun says(msg: String, c: Int, vararg from: String) = io.kotest.assertions.withClue(msg) { names(msg, c, *from) shouldBe true }
+        val bundled = ConfigFiles.bundled().single { it.key == "hardware.filament.pla-generic.temperature.first_layer" }.source
+        // the setting's own value
+        val setting = warning(setupFrom(Triple("hardware.filament.white.temperature.first_layer", "230 C", "my-filaments.toml:4")))
+        says(setting, 230, "hardware.filament.white.temperature.first_layer, my-filaments.toml:4")
+        // a plate's band: the value the plate set, with the plate's words
+        val band = warning(setupFrom(Triple("hardware.filament.white.temperature.first_layer", "230 C", "plymeld calibrate (the first band)")))
+        says(band, 230, "hardware.filament.white.temperature.first_layer, plymeld calibrate (the first band)")
+        // an option, read through a formula: pla-generic's first layer is its print temperature + 5, the print temperature the option's
+        val option = warning(setupFrom(Triple("hardware.filament.white.temperature.print", "225 C", "plymeld calibrate (--print-temp)")))
+        says(option, 230, "hardware.filament.white.temperature.first_layer = filament.temperature.print + 5 C, $bundled via like pla-generic",
+            "hardware.filament.white.temperature.print = 225 C, plymeld calibrate (--print-temp)")
+        // the plan's temperature for the first layer, over the filament's (which the window covers): the window is read at the
+        // plan's, which the first layer prints at
+        val plan = warning(setupFrom(Triple("plan.mechanism.temperature.first_layer", "230 C", "my-plan.toml:2")))
+        says(plan, 230, "plan.mechanism.temperature.first_layer, my-plan.toml:2")
+        // control: the filament's own first layer, 215 C, is in the window: used, no warning
+        setupFrom().warnings shouldBe emptyList()
+        first(setupFrom()) shouldBe (0.24 to 180.0)
+        // control: the words before, the key alone, are not what the check takes; nor another source's words
+        names("$w (test) was measured at 210 C, 215 C; the first layer prints at 230 C (hardware.filament.white.temperature.first_layer), outside that: not used",
+            230, "hardware.filament.white.temperature.first_layer, plymeld calibrate (the first band)") shouldBe false
+        names(band, 230, "hardware.filament.white.temperature.first_layer, my-filaments.toml:4") shouldBe false
+        names(option, 230, "hardware.filament.white.temperature.first_layer, $bundled") shouldBe false
+    }
+
     "a window missing a reading or its bore, on a plate the config does not have, or with an unknown key is refused, naming it" {
         shouldThrow<ConfigError> { setup("$w.bore" to "0.4 mm", "$w.\"210 C\".height.min" to "0.28 mm") }.message!! shouldContain "speed.max missing"
         shouldThrow<ConfigError> { setup("$w.\"210 C\".height.min" to "0.28 mm", "$w.\"210 C\".speed.max" to "140 mm/s") }.message!! shouldContain "no bore"

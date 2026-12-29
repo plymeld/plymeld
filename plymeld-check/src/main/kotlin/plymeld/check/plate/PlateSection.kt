@@ -32,7 +32,7 @@ object PlateSection {
         val segs = ArrayList<Seg>(); val path = ArrayList<Pt>()
         run {
             var x = Double.NaN; var y = Double.NaN; var z = 0.0; var cell = ""; var wd = 0.44; var n = 0
-            for (raw in File(gcodeFile.toString()).readLines()) {
+            for (raw in plymeld.gcode.CommentLines.lines(File(gcodeFile.toString()).readText())) {
                 val line = raw.trim()
                 if (line.startsWith("; CELL: ")) { cell = line.removePrefix("; CELL: ").removePrefix("adhesion:"); continue }
                 if (line == "; CELL END") { cell = ""; continue }

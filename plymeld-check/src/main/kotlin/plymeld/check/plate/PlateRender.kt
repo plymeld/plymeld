@@ -62,7 +62,7 @@ object PlateRender {
         run {
             var x = Double.NaN; var y = Double.NaN; var z = 0.0; var f = 0.0; var fan = 0.0; var tool = 0; var cell = ""; var wd = 0.44
             val temps = HashMap<Int, Int>()
-            for (raw in File(gcodePath).readLines()) {
+            for (raw in plymeld.gcode.CommentLines.lines(File(gcodePath).readText())) {
                 val line = raw.trim()
                 if ((line.startsWith("M104 ") || line.startsWith("M109 ")) && moves.isNotEmpty())
                     tempCmds += TempCmd(line.substring(0, 4), Regex("S(\\d+)").find(line)!!.groupValues[1].toInt(), moves.last().z)
@@ -124,7 +124,7 @@ object PlateRender {
         if (moves.all { Regex("block \\d+ (prime|base \\d+|mark \\d+|speed \\d+ \\d+|height \\d+\\.\\d+ \\d+|tile \\d+\\.\\d+|frame \\d+\\.\\d+ \\d+|border \\d+)").matches(it.cell) }) {
             // the conditions block's per-block lines: "; block k = T C, ..., melt limit N mm3/s (...), left out: tile r.c (...); ..."
             val limitOf = HashMap<Int, String>(); val leftOut = HashMap<Int, List<Pair<Int, Int>>>()
-            for (l in File(gcodePath).readLines()) {
+            for (l in plymeld.gcode.CommentLines.lines(File(gcodePath).readText())) {
                 val m = Regex("; block (\\d+) = .*melt limit ([0-9.]+) mm3/s.*").matchEntire(l.trim()) ?: continue
                 val k = m.groupValues[1].toInt(); limitOf[k] = m.groupValues[2]
                 leftOut[k] = Regex("tile (\\d+)\\.(\\d+) \\(").findAll(l.substringAfter("left out:", "")).map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }.toList()
@@ -134,7 +134,7 @@ object PlateRender {
             val waitedBefore = HashMap<Int, Boolean>()
             run {
                 var lastCmd = ""; var lastT = -1
-                for (raw in File(gcodePath).readLines()) {
+                for (raw in plymeld.gcode.CommentLines.lines(File(gcodePath).readText())) {
                     val l = raw.trim()
                     if (l.startsWith("M104") || l.startsWith("M109")) { lastCmd = l.substring(0, 4); lastT = Regex("S(\\d+)").find(l)!!.groupValues[1].toInt() }
                     val m = Regex("; CELL: block (\\d+) ").find(l) ?: continue

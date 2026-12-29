@@ -16,6 +16,8 @@ enum class Feature(val label: String) {
     SUPPORT("Support"), SUPPORT_INTERFACE("Support interface"), IRONING("Ironing"), TOWER("Prime tower"),
     /** An underside over air grown outward from its anchor, bead by bead (WaveFronts). */
     WAVE("Wave overhang"),
+    /** The fill of the layer right over a wave overhang's beads, laid as over an unsupported sheet ([WaveCover]). */
+    COVER("Wave overhang, cover"),
 }
 
 /** One extrusion path: polyline in grid units (closed = loop), with its bead geometry. */
@@ -48,7 +50,9 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
                 * Laid in this order among its feature's paths on the layer, each as generated, never reversed; -1 = ordered for
                 * travel. A ring pattern's rings (concentric-inside-out, concentric-outside-in): every ring in one direction, the
                 * rings in order (ordered for travel, half of a top's circle arcs would be reversed and the rings laid in
-                * bands of opposite direction and order, two visibly different kinds of arc on one top).
+                * bands of opposite direction and order, two visibly different kinds of arc on one top). A wave overhang's joined
+                * fronts ([WavePaths]): each path after those it leans on. A wave overhang's cover ([WaveCover]): each line from
+                * its supported end, beside the one before it.
                 */
                val sequence: Int = -1,
                /**
@@ -68,7 +72,12 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
                 */
                val wall: Int = -1,
                /** A scarf seam's ramp's longest step (µm; plan.technique.scarf_seam.step). */
-               val scarfStepUm: Long = 1000) {
+               val scarfStepUm: Long = 1000,
+               /**
+                * Each segment's plastic as a share of the path's own ([ePerMmOverride]), segment k from vertex k: a wave overhang's
+                * bead where the strip it lays is narrower than its spacing ([WavePaths]). null = the path's own throughout.
+                */
+               val flowShares: DoubleArray? = null) {
     /**
      * The same open path run end to start, every per-vertex field reversed with it. Rebuilding a
      * path field by field once dropped [widths]: a reversed center line printed at its widest
@@ -80,7 +89,22 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
         val m = xy.size / 2
         val r = LongArray(xy.size)
         for (k in 0 until m) { r[2 * k] = xy[2 * (m - 1 - k)]; r[2 * k + 1] = xy[2 * (m - 1 - k) + 1] }
-        return ToolPath(feature, r, false, widthUm, heightUm, null, ePerMmOverride, retractBefore, widths?.reversedArray(), raiseUm = raiseUm, waveFill = waveFill, climbFrom = climbFrom, afterLayer = afterLayer, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall)
+        return ToolPath(feature, r, false, widthUm, heightUm, null, ePerMmOverride, retractBefore, widths?.reversedArray(), raiseUm = raiseUm, waveFill = waveFill, climbFrom = climbFrom, afterLayer = afterLayer, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, flowShares = flowShares?.reversedArray())
+    }
+
+    /**
+     * [flowShares] on [on], this path's polyline with vertices added along it (split at a curved surface's bends): each new
+     * segment takes the share of the segment it lies on.
+     */
+    fun flowSharesOn(on: LongArray): DoubleArray? {
+        val own = flowShares ?: return null
+        val m = xy.size / 2; val n = on.size / 2
+        var k = 0
+        return DoubleArray(if (closed) n else n - 1) { i ->
+            // past this path's next vertex once the split polyline has reached it
+            while (k + 1 < m && i > 0 && on[2 * i] == xy[2 * (k + 1)] && on[2 * i + 1] == xy[2 * (k + 1) + 1]) k++
+            own[minOf(k, own.size - 1)]
+        }
     }
 
     /**
@@ -89,7 +113,7 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
      * no wall, a hop-only one lifted over the wall), which held for the travel it was planned with.
      */
     fun retracted(): ToolPath = if (retractBefore && !speck && !hopOnly) this else ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, true, widths, scarfUm, scarfStart,
-        raiseUm, waveFill, climbFrom, afterLayer, false, sequence, false, false, wall, scarfStepUm)
+        raiseUm, waveFill, climbFrom, afterLayer, false, sequence, false, false, wall, scarfStepUm, flowShares)
 
     /**
      * The same closed loop started at its point nearest (x, y) (µm), a new vertex there when it falls inside an edge (the
@@ -121,8 +145,9 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
             val r = LongArray(xy.size) { q -> xy[(2 * k + q) % xy.size] }
             val w = widths?.let { a -> LongArray(m) { a[(k + it) % m] } }
             val sh = overhangShare?.let { a -> IntArray(a.size) { a[(k + it) % a.size] } }
+            val fl = flowShares?.let { a -> DoubleArray(m) { a[(k + it) % m] } }
             return ToolPath(feature, r, true, widthUm, heightUm, sh, ePerMmOverride, retractBefore, w, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer,
-                islandHidden, sequence, speck, hopOnly, wall, scarfStepUm)
+                islandHidden, sequence, speck, hopOnly, wall, scarfStepUm, fl)
         }
         // m + 1 vertices: the new point, then vertex e + 1 .. around .. vertex e
         val r = LongArray(2 * (m + 1)); r[0] = px; r[1] = py
@@ -130,15 +155,16 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
         val w = widths?.let { a -> LongArray(m + 1) { q -> if (q == 0) Math.round(a[e] + t * (a[j] - a[e])) else a[(e + q) % m] } }
         // edge q runs from vertex q: edge 0 (the new point to e + 1) and edge m (e to the new point) are pieces of edge e
         val sh = overhangShare?.let { a -> IntArray(m + 1) { q -> if (q == 0 || q == m) a[e] else a[(e + q) % m] } }
+        val fl = flowShares?.let { a -> DoubleArray(m + 1) { q -> if (q == 0 || q == m) a[e] else a[(e + q) % m] } }
         return ToolPath(feature, r, true, widthUm, heightUm, sh, ePerMmOverride, retractBefore, w, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer,
-            islandHidden, sequence, speck, hopOnly, wall, scarfStepUm)
+            islandHidden, sequence, speck, hopOnly, wall, scarfStepUm, fl)
     }
 
     /** The same path with [retractBefore] set ([island]: cleared by [Planner.keepInIsland]). */
-    fun withRetract(retract: Boolean, island: Boolean = false) = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, retract, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden = island, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, scarfStepUm = scarfStepUm)
+    fun withRetract(retract: Boolean, island: Boolean = false) = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, retract, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden = island, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, scarfStepUm = scarfStepUm, flowShares = flowShares)
 
     /** The same path entered by a lifted travel without a retraction ([hopOnly]). */
-    fun withHop() = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, true, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden, sequence, speck, hopOnly = true, wall = wall, scarfStepUm = scarfStepUm)
+    fun withHop() = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, true, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden, sequence, speck, hopOnly = true, wall = wall, scarfStepUm = scarfStepUm, flowShares = flowShares)
 }
 
 /**
@@ -479,6 +505,8 @@ object Planner {
                * island's layers print). Null or empty: every path is laid.
                */
               omit: List<List<Polygon>>? = null,
+              /** Whether the fill right over a wave overhang's beads is laid as their cover ([WaveCover]); false: as anywhere, the control. */
+              waveCover: Boolean = true,
               /**
                * For one part of several ([whole]): per layer, the object's other parts beside these areas, as they are laid (the
                * other groups' areas: MultiFilament.otherParts). Read where a part's own lines are judged against the parts beside it
@@ -652,6 +680,31 @@ object Planner {
             scarfShare = s.seamScarfShare,
             // and a start another part covers as the point seam it is laid as
             coveredOf = if (rampUm > 0) { i -> coveredAt[i].value } else null)
+        /** Whether layer [i]'s undersides over air are grown as wave overhangs: the technique on, in its heights, below a lifted bridge's layers. */
+        fun wavesOn(i: Int) = s.waveOverhang && i > 0 && (s.undersideFromUm.let { it == null || layerTopsUm[i] > it + 1 }) &&
+            (s.undersideToUm.let { it == null || layerTopsUm[i] - hs[i] < it - 1 }) && (bridgeAnchors.isEmpty() || i < bridgeAnchors.keys.min())
+        /** The support that holds up what lies over air on layer [i]: in the support's top gap, or on the layer below. */
+        fun heldUnder(i: Int) = (maxOf(0, i - 1 - supportTopGap) until i).flatMap { j -> supports?.get(j)?.let { it.base + it.interfaceTop + it.walls }.orEmpty() }
+        // each layer's wave overhangs (a lifted bridge's waved first layer is laid by its own rules, below), read by the layer
+        // itself and by the one over it, which covers them (WaveCover): null where it has none
+        val wavedAt: List<Lazy<WavePaths.Laid?>> = List(n) { i -> lazy {
+            if (!wavesOn(i)) return@lazy null
+            val anchor = allPrinted[i - 1]
+            var overAir = Booleans.difference(effOutlines[i], anchor)
+            coverAt[i]?.let { overAir = Booleans.difference(overAir, it) }
+            if (overAir.isEmpty()) return@lazy null
+            // wave overhang, support, or nothing: an area over air with support under it (in the support's
+            // top gap, or the layer below) is the support's; a span (every bridge line landing on what is printed at both
+            // ends: between two pillars, a hole's roof) stays a bridge; only what hangs off one side is grown as waves
+            val held = heldUnder(i)
+            val bw0 = s.nozzleDiameterUm
+            overAir = Polygons.group(overAir).filter { (o, hs0) ->
+                val piece = listOf(o) + hs0
+                (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, anchor, Walls.spacing(bw0, hs[i]), bw0)
+            }.flatMap { (o, hs0) -> listOf(o) + hs0 }
+            // the one generator (the filament plate's waved shelves are laid with it too)
+            if (overAir.isEmpty()) null else WavePaths.lay(overAir, anchor, WaveFronts.overhangParams(s)).takeIf { it.beads.isNotEmpty() }
+        } }
         val builtAll = Parallel.map(n, progress.Counter("paths", n)) { i ->
             // what this layer's paths are built from (LayerCache): its own walls, regions and outline, the layer below's printed
             // and sparse areas, the layer above's outline (ironing), its seams, support, cover, anchors and core, the settings,
@@ -678,6 +731,12 @@ object Planner {
             // layer below), which decides whether the area is the support's or the waves'
             for (j in maxOf(0, i - 1 - supportTopGap) until i) supports?.get(j)?.let { sup -> kb.text("held$j").polys(sup.base).polys(sup.interfaceTop).polys(sup.walls) }
             coverAt[i]?.let { kb.text("cover").polys(it) }
+            if (!waveCover) kb.text("no wave cover")
+            // and what the layer below's wave overhangs are grown from, whose beads this layer covers
+            if (i > 1 && wavesOn(i - 1)) {
+                kb.text("waves below").polys(effOutlines[i - 1]).polys(allPrinted[i - 2]).polys(heldUnder(i - 1))
+                coverAt[i - 1]?.let { kb.text("insert").polys(it) }
+            }
             bridgeAnchors[i]?.let { kb.text("anchor").polys(it) }
             if (coreLast[i] >= 0) kb.polys(coreRegion.getValue(coreLast[i]))
             if (i == 0) { kb.text(onBed != null).polys(onBed ?: emptyList()).polys(allOutlines[0]) }
@@ -736,8 +795,7 @@ object Planner {
             // and what no front reaches (an island with no anchor, beyond a cut neck) is bridged as before
             // limited by height where the job says (plan.faces.under.from / .to, from the object's bottom): a layer gets the
             // surface technique when its top is above the start and its bottom below the end (the quad tube's top ring
-            // alone, not its helices' lower edges on every layer)
-            val waveFrom = s.undersideFromUm; val waveTo = s.undersideToUm
+            // alone, not its helices' lower edges on every layer); wavesOn, above
             // a lifted bridge's own layers (from its first, the one bridgeAnchors names) are the technique's, left alone, except
             // its first layer when the bridge asks for waves there (plan.technique.bridge.first_layer = "wave_overhang": climbing
             // only, meeting in the middle): grown from every anchor at once over the whole
@@ -750,8 +808,7 @@ object Planner {
             require(!pairedWave || s.bridgeWaveAlternate) { "plan.technique.bridge.wave.layers = \"2\" needs wave.sides = \"alternate\" (the order it is defined for)" }
             // ... and that second layer's own area over the gap is left to them (its walls and fill give way, as the first layer's)
             val pairedSecond = s.bridgeFirstLayerWave && s.bridgeWaveLayers == 2 && bridgeAnchors.isNotEmpty() && i == bridgeAnchors.keys.min() + 1
-            val waveHere = waveBridge || s.waveOverhang && !first && (waveFrom == null || layerTopsUm[i] > waveFrom + 1) &&
-                (waveTo == null || layerTopsUm[i] - h < waveTo - 1) && (bridgeAnchors.isEmpty() || i < bridgeAnchors.keys.min())
+            val waveHere = waveBridge || wavesOn(i)
             val waveCovered: List<Polygon> = if (pairedSecond) run {
                 val k = bridgeAnchors.keys.min()
                 val anchor = bridgeAnchors.getValue(k)
@@ -762,44 +819,46 @@ object Planner {
                     WaveFronts.grow(air, anchor, wp).lastOrNull()?.loops ?: emptyList()
                 }
             } else if (!waveHere) emptyList() else run {
-                val anchor = bridgeAnchors[i] ?: allPrinted[i - 1]
-                var overAirAll = Booleans.difference(effOutlines[i], if (waveBridge) anchor else allPrinted[i - 1])
+                // the bead's own section: nothing to squash it against (read where there is a bead: a job without one does not use it)
+                val ePerMm by lazy { val fd = s.filamentDiameterMm; s.waveLineAreaMm2 / (Math.PI * fd * fd / 4) }
+                if (!waveBridge) {
+                    val laid = wavedAt[i].value ?: return@run emptyList()
+                    // fronts joined back and forth (plan.technique.wave_overhang.fronts) are laid in the order made, each path after
+                    // those it leans on and never turned; separate, they are ordered for travel below
+                    for ((k, b) in laid.beads.withIndex()) if (b.xy.size >= 4) {
+                        // one share all along (evenly spaced fronts, a hair under the spacing) is the path's own plastic
+                        val even = b.shares?.let { a -> a[0].takeIf { v -> a.all { it == v } } }
+                        paths.add(ToolPath(Feature.WAVE, b.xy, b.closed, s.nozzleDiameterUm, h, null, ePerMm * (even ?: 1.0),
+                            sequence = if (s.waveFrontsJoined) k else -1, flowShares = if (even != null) null else b.shares))
+                    }
+                    return@run laid.covered
+                }
+                // a lifted bridge's waved first layer is a span by design: grown from both ends
+                val anchor = bridgeAnchors.getValue(i)
+                var overAirAll = Booleans.difference(effOutlines[i], anchor)
                 coverAt[i]?.let { overAirAll = Booleans.difference(overAirAll, it) }
                 if (overAirAll.isEmpty()) return@run emptyList()
-                // wave overhang, support, or nothing: an area over air with support under it (in the support's
-                // top gap, or the layer below) is the support's; a span (every bridge line landing on what is printed at both
-                // ends: between two pillars, a hole's roof) stays a bridge; only what hangs off one side is grown as waves.
-                // A lifted bridge's waved first layer is a span by design: grown from both ends
-                if (!waveBridge) {
-                    val held = (maxOf(0, i - 1 - supportTopGap)..(i - 1)).flatMap { j -> supports?.get(j)?.let { it.base + it.interfaceTop + it.walls }.orEmpty() }
-                    val bw0 = s.nozzleDiameterUm
-                    overAirAll = Polygons.group(overAirAll).filter { (o, hs) ->
-                        val piece = listOf(o) + hs
-                        (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, anchor, Walls.spacing(bw0, h), bw0)
-                    }.flatMap { (o, hs) -> listOf(o) + hs }
-                    if (overAirAll.isEmpty()) return@run emptyList()
-                }
                 val wp = WaveFronts.overhangParams(s)
                 // from one support only (plan.technique.bridge.wave.sides = "one_support", climbing and
                 // descending): the fronts grow from the first support (in order of x then y) across the whole span, climbing to
                 // the peak and descending to the other support, which they reach last
-                val oneSupport = waveBridge && s.bridgeWaveOneSupport
+                val oneSupport = s.bridgeWaveOneSupport
                 val growFrom = if (!oneSupport) anchor else Polygons.group(anchor).map { (o, hs) -> listOf(o) + hs }
                     .minWith(compareBy({ g -> g[0].bounds().let { it[0] + it[2] } }, { g -> g[0].bounds().let { it[1] + it[3] } }))
                 // a first region laid on its own (plan.technique.bridge.wave.start: edge strips, or a triangle
                 // on each support narrowing to the middle), as the waved bridge lays its whole span; the rest after (below)
-                val staged = waveBridge && !oneSupport && s.bridgeWaveStart != "whole"
+                val staged = !oneSupport && s.bridgeWaveStart != "whole"
                 require(!staged || !pairedWave) { "plan.technique.bridge.wave.start needs wave.layers = \"1\"" }
                 // chevron fronts (plan.technique.bridge.wave.front = "chevron"): one part leads by
                 // wave.chevron.lead: the edges (unset: two triangles along the edges from each support, a diamond in the middle
                 // last) or the middle (wave.chevron.leading = "middle": a triangle out of each support's middle, the tips meeting
                 // at the center first, the edges last); lines along the fronts (WaveStart.chevronFronts) or across, rows parallel
                 // to the supports' edges (wave.chevron.lines = "across", WaveStart.chevronRows)
-                val chevron = waveBridge && !oneSupport && s.bridgeWaveChevron
+                val chevron = !oneSupport && s.bridgeWaveChevron
                 require(!chevron || (!pairedWave && !staged)) { "plan.technique.bridge.wave.front = \"chevron\" needs wave.layers = \"1\" and wave.start = \"whole\"" }
                 // lines evenly spaced along the bridge's surface, a middle line last (plan.technique.bridge.wave.spacing = "even"):
                 // rows across the span (WaveStart.evenRows), each side's and the middle's known as laid out
-                val even = waveBridge && !oneSupport && s.bridgeWaveEvenSpacing
+                val even = !oneSupport && s.bridgeWaveEvenSpacing
                 require(!even || (!pairedWave && !staged && !chevron)) { "plan.technique.bridge.wave.spacing = \"even\" needs wave.layers = \"1\", wave.start = \"whole\" and wave.front = \"straight\"" }
                 val supports = if (!staged && !chevron && !even) emptyList() else Polygons.group(anchor).map { (o, hs) -> listOf(o) + hs }
                     .sortedWith(compareBy({ g -> g[0].bounds().let { it[0] + it[2] } }, { g -> g[0].bounds().let { it[1] + it[3] } }))
@@ -824,15 +883,11 @@ object Planner {
                         s.bridgeWaveChevronLeadUm, wp, s.bridgeWaveChevronMiddle)   // unset: half the span
                         else WaveFronts.grow(firstRegion, growFrom, wp)
                     lastCovered = fronts.lastOrNull()?.loops ?: emptyList()
-                    // a wave overhang: the one generator (the filament plate's waved shelves are laid with it too)
-                    if (!waveBridge) WaveFronts.overhangBeadsOf(fronts, growFrom, wp).let { if (it.isEmpty()) emptyList() else listOf(it) }
                     // chevron fronts close in on themselves where the sides meet (the diamond): given the span, those rings are laid
                     // (a waved bridge orders its own beads by side: no bead along the middle where fronts meet)
-                    else WaveFronts.beads(fronts, growFrom, s.nozzleDiameterUm, overhang = if (chevron) overAirAll else null)
+                    WaveFronts.beads(fronts, growFrom, s.nozzleDiameterUm, overhang = if (chevron) overAirAll else null)
                 }
                 if (perFront.isEmpty()) return@run emptyList()
-                val fd = s.filamentDiameterMm
-                val ePerMm = s.waveLineAreaMm2 / (Math.PI * fd * fd / 4)   // the bead's own section: nothing to squash it against
                 // the second layer's beads (pairedWave): copies of the first layer's, marked by identity to be laid one layer up
                 val raisedBeads = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<WaveFronts.Bead, Boolean>())
                 fun raised(b: WaveFronts.Bead) = WaveFronts.Bead(b.xy, b.closed).also { raisedBeads += it }
@@ -840,7 +895,7 @@ object Planner {
                 // the other anchor): each bead goes with the anchor it is nearest, the
                 // anchors in order of x then y; the fronts meet where they are equally far from both (the middle: the peak of
                 // a symmetric arch, not of a lopsided one)
-                val ordered = if (!waveBridge || oneSupport) perFront.flatten() else {
+                val ordered = if (oneSupport) perFront.flatten() else {
                     val groups = Polygons.group(anchor).map { (o, hs) -> listOf(o) + hs }
                     val center = groups.map { g -> val b = g[0].bounds(); doubleArrayOf((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0) }
                     fun dist(g: Int, x: Long, y: Long) = Math.hypot(center[g][0] - x, center[g][1] - y)
@@ -980,13 +1035,14 @@ object Planner {
                         seq + sides.flatMap { edges(it) } + sides.flatMap { g -> edges(g).map(::raised) }
                     }
                 }
-                for (b in ordered) if (b.xy.size >= 4) paths.add(ToolPath(Feature.WAVE, b.xy, b.closed, s.nozzleDiameterUm, h, null, ePerMm, raiseUm = if (b in raisedBeads) h else 0L))
+                for (b in ordered) if (b.xy.size >= 4)
+                    paths.add(ToolPath(Feature.WAVE, b.xy, b.closed, s.nozzleDiameterUm, h, null, ePerMm, raiseUm = if (b in raisedBeads) h else 0L))
                 // the lines across laid a second time over the first layer where its zones say (plan.technique.bridge.
                 // wave.second_pass.zones): each the other way to
                 // the line under it, from the zones' outer ends inward, the two sides in turn, a line at the middle last; laid
                 // after the whole layer (the ordering below), no edge pieces
                 val overLayer = s.bridgeWaveSecondPass.isNotEmpty() || s.bridgeWaveXLayer || s.bridgeWaveSpanLayer
-                if (waveBridge && !oneSupport && overLayer) {
+                if (!oneSupport && overLayer) {
                     val sp = supports.ifEmpty {
                         Polygons.group(anchor).map { (o, hs) -> listOf(o) + hs }
                             .sortedWith(compareBy({ g -> g[0].bounds().let { it[0] + it[2] } }, { g -> g[0].bounds().let { it[1] + it[3] } }))
@@ -1176,9 +1232,36 @@ object Planner {
                 fun off(p: List<Polygon>) = if (p.isEmpty()) p else Booleans.difference(p, waveCovered)
                 LayerRegions(off(g.inner), off(g.topSurface), off(g.bottomSurface), off(g.internalSolid), off(g.sparse)) }
             val parity = i % 2
+            // [taken]: ground of [region] another fill lays (a wave overhang's cover). A band round a hole is judged whole and its
+            // loops stop at that ground: judged as what is left, the open band would read as a narrow strip, half as deep, and be
+            // left out all the way round. Any other piece is what is left of it
             fun hatch(region: List<Polygon>, feature: Feature, width: Long, spacing: Long, angles: List<Double>, height: Long = h, phases: List<Double>? = null,
-                      beside: ((Long) -> List<Polygon>)? = null) {
+                      beside: ((Long) -> List<Polygon>)? = null, taken: List<Polygon> = emptyList()) {
                 if (region.isEmpty()) return
+                if (taken.isNotEmpty()) {
+                    fun band(o: Polygon, hs: List<Polygon>): Boolean {
+                        val area = o.signedAreaMm2() + hs.sumOf { it.signedAreaMm2() }; val perim = o.perimeterMm() + hs.sumOf { it.perimeterMm() }
+                        val um = if (perim > 0) 2 * area / perim * 1000 else 0.0
+                        return hs.isNotEmpty() && um >= width / 2 && um <= MAX_CONCENTRIC_LINES * spacing
+                    }
+                    val rest = ArrayList<Polygon>()
+                    // where a loop's middle ends beside the ground taken, as a line's end does beside another fill's beads
+                    val stop by lazy { Offset.offset(taken, reachUm(width, height, s.infillWallOverlap) + contactInset(width, height) - Math.round(s.infillWallOverlap * width)).map { it.reversed() } }
+                    for ((o, hs) in Polygons.group(region)) {
+                        val piece = listOf(o) + hs
+                        if (Booleans.intersection(piece, taken).isEmpty()) rest += piece
+                        else if (!band(o, hs)) rest += Booleans.difference(piece, taken)
+                        else {
+                            val area = piece.sumOf { it.signedAreaMm2() }; val um = 2 * area / piece.sumOf { it.perimeterMm() } * 1000
+                            val loopsN = Math.max(1, Math.round(um / spacing).toInt()); val share = um / loopsN
+                            val widthK = Math.round(share + height * (1 - Math.PI / 4))
+                            for (k in 0 until loopsN) for (pc in SurfaceFill.outOfHoles(Offset.offset(listOf(o), -Math.round(share * (k + 0.5))).filter { it.isCcw() && it.signedAreaMm2() > 0.01 }, hs + stop, 0L, 2 * widthK))
+                                if ((if (pc.closed) Polygon(pc.xy).perimeterMm() * 1000 else polylineLength(pc.xy)) >= 2 * width)
+                                    paths.add(if (pc.closed) ToolPath(feature, seamAtBack(Polygon(pc.xy)).xy, true, widthK, height) else ToolPath(feature, pc.xy, false, widthK, height))
+                        }
+                    }
+                    return hatch(rest, feature, width, spacing, angles, height, phases, beside)
+                }
                 var hatchRegion = region
                 if (feature != Feature.SPARSE) {
                     // 1. Ring-shaped bands up to MAX_CONCENTRIC_LINES wide get loops along the band
@@ -1475,6 +1558,26 @@ object Planner {
                 ib = Offset.offset(Offset.offset(wideOverSparse, -q), q)  // drop hairline slivers
                 if (ib.isNotEmpty()) internalSolid = Booleans.difference(internalSolid, ib)
             }
+            // The cover of the layer below's wave overhangs (WaveCover): of what this layer lays over their beads inside its walls,
+            // solid, sparse, or its top, all of it is the cover's, laid once, with the two widths of the fills beside it that its
+            // lines start on (as a bridge's do); the rest of the layer's fills are as anywhere. Not a lifted bridge's layers
+            val under = if (waveCover && i > 1 && (bridgeAnchors.isEmpty() || i < bridgeAnchors.keys.min())) wavedAt[i - 1].value else null
+            var topLeft = topRegion
+            val cover = if (under == null) null else {
+                val inside = (if (s.sparseDensity > 0) internalSolid + sparseRegion else internalSolid) + topRegion
+                val region = WaveCover.area(Booleans.unionPositive(inside), under.covered, 2 * bw, bw)
+                // a line shorter than it is wide is a dab: left out
+                if (region.isEmpty()) null else WaveCover.lines(region, under.beads, under.covered, Booleans.difference(allPrinted[i - 1], under.covered),
+                    contactInset(solidW, h) - Math.round(s.infillWallOverlap * solidW), Walls.spacing(solidW, h), solidW, solidW)
+            }
+            val coverArea = cover?.area ?: emptyList()
+            val solidWhole = internalSolid
+            if (coverArea.isNotEmpty()) {
+                // a piece the cover does not reach stays as it is, to the point
+                fun off(p: List<Polygon>) = Polygons.group(p).flatMap { (o, hs) -> val piece = listOf(o) + hs
+                    if (Booleans.intersection(piece, coverArea).isEmpty()) piece else Booleans.difference(piece, coverArea) }
+                internalSolid = off(internalSolid); sparseRegion = off(sparseRegion); topLeft = off(topRegion)
+            }
             val sparseW = if (first) s.firstLayerWidthUm else s.sparseWidthUm
             // Sparse patterns. Each family of lines is spaced (families x bead spacing / density) so
             // the pattern holds the density whatever its family count.
@@ -1516,17 +1619,17 @@ object Planner {
             val narrowAll = narrowSparse.flatMap { (o, hs) -> listOf(o) + hs }
             val wideAll = wideSparse.flatMap { (o, hs) -> listOf(o) + hs }
             val topW = if (first) s.firstLayerWidthUm else s.topWidthUm
-            // The layer's fills, in the order laid. Where two share an edge, one owns it: the top (the face seen), then a
-            // bottom, a bridge over air, an internal bridge, internal solid, a narrow piece of sparse laid solid, sparse. The
+            // The layer's fills. Where two share an edge, one owns it: a wave overhang's cover (laid before the island's walls
+            // and the others, its lines ending on what is supported), then the top (the face seen), then a bottom, a bridge over air, an internal bridge, internal solid, a narrow piece of sparse laid solid, sparse. The
             // owner lays its lines against the edge as against a wall's bead (bead contact, then the line-end overlap), the
             // other against the owner's beads as against a wall's: nothing lies twice beyond what a fill and a wall overlap
             // by plan, and the line ends meeting the owner's beads overlap them as line ends overlap a wall, so the gaps
             // between round caps are closed as they are at a wall.
             val narrowSolid = if (s.narrowFill == "solid") narrowAll else emptyList()
             val sparseFill = (if (s.narrowFill == "solid") wideAll else narrowAll + wideAll) + (if (coreLast[i] == i) coreRegion.getValue(i) else emptyList())
-            val fills = listOf(bottomFill, airBridge, ib, internalSolid, narrowSolid, sparseFill, topRegion)
-            val fillWidth = longArrayOf(solidW, bw, bw, solidW, solidW, sparseW, topW)
-            val owns = intArrayOf(5, 4, 3, 2, 1, 0, 6)
+            val fills = listOf(bottomFill, airBridge, ib, internalSolid, narrowSolid, sparseFill, topLeft, coverArea)
+            val fillWidth = longArrayOf(solidW, bw, bw, solidW, solidW, sparseW, topW, solidW)
+            val owns = intArrayOf(5, 4, 3, 2, 1, 0, 6, 7)
             /**
              * The fills that own an edge fill [k] shares with them, each grown by its lines' reach past its edge ([reachUm]) and
              * [inset]: the area a line of [k] keeps its center out of to lie [inset] from their beads' edge. Null when no
@@ -1542,6 +1645,7 @@ object Planner {
                     acc
                 }
             }
+            cover?.lines?.forEachIndexed { k, xy -> paths.add(ToolPath(Feature.COVER, xy, false, solidW, h, sequence = k)) }
             if (bottomFill.isNotEmpty()) surface(bottomFill, Feature.BOTTOM, solidW, Walls.spacing(solidW, h), listOf(solidAngle), s.bottomPattern, ownersOf(0))
             // above the first layer, a layer whose undersides are not grown as wave overhangs lays an area hanging off one side
             // outward from its supported edge; a layer with waves bridges only what they leave, as the score by both ends picks
@@ -1553,7 +1657,7 @@ object Planner {
                 bridgeEach(ib, support, bw, h, paths, grow = Math.round(s.infillWallOverlap * bw), feature = Feature.INTERNAL_BRIDGE, families = across, owners = ownersOf(2))
             }
             // internal solid is hidden: plain lines, the fastest fill
-            hatch(internalSolid, Feature.SOLID, solidW, Walls.spacing(solidW, h), listOf(solidAngle), beside = ownersOf(3))
+            hatch(solidWhole, Feature.SOLID, solidW, Walls.spacing(solidW, h), listOf(solidAngle), beside = ownersOf(3), taken = coverArea)
             // The loop runs ALONGSIDE the wall, so it sits as a neighboring wall does: at bead contact.
             // (infill_wall_overlap is for line ENDS, which touch a wall only with their cap; along a
             // whole loop it would lay a double band the full length of the walls.) Half a line in would leave a crack on
@@ -1577,7 +1681,7 @@ object Planner {
             }
             // the top surface at its usual angle even on a bridge laid all along (lines across the bridge allowed on its
             // finishing layers)
-            surface(topRegion, Feature.TOP, topW, Walls.spacing(topW, h), listOf(usualAngle), s.topPattern, ownersOf(6))
+            surface(topLeft, Feature.TOP, topW, Walls.spacing(topW, h), listOf(usualAngle), s.topPattern, ownersOf(6))
             // Ironing (ironing_type "top"): the layer's whole exposed top — this layer minus the next,
             // walls included, less the areas left out ([omit]) — shrunk by half a line (+ ironing_inset) so
             // the nozzle stays inside the edges. Other ironing types are not implemented.
@@ -1615,6 +1719,7 @@ object Planner {
             val kb = LayerCache.Builder("order").text(sk).text(i).text(hs[i]).text(layerTopsUm[i]).text(endX).text(endY).polys(effOutlines[i]).polys(asPrinted[i]).polys(open)
             for (p in built[i].paths) {
                 kb.text(p.feature.ordinal).text(p.closed).text(p.widthUm).text(p.heightUm).text(p.ePerMmOverride).text(p.retractBefore).text(p.scarfUm).text(p.scarfStart).longs(p.xy)
+                p.sequence.let { if (it >= 0) kb.text("sequence").text(it) }; p.flowShares?.let { fs -> kb.text("flow").longs(LongArray(fs.size) { fs[it].toRawBits() }) }
                 p.widths?.let { kb.longs(it) }; p.overhangShare?.let { kb.longs(LongArray(it.size) { k -> it[k].toLong() }) }
             }
             val (orderedPaths, ex, ey) = LayerCache.get(kb.build(), { t: Triple<List<ToolPath>, Long, Long> -> LayerCache.bytesOfPaths(t.first) }, s) {
@@ -1678,7 +1783,7 @@ object Planner {
                 val o = if (s.bridgeFirstLayerWave && bridgeAnchors.isNotEmpty() && i == bridgeAnchors.keys.min() && g.all { it.feature == Feature.WAVE }) g
                     // a curved band's top laid uphill: its chains from the lowest start up, each as turned (low end first)
                     else if (g.all { !it.climbFrom.isNaN() }) g.sortedBy { it.climbFrom }
-                    // a ring pattern's rings as generated, then the rest of the group ordered for travel from where they end
+                    // a ring pattern's rings, a wave overhang's joined fronts, and its cover's lines, as generated, then the rest of the group ordered for travel from where they end
                     else if (g.any { it.sequence >= 0 }) {
                         val rings = g.filter { it.sequence >= 0 }.sortedBy { it.sequence }
                         val rest = g.filter { it.sequence < 0 }
@@ -1833,6 +1938,9 @@ object Planner {
                 val k = todo.minWith(compareBy<Int>({ if (it < 0) 0.0 else boxDist(boxes[it], lastX, lastY) }, { it }))
                 todo.remove(k)
                 val mine = byIsland.getValue(k)
+                // over a wave overhang's beads the fill is laid before any wall of its island (WaveCover): a loop partly over them is
+                // laid whole, after it
+                emit(mine.filter { it.feature == Feature.COVER })
                 emitWalls(mine.filter { it.feature == Feature.OUTER_WALL || it.feature == Feature.INNER_WALL })
                 // Fills: the monotonic fills (a bottom, internal solid, a top) are sweeps of their own, each across the
                 // whole island; then bridges, internal bridges and sparse infill are ONE nearest-first group from where the
@@ -1951,8 +2059,11 @@ object Planner {
 
     /** Paths that belong to no island of the layer: a travel to or from them leaves the island. */
     private val OUTSIDE_ISLANDS = setOf(Feature.BRIM, Feature.SUPPORT, Feature.SUPPORT_INTERFACE, Feature.TOWER)
-    /** Surfaces seen from above: ooze from a travel leaving or reaching them would show (plymeld's choice). */
-    private val SEEN_FROM_ABOVE = setOf(Feature.TOP, Feature.IRONING)
+    /**
+     * Surfaces seen from above: ooze from a travel leaving or reaching them would show (plymeld's choice); and a wave
+     * overhang's cover, over which the nozzle is not dragged from one line's end back to the next one's start.
+     */
+    private val KEEP_RETRACT = setOf(Feature.TOP, Feature.IRONING, Feature.COVER)
 
     /**
      * plan.mechanism.motion.no_retract_in_island: a travel that stays inside the island being printed needs no
@@ -1961,7 +2072,7 @@ object Planner {
      * are its outer contours with their holes). A travel keeps its retraction when it: starts or ends outside an island,
      * or in two different ones; crosses the island's edge (a concave island, a hole); crosses a wall line already laid
      * on this layer, or an outer wall of the layer laid or not (the promise of every unretracted travel); or
-     * leaves or reaches a top surface or ironing ([SEEN_FROM_ABOVE]). [only]: the paths it may clear (all of them where the
+     * leaves or reaches a top surface, ironing, or a wave overhang's cover ([KEEP_RETRACT]). [only]: the paths it may clear (all of them where the
      * switch is on or unset; only outer-wall specks where it is off).
      *
      * An outer-wall speck ([ToolPath.speck]) is entered by such a travel without a retraction WHATEVER the switch: a restart
@@ -1982,7 +2093,7 @@ object Planner {
             val b = ordered[k]
             if (!b.retractBefore || !only(b)) continue
             val a = ordered[k - 1]
-            if (a.feature in OUTSIDE_ISLANDS || b.feature in OUTSIDE_ISLANDS || a.feature in SEEN_FROM_ABOVE || b.feature in SEEN_FROM_ABOVE) continue
+            if (a.feature in OUTSIDE_ISLANDS || b.feature in OUTSIDE_ISLANDS || a.feature in KEEP_RETRACT || b.feature in KEEP_RETRACT) continue
             // where [a] ends: a loop at its seam, a scarfed loop at its ramp's end (a ring's scarfed outer wall
             // ends 10 mm past its seam, and the travel from there crossed it); a scarfed loop printed whole (a curved or
             // lowered layer) at its seam, so both must qualify

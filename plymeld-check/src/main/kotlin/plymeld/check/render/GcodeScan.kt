@@ -41,6 +41,20 @@ internal class Lines(private val input: InputStream, startOffset: Long = 0) {
     }
 
     fun text(from: Int = 0, to: Int = lineLen): String = String(line, from, to - from, Charsets.UTF_8)
+
+    /**
+     * Whether the next line continues this one: it starts with plymeld's comment continuation (`;+`,
+     * plymeld.gcode.CommentLines.CONTINUATION). Reads ahead without taking the line.
+     */
+    fun continues(): Boolean {
+        if (len - pos < 2) {
+            // the unread bytes kept at the buffer's start, more read after them
+            val rest = len - pos
+            System.arraycopy(buf, pos, buf, 0, rest); len = rest; pos = 0
+            while (len < 2) { val r = input.read(buf, len, buf.size - len); if (r <= 0) break; len += r }
+        }
+        return len - pos >= 2 && buf[pos] == ';'.code.toByte() && buf[pos + 1] == '+'.code.toByte()
+    }
 }
 
 /** Names the file writes (features, objects), numbered in the order they first appear. */
@@ -120,7 +134,7 @@ interface ScanSink {
  * comments: layers (`;LAYER_CHANGE`, `; CHANGE_LAYER`, `;LAYER:` with `;Z:` / `; Z_HEIGHT:` and `;HEIGHT:` /
  * `; LAYER_HEIGHT:`), features (`;TYPE:`, `; FEATURE:`), declared widths (`;WIDTH:`, `; LINE_WIDTH:`) and objects
  * (`; object start` / `; object end`, `EXCLUDE_OBJECT_START NAME=` / `_END`, `; printing object` / `; stop printing
- * object`, `;MESH:`).
+ * object`, `;MESH:`). A comment continued on the lines after it (`;+`, plymeld.gcode.CommentLines) is read joined back.
  *
  * [layerMarkers]: true where the file marks its layers (then extrusion before the first marker belongs to no layer); false
  * where it does not, and a layer starts at each extruding move above every move of the layer before; null while it is not
@@ -153,7 +167,15 @@ class GcodeScan(val features: Names, val objects: Names, var layerMarkers: Boole
         var i = 0
         while (i < n && isSpace(b[i])) i++
         if (i == n) return
-        if (b[i] == ';'.code.toByte()) { comment(l.text(i + 1, n), l.lineOffset, sink); return }
+        if (b[i] == ';'.code.toByte()) {
+            if (!l.continues()) { comment(l.text(i + 1, n), l.lineOffset, sink); return }
+            // a long comment continued on the lines after it (`;+`): read joined back, as one comment at its first line
+            val offset = l.lineOffset
+            val joined = StringBuilder(l.text(i + 1, n))
+            while (l.continues() && l.next()) { st.lineNo++; joined.append(l.text(2, l.lineLen)) }
+            comment(joined.toString(), offset, sink)
+            return
+        }
         // the code: up to a ';'
         var end = i
         while (end < n && b[end] != ';'.code.toByte()) end++

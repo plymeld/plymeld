@@ -4545,6 +4545,18 @@ read back by `calibrate filament readings` and `values`.
   with `plymeld journal --undo`.
 - The readings sheet (`FilamentRecord`) is built per test, so the filament plate's other families can read back later
   through the same `readings` and `values`; so far it carries only the wave shelves.
+- The conditions. A reach and droop share hold for the conditions they were measured at, so the sheet carries them,
+  read-only, from the plate's g-code: its `wave_shelves` and layers conditions verbatim (`conditions`,
+  `plate_conditions`), and read off them the layer height, the bore, the band, its nozzle temperature and fan, the
+  waves' spacing, bead width, and speed, and the gauge's steps and step; the filament and tool beside the plate line. The
+  `wave_shelves` condition names the bore; where it names none, the bore is the beads' width (the plate lays its waves
+  the bore wide), and the sheet and the comment say so. `values` refuses a sheet whose conditions are missing (one
+  written without them is written again from the plate's g-code, its readings copied over, as a sheet whose depths are
+  not the plate's is) or disagree with themselves (a field not what its conditions give, a shelf's depth not the
+  conditions', the filament or tool not the plate line's), and a `--tool` other than the plate's. The comment's
+  "Conditions:" line says the layer height and the bore, then the `wave_shelves` condition, as the pressure-advance
+  values' comment says its plate's conditions. Nothing reads them back yet: the planner uses reach and droop share
+  whatever the layer height or bore it slices at; the record lets a later change match them without guessing.
 - The plate's exact paths honor a bead's own flow per mm (`Extrude.ePerMmOverride`), times the cell's flow ratio, as the
   sliced paths do; nothing set it on a calibration plate before.
 
@@ -4555,7 +4567,10 @@ among the filament's others. A dial or printed scale read with calipers: the gau
 ruler are, and its step is the plate's notch height. The reach as the deepest shelf that did not fall at all: a shelf
 that stands but hangs several millimeters is not what the planner should lay a face with. The droop share from the
 deepest shelf: past the reach the waves are not used, so the share that matters is at it. Writing them as the machine's
-or the tool's: the cooling and the melt are the filament's.
+or the tool's: the cooling and the melt are the filament's. The conditions as keys beside the values (as the first-layer
+window keeps its bore, `first_layer.window.<plate>.bore`, which a slice matches against the tool's): nothing would read them yet,
+and the key and its matching rule belong to the change that uses them; until then they are the comment's, as the other
+measured technique values' are.
 
 **Consequences.** `calibrate filament` gains `--wave-depths`, and `--print-temp` places the wave shelves as well as the
 fit test; on the sample config the shelves add about 31 minutes and 4.2 m of filament with their base (the plate's whole
@@ -4566,4 +4581,462 @@ support. The plate's check reads the shelves back (the spine's depth, each gauge
 reach onto the spine, the waved shelves' beads by width and flow, the controls' lines along the shelf); its controls are
 the waved shelves laid as laid and the gauges left uncut. WaveShelvesTest (plymeld-check) holds the plate to its check and
 its beads to a slice's (control: a plate grown at another spacing is not); FilamentReadingsTest (plymeld-commands) the
-sheet, each rule and refusal, the values read back through the config, and their undo.
+sheet, its conditions (control: a plate made at another layer height and bore carries those), each rule and refusal (a
+condition edited or removed among them), the values and their conditions read back through the config, and their undo.
+
+## 111. The wave shelves stand in labeled pairs and print at a slice's wave-overhang conditions; alone, they are one band (2026-12-25)
+
+**Context.** Decision 110 laid the wave shelves as one row on one spine, every shelf and gauge 3 mm from the next, with
+nothing on the plate to say which shelf is waved, which is the control, or how deep a pair is: the row reads as evenly
+spaced pieces, not as pairs, and only the page tells them apart. It printed the shelves at their band's nozzle
+temperature and part fan. The bands' fans alternate between half the filament's fan and one and a half times it (`--fans`),
+so no band has the filament's own fan, and the band's temperature is the print temperature only when a band lands on it.
+A slice lays a wave overhang at the filament's print temperature and its part fan (the writer sets the layer's nozzle to
+`temperature.print` above the first layer, and the part fan to `cooling.fan` for every path that is not an overhang wall;
+a wave bead has no overhang share), so the reach and droop share were measured at conditions no slice lays waves at. A
+plate of the wave shelves alone (`--tests waves`) still carried the filament plate's bands and ruler post, which no
+reading of the shelves uses. And the page said how to read a shelf without saying where to look from: from above a
+sagging shelf looks like a level one. This replaces decision 110's geometry point (each depth twice side by side, every
+piece as far apart as the ledges), its "One band" point (the shelves at their band's temperature and fan), the band's
+temperature and fan among its conditions, and, for the wave shelves alone, its rejection of a plate of their own.
+
+**Decision.**
+
+- Pairs. Each depth is a pair on a piece of the spine of its own, the piece running past its two shelves as the overhang
+  spine runs past its ledges (`PlateGeometry.waveSpineEnd`), so each pair stands as an object of its own. Within a pair
+  the shelves and the gauge are as far apart as the overhang ledges (`PlateGeometry.shelfGap`, 3 mm); between pairs, the
+  plate's gap between families (`PlateGeometry.wavePairGap` = `familyGap`, 10 mm), the gap the plate already uses to set
+  one group apart from the next, more than three times the gap within. The gauge stays between its pair's shelves, its back
+  face in the plane of their free edges.
+- Labels. In front of each pair, raised on the base (the plate's own convention for a value: two layers of the stroke
+  font, `Waves.LABEL_LAYERS`, as the calibration plates' other values are), two rows: in the front row the depth in mm, lined up with the
+  pair's gauge; behind it **W** in front of the waved shelf and **C** in front of the control (`Waves.WAVED`,
+  `Waves.CONTROL`; the stroke font gains the two letters). The plate reads without its page.
+- Conditions. The shelves print at the conditions a slice lays wave overhangs at: the filament's print temperature
+  (`--print-temp` gives another, as it gives the fit test's) and its part fan (`cooling.fan`), recorded on `Waves`
+  (`tempC`, `fanPct`). They still stand on the top read layers of the band nearest that temperature with room for the
+  gauge. On those layers the band's other tests print first, at the band's temperature and fan; where the shelves' differ,
+  the head parks and waits for the shelves' temperature, the fan goes to the shelves', and the shelves print; the next
+  layer goes back to the band's (or, after the shelves' last layer, the next band's settling layers wait for the next
+  band's). A plate whose band lands on the print temperature waits for nothing; one that does not waits up to twice a shelf
+  layer, three layers. The check holds every shelf cell (spine, shelves, waves, controls) on those layers to the shelves'
+  conditions, and the conditions line, the page, and the sheet say the temperature and fan the shelves printed at
+  (`band <n>, the shelves at <t> C, fan <f> %`).
+- The wave shelves alone. A plate of the wave shelves only is one band at the shelves' conditions, from the bases to the
+  shelves' top, with no temperature steps, no settling layers, and no ruler post (one band, nothing to tell apart); its
+  top is that of the filament plate's lowest band with room for the gauge (`Waves.aloneTopUm`), so the gauge reads as far
+  down as on the full plate and a reading means the same on either. `--temps`, `--step`, and `--fans` are refused with the
+  wave shelves alone.
+- Reading. The page opens its reading section with where to look from (the front, the gauges' side, with the eye at the
+  shelves' height), then which is which (the waved shelf left of each gauge, W; the control right of it, C; the shallowest
+  pair at the left), the gauge's steps (0 level with its top, which is the shelves' underside as laid; each step the
+  plate's step; every other step cut back), and past (below the last step, or a shelf that fell apart). Its picture adds a
+  pair from the front, the gauge's steps to scale beside the two shelves, the readings marked. The readings sheet says
+  the same in its header.
+- Plates from before. A plate made under decision 110 still gives a sheet that reads back: its conditions'
+  `band <n> (<t> C, fan <f> %)` are read as the band's, and the values' report says the shelves printed at their band's.
+
+**Rejected.** Choosing the band by fan as well as temperature: no band has the filament's own fan, so none would match.
+Giving the bands the filament's own fan: it would change the fan every other family of the plate is read at. A band of
+its own for the shelves inside the full plate: another 3.2 mm band and its settling layers for every family, where a
+switch on three layers does. Even gaps with the pairs told apart by the labels alone: a row of evenly spaced pieces still
+reads as one row; the eye groups by space first. Notches (a count) in place of text: a notch count says which pair, not
+its depth, and not which shelf is waved; the calibration plates' values are raised text. The depth on its own between the
+shelves (on the gauge's line, with no W and C): the W and C are what tell the two shelves apart without the page. A
+shorter plate for the wave shelves alone, just tall enough for the fewest gauge steps: its gauge would read fewer steps
+than the full plate's, so the same shelf would read differently on the two.
+
+**Consequences.** On the sample config the wave shelves alone go from 181 x 46 mm, 41.1 min, and 4.89 m of filament to
+191 x 61 mm (the pairs' gaps and the labels), about 30 min, and 3.9 m (plymeld's prediction). `--print-temp` and
+`--wave-depths`' help, the `--tests` help (the ruler post only on a plate of more than one band), the conditions line,
+the page, the readings sheet, and render-plate (the labels, a plate of one band, a plate with no post) follow.
+WaveShelvesTest (plymeld-check) holds the pairs apart (control: as close as a pair's own, one spine), the labels in front of
+their pairs (controls: a pair's labels left out, its W and C swapped, its depth another pair's), and the shelves at their
+own conditions on their band's layers (control: the shelves at the band's); WaveShelvesConditionsTest (plymeld-commands)
+reads a slice's wave overhangs' temperature and fan from its g-code and holds the plate's shelves to them (control: the
+post beside them at the band's), and the wave shelves alone to one temperature, no post, and the shelves' top as the
+plate's; FilamentReadingsTest reads the sheet of the wave shelves alone, the refusals of `--temps`, `--step`, and `--fans`
+with them alone, and a plate from before (control: a band in neither form refused).
+
+## 112. Every calibration plate's first layer prints at the filament's first-layer temperature (2026-12-26)
+
+**Context.** The ironing, seam, motion, and pressure-advance plates print their first layer at the filament's
+first-layer temperature and then wait, with the head parked, for the temperature they are read at; the melt and flow
+plates print their bases at the filament's own temperatures. The filament plate printed its first layer, its bases, and
+its post at band 1's temperature, the hottest band's, from the start; decision 111 kept that for the wave shelves alone
+(one band at the shelves' conditions, from the bases to the shelves' top). A slice prints its first layer at the
+first-layer temperature, and a first-layer window (decision 5) is measured at it, so on
+the filament plate the window was looked up at band 1's temperature and, outside its readings, not used. The warning
+then named `temperature.first_layer` as the temperature's source, though the plate had set that value from the band.
+Each plate wrote its own steps for the first layer's temperature.
+
+**Decision.**
+
+- The rule. Every calibration plate's first layer prints at the filament's first-layer temperature as a print with that
+  filament works it out (`plan.mechanism.temperature.first_layer` where a plan sets one, else
+  `hardware.filament.<key>.temperature.first_layer`, else its print temperature), waited for (M109) before the first
+  layer, with the part fan off. What the plate is read at follows, waited for with the head parked before the first layer
+  that is read. Where the two are equal, nothing changes and nothing more is waited for.
+- One definition. `FirstLayerTemperature` (plymeld-core) holds the steps every plate uses: the wait for the first
+  layer's temperature at the start, the heating toward the read temperature on the layer after it (an M104, only where
+  the two differ), and the wait for it with the head lifted and parked. The ironing, seam, motion, pressure-advance, melt,
+  flow, and filament plates take their steps from it; none writes its own.
+- The filament plate. `CalibrationSpec.firstTempC` is the first layer's temperature (band 1's by default, for specs
+  that do not set it). The first layer (bases and post) prints at it; the bases' upper layers heat toward band 1's as
+  they print (an M104 at the second layer), so the heating is mostly done before it is needed; at band 1's first layer the
+  wait the plate already makes there (the head parked) waits for band 1's. The plate's check holds the first layer to
+  `firstTempC`, reached; the bases above it to the first layer's or band 1's; band 1's first layer to band 1's, reached.
+  Its controls: the first layer at band 1's (`firsttemp`) and band 1's not waited for (`band1wait`), each caught by the
+  check, on a plate where the two differ.
+- The wave shelves alone. The same: the first layer at the first-layer temperature, the bases above it going to the
+  shelves', which are waited for before the shelves' band. This replaces decision 111's "one band at the shelves'
+  conditions, from the bases" for the bases' first layer; the band itself is unchanged.
+- The window. It is read at the temperature the first layer prints at, the plan's included. `ConfigSetup.firstLayerTemperature`
+  is the one definition of that temperature; the window's lookup and the filament plate both use it.
+- The warning. A window not used at that temperature says the temperature and, in its parentheses, the value's key and
+  where it was set (`ConfigSetup.valueFrom`): a file and line, the command line, a calibration plate's own value in the
+  plate's words ("plymeld calibrate (the first band)", "(--print-temp)", "(the filament's first-layer temperature: ...)"),
+  or the plan's key; a formula with its text and each value it reads with theirs. A plate sets the filament's print and
+  first-layer temperatures with a source of their own each, never one for both.
+- The record. The g-code's conditions block says `first_layer_temperature = <t> C, fan off (<where from>)` and where the
+  plate changes to band 1's (the layers above it heating, the wait, and band 1's first layer's z as printed); the page's
+  conditions table and its band text say the same; the summary's band line too.
+
+**Rejected.** The first layer at band 1's temperature, with the window looked up there: a slice never prints a first
+layer at band 1's, so the plate's first layer would not be the one the readings are used with, and a window measured at
+the first-layer temperature would not apply. Waiting for band 1's at the second layer: two base layers of heating time
+lost to a parked wait where the plate can heat while it prints; nothing read prints on the bases. A layer of its own at
+band 1's before band 1: the bases' upper layers already are that layer. Keeping each plate's own copy of the steps: seven
+copies of one rule drift.
+
+**Consequences.** On the sample config the filament plate's first layer goes from 230 C to 210 C (pla-white's 205 C print
+temperature + 5 C), then heats to 230 C over the two base layers above it, minutes each, where the sample
+tool heats at 2 C/s; the wave shelves alone go from 205 C to 210 C on the first layer, then back to 205 C. The predicted
+time does not change (189.2 and 30.1 min: plymeld counts a wait as nothing, heating comes on top); a heater slower than
+the base layers adds the rest as a wait at band 1's first layer. The melt and flow plates already printed their bases at
+the filament's own first-layer temperature, and the ironing, seam, motion, pressure-advance, and first-layer plates are
+byte for byte as before. CalibrationPlateTest holds the first layer at its own temperature, reached, the bases heating
+and band 1's waited for at its first layer, with both controls caught; WaveShelvesConditionsTest the banded plate's and
+the wave shelves alone's first layer at the filament's first-layer temperature from their g-code, band 1's wait before
+its first layer, and a first-layer window used at the first layer's temperature (control: read only at band 1's, not
+used, the warning naming the first layer's temperature and its formula); FirstLayerWindowTest the warning's source for a
+setting, a plate's band, an option read through a formula, and the plan (controls: the window used where the temperature
+is inside it; the old wording and another source's not taken).
+
+## 113. No comment line plymeld writes is longer than the machine's cap; a longer one is continued on `;+` lines (2026-12-28)
+
+**Context.** plymeld's comments can grow long: the source block's values (a bundled machine model's notes run to 500
+characters, a toolhead's evidence to 1,700), the plan's explanations (to 560), a calibration plate's conditions (the
+filament plate's `; wave_shelves = ...` near 600, the first-layer plate's tiles 435, the ironing plate's pieces 443),
+and every line that names a model whose file name is long. Some printers' firmware reads a file's lines into a buffer of
+fixed size, and a line longer than it may stop the print or be misread. A comment is the one thing plymeld writes that
+nothing needs on one line: it is for people and plymeld's own readers, and its length depends on the user's names and
+values, not on the print.
+
+**Decision.**
+
+- The cap. A machine setting, `hardware.machine.<key>.gcode.comment.max` (a count of characters), bundled 160 for
+  every machine: a conservative size for such a buffer that keeps most comments on one line; a machine whose firmware
+  reads longer lines sets its own. At least 4 (a continuation's `;+` and two characters), else refused.
+- The form. A comment line longer than the cap is broken into its first stretch and continuation lines, each starting
+  `;+` and holding the characters that follow exactly: joining them back (every line break followed by `;+` taken out,
+  with the `;+`) gives the comment byte for byte. The break falls before the last space that leaves the line within the
+  cap, never in the leading `;` and the spaces after it (a `; key = value` line's key stays whole); a word longer than
+  the cap is cut where the cap falls. `;+` is a comment to any firmware. docs/gcode-format.md, "Long comments".
+- One definition. `CommentLines` (plymeld-gcode) wraps, joins, and finds lines over the cap; every file plymeld
+  writes goes through it as it is written (a slice and every calibration plate in `writeGcode`, the investigate
+  programs and the heat-measuring program through its writer), and the written text is held to the cap before it is
+  kept.
+- Every reader joins. The calibration readings and values (filament, first layer, motion, ironing, seams, pressure
+  advance, and the plate named in a values' comment), the source block (`slice --from`, `render`'s colors, `report`),
+  `render`'s index, `render-plate` and the technique renders, the pre-print check (its start and end templates, its
+  numbers, its header, the plates' object names), the check's g-code reader, the window's toolpaths, and
+  `tools/regress.sh` (which compares files joined back). A file with no `;+` lines (every file written before the cap)
+  reads as it is. The source block's fingerprint is of its lines joined back.
+- The check. The pre-print check refuses a file with a comment line longer than the cap, naming the line, its length,
+  the cap, and the setting.
+- Commands. Never broken, and not judged by this cap: a command has no continuation a firmware would read, and some are
+  long by nature (an exclude-object outline, `EXCLUDE_OBJECT_DEFINE ... POLYGON=[...]`, is 8,550 characters on the
+  3DBenchy), so a cap on them is a decision of its own about those commands.
+
+**Rejected.** A marker at the end of the line to be continued (a trailing `\`): a reader must look at every comment's
+end, and a comment that ends in the marker by chance is misread; a marker at the continuation's start is read where it
+stands. Dropping the space at the break (a word wrap for reading): the join could not give the comment back exactly.
+Cutting long comments short: the readers need them whole (the plates' conditions are read back). Shortening the
+comments themselves: their length comes from the user's names and values, so no wording keeps them within any cap.
+Wrapping or refusing commands by the same cap: it would refuse every slice with exclude-object on (its outline line),
+and a command cannot be continued.
+
+**Consequences.** On the sample slices and every calibration plate, files differ from before only in their comment
+lines over 160 characters: joined back, each is the file from before byte for byte, every command identical and in
+order (a 3DBenchy slice gains 21 continuation lines, the two-filament 3DBenchy 87; the melt and flow plates none). A
+file from before reads back the same through every reader. A command line may still be longer than 160 characters
+(exclude-object's outline, and the object markers of a model with a long file name); a cap for commands is left for a
+decision of its own.
+
+## 114. The wave gauges read a curl as well as a sag; the shelves are named by their reach, and their controls are laid only where asked (2026-12-28)
+
+**Context.** Decision 110's gauge reads only down: its top is the shelves' underside, and a free edge is counted in
+steps below it. A longer waved shelf may curl up at its free edge as its beads cool and pull, and against a gauge that
+reads only down a curl reads 0, so a shelf that left the plane it was laid in counted as level and held. The rule's word
+for a shelf below the last step, "past", reads aloud as "passed", the opposite of what it says. The shelves were named
+by their "depth", a word that reads as a height, for what is an extent across the plate: how far each shelf reaches out
+from the spine, the same quantity as the filament's `plan.technique.wave_overhang.reach`. And every pair carried an
+as-laid control: a control is expected to fail at any reach waves are needed for, its loose strands may lie over or
+disturb the readings beside it, and it measures only the droop share, which the reach does not need. This replaces
+decision 110's gauge (a top level with the shelves' underside, read down), its reading ("a whole number, or past"), its
+reach and droop share rules where they read down only, its `--wave-depths`, and its pairs' control on every shelf; and
+decision 111's pairs' layout (the gauge between the shelves), their labels (a C in every pair), the wave shelves alone's
+top (the shelves' top), and the reading's "past".
+
+**Decision.**
+
+- Reach, not depth. A shelf's reach is how far it stands out from the spine; the filament's reach is the setting. The
+  option is `--wave-reaches`, the conditions line says `reaches ...`, the sheet's per-shelf field is `reach`, and the
+  page, labels, help, and messages say reach. A plate or sheet from before is still read: a conditions line saying
+  `depths` and a sheet's `depth` field read as the reaches.
+- The gauge reads both ways. Below the shelves' underside it steps down as before (5 steps of 1 mm on the sample
+  config); above it, the post is narrower (`PlateGeometry.gaugeUpW`, the gauge's width less the notch depth, centered)
+  and steps up `Waves.UP_STEPS` (2, `MIN_STEPS`: one for the held rule and one past it) with the same step and cut-back
+  convention, the first each way cut. Its 0 is the shoulder where the post narrows. The up-steps stand above the
+  shelves' top (on the wave shelves alone, the plate's top is the gauges'; on the full plate, where the shelves are on
+  the last band, above the bands' top, where nothing else stands). The downward range and the shelves' height are
+  unchanged.
+- The readings. Per shelf, where its free edge stands: `0`, `n down`, `n up`, `failed` (fell apart, or below the last
+  step down), or `above` (curled above the last step up). A bare count with no way is refused, never read either way. A
+  sheet of a plate whose gauge reads down only (its conditions say no steps up) is read as before, its counts as steps
+  down and its "past" as failed, and the values' comment says a curl was not read.
+- The reach. The longest waved shelf that held with its free edge within one step of its underside either way
+  (`Waves.HELD_STEPS`), every shorter one too; the out-of-order refusal names the reading that broke the order, a curl
+  among them. The comment records the largest curl within the reach, and at which shelves.
+- The controls. `--wave-controls none|all|<reaches>`, `none` by default; each listed reach must be one of the plate's,
+  or it is refused, naming them. A pair without a control is its waved shelf and its gauge, the gauge the pair's shelf
+  gap (3 mm) right of the shelf, its spine piece ending past the gauge; no C shelf and no C label. The conditions line
+  says which reaches have a control (`no as-laid controls`, `its as-laid control marked C`, or `... at 4, 8 mm only`); a
+  line from before that says none of these had a control at every reach. The sheet's `controls` field says the same, and
+  it has a control reading only for a shelf with a control (one on a shelf without is refused).
+- The droop share. Down only: a curl counts as no droop. It is read against the control at the reach where that shelf
+  has one; else against the longest control at a shorter reach, said as an upper bound (a shorter control sags less);
+  with no control at or below the reach, none is written, and `values` says so, naming `--wave-controls`. The reach is
+  written either way.
+- Longer reaches. The default reaches stay a third to five thirds of the filament's reach. Where every waved shelf held,
+  `values` (and `--dry-run`) prints the next plate's command: the wave shelves alone with `--wave-reaches` from the
+  longest that held times 1, 1.5, 2, 2.5, and 3, or, where those do not fit the bed, the longest set of them that does,
+  said. `--wave-reaches` stays free-form.
+- The check. It reads the up-steps (narrower, to their own top) and a control's presence against the spec: a control
+  laid where the spec gives none is reported, and a pair without one is checked for its gauge's place and its W alone.
+  Above the bands' top it accepts only the gauges. New controls on the plate: the up-steps as wide as the steps down
+  (`gaugewide`), the gauges ending at the underside (`gaugedown`), and, where some pair has no control, every control
+  laid (`wavecontrol`); `wavedepth` is renamed `wavereach`.
+
+**Rejected.** A signed count (`-2`, `+1`): a minus sign is easy to miss on a sheet and in speech; the words say which
+way. Two fields per shelf (steps and way): a pair that can disagree with itself, where one value does not. A longer
+downward range or taller shelves, to read more: the range already reads past the held rule, and the shelves' height is
+the plate's slab. Longer default reaches (once to three times the filament's reach): a first plate is for finding the
+reach near the setting; past it, values gives the next plate from what held. `all` as the default for the controls: the
+reach needs none, and the controls cost more than a quarter of the plate's width and may spoil the readings beside them. Reading a curl as held at any height: a shelf that left the plane it was laid in is not what the planner should
+lay a face with. "Depth" with "reach" beside it: two words for one quantity.
+
+**Consequences.** On the sample config the wave shelves alone (now no controls by default) go from 191 x 61 mm, 31
+layers, about 30.1 min, and 3.92 m of filament to 136.1 x 61 mm, 38 layers (the up-steps' 7 layers), 26.0 min, and 2.76
+m; with `--wave-controls all`, 191 x 61 mm, 31.1 min, and 3.94 m; with the filament's reach at 20 mm (reaches 6.7 to
+33.3 mm, no controls), 139.4 x 74.3 mm, 36.1 min, and 3.39 m (plymeld's predictions). WaveShelvesTest (plymeld-check)
+holds the up-steps (narrower above the underside, to their own top; controls: as wide, or left out, caught), the none,
+some, and all layouts (geometry, cells, labels; controls: every control laid where the spec gives some none, a plate
+with controls read as one without, a W swapped for a C on a pair with no control), and the shelves on the last band
+(only the gauges above the bands' top). FilamentReadingsTest (plymeld-commands) holds the sheet per layout, the
+readings' words and refusals (a count with no way, more steps than the gauge has either way, "past" on a sheet of this
+form), the reach rule either way (a curl two steps up fails the reach as a sag two steps down does, where a down-only
+reading passed it; a step up is within and recorded), each droop-share case (at the reach, from a shorter control as an
+upper bound, none written and said), the `--wave-controls` refusal, the next plate's command (control: a shallower bed
+gives the longest that fit; a shelf that failed gives none), and a plate and sheet from before (`depths`, `depth`,
+"past"). WaveShelvesConditionsTest holds the wave shelves alone's top to the gauges' (only the gauges above the shelves'
+top).
+
+## 115. The wave shelves' layers above the waves are the ones a slice lays there (2026-12-28)
+
+**Context.** The wave shelves measure how far a slice may reach with wave overhangs, so what lies on the waves should be
+what a slice puts there: the layers above press on, heat, and hold the waves. Decision 110 made every layer above a
+shelf's first solid in concentric rectangles to the middle, at one speed. Each such layer is like the one below it: the
+rings all start at the same corner, one row in from the next, so their starts lie on a diagonal and stack from layer to
+layer; and at the free end the rings' short sides run along the wave fronts under them, with no line across them. A
+slice lays neither. This replaces decision 110's "Above the first layer every shelf is solid".
+
+**Decision.**
+
+- The plate plans these layers with the slicer's own planner, not a pattern of its own (`CalibrationPlate.slicedShelves`):
+  the spine and shelves as a model, `Planner.walls`, `regions`, and `paths` with the job's settings, each path as
+  `Scarf.extrudes` gives it, at the speed, acceleration, and flow ratio the writer lays such a path at
+  (`KlipperWriter.laidAt`, the writer's own rules in one function both use). Order, direction, seams, and which travels
+  retract are the planner's.
+- What a slice lays there. On the wave layer the walls over air give way to the beads, which run to the shelf's edges, and
+  the spine's walls are open where the shelf joins. On every layer above, the shelf and its piece of the spine are one
+  outline: the job's walls run round it as closed loops, starting where the seam rule puts them (on the spine's back for
+  "back", the value where a config leaves the seam undecided, as a slice's provisional one is), and straight lines fill
+  the room inside, each layer's at 90 degrees to the last's. The first layer over the waves is internal solid infill, with no
+  treatment of its own for lying on beads; the top one is top surface.
+- An as-laid control has the same upper layers, so a pair differs in its first layer alone.
+- Each path's cell is named by its feature (`wave shelf outer wall`, `wave shelf top surface`), and the check holds each to
+  the job's speed, acceleration, and width for that feature.
+- The spine is solid: as many rings as fit it (3 of 0.44 mm in its 3 mm, 2 before), so the walls and the line between them
+  that run along it on the joined layers stand on its rings. The gauges are unchanged.
+- Not taken from a slice, and why. The minimum layer time's slow-down: the plate waits the time out parked, so each line
+  prints at its feature's own speed. Arcs, wipes, coasting, and routed travels: a plate's paths are written point by point as
+  given. Brim and support: they belong to a whole job, and support under a shelf would hold up what is being measured.
+
+**Rejected.** The walls and fill written again for the plate: a second description of what a slice lays, that would drift
+from it. Crossing straight fill alone, the rings left out: closer, but without the walls a slice has at a shelf's
+edges, where a sag or a curl is read. Keeping the shelf apart from the spine: a slice runs its walls round both, and a wall
+between them would be a seam line across the shelf's root. Slowing the layers to fill the minimum layer time: the
+speed would then depend on how many shelves the plate has.
+
+**Consequences.** On the sample config the wave shelves alone go from 26.0 min and 2.76 m of filament to 26.1 min and 2.93 m
+(plymeld's predictions), the spine's third ring most of it. An exact program's path may carry a width per vertex. The
+check reads each shelf's upper layers for walls that reach its edges and the spine's back, no more loops starting on a
+shelf than the job has walls, fill inside the walls, and fill that crosses the layer below's. WaveShelvesTest holds those layers to a slice's
+g-code path by path (order, direction, points, speed, acceleration, filament, retractions, and lifts), with the control that the
+concentric rings are not; the crossing fill and the starts, with the rings and one layer's fill laid over the same as
+controls; a changed speed, filament, or width caught; and the plate under twelve other jobs (seams, wall counts and
+orders, patterns, ironing, fuzzy skin, scarf seams). Decision 117 gives the first layer over the waves a treatment of its
+own and the layers after it a slice's slow speeds over the waves, which this decision left out; and slows the layers of the
+gauges alone.
+
+## 116. A wave overhang's fronts lay the plastic of their strips, and are joined back and forth into one path (2026-12-28)
+
+**Context.** A wave overhang grows from its anchor by fronts one spacing apart, each new edge laid as a bead of one
+section (`plan.technique.wave_overhang.line.area`). Two rules were missing. The overhang's edge cuts the last front
+short, anywhere from a spacing to nothing past the one before, and its bead still carried the whole section: on a shelf
+6 mm out at a 0.35 mm spacing the last strip is 0.1 mm wide, so the free edge got about three and a half times the
+plastic per area of the rest. And each front was a path of its own, so every front stops and starts at the overhang's sides; where a
+retraction and a lift come between them, every one of them lands there too: the calibration plate's waved shelves laid
+every front the same way, a retraction, a lift, and a travel back across the shelf after each, where a slice already
+turned every other front and stepped to the next with none of them.
+
+**Decision.**
+
+- One generator, `WavePaths`, for what the planner lays and what the filament plate's waved shelves are laid with. A
+  waved bridge's first layer (`plan.technique.bridge.first_layer`) keeps its own beads, order, and spacing: its fronts
+  meet in the span, where an even spacing along the surface already exists.
+- Plastic by the strip. A bead's section is the plastic of a strip one spacing wide. The strip each stretch of a bead
+  adds is measured from the front before it (the first front's from where its bead reaches back over the anchor), and the
+  stretch carries that share of the section, at most all of it. A stretch that adds nothing at an open bead's end is not
+  laid.
+- Even spacing where it applies. Where every front but the last is a whole spacing from the one before all along it, and
+  the last the same short strip all along, the free edge is equally far from the anchor: the piece is grown again with
+  the step that spreads the distance over the same count of fronts, the fewest that keep it within the spacing. The last
+  front then lands on the edge and all carry the same share. Any other piece keeps the spacing, its beads thinner where
+  the edge cuts them short.
+- Joined fronts. `plan.technique.wave_overhang.fronts` = `"joined"` (bundled) lays a front, a straight link to the near
+  end of the next, and that front the other way. The link runs half a bead inside the overhang's edge, starts on the
+  bead just laid, and carries the plastic of the half bead between the beads' ends and the edge; a bead's own run along
+  that edge is left out where a link lies in its place. Two fronts are joined when each leans on, or is leaned on by,
+  only the other, neither closes on itself, their ends are at most the square root of two spacings apart (an edge
+  leaning 45 degrees to the fronts), and the link stays inside the overhang. Otherwise the path ends.
+- Order. A piece's first front is laid as its outline runs, the overhang on its left, and starts at that end; every later path after the
+  paths it leans on, the nearest first, from its nearer end. A piece's paths do not depend on the overhang's other
+  pieces, so a plate's shelf is the one a slice lays.
+- `"separate"` keeps each front a path of its own, ordered for the least travel as any fill, with the strip rule above.
+- What reads a joined path. It is one path with a share of its plastic per segment (`flowShares`, on the planner's and
+  the program's path), so one start, one restart, one retraction at most, and no travel over air inside it: the
+  prediction, the retraction and restart counts, and the string measure see that with no rule of their own. Arcs are
+  fitted run by run of equal plastic, so a joined path keeps the arcs its fronts have; a calibration plate's paths have
+  none, as before. The pre-print check reads where beads lie, not how they are ordered; the filament plate's own check
+  now holds each waved front to its strip.
+- The filament plate's waved shelves are laid as the planner lays them, not only where: joined paths as generated,
+  separate ones ordered as the planner orders them (the least travel, from the spine), at the writer's acceleration for
+  a wave overhang (the machine's print acceleration; the plate had a visible surface's), as the as-laid controls are at a bridge's.
+  Its conditions say the mode and, per reach whose fronts lie closer than the spacing, how far apart they lie
+  (`fronts joined (laid 0.336 mm apart at 4 mm, ...)`); the readings sheet carries both read-only (`fronts`,
+  `front_spacing`) and the values' comment has them. A plate whose conditions do not say reads as separate fronts all
+  laid one way, and the sheet and comment say so. The check refuses a front laid the same way as the one before, or
+  before the one it leans on.
+
+**Rejected.** Dropping a last front that adds little: the free edge would end short of the model by up to a spacing.
+Spreading the last two fronts only: two strips of another width where one step for all does it. Scaling the last bead
+alone on an even shelf: a thin bead at the free edge, the one that shows. A link along the outline's own curve: over
+one spacing it differs from a straight one by less than the check's tolerance. Joining past 45 degrees: the link would
+be a bead of its own over air. `"separate"` as the default: the stops along the edge are what joining takes away.
+
+**Consequences.** On that shelf the last strip's plastic per area goes from about 3.5 times the others' to the same as
+theirs, and its 18 paths become 1. A slice's separate fronts already alternated where that travels least, so there a
+joined path saves the restarts and hops at the ends. Ordering for the least travel can lay a separate front before the one it leans on where fronts split; joined
+paths never are. `"joined"` against `"separate"` is not yet measured in print. WavePathsTest holds the strips, the
+joints, the fall-backs, and the order on small regions, with the fixed spacing and a whole bead on each front as its
+failing control; WaveOverhangFrontsTest the same through `plymeld slice`, with `"separate"` as the control and the
+sample toolpath (docs/renders/technique_wave_overhang_fronts.png); WaveShelvesTest the plate's shelves against a
+slice's g-code path by path, joined and separate (order, direction, joins, filament, speed, acceleration, retractions, and
+lifts; the control, fronts all laid the same way, fails it), and its check against another spacing's; FilamentReadingsTest
+the fronts on the sheet, and a plate from before.
+
+## 117. The fill right over a wave overhang is its cover: laid across the fronts from what is supported, slowly, and before the walls (2026-12-28)
+
+**Context.** A wave overhang's beads are a sheet one layer thick, held along the edge it was grown from. The layer over it
+is the first that is laid on something rather than grown, and was planned as if that were an ordinary layer: internal
+solid infill (or top surface) at the job's infill angle, 45 degrees to the fronts by default, so a line starts and ends
+anywhere on the sheet, and most cross only some of the fronts; after the walls; at the acceleration of hidden lines, the
+machine's highest. A slice was meant to lay each segment over the beads slowly, back to the usual speeds over the next
+layers by a lifted bridge's sequence. Two things missed that. Where the machine reads arcs, the writer fitted a path of
+three segments or more to arcs as a whole, at its feature's speed, unless it had overhang shares (outer walls): the inner
+walls and the zigzag fill over the beads ran at full speed (a Benchy's solid fill at 111 mm/s where 4 was planned). And
+the filament plate's wave shelves, which take these layers from the planner (decision 115), took the paths and not those
+speeds: 170 mm/s there on the sample config. Whether speed, acceleration, direction, or order is what a sheet does not bear is not measured.
+
+**Decision.**
+
+- A feature of its own, `Wave overhang, cover`. Of the layer right over a wave overhang's beads, what its walls leave,
+  solid infill, sparse infill, or top surface, is the cover where it lies over what the waves covered, and two nozzle
+  widths on over the fills beside it, for its lines to start on. It is one line width of solid infill, at solid infill's
+  flow. The rest of the layer is planned as before, so a job without waves gets the same commands,
+  byte for byte. A lifted bridge's layers
+  have their own rules and no cover. Slivers narrower than the nozzle are left to the fills. A band of solid infill round the whole
+  layer that runs over the waves on one side is still judged as the band it is, its loops stopping at the cover: judged
+  as the strip that is left, it would be left out on every side.
+- Direction: straight lines at right angles to the fronts under each piece of it, the fronts' directions averaged by
+  length. Each line is laid from its supported end toward the free edge, side by side in one sweep, a path of its own:
+  laid back and forth, every other line would start on the sheet at its free edge.
+- Fronts that bend or come from several sides: a line of that direction with neither end on what is supported is not
+  laid so. What such lines would have filled becomes pieces of their own, each at right angles to its own fronts, held also by
+  the cover already laid beside it, again and again up to six times. Fronts with no main direction (all round a post)
+  take the direction a bridge hanging off one side is laid in.
+- Order: an island's cover is laid before any of its walls. A wall loop is never cut for it: one that runs partly over
+  the waves is laid whole, after the cover, and slowed only on its stretches over the beads.
+- Speed and acceleration are settings, `plan.technique.wave_overhang.cover.speed` and `.cover.acceleration`, for the
+  cover's lines and for the walls of its layer where they run over the beads. Bundled, the speed follows a lifted
+  bridge's print speed (`plan.technique.bridge.print.speed`), what was planned there before; an ordinary bridge's speed
+  (`plan.mechanism.motion.bridge.speed`) is several times that, and would have made the planned speed over the waves faster.
+  Bridges have no acceleration of their own, so the acceleration follows the visible lines', the lower of the two a job
+  has. Neither is measured.
+- The layers after the cover are as before: their usual fills, order, and accelerations, over the waves at a lifted bridge's
+  speeds (`plan.technique.bridge.ramp_speeds`, `ramp_growth`) from the cover's up.
+- Where the cover's layer is also the top (a shelf two layers thick), the cover is the top there, laid once; ironing, where
+  the job irons, still runs over it.
+- The writer fits a path with speeds or accelerations of its own along it to arcs run by run, a run the segments that share
+  speed, fan, flow, and acceleration, so arcs and slow stretches no longer exclude each other. This holds for every such
+  path: a lifted bridge's too, and a region's acceleration cap, whose paths had lost their arcs.
+- A wave bead that lies over an earlier layer's beads keeps the waves' own speed (it was given the layers', twice it), and
+  ironing its own where that is the lower: the slow layers over the waves slow, never speed up.
+- One class, `WaveRamp`, gives the speeds over the beads to a slice's layers and to the filament plate's wave shelves. The
+  plate's check holds the shelves to them: the cover instead of any other fill, its lines straight out from the spine, before
+  the walls, and every line over the waves at its layer's speed.
+- A plate's layers that hold only the wave gauges (and the ruler post), above everything read, are slowed for the filament's
+  minimum layer time as a slice's short layers are, down to its slowest speed, before the head waits out the rest parked. The
+  wait alone let each of them be laid in a fraction of a second. On every other layer the plate still only waits: a line that is
+  read keeps the speed the page says. The plate's check holds such a layer to the rule and not to a speed of its own: its lines at one speed,
+  no faster than the frame's and no slower than the filament's slowest, the layer at least the minimum layer time, a wait only
+  with the lines at the slowest speed, and lines slower than the frame's only as far as the time asks. It times the layer from the g-code,
+  accelerations left out as the plate and a slice leave them out, and the last layer without the end g-code's moves.
+
+**Rejected.** Joining the cover's lines back and forth: fewer stops, but half the lines start at the free edge; worth measuring.
+Cutting the wall loops where they leave the waves: two more ends per loop on the surface. Two crossing layers of cover:
+the layer after it already crosses it. Bridge flow for the cover: it lies on beads, not over air. The cover's area taken
+from the ones the walls leave alone, with no reach past the beads: its lines would start at the sheet's edge, on nothing
+that holds them. A fixed low acceleration: a number with no source.
+
+**Consequences.** A cover's travels keep their retraction and lift, so the nozzle is not dragged over the lines just laid: a
+retraction per line, where a zigzag had few. On the sample config the wave shelves alone at 15, 20, 25, and 30 mm go from
+31.1 to 43.5 min (plymeld's predictions). A job laid per filament (several filaments in one object) gets the cover, but, as before, not
+the slow walls over the beads or the slow layers after it. WaveCoverTest holds the cover's direction, order, starts, speed,
+and acceleration, on straight, bent, and closed fronts, with the ordinary fill, and the same lines turned round, as the
+controls that fail, the slow speeds kept where arcs are fitted, and a job without waves unchanged; WaveOverhangSliceTest the same through `plymeld slice`; WaveShelvesTest
+the plate against a sliced mesh, and the layers of gauges alone against minimum layer times from 0 to 60 s, for one to five shelves. The sample toolpath is
+docs/renders/technique_wave_overhang_cover.png.

@@ -2,6 +2,7 @@ package plymeld.commands
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import plymeld.config.ConfigFiles
@@ -103,6 +104,19 @@ class SourceBlockTest : StringSpec({
             .message!! shouldContain "format 2, which this plymeld (format 1) does not know"
         io.kotest.assertions.throwables.shouldThrow<IllegalArgumentException> { SourceBlock.read(out.replace("; format = \"1\"\n", ""), "c.gcode") }
             .message!! shouldContain "has no format line"
+    }
+
+    "read: a block whose long lines are continued on `;+` lines reads as the block on single lines; control: the continuations read as comments do not" {
+        val notes = ConfigFiles.value("hardware.machine.m.notes=" + (1..80).joinToString(" ") { "word$it" } + " " + "x".repeat(400))
+        val out = SourceBlock.append("G28", "9.9.9-test", ConfigStack(ConfigFiles.read(file) + notes), listOf(model), plan, "m", emptySet())
+        val wrapped = plymeld.gcode.CommentLines.wrap(out, 160)
+        wrapped shouldNotBe out
+        wrapped.lines().all { it.length <= 160 } shouldBe true
+        fun seen(r: SourceBlock.Read) = listOf(r.version, r.models.map { it.name }, r.entries.map { it.key to it.value }, r.plan.map { it.key to it.value })
+        val single = seen(SourceBlock.read(out, "a.gcode"))
+        seen(SourceBlock.read(wrapped, "a.gcode")) shouldBe single
+        (single[2] as List<*>).any { "x".repeat(400) in it.toString() } shouldBe true
+        runCatching { seen(SourceBlock.read(wrapped.replace("\n;+", "\n; +"), "a.gcode")) }.getOrNull() shouldNotBe single
     }
 
     "appended after the g-code, between its markers" {

@@ -552,10 +552,11 @@ object ConfigSetup {
 
     /**
      * The first-layer window at [site] (its filament on the build plate of the machine's loadout) and what it decides there, at the first
-     * layer's nozzle temperature (the filament's temperature.first_layer, else temperature.print), for the tool's bore and
+     * layer's nozzle temperature ([firstLayerTemperature]: the one the first layer prints at), for the tool's bore and
      * layer range. No window for the filament: nothing, silently. A window that cannot be used (another plate only, another
      * bore, a temperature outside the measured ones, a lowest good height above what the tool lays) gives a warning instead, and the first layer falls back
-     * to the filament's, the machine's, or plymeld's values.
+     * to the filament's, the machine's, or plymeld's values. A warning about the temperature names the value it comes from
+     * and where that was set ([valueFrom]).
      */
     fun windowAt(c: Config, site: Site): WindowUse {
         val f = site.filament ?: return WindowUse(null, null, null, null)
@@ -568,11 +569,11 @@ object ConfigSetup {
         val bore = boreE?.let { c.quantity(it, Dimension.LENGTH, site) }
         if (bore == null || Math.abs(bore - w.boreMm) > 1e-6)
             return WindowUse(null, "${w.key} (${w.source}) was measured with a ${fmtMm(w.boreMm)} nozzle; tool '${site.tool}' has ${bore?.let { fmtMm(it) + " (" + boreE.key + ")" } ?: "no bore set"}: not used", w, null)
-        val tE = hw("filament", f, "temperature.first_layer") ?: hw("filament", f, "temperature.print")
-            ?: return WindowUse(null, "${w.key}: filament '$f' has no temperature (temperature.first_layer / .print) to read its first-layer window at: not used", w, null)
+        val tE = firstLayerTemperature(c, site)
+            ?: return WindowUse(null, "${w.key}: filament '$f' has no temperature (plan.mechanism.temperature.first_layer, its temperature.first_layer / .print) to read its first-layer window at: not used", w, null)
         val t = c.quantity(tE, Dimension.TEMPERATURE, site)
         val r = FirstLayerWindow.at(w, t) ?: return WindowUse(null,
-            "${w.key} (${w.source}) was measured at ${w.readings.joinToString { fmtC(it.tempC) }}; the first layer prints at ${fmtC(t)} (${tE.key}), outside that: not used", w, t)
+            "${w.key} (${w.source}) was measured at ${w.readings.joinToString { fmtC(it.tempC) }}; the first layer prints at ${fmtC(t)} (${valueFrom(c, tE, site)}), outside that: not used", w, t)
         val (lo, hi, names) = firstLayerRange(c, site)
         val range = "${lo?.let { fmtMm(it) } ?: "any"} to ${hi?.let { fmtMm(it) } ?: "any"}, $names"
         // a speed the user set for this filament on this plate: the window gives only the height there
@@ -587,6 +588,29 @@ object ConfigSetup {
         val choice = FirstLayerWindow.decide(r, lo, hi, rangeFrom = names) ?: return WindowUse(null,
             "${w.key} (${w.source}) at ${fmtC(t)}: its lowest good height, ${fmtMm(r.heightMinMm)}, is above what tool '${site.tool}' lays as a first layer ($range): not used", w, t)
         return WindowUse(choice, null, w, t)
+    }
+
+    /**
+     * The value the first layer's nozzle temperature at [site] is set by, as a print lays it: the plan's for the site
+     * (`plan.mechanism.temperature.first_layer`, over the filament's), else its filament's `temperature.first_layer`, else its
+     * `temperature.print`. Null when none is set.
+     */
+    fun firstLayerTemperature(c: Config, site: Site): ConfigFiles.Entry? {
+        fun filament(rest: String) = site.filament?.let { c.entry(listOf("hardware", "filament", it) + rest.split('.')) }
+        return c.scoped("plan", listOf("mechanism", "temperature", "first_layer"), site) ?: filament("temperature.first_layer") ?: filament("temperature.print")
+    }
+
+    /**
+     * Where [e]'s value at [site] comes from, in a message's words: its key and where it was set (`<key>, <source>`); for a
+     * formula, the formula and every value it reads, each with where it was set (`<key> = <formula>, <source>; with <key> =
+     * <value>, <source>`), so a value one setting works out from another names both.
+     */
+    fun valueFrom(c: Config, e: ConfigFiles.Entry, site: Site): String {
+        if (!Formula.isFormula(e.value)) return "${e.key}, ${e.source}"
+        val dim = (Schema.find(e.path)?.type as? Schema.Type.Quantity)?.dim ?: return "${e.key} = ${e.value.toString().trim().removePrefix("=").trim()}, ${e.source}"
+        val reads = runCatching { c.reading { c.quantity(e, dim, site) }.second }.getOrDefault(emptySet())
+            .mapNotNull { k -> c.values[k]?.takeIf { it.key != e.key }?.let { r -> runCatching { c.worked(r, site) }.getOrNull()?.let { v -> "${r.key} = $v, ${r.source}" } } }
+        return "${e.key} = ${e.value.toString().trim().removePrefix("=").trim()}, ${e.source}" + reads.joinToString("") { "; with $it" }
     }
 
     /**

@@ -84,7 +84,8 @@ object GcodeToolpaths {
 
     fun parse(reader: BufferedReader): Toolpaths {
         val p = Parser()
-        while (true) p.feed(reader.readLine() ?: break)
+        // a long comment (the header's lists) continued on the lines after it, `;+`, read joined back (plymeld.gcode.CommentLines)
+        plymeld.gcode.CommentLines.join(generateSequence { reader.readLine() }).forEach(p::feed)
         return p.finish()
     }
 

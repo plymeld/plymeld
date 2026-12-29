@@ -268,15 +268,14 @@ class MeltPlate(private val spec: MeltSpec, private val without: Set<String> = e
         }
         spec.levelGcode?.let { steps += plymeld.program.Custom("bed levelling (hardware.machine.<key>.gcode.level)", it) }
         val order = if ("order" in without) (spec.columns - 1 downTo 0).toList() else (0 until spec.columns).toList()
-        // the filament's first-layer temperature (the start template heats to it: this wait is a guard); the fan off for the base
-        steps += SetTemp(spec.tool, spec.baseFirstC, wait = true)
-        steps += SetFan(0.0)
+        // the filament's first-layer temperature, the fan off for the base ([FirstLayerTemperature])
+        steps += FirstLayerTemperature.start(spec.tool, spec.baseFirstC)
         val fz = spec.firstLayerUm
         steps += LayerStart(0, fz, fz)
         lay("Bottom surface", spec.baseLabel, listOf(baseOutline()), fz, spec.firstWidthUm, fz, spec.adhesion, spec.adhesion.speed, 45.0)
         // the rest of the base and the floor at the filament's print temperature, reached as they print (no wait: the head
         // would stand on the plate)
-        if (spec.basePrintC != spec.baseFirstC) steps += SetTemp(spec.tool, spec.basePrintC, wait = false)
+        steps += FirstLayerTemperature.heatToward(spec.tool, spec.baseFirstC, spec.basePrintC)
         for (layer in 1 until g.baseLayers) {
             steps += LayerStart(layer, layerTop(layer), h)
             lay("Internal solid infill", spec.baseLabel, listOf(baseOutline()), layerTop(layer), lw, h, spec.frame, spec.frameSpeed, if (layer % 2 == 0) 45.0 else 135.0)

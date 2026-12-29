@@ -22,7 +22,8 @@ import javax.imageio.ImageIO
  *   - color: one per test region; within it, alternate bands lighter/darker and the layers where the
  *     temperature is changing grayed, so the band structure reads on every feature
  *   - bands: derived layer by layer from the g-code's own M104/M109 (nozzle) and M106 (part fan),
- *     NOT from the .md's band table (the two are compared and the comparison printed); a band starts at the last wait
+ *     NOT from the .md's band table (on a plate of one band, its "## The temperature" line; the two are compared and the
+ *     comparison printed); a band starts at the last wait
  *     (M109) for its temperature, the guard the plate writes at every band's first layer (now: before that,
  *     by the fan, which a melt-test plate keeps at one level). (The motion plate, once a plate of this
  *     kind, is MotionPlate's now: its own page draws it, `MotionInstructions`.)
@@ -56,7 +57,7 @@ object PlateIso {
             var x = Double.NaN; var y = Double.NaN; var z = 0.0; var w = 0.44; var cell = ""
             var tool = 0; var fan = 0; var layerZ = 0.0; var waitedSince = false; var accel = Double.NaN
             val target = HashMap<Int, Int>(); val waited = HashMap<Int, Int>()
-            for (raw in File(gcodePath).readLines()) {
+            for (raw in plymeld.gcode.CommentLines.lines(File(gcodePath).readText())) {
                 val line = raw.trim()
                 if (line.startsWith("; CELL: ")) { cell = line.removePrefix("; CELL: ").trim(); continue }
                 if (line == "; CELL END") { cell = ""; continue }
@@ -136,11 +137,15 @@ object PlateIso {
         // (lazy: each plate kind reads only its own page's tables)
         val ledges by lazy { table("ledge (from the left)") }; val spans by lazy { table("span (from the left)") }
         val holes by lazy { table("hole (from the left)") }; val tubes by lazy { table("tube (from the left)") }
-        val shelves by lazy { table("shelf pair (from the left) | depth") }
+        val shelves by lazy { table("shelf pair (from the left) | reach") }
         val hops by lazy { table("hop (gap") }
         val tileRows by lazy { table("row (from the front) | speed") }
-        // the page's bands table: the first table under its "## The bands" heading (with a notch column where the plate has the post)
+        // the page's bands table: the first table under its "## The bands" heading (with a notch column where the plate has the post);
+        // a plate of one band (no temperature steps) says it under "## The temperature" instead: its one row, as the table's
         val mdBands by lazy {
+            val one = mdLines.indexOfFirst { it == "## The temperature" }
+            if (one >= 0) return@lazy listOf((Regex("""^One band, z ([0-9.]+-[0-9.]+) mm, at (\d+ C), part fan (\d+ %)""").find(mdLines.drop(one + 1).first { it.isNotBlank() })
+                ?: error("no 'One band, z ... mm, at ... C, part fan ... %' under '## The temperature' in the .md page")).groupValues.let { listOf("1", "none", it[1], it[2], it[3]) })
             val h = mdLines.indexOfFirst { it == "## The bands" }; require(h >= 0) { "no '## The bands' section in the .md page" }
             val i = (h until mdLines.size).first { mdLines[it].startsWith("| band |") }
             mdLines.drop(i + 2).takeWhile { it.startsWith("|") }.map { r -> r.trim('|').split("|").map { it.trim() } }
@@ -173,9 +178,11 @@ object PlateIso {
             // the wave shelves: the spine and the gauges (the frame), each pair's waved shelf and its as-laid control, the shelves above
             c == "wave spine" -> "waves" to "spine"
             c == "wave gauge" -> "waves" to "gauges"
-            c == "wave shelf" -> "waves" to "shelves"
+            c.startsWith("wave shelf ") -> "waves" to "shelves"
             c.matches(Regex("waves \\d+")) -> "waves" to "waved"
             c.matches(Regex("as laid \\d+")) -> "waves" to "as laid"
+            // each pair's labels, raised on its base: its reach, W and (where it has a control) C
+            c.matches(Regex("wave label \\d+")) -> "waves" to "labels"
             c == "fit block" -> "fit" to "block"
             c == "pedestal" -> "fit" to "pedestal"        // the fit block's (checked below: it lies under the block)
             c == "peg" -> "fit" to "peg"
@@ -187,13 +194,15 @@ object PlateIso {
         val present = if (firstLayerKind) emptyList() else
             segs.mapNotNull { filamentKey(it.cell.removePrefix("adhesion:"))?.first }.toSet().let { p -> families.filter { it in p } }
         fun famIndex(key: String) = present.indexOf(key)
+        // the bases, when the page has them: every test on its own, a notch in its front edge; said with the post, or with the
+        // first test on a plate without one
+        val baseLines by lazy { if (md.contains("- **The bases**")) listOf("every test on a base (pale): " + mdHas("the bands start above the bases"),
+            "one notch in each base's front edge, " + mdHas("in its upper layers only") + ": " + mdHas("The notch stands in front of the test's **first item**").replace("**", "")) else emptyList() }
+        fun withBases(key: String, lines: List<String>) = if (key == present.first()) lines + baseLines else lines
         fun filamentRegions() = present.map { key -> when (key) {
-            "post" -> Region("Post (the ruler)", Color(105, 108, 120), listOf(
+            "post" -> Region("Post (the ruler)", Color(105, 108, 120), withBases(key, listOf(
                 mdHas("is the ruler").removePrefix("is ") + ": " + mdHas("one notch") + " per band (notches " + mdBands.joinToString(", ") { it[1] } + ", from the bottom)",
-                "its " + mdHas("chamfered corner marks the front-left (origin)")) +
-                // the bases, when the page has them: every test on its own, a notch in its front edge
-                (if (md.contains("- **The bases**")) listOf("every test on a base (pale): " + mdHas("the bands start above the bases"),
-                    "one notch in each base's front edge, " + mdHas("in its upper layers only") + ": " + mdHas("The notch stands in front of the test's **first item**").replace("**", "")) else emptyList()),
+                "its " + mdHas("chamfered corner marks the front-left (origin)"))),
                 listOf("post"))
             "melt" -> Region("Terraced melt test", Color(232, 118, 20), listOf(
                 measure("the terraced melt test"),
@@ -220,11 +229,17 @@ object PlateIso {
                 measure("the bridges"),
                 "${spans.size} spans " + arrow(spans.first()[1], spans.last()[1]) + " mm between ${spans.size + 1} piers, shortest on the left",
                 "decks: " + decks.substringBefore(";") + ", one pair at the top of each band, terraced: band 1's at the very front and back, each higher band's one deck further in (every deck a step of its own from above)"), listOf("piers", "decks"))
-            "waves" -> Region("Wave shelves", Color(60, 150, 90), listOf(
+            "waves" -> Region("Wave shelves", Color(60, 150, 90), withBases(key, listOf(
                 measure("the wave shelves"),
-                "${shelves.size} pairs of one-sided shelves " + arrow(shelves.first()[1], shelves.last()[1]) + " mm deep, " + mdHas("the shallowest on the left").replace("**", "") +
-                    ": in each " + mdHas("**left shelf is laid with wave overhangs**").replace("**", "") + ", the " + mdHas("**right one is its control, laid as laid**").replace("**", ""),
-                "between them a gauge, its steps " + mdHas("every other one cut back") + ", read as how many steps the free edge hangs"), listOf("waved", "as laid"))
+                "${shelves.size} pairs of one-sided shelves reaching " + arrow(shelves.first()[1], shelves.last()[1]) + " mm, " + mdHas("the shortest reach on the left").replace("**", "") +
+                    ": in each pair the " + mdHas("**left shelf is laid with wave overhangs**").replace("**", "") + ", " +
+                    (if (md.contains("**no pair has an as-laid control**")) mdHas("**no pair has an as-laid control**").replace("**", "")
+                        else "the " + mdHas("**right one is its control, laid as laid**").replace("**", "") + " (at " + shelves.filter { it[2] == "yes" }.joinToString(", ") { it[1] } + " mm)"),
+                (if (md.contains("**no pair has an as-laid control**")) "right of it a gauge" else "between the two a gauge") + ", its steps " + mdHas("every other one cut back") + ", read " + mdHas("**Look from the front, the gauges' side, with your eye at the shelves' height: not from above.**").replace("**", "")
+                    .removePrefix("Look ").removeSuffix(".").replaceFirstChar { it.lowercase() } + ", as how many steps the free edge stands down or up from its 0",
+                "on the base in front: each pair's reach, " + (Regex("""\*\*(\w)\*\* in front of the waved shelf(?: and \*\*(\w)\*\* in front of the control)?""").find(md)
+                    ?: error("no wave pairs' labels in the .md page")).let { "${it.groupValues[1]} before the waved shelf" + (if (it.groupValues[2].isEmpty()) "" else ", ${it.groupValues[2]} before the control") })),
+                if (segs.any { it.cell.startsWith("as laid ") }) listOf("waved", "as laid", "labels") else listOf("waved", "labels"))
             "fit" -> Region("Fit test", Color(150, 100, 45), listOf(
                 measure("the holes and the peg"),
                 "${holes.size} blind holes " + arrow(holes.first()[1], holes.last()[1]) + " mm (clearance " + arrow(holes.first()[2], holes.last()[2]) +
@@ -339,7 +354,7 @@ object PlateIso {
         fun darker(c: Color, k: Double) = Color((c.red * k).toInt(), (c.green * k).toInt(), (c.blue * k).toInt())
         val WHITE = Color.WHITE; val GRAY = Color(150, 150, 155)
         fun subColor(g: Group): Color { val c = regions[g.region].color
-            return when (g.sub) { "base" -> mix(c, WHITE, 0.72); "pedestals", "pedestal", "bodies" -> mix(c, GRAY, 0.5); "floors" -> mix(c, GRAY, 0.3); "marker" -> darker(c, 0.6); "frame", "border" -> darker(c, 0.35); "decks" -> mix(c, WHITE, 0.6); else -> c } }   // decks pale: each terrace step stands out from the piers; the melt bodies gray under their bright tops
+            return when (g.sub) { "base" -> mix(c, WHITE, 0.72); "pedestals", "pedestal", "bodies" -> mix(c, GRAY, 0.5); "floors" -> mix(c, GRAY, 0.3); "marker", "labels" -> darker(c, 0.6); "frame", "border" -> darker(c, 0.35); "decks" -> mix(c, WHITE, 0.6); else -> c } }   // decks pale: each terrace step stands out from the piers; the melt bodies gray under their bright tops
         // the band tint: odd bands base (a little darker), even bands lighter, the change between bands grayed
         fun bandTint(c: Color, layer: Double): Color {
             if (layer == firstLayerZ) return c
