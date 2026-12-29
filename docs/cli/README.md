@@ -66,6 +66,18 @@ the machine (its limits, retraction, travels, tools, start, and end) and against
 with every problem counted (`check: 41 problem(s) in bracket.gcode (...); 30 of them listed`): the check against the
 model lists the first 30 of each object's, in layer order, and counts the rest.
 
+plymeld cannot see which build plate is on the printer: it takes the one your config names, `hardware.machine.<key>.loadout.plate`.
+A filament can hold first-layer settings for a plate: the window `calibrate first-layer values` writes, or its own bed
+temperatures and first-layer speed there (`hardware.filament.<key>.bed.<plate>`). Where a filament that prints on the bed has
+them for other plates and none for the one named, `plan` and `slice` (and the window) refuse before deciding anything, since
+the plate meant may be another. Either name the plate that is on the printer, or give the filament first-layer settings for
+this one (`calibrate first-layer`). To print on it as it is, give the plate for the run,
+`-cv hardware.machine.<key>.loadout.plate=<plate>`: the plate's own values are used, with a warning. A value in a config file
+does not count as given for the run: it says what was on the printer when the file was written. A filament with no first-layer
+settings for any plate is not refused. With several filaments, each part's is judged, and one whose part is
+known to start above the first layer (the object's pose locked) is not; a support's filament is judged where support stands
+on the bed.
+
 To see how plymeld would print the models, and why:
 
 ```
@@ -261,7 +273,9 @@ plymeld calibrate melt --filament pla-generic --tool 1 -o melt.gcode
 ```
 
 `--filament` names any filament the config or plymeld's bundled set defines, loaded or not; a new one takes
-`--like` another to start from. `--tool` is the machine's tool to print with, counted from 1. The plate's values are
+`--like` another to start from. `--tool` is the machine's tool to print with, counted from 1. `--plate` names the build plate
+on the printer; without it the loadout's is taken, and a filament with first-layer settings for other build plates only is refused, as
+for a slice (not by the first-layer plate, which is how a filament gets settings for a new build plate). The plate's values are
 printed on the plate itself (a column's temperature, a row's flow), and every plate's base is marked the same way,
 its front-left corner cut off as the place every count starts from. Every plate but the melt and flow plates also
 checks its g-code against its specification and writes an instructions page beside it: what to look for, how to grade

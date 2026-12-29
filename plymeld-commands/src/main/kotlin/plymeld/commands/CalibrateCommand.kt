@@ -60,7 +60,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         help = "the filament to calibrate: any the config or plymeld's bundled set defines (e.g. pla-generic), loaded or not; a new one with --like; default: the one the machine's loadout puts on --tool")
     private val like by option("--like", metavar = "NAME", help = "for a --filament the config does not define: start it from this one's values (placeholders until measured)")
     private val toolOpt by option("--tool", metavar = "N", help = "the machine's tool (its index, from 1) to print with (default: 1)").default("1")
-    private val plateOpt by option("--plate", metavar = "KEY", help = "the build plate (hardware.plate.<key>): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.<key>.loadout.plate), else the only one the config defines itself")
+    private val plateOpt by option("--plate", metavar = "KEY", help = "the build plate (hardware.plate.<key>): its bed temperature for the filament; plymeld's own are pei and cool; default: the one loaded on the machine (hardware.machine.<key>.loadout.plate), else the only one the config defines itself; without --plate, a filament with first-layer settings for other build plates only is refused (but on the first-layer plate, which measures them)")
     /** --temps: a plate of the kinds that take it declares the option; null for the rest. */
     protected open val temps: String? get() = null
     /** --step: a plate of the kinds that take it declares the option; null for the rest. */
@@ -1033,7 +1033,14 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val model = ModelObject("calibration", listOf("plate"), listOf(index(tk)), src)
         plateName = plateKey
         machineName = machine
-        return (try { Config(stack, listOf(model), machine) } catch (e: ConfigError) { throw problems(e) }) to index(tk)
+        val config = try { Config(stack, listOf(model), machine) } catch (e: ConfigError) { throw problems(e) }
+        // a filament with first-layer settings for other build plates only: refused, as a slice is, unless the plate is stated
+        // here (--plate, or -cv on the loadout's). The first-layer plate itself is what measures a filament on a new plate
+        if (kind != "first-layer" && plateOpt == null && !plymeld.config.FirstLayerPlates.stated(probe)) {
+            val from = probe.loadout("plate")?.let { "${it.key}, ${it.source}" } ?: "the only build plate the config defines"
+            plymeld.config.FirstLayerPlates.mismatch(config, name, index(tk), from)?.let { throw IllegalArgumentException(plymeld.config.FirstLayerPlates.refusal(listOf(it)) { _, p -> "--plate $p" }) }
+        }
+        return config to index(tk)
     }
 
     /** The build plate and the machine (their keys) the last [plateConfig] used. */

@@ -5203,3 +5203,36 @@ little where the quick scores are far off: a finalist that surprises raises C, a
 counts the slices asked for, with a trailing candidate, a large correction, the rule off, and one candidate;
 SearchRepeatsTest plans a job twice, and on a clock that jumps an hour at each reading, to the same plan file, and under
 a time limit on that clock to another, which says it was cut short.
+
+## 127. A print is refused where its filament's first-layer settings are for other build plates than the one named (2026-12-29)
+
+**Context.** plymeld cannot see which build plate is on the printer. The machine's loadout names one
+(`hardware.machine.<key>.loadout.plate`), written whenever the file was, and the plate decides the first layer's bed
+temperature, and through the filament's window (decision 5) its height and speed. A filament with first-layer settings for
+one plate and none for the plate named printed on the plate's general values, with one warning among a slice's many lines.
+The two together say that the loadout may be out of date, and the wrong bed temperature may leave the print loose or bond it
+hard enough to damage the plate.
+
+**Decision.** Where a filament that prints on the bed has first-layer settings for some plates and none for the one named,
+the print is refused before anything is decided (FirstLayerPlates).
+
+- First-layer settings are what the filament holds per plate: `first_layer.window.<plate>` and `bed.<plate>.*`, its own or
+  through `like`. Any of them for the plate named is enough. A filament with none for any plate says nothing about plates
+  and is not refused.
+- The plate given for the run is a statement, and turns the refusal into the warning: a value on the command line (`-cv`),
+  the window's Try, which is one, and a calibration plate's `--plate`. A value's source tells it from a config file's: a file, whichever
+  it is, says what the loadout was when it was written. A g-code's recorded settings keep their sources, so `slice --from` a job
+  that stated its plate states it too.
+- Every part's filament is judged. With the object's pose locked, a part that starts above the first layer is known to miss
+  the bed and its filament is passed; with the pose to decide, any part may come to stand on the bed. The filament the config names
+  for support is judged where support is locked on, or, after the plan, where the search chose support that stands on the bed.
+- The calibration plates read the same values and refuse alike, but for the first-layer plate: it is how a filament gets
+  settings for a new build plate. `plymeld render`, which works a job out again to read a file already made, does not refuse.
+
+**Rejected.** A louder warning: a slice that goes ahead is printed. A switch that allows any plate: left on in a file, it is
+the warning again. Counting a plate named in a config file given with `-cf` as stated: nothing tells it from the loadout's own
+file. Judging windows alone: a bed temperature set for one plate is as much a setting for that plate.
+
+**Consequences.** A filament measured on one plate needs one more word, or a first-layer plate, to print on another. A filament
+that will turn out not to touch the bed may be refused while the pose is undecided. OtherPlateTest holds the refusal, its words, the
+statement and its control in a file, and the filaments judged; WindowRunsTest the window's.
