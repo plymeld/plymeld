@@ -86,6 +86,49 @@ class HatchTest : StringSpec({
         val v = 450 * 3 + 225.0
         (Math.abs((v - 0.25) / 450 - Math.round((v - 0.25) / 450)) < 1e-3) shouldBe false
     }
+
+    /** The lines laid the plain way, every line against every edge: the reference. [nudge]: how far a line is moved off a vertex. */
+    fun plain(region: List<Polygon>, angleDeg: Double, spacingUm: Long, offsetUm: Double, nudge: Double = 0.25): Pair<List<Long>, List<Int>> {
+        val a = Math.toRadians(angleDeg); val c = Math.cos(a); val s = Math.sin(a)
+        val vAll = region.flatMap { p -> (0 until p.size).map { -s * p.x(it) + c * p.y(it) } }
+        val out = ArrayList<Long>(); val lines = ArrayList<Int>()
+        for (k in Math.ceil((vAll.min() - offsetUm) / spacingUm).toLong()..Math.floor((vAll.max() - offsetUm) / spacingUm).toLong()) {
+            val v = k * spacingUm.toDouble() + offsetUm + nudge
+            val xs = ArrayList<Double>()
+            for (p in region) for (i in 0 until p.size) {
+                val j = (i + 1) % p.size
+                val vi = -s * p.x(i) + c * p.y(i); val vj = -s * p.x(j) + c * p.y(j)
+                if ((vi < v) == (vj < v)) continue
+                val ui = c * p.x(i) + s * p.y(i); val uj = c * p.x(j) + s * p.y(j)
+                xs.add(ui + (v - vi) / (vj - vi) * (uj - ui))
+            }
+            xs.sort()
+            for (i in 0 until xs.size - 1 step 2) if (xs[i + 1] - xs[i] >= 1.0) {
+                for (u in listOf(xs[i], xs[i + 1])) { out.add(Math.round(c * u - s * v)); out.add(Math.round(s * u + c * v)) }
+                lines.add(k.toInt())
+            }
+        }
+        return out to lines
+    }
+    /** How many of 400 random regions [nudge]'s plain lines and the hatch's differ on: rings with holes, on grids where lines meet vertices. */
+    fun differing(nudge: Double): Int {
+        val r = java.util.Random(3)
+        return (0 until 400).count { i ->
+            val span = if (i % 2 == 0) 2_000 else 20
+            val soup = List(1 + r.nextInt(4)) { Polygon(LongArray(2 * (3 + r.nextInt(20))) { (r.nextInt(2 * span) - span).toLong() * (if (span == 20) 100 else 1) }) }
+            val region = if (i % 5 == 0) soup else Booleans.normalize(soup)
+            if (region.isEmpty()) return@count false
+            val angle = if (i % 3 == 0) 0.0 else 5.0 * r.nextInt(36); val spacing = listOf(100L, 377L, 50_000L)[r.nextInt(3)]; val offset = if (i % 4 == 0) r.nextDouble() * 500 else 0.0
+            val (segs, lines) = Hatch.indexed(region, angle, spacing, offset); val (wantSegs, wantLines) = plain(region, angle, spacing, offset, nudge)
+            segs.toList() != wantSegs || lines.toList() != wantLines
+        }
+    }
+    "the lines are those of every line read against every edge, to the grid unit, lines through vertices and repeated ones included" {
+        differing(0.25) shouldBe 0
+    }
+    "control: lines laid without the nudge off the vertices are told apart" {
+        (differing(0.0) > 50) shouldBe true
+    }
 })
 
 private fun offsetsOf(h: LongArray, angleDeg: Double): List<Double> {

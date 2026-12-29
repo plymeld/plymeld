@@ -337,7 +337,9 @@ object Planner {
               onBed: List<Polygon>? = null, progress: Progress = Progress.NONE,
               /** The settings this stage reads, as text (IncrementalSlicer's WALL_KEYS): the layer cache's settings part; every setting read so far by default. */
               settingsKey: String = s.key(), whole: List<List<Polygon>>? = null,
-              bareBeside: List<List<Polygon>>? = null, prior: WallsOut? = null): WallsOut {
+              bareBeside: List<List<Polygon>>? = null, prior: WallsOut? = null,
+              /** [whole]'s layers shrunk, kept for the object's other filaments' walls. */
+              insets: Walls.Insets? = whole?.let { Walls.Insets(it) }): WallsOut {
         val hs = heights(layerTopsUm)
         val sk = settingsKey
         // layers are independent here: all cores, results in layer order; each layer's walls kept (LayerCache) by what they read
@@ -363,7 +365,8 @@ object Planner {
                 "arachne" -> Walls.arachne(o, s.wallLoops, wo, wi, h, s.minBeadUm, s.minFeatureUm, s.minLengthFactor, s.transitionLengthUm,
                     s.wallCornerMinDeg, s.wallCornerTurnDeg,
                     toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(wi),
-                    surface = whole?.get(i)?.let { if (first && s.elephantFootUm > 0) Offset.offset(it, -s.elephantFootUm) else it }, bareBeside = beside)
+                    surface = whole?.get(i)?.let { if (first && s.elephantFootUm > 0) Offset.offset(it, -s.elephantFootUm) else it },
+                    surfaceInset = if (insets == null || (first && s.elephantFootUm > 0)) null else { d -> insets.at(i, d) }, bareBeside = beside)
                 else -> error("wall style '${s.wallGenerator}' is not known (fixed_width or variable_width; classic or arachne in another slicer's file)")
             }
             }
@@ -442,10 +445,11 @@ object Planner {
      * surface runs under the OTHER parts standing on it: plan.layer.top.under_parts).
      */
     fun regions(s: SliceSettings, w: WallsOut, whole: Whole, shells: ShellCounts? = null, selfCover: List<List<Polygon>>? = null, progress: Progress = Progress.NONE,
-                settingsKey: String = s.key()): List<LayerRegions> =
+                settingsKey: String = s.key(), /** the whole object's cores, kept for its other filaments' areas (same [whole] walls and shell layers) */
+                cores: Regions.Cores = Regions.Cores(whole.w.effOutlines.size)): List<LayerRegions> =
         solidAtFull(s, Regions.classify(whole.w.effOutlines, w.walls.map { it.inner }, s.topLayers, s.bottomLayers,
             coverInners = whole.w.walls.map { it.inner }, topAt = shells?.top, bottomAt = shells?.bottom, topUnderParts = s.topUnderParts, selfCover = selfCover,
-            topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey))
+            topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey, cores = cores))
 
     /** The layers between support's top and the object at the settings' layer height (Supports.Laying.topGapLayers). */
     fun supportTopGapLayers(s: SliceSettings): Int = Supports.Laying.of(s).topGapLayers(s.layerHeightUm)
@@ -749,9 +753,10 @@ object Planner {
             // ends: between two pillars, a hole's roof) stays a bridge; only what hangs off one side is grown as waves
             val held = heldUnder(i)
             val bw0 = s.nozzleDiameterUm
+            val under = plymeld.geom.PointLocator(anchor)
             overAir = Polygons.group(overAir).filter { (o, hs0) ->
                 val piece = listOf(o) + hs0
-                (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, anchor, Walls.spacing(bw0, hs[i]), bw0)
+                (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, under, Walls.spacing(bw0, hs[i]), bw0)
             }.flatMap { (o, hs0) -> listOf(o) + hs0 }
             // the one generator (the filament plate's waved shelves are laid with it too)
             if (overAir.isEmpty()) null else WavePaths.lay(overAir, anchor, WaveFronts.overhangParams(s)).takeIf { it.beads.isNotEmpty() }

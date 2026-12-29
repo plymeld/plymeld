@@ -223,10 +223,6 @@ object SectionCut {
         var left = 0; run { var i = start; do { left++; i = next[i] } while (i != start) }
         // strict first (a point on the corner's far edge blocks it); with none left, points in a line may go (a triangle of
         // no area, which keeps the edges shared) and only a point strictly inside blocks; with none then, it is refused
-        fun strictlyIn(ax: Double, ay: Double, bx: Double, by: Double, cx: Double, cy: Double, px: Double, py: Double): Boolean {
-            val d1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax); val d2 = (cx - bx) * (py - by) - (cy - by) * (px - bx); val d3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx)
-            return d1 > 0 && d2 > 0 && d3 > 0
-        }
         // the area a float's step makes over the outline's size: a few steps at its largest coordinate times its extent
         val sliver = run {
             var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE; var big = 0.0
@@ -239,11 +235,23 @@ object SectionCut {
             val turn = cross(a, b, c)
             var ear = turn > 0 || (loose && turn == 0.0)
             if (ear && turn > 0) {
+                val ax = x[a]; val ay = y[a]; val bx = x[b]; val by = y[b]; val cx = x[c]; val cy = y[c]
+                val abx = bx - ax; val aby = by - ay; val bcx = cx - bx; val bcy = cy - by; val cax = ax - cx; val cay = ay - cy
                 var k = next[c]
                 while (k != a) {
-                    val same = (x[k] == x[a] && y[k] == y[a]) || (x[k] == x[b] && y[k] == y[b]) || (x[k] == x[c] && y[k] == y[c])
-                    if (!same && cross(prev[k], k, next[k]) <= 0 &&
-                        (if (loose) strictlyIn(x[a], y[a], x[b], y[b], x[c], y[c], x[k], y[k]) else inTri(x[a], y[a], x[b], y[b], x[c], y[c], x[k], y[k]))) { ear = false; break }
+                    val px = x[k]; val py = y[k]
+                    // most points lie outside the first side or two of the corner's triangle, and are read no further
+                    val d1 = abx * (py - ay) - aby * (px - ax)
+                    if (d1 > 0 || (d1 == 0.0 && !loose)) {
+                        val d2 = bcx * (py - by) - bcy * (px - bx)
+                        if (d2 > 0 || (d2 == 0.0 && !loose)) {
+                            val d3 = cax * (py - cy) - cay * (px - cx)
+                            if (d3 > 0 || (d3 == 0.0 && !loose)) {
+                                val same = (px == ax && py == ay) || (px == bx && py == by) || (px == cx && py == cy)
+                                if (!same && cross(prev[k], k, next[k]) <= 0) { ear = false; break }
+                            }
+                        }
+                    }
                     k = next[k]
                 }
             }

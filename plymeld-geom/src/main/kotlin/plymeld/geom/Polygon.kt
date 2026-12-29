@@ -67,23 +67,21 @@ class Polygon(val xy: LongArray) {
     fun simplified(): Polygon {
         val n = size
         if (n < 3) return this
-        val keep = BooleanArray(n) { true }
-        // repeated points
-        for (i in 0 until n) {
-            val j = (i + 1) % n
-            if (x(i) == x(j) && y(i) == y(j)) keep[j] = false
+        // the vertices that repeat the one before them go first
+        val idx = IntArray(n)
+        var m = 0
+        for (i in 0 until n) { val h = if (i == 0) n - 1 else i - 1; if (x(i) != x(h) || y(i) != y(h)) idx[m++] = i }
+        if (m < 3) return Polygon(LongArray(0))
+        // then those collinear with their neighbors in what is left
+        val out = LongArray(2 * m)
+        var k = 0
+        for (i in 0 until m) {
+            val a = idx[if (i == 0) m - 1 else i - 1]; val b = idx[i]; val c = idx[if (i == m - 1) 0 else i + 1]
+            val ax = x(a); val ay = y(a)
+            if ((x(b) - ax) * (y(c) - ay) - (y(b) - ay) * (x(c) - ax) == 0L) continue
+            out[k++] = x(b); out[k++] = y(b)
         }
-        // collinear points, on the sequence of kept vertices
-        val idx = (0 until n).filter { keep[it] }
-        if (idx.size < 3) return Polygon(LongArray(0))
-        val keep2 = BooleanArray(idx.size) { true }
-        for (k in idx.indices) {
-            val a = idx[(k - 1 + idx.size) % idx.size]; val b = idx[k]; val c = idx[(k + 1) % idx.size]
-            if (orientation(point(a), point(b), point(c)) == 0) keep2[k] = false
-        }
-        val out = ArrayList<Long>(idx.size * 2)
-        for (k in idx.indices) if (keep2[k]) { out.add(x(idx[k])); out.add(y(idx[k])) }
-        return if (out.size == xy.size) this else Polygon(out.toLongArray())
+        return if (k == xy.size) this else Polygon(if (k == out.size) out else out.copyOf(k))
     }
 
     /**
@@ -105,15 +103,16 @@ class Polygon(val xy: LongArray) {
             val vx = bx - ax; val vy = by - ay; val l2 = vx * vx + vy * vy
             var idx = -1; var md = -1.0
             for (k in a + 1 until b) {
-                val px = x(k % n) - ax; val py = y(k % n) - ay
+                val i = if (k >= n) k % n else k
+                val px = x(i) - ax; val py = y(i) - ay
                 val d = if (l2 == 0.0) px * px + py * py else { val c = px * vy - py * vx; c * c / l2 }
                 if (d > md) { md = d; idx = k }
             }
             if (md > tol2) { keep[idx % n] = true; rec(a, idx); rec(idx, b) }
         }
         rec(0, far); rec(far, n)
-        val out = ArrayList<Long>()
-        for (i in 0 until n) if (keep[i]) { out.add(x(i)); out.add(y(i)) }
+        val out = LongList(2 * n)
+        for (i in 0 until n) if (keep[i]) out.add(x(i), y(i))
         return if (out.size < 6) this else Polygon(out.toLongArray())
     }
 

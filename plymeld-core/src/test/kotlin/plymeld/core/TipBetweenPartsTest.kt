@@ -57,4 +57,13 @@ class TipBetweenPartsTest : StringSpec({
         (between < 0.15) shouldBe true
         (atSurface > 0.18) shouldBe true
     }
+    "the object's surface shrunk once for all its parts gives the same walls; control: another surface's, other walls" {
+        fun walls(inset: ((Long) -> List<Polygon>)?) = Walls.arachne(listOf(wedge), 3, 440, 440, 80, 300, 150, 2.0, 300, 30.0, 60.0,
+            toleranceUm = 12, endOverlap = 0.25, maxBeadUm = 880, surface = listOf(block), surfaceInset = inset)
+            .let { w -> listOf(w.walls.map { l -> l.map { it.xy.toList() } }, w.inner.map { it.xy.toList() }, w.center.map { it.xy.toList() to it.widths.toList() }) }
+        val kept = Walls.Insets(listOf(listOf(block)))
+        repeat(2) { walls { d -> kept.at(0, d) } shouldBe walls(null) }
+        val other = Walls.Insets(listOf(listOf(wedge)))
+        (walls { d -> other.at(0, d) } == walls(null)) shouldBe false
+    }
 })

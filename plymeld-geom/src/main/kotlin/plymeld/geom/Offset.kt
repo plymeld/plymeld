@@ -63,20 +63,18 @@ object Offset {
                 // no zero-length edge may survive, wrap-around included: a 70 um sliver ring on the
                 // Benchy's stern came through with its first vertex repeated at the end, and the
                 // division by that edge's length put a vertex at (0, 0) (OffsetVsSleeves)
-                val keep = ArrayList<Long>(q.xy.size)
-                for (i in 0 until q.size) {
-                    val lx = if (keep.isEmpty()) Long.MIN_VALUE else keep[keep.size - 2]; val ly = if (keep.isEmpty()) Long.MIN_VALUE else keep[keep.size - 1]
-                    if (q.x(i) != lx || q.y(i) != ly) { keep.add(q.x(i)); keep.add(q.y(i)) }
-                }
-                while (keep.size >= 4 && keep[0] == keep[keep.size - 2] && keep[1] == keep[keep.size - 1]) { keep.removeAt(keep.size - 1); keep.removeAt(keep.size - 1) }
-                Polygon(keep.toLongArray())
+                val keep = LongArray(q.xy.size)
+                var k = 0
+                for (i in 0 until q.size) if (k == 0 || q.x(i) != keep[k - 2] || q.y(i) != keep[k - 1]) { keep[k++] = q.x(i); keep[k++] = q.y(i) }
+                while (k >= 4 && keep[0] == keep[k - 2] && keep[1] == keep[k - 1]) k -= 2
+                if (k == q.xy.size) q else Polygon(keep.copyOf(k))
             }
             val n = p.size
             if (n < 3) continue
-            val out = ArrayList<Long>(n * 4)
+            val out = LongList(n * 4)
             fun add(x: Double, y: Double) {
                 check(x.isFinite() && y.isFinite()) { "non-finite offset point" }
-                out.add(Math.round(x)); out.add(Math.round(y))
+                out.add(Math.round(x), Math.round(y))
             }
             /** A round join at (vx, vy) from the moved end along normal n1 to the moved start along n2 (chord sag <= [arcTolerance]). */
             fun arc(vx: Double, vy: Double, n1x: Double, n1y: Double, n2x: Double, n2y: Double, turn: Double) {

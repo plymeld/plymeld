@@ -655,8 +655,10 @@ object PoseDecision {
         fun facesOf(k: Int, vararg cats: Byte): IntArray = supFaces.indices.filter { supCats[it][k] in cats }.map { supFaces[it] }.toIntArray()
         // every face needing support; with the switch on, those outside the blocked regions and the locked spots' faces;
         // decided per spot, those the plan's spots hold and the locked spots' faces
-        val supportAll = DoubleArray(techniques.size) { k -> plastic(k, facesOf(k, SUPPORT_BLOCKED, SUPPORT_HELD, SUPPORT_UNHELD)) }
-        val supportHeld = DoubleArray(techniques.size) { k -> plastic(k, facesOf(k, SUPPORT_HELD, SUPPORT_EXTRA)) }
+        val supportOfAll = inOrder(techniques.size, s.count.toLong() * 36) { k ->
+            plastic(k, facesOf(k, SUPPORT_BLOCKED, SUPPORT_HELD, SUPPORT_UNHELD)) to plastic(k, facesOf(k, SUPPORT_HELD, SUPPORT_EXTRA)) }
+        val supportAll = DoubleArray(techniques.size) { k -> supportOfAll[k].first }
+        val supportHeld = DoubleArray(techniques.size) { k -> supportOfAll[k].second }
         // support's survey (where the search decides, or the switch is on beside wave overhangs): the overhang regions under each plan's layers
         val vertexIds = if (survey && needsOf!!.any { n -> n.any { it } }) Overhangs.vertexIds(p) else null
         val surveyed: List<List<OverhangRegion>?> = inOrder(techniques.size, s.count.toLong() * 36) { k ->
@@ -684,10 +686,10 @@ object PoseDecision {
         }
         // with the switch on: every face needing support outside the blocked regions, less the regions wave overhangs lay, and
         // the locked spots' faces
-        val supportOn = DoubleArray(techniques.size) { k ->
+        val supportOn = inOrder(techniques.size, s.count.toLong() * 36) { k ->
             val waved = wavesK[k].regions.flatMap { it.faces.asList() }.toHashSet()
             plastic(k, facesOf(k, SUPPORT_HELD, SUPPORT_UNHELD, SUPPORT_EXTRA).filter { it !in waved }.toIntArray())
-        }
+        }.toDoubleArray()
         // a locked spot is one plan's as much as another's: its plastic at the first plan's layers
         // (one of support = "where_needed" holds what needs support under each plan's own layers)
         fun lockedStat(spot: LockedSpot, region: Coordination.Volume.Region, area: Double, plan: Int, faces: List<Int>): LockedStat {
