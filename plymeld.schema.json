@@ -5711,7 +5711,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": {
-              "description": "the support switch, a lock: true = support (a roof of interface over a sparse body straight down to the bed or the model) only where nothing else lays the face: under every face too steep to hold itself up but those of an overhang region wave overhangs reach whole (plan.faces.under.technique = \"wave_overhang\", within plan.technique.wave_overhang.reach), which are laid with them; false = never (and a region's support = \"always\" is then refused; wave overhangs still lay what they reach); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against its droop without support, as laid or, where they reach it, under wave overhangs. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never — true or false; or a formula (= ...)",
+              "description": "the support switch, a lock: true = support (a roof of interface over a sparse body straight down to the bed or the model) only where nothing else lays the face: under every face too steep to hold itself up but those of an overhang region wave overhangs reach whole (plan.faces.under.technique = \"wave_overhang\", within plan.technique.wave_overhang.reach), which are laid with them; false = never (and a region's support = \"always\" or \"where_needed\" is then refused; wave overhangs still lay what they reach); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against its droop without support, as laid or, where they reach it, under wave overhangs. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, always where needed, or never — true or false; or a formula (= ...)",
               "anyOf": [
                 {
                   "type": "boolean"
@@ -5822,7 +5822,7 @@
               "additionalProperties": false,
               "properties": {
                 "width": {
-                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, two support lines (the narrowest body its loop can be laid round) — a length (mm); or a formula (= ...)",
+                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, but in a region whose support = \"always\"; unset = plymeld's rule, two support lines (the narrowest body its loop can be laid round) — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -7704,7 +7704,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": {
-              "description": "the support switch, a lock: true = support (a roof of interface over a sparse body straight down to the bed or the model) only where nothing else lays the face: under every face too steep to hold itself up but those of an overhang region wave overhangs reach whole (plan.faces.under.technique = \"wave_overhang\", within plan.technique.wave_overhang.reach), which are laid with them; false = never (and a region's support = \"always\" is then refused; wave overhangs still lay what they reach); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against its droop without support, as laid or, where they reach it, under wave overhangs. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never — true or false; or a formula (= ...)",
+              "description": "the support switch, a lock: true = support (a roof of interface over a sparse body straight down to the bed or the model) only where nothing else lays the face: under every face too steep to hold itself up but those of an overhang region wave overhangs reach whole (plan.faces.under.technique = \"wave_overhang\", within plan.technique.wave_overhang.reach), which are laid with them; false = never (and a region's support = \"always\" or \"where_needed\" is then refused; wave overhangs still lay what they reach); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against its droop without support, as laid or, where they reach it, under wave overhangs. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, always where needed, or never — true or false; or a formula (= ...)",
               "anyOf": [
                 {
                   "type": "boolean"
@@ -7815,7 +7815,7 @@
               "additionalProperties": false,
               "properties": {
                 "width": {
-                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, two support lines (the narrowest body its loop can be laid round) — a length (mm); or a formula (= ...)",
+                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, but in a region whose support = \"always\"; unset = plymeld's rule, two support lines (the narrowest body its loop can be laid round) — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -7897,7 +7897,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "min": {
-                    "description": "a support spot the plan locks (what `plymeld plan -o` wrote of the search's choice): the faces too steep to hold themselves up within the box get support, nothing else does; the box's least corner: x and y from the posed object's corner (its least x and y), z from the object's bottom as posed — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
+                    "description": "a support spot the plan locks (what `plymeld plan -o` wrote of the search's choice): the faces too steep to hold themselves up within the box get support, nothing else does; a spot with the box of a region whose support = \"always\" or \"where_needed\" is that region's, supported by its rule; the box's least corner: x and y from the posed object's corner (its least x and y), z from the object's bottom as posed — a point, x y z and a unit (\"10 20 5 mm\"); or an array of 3 numbers (mm)",
                     "anyOf": [
                       {
                         "type": "string"
@@ -8017,9 +8017,10 @@
                 }
               },
               "support": {
-                "description": "support under the region's downward faces whatever plan.support.enabled or the weights decide: always = every downward face in it gets support, whether or not it needs it (a requirement: refused with the switch off, and where nothing in the region can be supported); never = no support under them (their droop counted as unsupported area); unset = the object's own rule",
+                "description": "support under the region's downward faces whatever plan.support.enabled or the weights decide: always = every downward face in it gets support, whether or not it needs it, starting as close under it as its column is clear of the model's side (plan.support.gap.side; under a steep face, lower than the top gap); a requirement: refused with the switch off, where the region holds no such face, and, once planned, where no line of support can be laid in it; where_needed = as surely, but only under the faces in it too steep to hold themselves up: where a layer steps out past the one below by more than the filament's hardware.filament.<key>.overhang.share of the outer wall's plan.layer.walls.outer.line.width, in an overhang somewhere as wide as plan.support.column.width (the limit support has everywhere: set those to move it; the plan states it); a requirement too, refused as always is, but not an error where no face needs support: none is laid then, and the plan says so; never = no support under them (their droop counted as unsupported area); unset = the object's own rule. An always or where_needed region and a never one over the same faces are refused (where an always and a where_needed one overlap, always holds); regions that only touch are not, unless a level downward face lies on the height they share",
                 "enum": [
                   "always",
+                  "where_needed",
                   "never"
                 ]
               },
@@ -9937,7 +9938,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": {
-              "description": "the support switch, a lock: true = support (a roof of interface over a sparse body straight down to the bed or the model) only where nothing else lays the face: under every face too steep to hold itself up but those of an overhang region wave overhangs reach whole (plan.faces.under.technique = \"wave_overhang\", within plan.technique.wave_overhang.reach), which are laid with them; false = never (and a region's support = \"always\" is then refused; wave overhangs still lay what they reach); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against its droop without support, as laid or, where they reach it, under wave overhangs. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, or never — true or false; or a formula (= ...)",
+              "description": "the support switch, a lock: true = support (a roof of interface over a sparse body straight down to the bed or the model) only where nothing else lays the face: under every face too steep to hold itself up but those of an overhang region wave overhangs reach whole (plan.faces.under.technique = \"wave_overhang\", within plan.technique.wave_overhang.reach), which are laid with them; false = never (and a region's support = \"always\" or \"where_needed\" is then refused; wave overhangs still lay what they reach); unset = the search decides per overhang (coordination phase 3), weighing each region's scars and plastic against its droop without support, as laid or, where they reach it, under wave overhangs. Either way a region's support rule (plan.object.<key>.region.<key>.support) wins: always supported, always where needed, or never — true or false; or a formula (= ...)",
               "anyOf": [
                 {
                   "type": "boolean"
@@ -10033,7 +10034,7 @@
               "additionalProperties": false,
               "properties": {
                 "width": {
-                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, a locked spot excepted; unset = plymeld's rule, two support lines (the narrowest body its loop can be laid round) — a length (mm); or a formula (= ...)",
+                  "description": "the narrowest column of support laid, so the narrowest overhang that gets support: an overhang is kept only where the overhang within this height above and below it, taken together, is at least this wide (a sloped face is a stack of thin strips, judged as a stack); what is narrower is a speck nothing could stand under and gets no support, but in a region whose support = \"always\"; unset = plymeld's rule, two support lines (the narrowest body its loop can be laid round) — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
