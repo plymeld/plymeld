@@ -912,7 +912,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // the most it may accelerate: its object's cap (plan.mechanism.motion.acceleration.max), and its first segment's
                 // region's (Extrude.accelMax; the rest per segment, below)
                 val accelBase = listOfNotNull(accelFor(p.feature), (pathSettings[p] ?: s).accelMax).min()
-                whole(p.exact?.accel ?: minOf(accelBase, p.accelMax?.get(0)?.takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY), "an acceleration").let { a -> if (a != accelWritten) { out.write(dialect.accel(a)); accelWritten = a } }
+                whole(minOf(p.exact?.accel ?: accelBase, p.accelMax?.get(0)?.takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY), "an acceleration").let { a -> if (a != accelWritten) { out.write(dialect.accel(a)); accelWritten = a } }
                 val inside = travelTo(p, via, (d > s.retractMinTravelMm || p.via != null || speckHop) && !hiddenTravel,
                     if (shortHop) s.shortZHopUm / 1000.0 else s.zHopUm / 1000.0) { insideFor(p) }
                 // the drop to the path's start: at the travel's speed, or, on a lifted bridge's layer with its own, at that
@@ -936,7 +936,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     // mean of its ends' thickness and rises with its Z, as the writer's own paths do; so with a width per vertex (a wall
                     // of varying width, planned as a slice plans it: the wave shelves' upper layers). A path with its own filament
                     // per mm (Extrude.ePerMmOverride: a wave bead's own section, nothing to squash it against, as the planner lays
-                    // one) lays that, times its flow ratio; each segment times its own share (Extrude.flowShares)
+                    // one) lays that, times its flow ratio; each segment times its own share (Extrude.flowShares), and accelerating
+                    // no faster than its own cap (Extrude.accelMax: the shelves' walls over their beads)
                     fun eOf(hUm: Double, wUm: Double) = hUm / 1000.0 * (wUm / 1000.0 - hUm / 1000.0 * (1 - Math.PI / 4)) / filamentArea * ex.flowRatio
                     val ePerMmX = p.ePerMmOverride?.let { it * ex.flowRatio } ?: eOf(p.heightUm.toDouble(), p.widthUm.toDouble())
                     val varies = p.ePerMmOverride == null && (p.heights != null || p.widths != null)
@@ -945,6 +946,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     for (k in 1..(if (p.closed) m else m - 1)) {
                         val fk = f(ex.speed(k - 1))
                         if (fk != curF) { out.write("G1 F$fk\n"); curF = fk }
+                        p.accelMax?.let { am -> whole(minOf(ex.accel, am[k - 1].takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY), "an acceleration").let { a -> if (a != accelWritten) { out.write(dialect.accel(a)); accelWritten = a } } }
                         val idx = k % m
                         val nx = p.xy[2 * idx] / 1000.0; val ny = p.xy[2 * idx + 1] / 1000.0
                         val len = Math.hypot(nx - x, ny - y)
@@ -1036,9 +1038,15 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 val fanOnHere = fanOnFor(s)
                 val layerFan = if (fanOnHere) s.fanMinPct else 0.0
                 if (p.overhangShare == null) fanTo(layerFan)
-                // a region's caps per segment (MotionRegions): laid segment by segment, not fitted to arcs
-                val segCaps = (p.speedMax != null && uniformCap == null) || p.accelMax != null
-                if (s.arcFitting && !ownEnds && !segCaps && p.overhangShare == null && segE == null && !p.curved && count >= 3) {
+                // a region's speed caps per segment (MotionRegions): laid segment by segment, not fitted to arcs
+                val segCaps = p.speedMax != null && uniformCap == null
+                // speeds or accelerations of its own along it (the layers over a wave overhang's beads, an arched bridge's): fitted
+                // run by run, below
+                val byRun = segFixed != null || p.accelMax != null
+                /** Segment [k]'s acceleration, as written: the path's, held to its own cap there (Extrude.accelMax). */
+                fun segAccel(k: Int) = whole(minOf(accelBase, p.accelMax?.get(k)?.takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY), "an acceleration")
+                fun accelTo(k: Int) { if (p.accelMax != null) segAccel(k).let { a -> if (a != accelWritten) { out.write(dialect.accel(a)); accelWritten = a } } }
+                if (s.arcFitting && !ownEnds && !segCaps && !byRun && p.overhangShare == null && segE == null && !p.curved && count >= 3) {
                     // Arc fitting (enable_arc_fitting): tolerance = resolution. The path's own points,
                     // closed back to the start for loops; arcs as G2/G3 with I/J relative to here.
                     val pts = DoubleArray(2 * (count + 1))
@@ -1069,18 +1077,19 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     // has over-air shares only where layers follow an arch's underside (its first layer over the hollow)
                     return fk to (if (over && (fanOnHere || first)) Math.max(layerFan, ps.overhangFanPct) else layerFan)
                 }
-                if (s.arcFitting && !ownEnds && !segCaps && (p.overhangShare != null || shares != null) && beadE == null && !p.curved && count >= 3) {
+                if (s.arcFitting && !ownEnds && !segCaps && (p.overhangShare != null || shares != null || byRun) && beadE == null && !p.curved && count >= 3) {
                     // Arc fitting on a wall with overhang shares (every outer wall above the first layer has them,
-                    // so none was ever fitted), and on a wave overhang's fronts joined or thinner in part (flow shares): the path
-                    // in runs of segments that print at one speed, fan and flow, each run fitted on its own, the speed and fan
-                    // changed between runs as segment by segment
+                    // so none was ever fitted), on a wave overhang's fronts joined or thinner in part (flow shares), and on a path
+                    // with speeds or accelerations of its own along it: the path in runs of segments that print at one speed,
+                    // fan, flow, and acceleration, each run fitted on its own, those changed between runs as segment by segment
                     fun ofSegment(k: Int): Pair<String, Double> = if (p.overhangShare != null) segSpeedFan(k) else f(ownSpeed(k) ?: baseSpeed) to layerFan
                     var a = 0
                     while (a < count) {
                         val sf = ofSegment(a)
                         val runE = ePerMm * (shares?.get(a) ?: 1.0)
                         var b = a
-                        while (b + 1 < count && ofSegment(b + 1) == sf && (shares == null || shares[b + 1] == shares[a])) b++
+                        while (b + 1 < count && ofSegment(b + 1) == sf && (shares == null || shares[b + 1] == shares[a]) && (p.accelMax == null || segAccel(b + 1) == segAccel(a))) b++
+                        accelTo(a)
                         fanTo(sf.second)
                         if (sf.first != curF) { out.write("G1 F${sf.first}\n"); curF = sf.first }
                         val pts = DoubleArray(2 * (b - a + 2))
@@ -1117,7 +1126,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     } else if (segFixed != null) own ?: baseSpeed
                     else if (p.speedMax != null) baseSpeed else null
                     if (speedK != null) { val fk = f(Math.min(speedK, segCap)); if (fk != curF) { out.write("G1 F$fk\n"); curF = fk } }
-                    p.accelMax?.let { am -> whole(minOf(accelBase, am[k - 1].takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY), "an acceleration").let { a -> if (a != accelWritten) { out.write(dialect.accel(a)); accelWritten = a } } }
+                    accelTo(k - 1)
                     val nx = p.xy[2 * idx] / 1000.0; val ny = p.xy[2 * idx + 1] / 1000.0
                     val len = Math.hypot(nx - vx, ny - vy)
                     // One rule: the filament for a move is its whole length, in X, Y, and Z, times its bead's
@@ -1203,7 +1212,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
     /**
      * What this writer lays the line [pieces] at above an object's first layer (one path, or a scarfed loop's three runs,
      * Scarf.extrudes), by its plate settings: the feature's speed and its caps ([pathSpeed]), graded over an overhang, its
-     * acceleration, and its flow ratio (1 for a path with its own filament per mm). For a calibration plate whose paths are a
+     * acceleration (its own caps along it, [Extrude.accelMax], left out: the path carries them), and its flow ratio (1 for a path
+     * with its own filament per mm); where the path has its own speeds along it ([Extrude.segmentSpeeds]), those, under the
+     * melt and speed caps. For a calibration plate whose paths are a
      * slice's, printed exactly as given (the wave shelves' upper layers). What a layer's time does to a slice's speeds (the
      * minimum layer time's slow-down) is not in it.
      */
@@ -1213,7 +1224,10 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
             return pieces.map { p ->
                 val base = pathSpeed(p, first = false); val from = OverhangSpeed.from(p.widthUm, p.heightUm)
                 val speeds = p.overhangShare?.takeIf { a -> a.any { it / 1000.0 > from } }?.let { a -> DoubleArray(if (p.closed) p.xy.size / 2 else p.xy.size / 2 - 1) { k -> overhangSpeed(plate, a[k], base, from) } }
-                LaidAt(speeds ?: doubleArrayOf(base), accelOf(p, plate), if (p.ePerMmOverride != null) 1.0 else plate.flowRatio * featureFlow(p.feature) * (if (p.scarf) plate.scarfFlow else 1.0))
+                val m = p.xy.size / 2; val count = if (p.closed) m else m - 1
+                val cap = minOf(plate.maxVolumetric / (p.heightUm / 1000.0 * (p.widthUm / 1000.0 - p.heightUm / 1000.0 * (1 - Math.PI / 4))), plate.speedMax ?: Double.POSITIVE_INFINITY)
+                val own = p.segmentSpeeds?.let { a -> DoubleArray(count) { k -> if (a[k].isNaN()) speeds?.get(k) ?: base else minOf(scaled(plate, a[k]), cap) } }
+                LaidAt(own ?: speeds ?: doubleArrayOf(base), Math.round(capped(p.feature, plate)).toDouble(), if (p.ePerMmOverride != null) 1.0 else plate.flowRatio * featureFlow(p.feature) * (if (p.scarf) plate.scarfFlow else 1.0))
             }
         } finally { for (p in pieces) lineOf.remove(p) }
     }
@@ -1472,6 +1486,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         feature == "Bridge" || feature == "Internal Bridge" || feature == "Bridge tack" -> s.bridgeSpeed
         // a bead laid in the air beside the one before: the technique's own speed, about 2 mm/s in the sources
         feature == "Wave overhang" || feature == "Wave overhang, layer above" -> s.waveSpeed
+        // the fill right over a wave overhang's beads: its own (plan.technique.wave_overhang.cover.speed)
+        feature == "Wave overhang, cover" -> s.waveCoverSpeed
         // a waved first layer's line laid again over it (plan.technique.bridge.wave.second_pass.zones): its own speed
         feature == "Wave overhang, second pass" -> s.bridgeWaveSecondPassSpeed ?: s.waveSpeed
         // its Xs (wave.x_layer) and its layer along the span (wave.span_layer): theirs
@@ -1490,7 +1506,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         else -> error("no speed rule for feature '$feature'")
     }
 
-    private fun accelFor(feature: String, st: SliceSettings = s): Double = if (feature in VISIBLE || (feature == "Inner wall" && st.innerWallsAsVisible)) st.visibleAccel else st.defaultAccel
+    private fun accelFor(feature: String, st: SliceSettings = s): Double = if (feature == "Wave overhang, cover") st.waveCoverAccel else if (feature in VISIBLE || (feature == "Inner wall" && st.innerWallsAsVisible)) st.visibleAccel else st.defaultAccel
 
     /**
      * Template variables: plymeld's own names (for templates in plymeld config: nozzle_temperature,

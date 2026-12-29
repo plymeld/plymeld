@@ -3916,7 +3916,7 @@
               "additionalProperties": false,
               "properties": {
                 "ramp_speeds": {
-                  "description": "an ARCHED lifted bridge's speeds over air in its layers after its first: its first layer's segments over the hollow at bridge.print.speed, the next layers' at these speeds in turn, in mm/s separated by commas (e.g. \"6, 8, 12, 24 mm/s\"), then each bridge.ramp_growth times the last, every one capped at the bridge speed (plan.mechanism.motion.bridge.speed), the ramp ending with the first that reaches it; the usual speeds after. Every segment over what holds the bridge up at the usual speeds throughout. Empty with ramp_growth \"1\" = no ramp: the usual speeds from the second layer. After a wave overhang's layer (its beads at wave_overhang.speed), the layers over the beads take the bridge's whole sequence: bridge.print.speed, then these, then the growth",
+                  "description": "an ARCHED lifted bridge's speeds over air in its layers after its first: its first layer's segments over the hollow at bridge.print.speed, the next layers' at these speeds in turn, in mm/s separated by commas (e.g. \"6, 8, 12, 24 mm/s\"), then each bridge.ramp_growth times the last, every one capped at the bridge speed (plan.mechanism.motion.bridge.speed), the ramp ending with the first that reaches it; the usual speeds after. Every segment over what holds the bridge up at the usual speeds throughout. Empty with ramp_growth \"1\" = no ramp: the usual speeds from the second layer. After a wave overhang's layer (its beads at wave_overhang.speed), the layer over the beads is laid there at wave_overhang.cover.speed, and the layers after it at these speeds in turn, then the growth, each only where it is faster than the cover's",
                   "type": "string"
                 },
                 "ramp_growth": {
@@ -4463,6 +4463,26 @@
                     "string",
                     "number"
                   ]
+                },
+                "cover": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "speed": {
+                      "description": "the speed of the cover, the lines of the layer right over the beads: its fill there, laid straight across the fronts from what is supported toward the free edge and before the layer's walls, and its walls where they run over the beads. The beads are a sheet one layer thick, held at one edge, so the cover is laid as over air and not as the infill or top surface it stands in for; the layers after it ramp up from this speed (bridge.ramp_speeds). Bundled: a lifted bridge's print speed (bridge.print.speed), not measured — a speed (mm/s); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "acceleration": {
+                      "description": "the most the cover's lines, and the walls of its layer where they run over the beads, accelerate. Bundled: the visible lines' acceleration, the lower of the two a print has (bridges have none of their own); not measured — a accel (mm/s2); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
                 },
                 "reach": {
                   "description": "how far wave overhangs hold out over air from the material they grow from: an overhang region whose every layer's area over air reaches no farther than this from it, anchored on one side (a span stays a bridge), and is at least neck.min across, is laid with them rather than supported, with plan.support.enabled = true as well as unset; a region past it is supported (or, support off or not chosen, its fronts still grown, weighed as laid). Bundled: 12 mm, a placeholder until the filament plate's wave shelves measure it (plymeld calibrate filament values writes it per filament) — a length (mm); or a formula (= ...)",
@@ -6179,7 +6199,7 @@
               "additionalProperties": false,
               "properties": {
                 "ramp_speeds": {
-                  "description": "an ARCHED lifted bridge's speeds over air in its layers after its first: its first layer's segments over the hollow at bridge.print.speed, the next layers' at these speeds in turn, in mm/s separated by commas (e.g. \"6, 8, 12, 24 mm/s\"), then each bridge.ramp_growth times the last, every one capped at the bridge speed (plan.mechanism.motion.bridge.speed), the ramp ending with the first that reaches it; the usual speeds after. Every segment over what holds the bridge up at the usual speeds throughout. Empty with ramp_growth \"1\" = no ramp: the usual speeds from the second layer. After a wave overhang's layer (its beads at wave_overhang.speed), the layers over the beads take the bridge's whole sequence: bridge.print.speed, then these, then the growth",
+                  "description": "an ARCHED lifted bridge's speeds over air in its layers after its first: its first layer's segments over the hollow at bridge.print.speed, the next layers' at these speeds in turn, in mm/s separated by commas (e.g. \"6, 8, 12, 24 mm/s\"), then each bridge.ramp_growth times the last, every one capped at the bridge speed (plan.mechanism.motion.bridge.speed), the ramp ending with the first that reaches it; the usual speeds after. Every segment over what holds the bridge up at the usual speeds throughout. Empty with ramp_growth \"1\" = no ramp: the usual speeds from the second layer. After a wave overhang's layer (its beads at wave_overhang.speed), the layer over the beads is laid there at wave_overhang.cover.speed, and the layers after it at these speeds in turn, then the growth, each only where it is faster than the cover's",
                   "type": "string"
                 },
                 "ramp_growth": {
@@ -6726,6 +6746,26 @@
                     "string",
                     "number"
                   ]
+                },
+                "cover": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "speed": {
+                      "description": "the speed of the cover, the lines of the layer right over the beads: its fill there, laid straight across the fronts from what is supported toward the free edge and before the layer's walls, and its walls where they run over the beads. The beads are a sheet one layer thick, held at one edge, so the cover is laid as over air and not as the infill or top surface it stands in for; the layers after it ramp up from this speed (bridge.ramp_speeds). Bundled: a lifted bridge's print speed (bridge.print.speed), not measured — a speed (mm/s); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "acceleration": {
+                      "description": "the most the cover's lines, and the walls of its layer where they run over the beads, accelerate. Bundled: the visible lines' acceleration, the lower of the two a print has (bridges have none of their own); not measured — a accel (mm/s2); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
                 },
                 "reach": {
                   "description": "how far wave overhangs hold out over air from the material they grow from: an overhang region whose every layer's area over air reaches no farther than this from it, anchored on one side (a span stays a bridge), and is at least neck.min across, is laid with them rather than supported, with plan.support.enabled = true as well as unset; a region past it is supported (or, support off or not chosen, its fronts still grown, weighed as laid). Bundled: 12 mm, a placeholder until the filament plate's wave shelves measure it (plymeld calibrate filament values writes it per filament) — a length (mm); or a formula (= ...)",
@@ -8410,7 +8450,7 @@
               "additionalProperties": false,
               "properties": {
                 "ramp_speeds": {
-                  "description": "an ARCHED lifted bridge's speeds over air in its layers after its first: its first layer's segments over the hollow at bridge.print.speed, the next layers' at these speeds in turn, in mm/s separated by commas (e.g. \"6, 8, 12, 24 mm/s\"), then each bridge.ramp_growth times the last, every one capped at the bridge speed (plan.mechanism.motion.bridge.speed), the ramp ending with the first that reaches it; the usual speeds after. Every segment over what holds the bridge up at the usual speeds throughout. Empty with ramp_growth \"1\" = no ramp: the usual speeds from the second layer. After a wave overhang's layer (its beads at wave_overhang.speed), the layers over the beads take the bridge's whole sequence: bridge.print.speed, then these, then the growth",
+                  "description": "an ARCHED lifted bridge's speeds over air in its layers after its first: its first layer's segments over the hollow at bridge.print.speed, the next layers' at these speeds in turn, in mm/s separated by commas (e.g. \"6, 8, 12, 24 mm/s\"), then each bridge.ramp_growth times the last, every one capped at the bridge speed (plan.mechanism.motion.bridge.speed), the ramp ending with the first that reaches it; the usual speeds after. Every segment over what holds the bridge up at the usual speeds throughout. Empty with ramp_growth \"1\" = no ramp: the usual speeds from the second layer. After a wave overhang's layer (its beads at wave_overhang.speed), the layer over the beads is laid there at wave_overhang.cover.speed, and the layers after it at these speeds in turn, then the growth, each only where it is faster than the cover's",
                   "type": "string"
                 },
                 "ramp_growth": {
@@ -8957,6 +8997,26 @@
                     "string",
                     "number"
                   ]
+                },
+                "cover": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "speed": {
+                      "description": "the speed of the cover, the lines of the layer right over the beads: its fill there, laid straight across the fronts from what is supported toward the free edge and before the layer's walls, and its walls where they run over the beads. The beads are a sheet one layer thick, held at one edge, so the cover is laid as over air and not as the infill or top surface it stands in for; the layers after it ramp up from this speed (bridge.ramp_speeds). Bundled: a lifted bridge's print speed (bridge.print.speed), not measured — a speed (mm/s); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "acceleration": {
+                      "description": "the most the cover's lines, and the walls of its layer where they run over the beads, accelerate. Bundled: the visible lines' acceleration, the lower of the two a print has (bridges have none of their own); not measured — a accel (mm/s2); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
                 },
                 "reach": {
                   "description": "how far wave overhangs hold out over air from the material they grow from: an overhang region whose every layer's area over air reaches no farther than this from it, anchored on one side (a span stays a bridge), and is at least neck.min across, is laid with them rather than supported, with plan.support.enabled = true as well as unset; a region past it is supported (or, support off or not chosen, its fronts still grown, weighed as laid). Bundled: 12 mm, a placeholder until the filament plate's wave shelves measure it (plymeld calibrate filament values writes it per filament) — a length (mm); or a formula (= ...)",

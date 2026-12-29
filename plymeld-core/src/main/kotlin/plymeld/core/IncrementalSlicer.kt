@@ -1328,7 +1328,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             val top = zaaTop(s!!)
             val head = ZAntiAlias.Head(last)
             for (p in l.paths) head.lay(out, p, l.topZUm, l.heightUm, tool, top, l.topZUm + p.raiseUm)
-            waveRamp(l, out)
+            waveRamp()?.lay(l.index, s!!, out)
             return l.topZUm to out
         }
         val bottomW = topW - l.heightUm / 1000.0
@@ -1442,83 +1442,14 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     }
 
     /**
-     * Each flat layer's wave beads (Feature.WAVE paths), by planned layer index, from the paths stage: worked out again
-     * whenever that stage's result changes (the slicer is kept across edits: SliceSession).
+     * The ramp over the planned layers' wave overhangs ([WaveRamp]), from the paths stage: made again whenever that stage's
+     * result changes (the slicer is kept across edits: SliceSession); null with the technique off.
      */
-    private var waveBeadsOf: List<LayerPlanOut>? = null
-    private var waveBeadsMap: Map<Int, List<ToolPath>> = emptyMap()
-    private val waveBeads: Map<Int, List<ToolPath>> get() {
-        if (!s!!.waveOverhang) return emptyMap()
+    private var ramp: WaveRamp? = null
+    private fun waveRamp(): WaveRamp? {
+        if (!s!!.waveOverhang) return null
         val ls = pathsStage.get()
-        if (ls !== waveBeadsOf) {
-            waveBeadsMap = ls.associate { l -> l.index to l.paths.filter { it.feature == Feature.WAVE } }.filterValues { it.isNotEmpty() }
-            waveBeadsOf = ls
-        }
-        return waveBeadsMap
-    }
-
-    /**
-     * The ramp over a wave overhang, back to the usual speed over a few layers, the same ramp as an arched bridge's: the
-     * beads at their own speed
-     * (plan.technique.wave_overhang.speed), then, in the flat layers above, each segment over the beads (its middle within a
-     * bead width of one) at an arched bridge's whole sequence over air: plan.technique.bridge.print.speed, then its ramp
-     * (ramp_speeds, ramp_growth; from the beads' speed when print.speed is unset), the nearest wave layer below deciding; the
-     * rest at the usual speeds. Applied to [out], layer [l]'s steps.
-     */
-    private fun waveRamp(l: LayerPlanOut, out: ArrayList<Step>) {
-        val st = s!!
-        // no beads (the surface technique off): nothing to ramp over, and its values are not read (a setup without them has none)
-        if (waveBeads.isEmpty()) return
-        val ramp = st.bridgePrintSpeed?.let { listOf(minOf(it, st.bridgeSpeed)) + st.bridgeRamp(it) } ?: st.bridgeRamp(st.waveSpeed)
-        val r = ramp.size
-        if (r == 0) return
-        val below = (1..r).mapNotNull { d -> waveBeads[l.index - d]?.let { d to it } }
-        if (below.isEmpty()) return
-        val reach = st.nozzleDiameterUm
-        val grids = below.map { (d, beads) -> d to SegmentGrid(beads, reach) }
-        for (i in out.indices) {
-            val e = out[i] as? Extrude ?: continue
-            val m = e.xy.size / 2
-            val count = if (e.closed) m else m - 1
-            var any = false
-            val v = DoubleArray(count) { k ->
-                val j = (k + 1) % m
-                val mx = (e.xy[2 * k] + e.xy[2 * j]) / 2; val my = (e.xy[2 * k + 1] + e.xy[2 * j + 1]) / 2
-                val d = grids.firstOrNull { it.second.near(mx, my) }?.first
-                if (d == null) Double.NaN else { any = true; ramp[d - 1] }
-            }
-            if (any) out[i] = e.withSegmentSpeeds(v)
-        }
-    }
-
-    /** The segments of [paths], bucketed on a grid of [reachUm] cells: whether a point lies within [reachUm] of one. */
-    private class SegmentGrid(paths: List<ToolPath>, private val reachUm: Long) {
-        private val cells = HashMap<Long, MutableList<LongArray>>()
-        private fun key(cx: Long, cy: Long) = cx * 1_000_003L + cy
-        init {
-            for (p in paths) {
-                val m = p.xy.size / 2
-                val count = if (p.closed) m else m - 1
-                for (k in 0 until count) {
-                    val j = (k + 1) % m
-                    val seg = longArrayOf(p.xy[2 * k], p.xy[2 * k + 1], p.xy[2 * j], p.xy[2 * j + 1])
-                    val x0 = Math.floorDiv(minOf(seg[0], seg[2]) - reachUm, reachUm); val x1 = Math.floorDiv(maxOf(seg[0], seg[2]) + reachUm, reachUm)
-                    val y0 = Math.floorDiv(minOf(seg[1], seg[3]) - reachUm, reachUm); val y1 = Math.floorDiv(maxOf(seg[1], seg[3]) + reachUm, reachUm)
-                    for (cx in x0..x1) for (cy in y0..y1) cells.getOrPut(key(cx, cy)) { ArrayList() } += seg
-                }
-            }
-        }
-        fun near(x: Long, y: Long): Boolean {
-            val list = cells[key(Math.floorDiv(x, reachUm), Math.floorDiv(y, reachUm))] ?: return false
-            val r2 = reachUm.toDouble() * reachUm
-            return list.any { s ->
-                val dx = (s[2] - s[0]).toDouble(); val dy = (s[3] - s[1]).toDouble()
-                val len2 = dx * dx + dy * dy
-                val t = if (len2 == 0.0) 0.0 else (((x - s[0]) * dx + (y - s[1]) * dy) / len2).coerceIn(0.0, 1.0)
-                val px = s[0] + t * dx - x; val py = s[1] + t * dy - y
-                px * px + py * py <= r2
-            }
-        }
+        return ramp?.takeIf { it.layers === ls } ?: WaveRamp(ls).also { ramp = it }
     }
 
     /**

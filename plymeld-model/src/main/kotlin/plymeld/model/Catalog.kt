@@ -483,6 +483,8 @@ object Catalog {
         s("plan.technique.wave_overhang.line.area", INTENT, Kind.AREA, "wave overhangs: the plastic per mm of a bead, as its cross-section (laid in the air, the layer height does not set it)")
         s("plan.technique.wave_overhang.fronts", INTENT, CHOICE, "wave overhangs: joined (consecutive fronts laid back and forth as one path, linked beside the edge where their ends meet) or separate (each front a path of its own)")
         s("plan.technique.wave_overhang.speed", INTENT, SPEED, "wave overhangs: every bead at this speed")
+        s("plan.technique.wave_overhang.cover.speed", INTENT, SPEED, "wave overhangs: the lines of the layer right over the beads, its fill there and its walls where they run over them, at this speed; the layers after it ramp up from it as a bridge's do")
+        s("plan.technique.wave_overhang.cover.acceleration", INTENT, ACCEL, "wave overhangs: the most those lines accelerate")
         s("plan.technique.wave_overhang.reach", INTENT, LENGTH, "wave overhangs: how far they hold out over air from the material they grow from; an overhang region within it (anchored on one side, at least neck.min across) is laid with them, not supported, with the support switch on as well as unset")
         s("plan.technique.wave_overhang.droop_share", INTENT, FRACTION, "wave overhangs: the share of as laid's droop left where they lay an overhang (0 = held up as support would hold it, 1 = no better than as laid), what the search weighs them by")
         s("plan.technique.ironing.spacing", INTENT, LENGTH, "gap between ironing lines")

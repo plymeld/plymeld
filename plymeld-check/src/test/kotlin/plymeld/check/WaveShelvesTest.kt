@@ -30,8 +30,8 @@ import plymeld.model.SliceSettings
  * for the same spine and shelves (the planner's wave overhang, through the one generator), with the control that a plate
  * grown at another spacing is not, laid path by path as the slice's g-code lays them (order, direction, joins, filament, speed,
  * acceleration, retractions, and lifts), with the control that fronts all laid the same way are not; and the layers above them are the ones a slice lays over those beads: the same paths
- * in the same order and direction, at the speeds, accelerations, and filament the g-code of a sliced program gives them, the
- * travels between them retracted and lifted alike, their fill crossing from layer to layer
+ * in the same order and direction, at the speeds (slow over the waves), accelerations, and filament the g-code of a sliced
+ * model gives them, the travels between them retracted and lifted alike, their fill crossing from layer to layer
  * and their loops' starts off the shelves, with the control that concentric rings are not.
  */
 class WaveShelvesTest : StringSpec({
@@ -293,28 +293,50 @@ class WaveShelvesTest : StringSpec({
         other.waveBeads().flatten().map(::key).sortedBy { it.toString() } shouldNotBe sliced.map(::key).sortedBy { it.toString() }
     }
 
-    /** The layers above the shelves' first as a slice of the spine and shelves plans them, low to high (the whole model planned, as a job is, not the plate's own call). */
-    fun slicedUpper(): List<plymeld.core.LayerPlanOut> {
-        val boxes = depths.indices.flatMap { k -> listOf(true, false).map { waved -> val (a, b) = plate.shelfX(k, waved); longArrayOf(a, plate.shelfTip(k), b, plate.waveSpineY + PlateGeometry.waveSpineD) } }
+    /** The shelves, each with its control, back to the spine's back (x0, y0, x1, y1, on the plate). */
+    val shelfBoxes = depths.indices.flatMap { k -> listOf(true, false).map { waved -> val (a, b) = plate.shelfX(k, waved); longArrayOf(a, plate.shelfTip(k), b, plate.waveSpineY + PlateGeometry.waveSpineD) } }
+    /**
+     * The g-code of a job that slices the spine and shelves as a model (a mesh of boxes, through the incremental slicer: the
+     * planner, the slow layers over the waves, and the writer), with [setup]'s settings but the plate's two differences: no
+     * cooling slow-down (a whole job's) and no arcs (an exact program writes none).
+     */
+    fun slicedModel(vararg extra: Pair<String, Any>): String {
+        val wv = spec.waves!!; val z0 = wv.firstLayer(bands, h) * h; val z1 = z0 + wv.shelfLayers * h
+        val c = ArrayList<Float>()
+        fun box(b: LongArray, lo: Long, hi: Long) {
+            val v = listOf(0 to 1, 2 to 1, 2 to 3, 0 to 3).flatMap { (i, j) -> listOf(lo, hi).map { zz -> floatArrayOf((b[i] + 100_000) / 1000f, (b[j] + 100_000) / 1000f, zz / 1000f) } }
+            // corners 0, 2, 4, 6 at the bottom (counterclockwise from above), 1, 3, 5, 7 over them
+            for (t in listOf(0, 4, 2, 0, 6, 4, 1, 3, 5, 1, 5, 7, 0, 2, 3, 0, 3, 1, 2, 4, 5, 2, 5, 3, 4, 6, 7, 4, 7, 5, 6, 0, 1, 6, 1, 7)) v[t].forEach(c::add)
+        }
+        plate.waveInputs().second.forEach { box(it, 0, z1) }
+        shelfBoxes.forEach { box(it, z0, z1) }
+        val soup = plymeld.mesh.TriangleSoup(c.toFloatArray(), c.size / 9)
+        return java.io.StringWriter().also { plymeld.core.IncrementalSlicer(listOf(soup), "test").slice(testSetup("plan.mechanism.adhesion.prime.enabled" to false,
+            "plan.faces.under.technique" to "wave_overhang", "hardware.machine.tm.firmware.arcs" to false, "hardware.filament.test-pla.cooling.slowdown.enabled" to false, *extra), it) }.toString()
+    }
+    /** The layers of the spine and shelves as a slice plans them (the whole model planned, as a job is, not the plate's own call); [slicedUpper]: those above the shelves' first, low to high. */
+    fun slicedModelLayers(): List<plymeld.core.LayerPlanOut> {
+        val boxes = shelfBoxes
         fun placed(b: LongArray) = Polygon(longArrayOf(b[0] + 100_000, b[1] + 100_000, b[2] + 100_000, b[1] + 100_000, b[2] + 100_000, b[3] + 100_000, b[0] + 100_000, b[3] + 100_000))
         val spine = plate.waveInputs().second.map(::placed)
         val both = Booleans.unionPositive(spine + boxes.map(::placed))
         val wv = spec.waves!!; val first = wv.firstLayer(bands, h); val n = first + wv.shelfLayers
-        return Planner.plan(s, List(n) { if (it < first) spine else both }, LongArray(n) { (it + 1) * h }).drop(first + 1)
+        return Planner.plan(s, List(n) { if (it < first) spine else both }, LongArray(n) { (it + 1) * h })
     }
+    fun slicedUpper(): List<plymeld.core.LayerPlanOut> = slicedModelLayers().takeLast(spec.waves!!.shelfLayers - 1)
     /**
-     * One path as a file lays it: its feature, its points (mm) in the order laid, its feed rate (mm/min), its acceleration,
+     * One path as a file lays it: its feature, its points (mm) in the order laid, each segment's feed rate (mm/min) and acceleration,
      * its filament, and whether the travel into it retracted and lifted (the first path's on a layer, reached from whatever
      * was printed before the layer, left out: null).
      */
-    data class Laid(val feature: String, val pts: List<String>, val f: String, val accel: String, val e: List<String>, val retracted: Boolean?, val lifted: Boolean?)
+    data class Laid(val feature: String, val pts: List<String>, val f: List<String>, val accel: List<String>, val e: List<String>, val retracted: Boolean?, val lifted: Boolean?)
     /** The paths of the layer whose top is [zMm] in [g], in order; [cells]: only those in cells starting so (a plate), else all. */
     fun laid(g: String, zMm: String, cells: String?): List<Laid> {
         val out = ArrayList<Laid>()
         var z = ""; var feature = ""; var f = ""; var a = ""; var x = ""; var y = ""; var cell = ""
-        var pts = ArrayList<String>(); var es = ArrayList<String>(); var pf = ""; var pa = ""; var pc = false; var pfe = ""
+        var pts = ArrayList<String>(); var es = ArrayList<String>(); var pf = ArrayList<String>(); var pa = ArrayList<String>(); var pc = false; var pfe = ""
         var pulled = false; var up = false; var pr = false; var pl = false
-        fun end() { if (pts.isNotEmpty() && pc) out += Laid(pfe, pts, pf, pa, es, if (out.isEmpty()) null else pr, if (out.isEmpty()) null else pl); pts = ArrayList(); es = ArrayList() }
+        fun end() { if (pts.isNotEmpty() && pc) out += Laid(pfe, pts, pf, pa, es, if (out.isEmpty()) null else pr, if (out.isEmpty()) null else pl); pts = ArrayList(); es = ArrayList(); pf = ArrayList(); pa = ArrayList() }
         for (raw in g.lineSequence()) {
             val l = raw.trim()
             if (l.startsWith("; CELL: ")) { end(); cell = l.removePrefix("; CELL: ") }
@@ -328,8 +350,8 @@ class WaveShelvesTest : StringSpec({
             v('Z')?.let { zz -> if (z.isNotEmpty() && zz.toDouble() > z.toDouble() + 1e-6) up = true }
             val nx = v('X') ?: x; val ny = v('Y') ?: y; val e = v('E')
             if (e != null && !e.startsWith("-") && (nx != x || ny != y)) {
-                if (pts.isEmpty()) { pts.add("$x $y"); pf = f; pa = a; pfe = feature; pc = z == zMm && (cells == null || cell.startsWith(cells)); pr = pulled; pl = up; pulled = false; up = false }
-                pts.add("$nx $ny"); es.add(e)
+                if (pts.isEmpty()) { pts.add("$x $y"); pfe = feature; pc = z == zMm && (cells == null || cell.startsWith(cells)); pr = pulled; pl = up; pulled = false; up = false }
+                pts.add("$nx $ny"); es.add(e); pf.add(f); pa.add(a)
             } else if (nx != x || ny != y || c.contains(" Z") || e != null) end()
             x = nx; y = ny
         }
@@ -371,10 +393,11 @@ class WaveShelvesTest : StringSpec({
         }
     }
 
-    "the layers above the waves are a slice's of the same spine and shelves: the same paths in the same order and direction, speeds, accelerations, filament, and travels retracted and lifted (control: rings to the middle are not)" {
+    "the layers above the waves are a slice's of the same spine and shelves: the same paths in the same order and direction, speeds, accelerations, filament, and travels retracted and lifted (controls: rings to the middle, no cover, and usual speeds over the waves are not)" {
         val up = slicedUpper()
         up.size shouldBe 2
-        // the slice's g-code for those layers: an ordinary program, the writer's own rules on every line, no cooling slow-down
+        // the slice's g-code for those layers: an ordinary program, slowed over the waves as the slicer slows a job's layers
+        // (WaveRamp; the next test reads a whole sliced mesh), the writer's own rules on every line, no cooling slow-down
         // (a whole job's) and no arcs (an exact program writes none)
         val plain = SliceSettings.of(testSetup("plan.mechanism.adhesion.prime.enabled" to false, "plan.faces.under.technique" to "wave_overhang",
             "hardware.machine.tm.firmware.arcs" to false, "hardware.filament.test-pla.cooling.slowdown.enabled" to false), Context(0))
@@ -382,31 +405,101 @@ class WaveShelvesTest : StringSpec({
         // a layer below them, so none is read as the object's first
         steps += plymeld.program.LayerStart(0, up[0].topZUm - h, h)
         steps += plymeld.program.Extrude("Inner wall", longArrayOf(50_000, 50_000, 60_000, 50_000), false, up[0].topZUm - h, w, h)
-        for ((i, l) in up.withIndex()) { steps += plymeld.program.LayerStart(i + 1, l.topZUm, h); for (p in l.paths) steps += plymeld.core.Scarf.extrudes(p, l.topZUm, 0) }
+        val ramp = plymeld.core.WaveRamp(slicedModelLayers())
+        for ((i, l) in up.withIndex()) { steps += plymeld.program.LayerStart(i + 1, l.topZUm, h)
+            val out = ArrayList<plymeld.program.Step>(); for (p in l.paths) out += plymeld.core.Scarf.extrudes(p, l.topZUm, 0); ramp.lay(l.index, plain, out); steps += out }
         val slice = java.io.StringWriter().also { plymeld.gcode.KlipperWriter(plain, setup.foreignTemplateVars, "test")
             .write(plymeld.program.PrintProgram(steps, listOf(plymeld.program.PrintObject("t", doubleArrayOf(0.0, 0.0, 1.0, 0.0, 1.0, 1.0), 0.5, 0.5))), it) }.toString()
-        val rings = CalibrationPlate(spec, without = setOf("shelfrings")).gcode(s, setup.foreignTemplateVars, "test")
-        for (l in up) {
+        val others = listOf("shelfrings", "shelfcover", "shelfspeed").associateWith { CalibrationPlate(spec, without = setOf(it)).gcode(s, setup.foreignTemplateVars, "test") }
+        for ((i, l) in up.withIndex()) {
             val z = java.math.BigDecimal(l.topZUm).movePointLeft(3).stripTrailingZeros().toPlainString()
             val want = laid(slice, z, null); val have = laid(text, z, "wave shelf ")
             withClue("z $z: the slice lays walls and a fill") { want.map { it.feature }.toSet().size shouldBeGreaterThan 2 }
             // some travels retract and some stay hidden inside the part, so the comparison tells them apart
             want.drop(1).map { it.retracted }.toSet() shouldBe setOf(true, false)
             have shouldBe want
-            laid(rings, z, "wave shelf ") shouldNotBe want
+        }
+    }
+
+    "a sliced mesh of the spine and shelves lays the layers over its waves as the plate does: the cover first, straight out, and every line there at the same speeds and accelerations (control: the usual speeds are not)" {
+        val slice = slicedModel()
+        val fast = CalibrationPlate(spec, without = setOf("shelfspeed")).gcode(s, setup.foreignTemplateVars, "test")
+        val front = (plate.waveSpineY + 100_000) / 1000.0
+        /** The lines well over the waves in [ps] (in front of the spine and short of the edges by a line and a half): feature, speed (mm/s), and acceleration. */
+        fun over(ps: List<Laid>): Set<Triple<String, Double, String>> = ps.flatMap { p -> p.pts.zipWithNext().mapIndexedNotNull { k, (a, b) ->
+            val x = (a.substringBefore(' ').toDouble() + b.substringBefore(' ').toDouble()) / 2; val y = (a.substringAfter(' ').toDouble() + b.substringAfter(' ').toDouble()) / 2
+            if (y < front - 0.7 && shelfBoxes.any { x > (it[0] + 100_000) / 1000.0 && x < (it[2] + 100_000) / 1000.0 && y > (it[1] + 100_000) / 1000.0 + 0.7 }) Triple(p.feature, p.f[k].toDouble() / 60, p.accel[k]) else null } }.toSet()
+        for ((z, v) in listOf("5.4" to 4.0, "5.6" to 6.0)) withClue("z $z") {
+            val sliced = laid(slice, z, null); val plated = laid(text, z, "wave shelf ")
+            over(sliced) shouldBe over(plated)
+            over(sliced).map { it.second }.toSet() shouldBe setOf(v)
+            over(laid(fast, z, "wave shelf ")) shouldNotBe over(sliced)
+        }
+        over(laid(slice, "5.4", null)) shouldBe setOf(Triple("Wave overhang, cover", 4.0, "3000"), Triple("Inner wall", 4.0, "3000"), Triple("Outer wall", 4.0, "3000"))
+        for (ps in listOf(laid(slice, "5.4", null), laid(text, "5.4", "wave shelf "))) {
+            val cover = ps.withIndex().filter { it.value.feature == "Wave overhang, cover" }
+            (cover.size > 6 * 5) shouldBe true
+            cover.forEach { (_, p) -> p.pts.size shouldBe 2; p.pts[0].substringBefore(' ') shouldBe p.pts[1].substringBefore(' '); (p.pts[0].substringAfter(' ').toDouble() > p.pts[1].substringAfter(' ').toDouble() + 3) shouldBe true }
+            // each pair is one island: its cover before its walls, so a pair's first path is a cover's
+            for (k in depths.indices) { val a = (plate.shelfX(k, true).first + 100_000 - PlateGeometry.waveSpineEnd) / 1000.0; val b = (plate.shelfX(k, false).second + 100_000 + PlateGeometry.waveSpineEnd) / 1000.0
+                val mine = ps.filter { p -> p.pts.first().substringBefore(' ').toDouble() in a..b }.map { it.feature }
+                withClue("pair ${k + 1}: $mine") { mine.lastIndexOf("Wave overhang, cover") shouldBe mine.count { it == "Wave overhang, cover" } - 1; mine.any { it.endsWith("wall") } shouldBe true } }
+        }
+    }
+
+    "the layer over the waves is checked for its cover and its slow lines: an ordinary fill, and the features' own speeds, are caught" {
+        fun problems(c: String) = CalibrationCheck.check(spec, CalibrationPlate(spec, without = setOf(c)).gcode(s, setup.foreignTemplateVars, "test"))
+        problems("shelfcover").let { ps -> withClue(ps) { ps.any { it.contains("not their cover") } shouldBe true } }
+        problems("shelfspeed").let { ps -> withClue(ps) { ps.any { it.contains("above wave beads") } shouldBe true } }
+    }
+
+    "a layer of the wave gauges alone is laid slowly enough to take the minimum layer time, down to the job's slowest, the rest of it waited; controls: at the frame's speed, and without the wait, are caught" {
+        val minS = 6.0
+        fun timed(wv: Waves) = CalibrationSpec(0, "test", bands, h, w, 1.75, adhesion = PathValues(40.0, 5000.0, 1.0, 0.8), frame = PathValues(100.0, 5000.0, 1.0, 0.8),
+            melt = null, flowRatio = 1.0, retractMm = 0.8, originXUm = 100_000, originYUm = 100_000, waves = wv, minLayerTimeS = minS)
+        // the slowest lines allowed far below what the time asks, and above it
+        for ((least, waits) in listOf("1 mm/s" to false, "40 mm/s" to true)) withClue("at least $least") {
+            val job = SliceSettings.of(testSetup("plan.mechanism.adhesion.prime.enabled" to false, "plan.faces.under.technique" to "wave_overhang",
+                "hardware.filament.test-pla.cooling.speed.min" to least), Context(0))
+            val sp = timed(waves(depths, job = job))
+            fun gcode(vararg c: String) = CalibrationPlate(sp, without = c.toSet()).gcode(job, setup.foreignTemplateVars, "test")
+            /** Each layer above the shelves (the gauges, and the ruler post beside them): its speeds (mm/s) and its time, waits included (s). */
+            fun alone(g: String): List<Pair<Set<Double>, Double>> {
+                val top = sp.waves!!.firstLayer(bands, h) + sp.waves!!.shelfLayers
+                val times = CalibrationCheck.layerTimes(g)
+                return (top until times.size).map { i ->
+                    val ps = laid(g, java.math.BigDecimal((i + 1) * h).movePointLeft(3).stripTrailingZeros().toPlainString(), "")
+                    moves(g).filter { it.zUm == (i + 1) * h }.map { it.cell }.let { Waves.gaugesAlone(it) } shouldBe true
+                    ps.shouldNotBeEmpty()
+                    ps.flatMap { p -> p.f.map { Math.round(it.toDouble() / 60 * 10) / 10.0 } }.toSet() to times[i] }
+            }
+            val g = gcode(); val ls = alone(g)
+            println("gauges alone, at least $least: " + ls)
+            ls.shouldNotBeEmpty()
+            ls.forEach { (_, t) -> withClue(t) { (t >= minS - 0.05) shouldBe true } }
+            ls.forEach { (v, _) -> if (waits) v shouldBe setOf(40.0) else (v.max() < 40.0) shouldBe true }
+            CalibrationCheck.check(sp, g).shouldBeEmpty()
+            // the frame's speed, the head waiting after: long enough, but its lines are not slowed
+            val fast = gcode("gaugefast")
+            alone(fast).forEach { (v, _) -> v shouldBe setOf(100.0) }
+            CalibrationCheck.check(sp, fast).let { ps -> withClue(ps) { ps.any { it.contains("the wave gauges alone") } shouldBe true } }
+            // neither slowed nor waited: too short
+            alone(gcode("gaugefast", "pause")).forEach { (_, t) -> (t < minS) shouldBe true }
         }
     }
 
     "the shelves' upper layers cross and stack no starts on them; controls: rings to the middle, and one layer's fill over the same, are caught" {
         // each path's lines on each shelf above the waves: the fill's own direction, and the walls' starts
         val up = slicedUpper()
-        fun deg(l: plymeld.core.LayerPlanOut): Double { val f = l.paths.filter { it.feature == Feature.SOLID || it.feature == Feature.TOP }
-            withClue("a solid fill or a top surface on z ${l.topZUm}") { f.shouldNotBeEmpty() }
+        fun deg(l: plymeld.core.LayerPlanOut): Double { val f = l.paths.filter { it.feature == Feature.SOLID || it.feature == Feature.TOP || it.feature == Feature.COVER }
+            withClue("a solid fill, a cover, or a top surface on z ${l.topZUm}") { f.shouldNotBeEmpty() }
             val sums = HashMap<Long, Double>()
             for (p in f) for (k in 0 until p.xy.size / 2 - 1) { val dx = (p.xy[2 * k + 2] - p.xy[2 * k]).toDouble(); val dy = (p.xy[2 * k + 3] - p.xy[2 * k + 1]).toDouble()
                 sums.merge((Math.round(Math.toDegrees(Math.atan2(dy, dx))) + 360) % 180, Math.hypot(dx, dy), Double::plus) }
             return sums.maxBy { it.value }.key.toDouble() }
-        Math.abs(deg(up[0]) - deg(up[1])) shouldBe (90.0 plusOrMinus 1.0)
+        // the cover straight out from the spine (90 deg), the top at the job's own direction
+        deg(up[0]) shouldBe (90.0 plusOrMinus 1.0)
+        Math.abs(deg(up[0]) - deg(up[1])) shouldBe (45.0 plusOrMinus 1.0)
         // where the plate's wall loops start over the shelves (in front of the spine), layer by layer: none; rings start there every time
         fun starts(g: String): Int = up.sumOf { l -> laid(g, java.math.BigDecimal(l.topZUm).movePointLeft(3).stripTrailingZeros().toPlainString(), "wave shelf ")
             .count { it.feature.endsWith("wall") && it.pts.first().substringAfter(' ').toDouble() < (plate.waveSpineY + 100_000) / 1000.0 } }
@@ -420,15 +513,15 @@ class WaveShelvesTest : StringSpec({
 
     "a shelf line at another speed, another filament, or another width than the job's is caught" {
         val lines = text.lines()
-        val at = lines.indexOfFirst { it.trim() == "; CELL: wave shelf internal solid infill" }
-        withClue("the layer above the waves has solid infill") { (at > 0) shouldBe true }
+        val at = lines.indexOfFirst { it.trim() == "; CELL: wave shelf wave overhang, cover" }
+        withClue("the layer above the waves has their cover") { (at > 0) shouldBe true }
         val end = (at until lines.size).first { lines[it].trim() == "; CELL END" }
         fun altered(how: (String) -> String) = lines.mapIndexed { i, l -> if (i in at..end) how(l) else l }.joinToString("\n")
         val lay = Regex("^G1 X\\S+ Y\\S+ E(\\S+)$")
         val feed = (at..end).last { Regex("^G1 F\\S+$").matches(lines[it]) && lay.matches(lines[it + 1]) }
-        CalibrationCheck.check(spec, lines.mapIndexed { i, l -> if (i == feed) "G1 F600" else l }.joinToString("\n")).any { it.contains("'wave shelf internal solid infill'") && it.contains("mm/s, not") } shouldBe true
-        CalibrationCheck.check(spec, altered { l -> lay.matchEntire(l)?.let { l.substringBefore(" E") + " E" + "%.5f".format(java.util.Locale.ROOT, it.groupValues[1].toDouble() * 1.1) } ?: l }).any { it.contains("'wave shelf internal solid infill'") && it.contains("filament per mm") } shouldBe true
-        CalibrationCheck.check(spec, altered { l -> if (l.contains("WIDTH:")) l.substringBefore("WIDTH:") + "WIDTH: 0.6" else l }).any { it.contains("'wave shelf internal solid infill'") && it.contains("the job's") } shouldBe true
+        CalibrationCheck.check(spec, lines.mapIndexed { i, l -> if (i == feed) "G1 F600" else l }.joinToString("\n")).any { it.contains("'wave shelf wave overhang, cover'") && it.contains("mm/s, not") } shouldBe true
+        CalibrationCheck.check(spec, altered { l -> lay.matchEntire(l)?.let { l.substringBefore(" E") + " E" + "%.5f".format(java.util.Locale.ROOT, it.groupValues[1].toDouble() * 1.1) } ?: l }).any { it.contains("'wave shelf wave overhang, cover'") && it.contains("filament per mm") } shouldBe true
+        CalibrationCheck.check(spec, altered { l -> if (l.contains("WIDTH:")) l.substringBefore("WIDTH:") + "WIDTH: 0.6" else l }).any { it.contains("'wave shelf wave overhang, cover'") && it.contains("the job's") } shouldBe true
     }
 
     "the shelves' upper layers follow the job's settings, whatever they are, and pass the check; read against another job's, they do not" {

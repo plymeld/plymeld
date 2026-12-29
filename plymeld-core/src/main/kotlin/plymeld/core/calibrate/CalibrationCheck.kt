@@ -70,6 +70,8 @@ object CalibrationCheck {
         // (a scarf seam's ramp there rises to its layer's top)
         val byLayer = moves.groupBy { if (meltStrip(it.cell) != null || it.cell.startsWith(Waves.SHELF_CELL)) it.layerZUm else it.zUm }
         val layers = (spec.topUm / spec.layerUm).toInt()
+        // each layer's moves without its pause (s)
+        val movingS by lazy { layerTimes(gcode.lineSequence().filter { !it.startsWith("G4") }.joinToString("\n")) }
         for ((z, ms) in byLayer) if (z % spec.layerUm != 0L || z <= 0 || z > spec.topUm) bad("${ms.size} extrusion move(s) at z ${z / 1000.0}, which is no layer of the plate (cells ${ms.map { it.cell }.distinct().joinToString()})")
         // the bands start above the bases (their first read layer on top of them)
         if (spec.bands.first().fromUm < spec.baseLayers * spec.layerUm) bad("band 1 starts at z ${spec.bands.first().fromUm / 1000.0}, inside the ${spec.baseLayers}-layer bases")
@@ -133,6 +135,11 @@ object CalibrationCheck {
             }
             // (the gauges too, on those layers: they print with the shelves, after the switch)
             fun isShelfCell(c: String) = c == "wave spine" || c.startsWith(Waves.SHELF_CELL) || c == "wave gauge" || c.startsWith("waves ") || c.startsWith("as laid ")
+            // the wave gauges and the ruler post alone on a layer: slowed for the layer's time as a slice slows one ([gaugeSpeed]; that times
+            // the travels without their accelerations, so the plate, which counts them, may lay the lines somewhat slower)
+            val alone = spec.waves?.job?.takeIf { j -> j.slowDownForCooling && layer > 0 && Waves.gaugesAlone(have) }?.let { gaugeSpeed(spec, it, here, movingS.getOrElse(layer) { 0.0 }) }
+            if (alone != null) here.firstOrNull { val v = it.fMmMin / 60; v > 1.05 * alone || v < 0.8 * alone }?.let {
+                bad("layer $layer (z ${z / 1000.0}): the wave gauges alone: '${it.cell}' at ${fmt(it.fMmMin / 60, 2)} mm/s, not ${fmt(alone, 2)} (slowed for the minimum layer time, ${fmt(spec.minLayerTimeS, 1)} s)") }
             for (mv in here) {
                 if (!wanted(mv.cell)) continue      // reported above
                 val sc = shelfConditions?.takeIf { isShelfCell(mv.cell) }
@@ -159,7 +166,7 @@ object CalibrationCheck {
                 // the wave shelves' upper layers: a slice's lines, each feature by the job's settings
                 if (mv.cell.startsWith(Waves.SHELF_CELL)) { shelfMove(spec, mv)?.let { bad("z ${z / 1000.0} '${mv.cell}': $it") }; continue }
                 // flow ratio: filament per mm against the bead model
-                val pv = values(spec, mv.cell)
+                val pv = if (alone == null) values(spec, mv.cell) else values(spec, mv.cell).let { PathValues(Double.NaN, it.accel, it.flowRatio, it.retractMm) }
                 // its width: each melt strip's and each tube's own on every layer, the rest the first layer's on the first
                 // layer; filament per mm the bead model's at that width and the layer's height
                 val wantW = widthUm(spec, mv.cell, z)
@@ -195,18 +202,23 @@ object CalibrationCheck {
      * outer wall, the top surface) at the visible lines' speed and acceleration, a hidden one at the machine's print speed
      * and acceleration, the speed held to the filament's maximum flow for the width the g-code declares; the fills their
      * settings' width; the filament per mm the bead model's at the declared width, a wall of varying width at most that and
-     * at least half of it. Where the job slows short walls or short lines (motion.short_walls, motion.steady), or lays scarf
+     * at least half of it. The fill over the waves is their cover, at the cover's own speed and acceleration, solid fill's
+     * width; another line may be as slow as the shelves' layers are over the waves ([overWaves]), where [waveUpper] looks for
+     * it. Where the job slows short walls or short lines (motion.short_walls, motion.steady), or lays scarf
      * seams, a line may be slower, and a scarf's ramp thinner.
      */
     private fun shelfMove(spec: CalibrationSpec, mv: Move): String? {
         val job = spec.waves!!.job
         val feature = mv.cell.removePrefix(Waves.SHELF_CELL)
         val wall = feature == "outer wall" || feature == "inner wall"
+        val cover = feature == COVER
         val visible = feature == "outer wall" || feature == "top surface" || (feature == "inner wall" && job.innerWallsAsVisible)
-        val fillW = when (feature) { "internal solid infill" -> job.solidWidthUm; "sparse infill" -> job.sparseWidthUm; "top surface" -> job.topWidthUm; else -> null }
+        val fillW = when (feature) { "internal solid infill" -> job.solidWidthUm; "sparse infill" -> job.sparseWidthUm; "top surface" -> job.topWidthUm; COVER -> job.solidWidthUm; else -> null }
         if (!wall && fillW == null) return null
         if (mv.widthMm.isNaN()) return "no declared width"
-        if (fillW != null && Math.abs(mv.widthMm - fillW / 1000.0) > 5e-4) return "declared ${fmt(mv.widthMm, 3)} mm wide, not ${fmt(fillW / 1000.0, 3)} (the job's)"
+        // the strip of the spine left beside the cover, too narrow for lines across it, is filled with loops as wide as fill it
+        val strip = upperLayer(spec, mv.layerZUm) == 1 && feature == "internal solid infill"
+        if (fillW != null && Math.abs(mv.widthMm - fillW / 1000.0) > (if (strip) 0.5 * fillW / 1000.0 else 5e-4)) return "declared ${fmt(mv.widthMm, 3)} mm wide, not ${fmt(fillW / 1000.0, 3)} (the job's)"
         val area = MeltTerraces.bead(Math.round(mv.widthMm * 1000), spec.layerUm)
         val perMm = mv.e / mv.lenMm; val want = area / spec.filamentMm2 * job.flowRatio
         val nominal = if (feature == "outer wall") job.outerWallWidthUm else job.innerWallWidthUm
@@ -216,16 +228,30 @@ object CalibrationCheck {
         if (perMm > want * (if (scarfs) maxOf(1.0, job.scarfFlow) else 1.0) + slack || perMm < want * least - slack)
             return "${fmt(perMm, 5)} mm of filament per mm, not ${fmt(want, 5)} (a ${fmt(mv.widthMm, 3)} mm line ${spec.layerUm / 1000.0} mm thick, flow ratio ${job.flowRatio})"
         val machine = job.hiddenSpeed
-        val own = (if (visible) job.visibleSpeed else machine).let { v -> if (job.speedFactor <= 1.0) v * job.speedFactor else minOf(v * job.speedFactor, maxOf(v, machine)) }
-        val v = minOf(own, job.maxVolumetric / area, job.speedMax ?: Double.POSITIVE_INFINITY)
+        fun held(own: Double) = minOf(if (job.speedFactor <= 1.0) own * job.speedFactor else minOf(own * job.speedFactor, maxOf(own, machine)),
+            job.maxVolumetric / area, job.speedMax ?: Double.POSITIVE_INFINITY)
+        val up = upperLayer(spec, mv.layerZUm)
+        val v = held(if (cover) job.waveCoverSpeed else if (visible) job.visibleSpeed else machine)
+        val slow = overWaves(job, up)?.let(::held)
         val slowed = (wall && job.shortWallLengthMm != null) || job.steadyShare != null || scarfs
         val tol = 1.0 / 60 + v * 0.002
         val at = mv.fMmMin / 60
-        if (at > v + tol || (!slowed && at < v - tol)) return "${fmt(at, 2)} mm/s, not ${fmt(v, 2)} (a ${if (visible) "visible" else "hidden"} line's, by the job's settings)"
-        val a = minOf(if (visible) job.visibleAccel else job.defaultAccel, job.accelMax ?: Double.POSITIVE_INFINITY)
+        val slowHere = !cover && slow != null && Math.abs(at - slow) <= tol
+        if (!slowHere && (at > v + tol || (!slowed && at < v - tol))) return "${fmt(at, 2)} mm/s, not ${fmt(v, 2)} (a ${if (cover) "wave cover's" else if (visible) "visible line's" else "hidden line's"}, by the job's settings)"
+        val usual = if (visible) job.visibleAccel else job.defaultAccel
+        val a = minOf(if (cover) job.waveCoverAccel else if (slowHere && up == 1) minOf(usual, job.waveCoverAccel) else usual, job.accelMax ?: Double.POSITIVE_INFINITY)
         if (Math.abs(mv.accel - a) > 0.5) return "acceleration ${fmt(mv.accel)}, not ${fmt(a)}"
         return null
     }
+
+    /** The feature name of a wave overhang's cover in the shelves' cells. */
+    private const val COVER = "wave overhang, cover"
+    /** Which layer above the wave shelves' first the one topping at [zUm] is (1 = right over the waves), from the band and the layer count. */
+    private fun upperLayer(spec: CalibrationSpec, zUm: Long): Int { val wv = spec.waves!!
+        return (zUm / spec.layerUm).toInt() - 1 - ((spec.bands[wv.band].readToUm / spec.layerUm).toInt() - wv.shelfLayers) }
+    /** A slice's speed (mm/s) for a line over wave beads [up] layers above them: the cover's on the first, then a lifted bridge's listed steps past it, one a layer; null past the listed ones. */
+    private fun overWaves(job: plymeld.model.SliceSettings, up: Int): Double? =
+        if (up == 1) job.waveCoverSpeed else job.bridgeRampListed.map { minOf(it, job.bridgeSpeed) }.filter { it > job.waveCoverSpeed }.getOrNull(up - 2)
 
     /** Each layer's time (s) by the g-code: every move at its feed rate (accelerations left out: a lower bound) plus its dwells. */
     fun layerTimes(gcode: String): List<Double> {
@@ -1240,6 +1266,11 @@ object CalibrationCheck {
         // the room inside a shelf's walls for a fill, by the job's wall count
         val sp = (job.innerWallWidthUm - spec.layerUm * (1 - Math.PI / 4)) / 1000.0
         val walled = 2 * hw + job.wallLoops * sp
+        val up = upperLayer(spec, mine[0].zUm)
+        // over the waves every line as slow as a slice lays it there; clear of the spine's edge and the free edge, where a line
+        // may lie over the beads in part only
+        val slow = overWaves(job, up)?.let { v -> minOf(v * minOf(job.speedFactor, 1.0), job.speedMax ?: Double.POSITIVE_INFINITY) }
+        val clear = 2 * job.nozzleDiameterUm / 1000.0
         for ((name, b) in seen.shelves) {
             val tip = seen.front - b[2]
             fun on(x: Double, y: Double) = x > b[0] - tol && x < b[1] + tol && y < seen.front && y > tip - tol
@@ -1252,6 +1283,9 @@ object CalibrationCheck {
             }
             val starts = loops.count { on(it.x0, it.y0) }
             if (starts > job.wallLoops) bad("$zs: $starts wall loops start on $name, more than the job's ${job.wallLoops} walls (rings, not a slice's walls and fill)")
+            fun middle(g: Seg) = (g.x0 + g.x1) / 2 to (g.y0 + g.y1) / 2
+            if (slow != null && job.speedFactor <= 1.0) mine.filter { g -> val (x, y) = middle(g); on(x, y) && y < seen.front - clear && !g.cell.endsWith("ironing") && g.speed > slow * 1.002 + 1.0 / 60 }.let { fast ->
+                if (fast.isNotEmpty()) bad("$zs: ${fast.size} line(s) over $name at up to ${fmt(fast.maxOf { it.speed }, 1)} mm/s, not ${fmt(slow, 1)} as a slice lays the layer $up above wave beads") }
             if (minOf(b[1] - b[0], b[2]) <= 2 * walled) continue
             val fill = mine.filter { g -> !g.cell.endsWith(" wall") && !g.cell.endsWith("ironing") && on((g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2) }
             if (fill.isEmpty()) { bad("$zs: $name has no fill inside its walls"); continue }
@@ -1261,9 +1295,20 @@ object CalibrationCheck {
             val share = byDeg.filter { (d, _) -> apart(d.toDouble(), main.toDouble()) <= 3 }.values.sum() / byDeg.values.sum()
             val deg = if (share >= 0.7) main.toDouble() else Double.NaN
             val below = seen.fillDeg[name]
-            if (below != null && !deg.isNaN() && !below.isNaN() && apart(deg, below) < 30)
+            // (rings, as a concentric top or bottom's, have no direction of their own to cross with)
+            val rings = job.topPattern.startsWith("concentric") || job.bottomPattern.startsWith("concentric")
+            if (!rings && below != null && !deg.isNaN() && !below.isNaN() && apart(deg, below) < 30)
                 bad("$zs: $name's fill runs at ${fmt(deg, 0)} deg over fill at ${fmt(below, 0)} deg: the two layers' lines do not cross")
             seen.fillDeg[name] = deg
+            if (up != 1) continue
+            // right over the waves the fill is their cover: lines straight out from the spine, each from there toward the free
+            // edge, all of them before any wall of the shelf and its piece of the spine
+            val inner = fill.filter { g -> middle(g).second < seen.front - clear }
+            inner.filter { !it.cell.endsWith(COVER) }.let { if (it.isNotEmpty()) bad("$zs: ${it.size} line(s) of '${it[0].cell}' over the waves of $name, not their cover") }
+            val cover = fill.filter { it.cell.endsWith(COVER) }
+            cover.count { it.y1 >= it.y0 || Math.abs(it.x1 - it.x0) > 0.02 * it.len + 0.002 }.let { if (it > 0) bad("$zs: $it of the cover's line(s) over $name do not run straight out from the spine toward the free edge") }
+            val firstWall = mine.indexOfFirst { g -> g.cell.endsWith(" wall") && on((g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2) }
+            if (cover.isNotEmpty() && firstWall in 0 until mine.indexOf(cover.last())) bad("$zs: walls over $name are laid before its cover")
         }
     }
     /** The angle between two directions (degrees, 0 to 90). */
@@ -1407,11 +1452,15 @@ object CalibrationCheck {
      * [printVelocity] (mm/s) held to the filament's maximum flow [maxFlow] (mm³/s), and at the machine's acceleration [accel]
      * (mm/s²). The flow cap is worked out per cell from the filament the g-code feeds per mm of its lines ([filamentDiameterMm]),
      * not from the plate's bead model or its specification's frame values, so a frame written at another speed fails here
-     * whatever the specification says. Also fails when the g-code has no frame moves at all (absence is not a pass).
+     * whatever the specification says; on a layer of the wave gauges alone (Waves.gaugesAlone) no faster than that (it is slowed for the minimum
+     * layer time). Also fails when the g-code has no frame moves at all (absence is not a pass).
      */
     fun frameMotion(gcode: String, tool: Int, printVelocity: Double, accel: Double, maxFlow: Double, filamentDiameterMm: Double): List<String> {
         val area = Math.PI * filamentDiameterMm * filamentDiameterMm / 4
-        val moves = parse(gcode, tool).filter { isFrameCell(it.cell) }
+        val all = parse(gcode, tool)
+        val moves = all.filter { isFrameCell(it.cell) }
+        // the layers the wave gauges stand alone on: slowed for the layer's time, held to that by [check] (a speed never faster here)
+        val alone = if (all.none { it.cell == "wave gauge" }) emptySet() else all.groupBy { it.layer }.filterValues { ms -> Waves.gaugesAlone(ms.map { it.cell }) }.keys
         if (moves.isEmpty()) return listOf("the frame: no frame moves above the first layer (no base, body, pier, pedestal, post, or marker cell)")
         val problems = ArrayList<String>()
         for ((cell, mvs) in moves.groupBy { it.cell }) {
@@ -1419,7 +1468,7 @@ object CalibrationCheck {
             val fed = mvs.sumOf { it.e } / mvs.sumOf { it.lenMm } * area
             val want = Math.min(printVelocity, maxFlow / fed)
             val tol = Math.max(1.0 / 60 + 1e-9, want * 0.002)
-            mvs.firstOrNull { Math.abs(it.fMmMin / 60 - want) > tol }?.let {
+            mvs.firstOrNull { val v = it.fMmMin / 60; if (it.layer in alone) v > want + tol else Math.abs(v - want) > tol }?.let {
                 problems += "the frame: z ${it.zUm / 1000.0} '$cell' at ${fmt(it.fMmMin / 60, 2)} mm/s, not ${fmt(want, 2)} (the machine's print speed ${fmt(printVelocity, 2)}" +
                     (if (want < printVelocity) ", held to the filament's maximum flow ${fmt(maxFlow, 2)} mm3/s for a ${fmt(fed, 4)} mm2 line" else "") + ")"
             }
@@ -1449,6 +1498,19 @@ object CalibrationCheck {
             }
         }
         return problems
+    }
+
+    /**
+     * The speed (mm/s) of the wave gauges' lines [here], alone on a layer whose moves take [movingS] s, by the job's cooling: the frame's where the
+     * layer lasts the minimum layer time at it, else as much slower as the time asks, down to the job's minimum speed. What the
+     * layer takes besides its lines (the travels, as the g-code goes) is that less the lines' at the speed they have.
+     */
+    private fun gaugeSpeed(spec: CalibrationSpec, job: plymeld.model.SliceSettings, here: List<Move>, movingS: Double): Double {
+        val mm = here.sumOf { it.lenMm }
+        val travelS = movingS - here.sumOf { it.lenMm / (it.fMmMin / 60) }
+        val room = spec.minLayerTimeS - travelS
+        val v = if (room <= 0) spec.frame.speed else minOf(spec.frame.speed, mm / room)
+        return maxOf(v, minOf(job.slowDownMinSpeed, spec.frame.speed))
     }
 
     /** The values a cell prints with, by the specification. */

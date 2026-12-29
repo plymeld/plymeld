@@ -100,13 +100,16 @@ object MotionRegions {
         val zs = if (e.zs == null) null else LongArray(n) { Math.round(pz[it]) }
         val ws = if (e.widths == null) null else LongArray(n) { Math.round(pw[it]) }
         val hs = if (e.heights == null) null else LongArray(n) { Math.round(ph[it]) }
+        // a cap the path already carries along it (the layer over a wave overhang's beads: WaveRamp) stays where it is the lower
+        fun lowest(own: DoubleArray?, here: DoubleArray): DoubleArray? = DoubleArray(nSegs) { q ->
+            val o = own?.get(from[q]) ?: Double.NaN; if (o.isNaN()) here[q] else if (here[q].isNaN()) o else minOf(o, here[q]) }.takeIf { c -> c.any { !it.isNaN() } }
         // per-segment values from the segment each new one lies on (overhang shares: one per segment from vertex k, the last
         // repeated for an open path's end vertex)
         val shares = e.overhangShare?.let { sh -> IntArray(n) { q -> sh[minOf(from[minOf(q, from.size - 1)], sh.size - 1)] } }
         val speeds = e.segmentSpeeds?.let { sp -> DoubleArray(nSegs) { q -> sp[from[q]] } }
         val flows = e.flowShares?.let { fs -> DoubleArray(nSegs) { q -> fs[from[q]] } }
         return Extrude(e.feature, xy, e.closed, zs?.max() ?: e.zUm, e.widthUm, hs?.max() ?: e.heightUm, e.tool, shares, e.ePerMmOverride,
-            e.retractBefore, ws, null, zs, hs, e.via, speeds, e.hopOnly, if (speed.all { it.isNaN() }) null else speed, if (accel.all { it.isNaN() }) null else accel, e.ofLoop, e.scarf, e.partSettings, flows)
+            e.retractBefore, ws, null, zs, hs, e.via, speeds, e.hopOnly, lowest(e.speedMax, speed), lowest(e.accelMax, accel), e.ofLoop, e.scarf, e.partSettings, flows)
     }
 
     private data class Side(val lo: Double, val hi: Double, val p0: Double, val d: Double)

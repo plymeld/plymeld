@@ -211,8 +211,9 @@ class Fit(val pegUm: Long, val holesUm: LongArray, val speed: Double, val accel:
  * laid as laid over air (no waves, no support): bridge lines [lineUm] wide outward from the spine, reaching two of their
  * widths onto it, back and forth across the shelf, at [lineSpeed] and flow ratio [lineFlow]. The layers above its first,
  * on a waved shelf and a control alike, are the ones a slice of the same spine and shelves lays with the job's settings
- * [job] ([CalibrationPlate.slicedShelves]: the walls running round the spine and the shelf as one outline, the solid fill
- * and the top surface in lines that cross from layer to layer, their order, speeds, and seams), each path in a cell named
+ * [job] ([CalibrationPlate.slicedShelves]: the walls running round the spine and the shelf as one outline, the waves' cover
+ * from the spine straight out and before them, the solid fill and the top surface in lines that cross it, their order,
+ * speeds (slow over the waves), and seams), each path in a cell named
  * by its feature ([shelfCell]). Between a pair's two shelves its gauge post standing on the base, its back face in the
  * plane of the shelves' free edges, reading both ways from the shelves' underside (its 0): below it [PlateGeometry.gaugeW]
  * wide, above it [PlateGeometry.gaugeUpW] (a shoulder on both sides at 0), [UP_STEPS] steps up; its front face cut
@@ -275,13 +276,15 @@ class Waves(val reachesUm: LongArray, val band: Int, val shelfLayers: Int, val s
     companion object {
         /** The cells of the shelves' upper layers start so, the feature's name after it: "wave shelf outer wall" ([shelfCell]). */
         const val SHELF_CELL = "wave shelf "
+        /** Whether a layer of [cells] holds nothing but the wave gauges and the ruler post: a few short lines, above every test. */
+        fun gaugesAlone(cells: Collection<String>): Boolean = cells.isNotEmpty() && cells.all { it == "wave gauge" || it == "post" }
         /** The cell of a [feature]'s paths (its label in the g-code) on the shelves' upper layers. */
         fun shelfCell(feature: String): String = SHELF_CELL + feature.lowercase()
         /**
          * The settings the shelves' upper layers are planned with: object 0's of [setup], and, where the config leaves where
          * the wall loops start undecided (plan.seam), "back", as every slice before its seam decision has it
          * (decide.Plan): the back-most point is on the spine, off the shelves; with it no scarf seams where they are
-         * undecided too.
+         * undecided too. Undersides over air are wave overhangs, as the shelves' first layer is, whatever the config lays them with.
          */
         fun jobOf(setup: plymeld.model.Setup): plymeld.model.SliceSettings {
             var st = setup
@@ -289,6 +292,8 @@ class Waves(val reachesUm: LongArray, val band: Int, val shelfLayers: Int, val s
             fun fill(id: String, v: Any) { if (plymeld.model.Resolver.resolveOrNull(st, id, plymeld.model.Context(0)) == null)
                 st = plymeld.core.decide.Plan.withObjectValue(st, id, only(v), "the wave shelves' layers: no seam decision on a calibration plate") }
             fill("plan.seam", "back"); fill("plan.technique.scarf_seam.where", "none")
+            // the shelves are laid with waves whatever the config gives undersides, so the layers above them cover waves
+            st = plymeld.core.decide.Plan.withObjectValue(st, "plan.faces.under.wave_overhang", only(true), "the wave shelves are wave overhangs")
             return plymeld.model.SliceSettings.of(st, plymeld.model.Context(0))
         }
         /** The default shelves' reaches as shares of the filament's reach (the setting): bracketing it, a third of it at a time from a third to five thirds. */
@@ -778,7 +783,7 @@ object PlateGeometry {
 }
 
 /**
- * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "firsttemp": the first layer at band 0's temperature, not the first layer's; "band1wait": band 0's temperature set at its first layer without a wait (M104); "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "wavesoneway": the waved shelves' fronts each a path of its own, all laid the same way, a retraction between each two; "shelfrings": the shelves' upper layers in concentric rings to the middle, every layer alike, not as a slice lays them; "shelfparallel": each of those layers laid as the one above the waves, so their fill does not cross; "gaugeflat": the wave gauges left uncut; "gaugewide": their up-steps as wide as their steps down (no shoulder at the shelves' underside); "gaugedown": the gauges ending at the shelves' underside (no up-steps, the plate's height left as it is); "wavepairgap": the wave pairs as close as a pair's own shelves and gauge; "wavelabel": wave pair 1's labels left out; "wavemark": its W and C swapped (its W a C where it has no control); "wavereach": it labeled with the last pair's reach; "wavecontrol": every wave pair's control laid, whether the spec gives it one or not; "waveband": the wave shelves at their band's temperature and fan, not their own; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
+ * Builds the plate's program from its [spec]. [without]: features left out ("notches", "pause", "lean", "decks"; "firsttemp": the first layer at band 0's temperature, not the first layer's; "band1wait": band 0's temperature set at its first layer without a wait (M104); "untiered": the top band's bridge decks where the row before the terraces had them; "deckoverlap": the top band's decks half a deck over the band below's; "nowaves": the waved shelves laid as laid (bridge lines, no waves); "wavesoneway": the waved shelves' fronts each a path of its own, all laid the same way, a retraction between each two; "shelfrings": the shelves' upper layers in concentric rings to the middle, every layer alike, not as a slice lays them; "shelfparallel": each of those layers laid as the one above the waves, so their fill does not cross; "shelfcover": the layer over the waves filled as any solid layer, not with their cover; "shelfspeed": those layers at their features' speeds over the waves too, without a slice's slow cover and ramp; "gaugefast": the wave gauges' own layers at the frame's speed, the head only waiting after; "gaugeflat": the wave gauges left uncut; "gaugewide": their up-steps as wide as their steps down (no shoulder at the shelves' underside); "gaugedown": the gauges ending at the shelves' underside (no up-steps, the plate's height left as it is); "wavepairgap": the wave pairs as close as a pair's own shelves and gauge; "wavelabel": wave pair 1's labels left out; "wavemark": its W and C swapped (its W a C where it has no control); "wavereach": it labeled with the last pair's reach; "wavecontrol": every wave pair's control laid, whether the spec gives it one or not; "waveband": the wave shelves at their band's temperature and fan, not their own; "widths": the tubes at the plate's own width; "clearance": the holes at the peg's size; "firstwidth": the
  * first layer's ordinary lines at the plate's own width, not the first layer's; "tubefirst": one tube's first layer at the
  * first layer's width, not its own; the melt test's: "meltmidfast": the MID surface at the FAST speed; "meltwidth": band 1's
  * FAST strip 3 0.05 mm wider than the plate's line width; "meltheight": that strip 0.04 mm above its thickness; "melt2read":
@@ -891,7 +896,9 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
             // still parks before a wait, so it never waits over the print)
             if ((spec.minLayerTimeS > 0 || (layer + 1 < layers && waitsAt(layer + 1))) && "pause" !in without) {
                 val park = parkUm()
-                val paths = steps.subList(steps.indexOfLast { it is LayerStart }, steps.size).filterIsInstance<Extrude>()
+                val from = steps.indexOfLast { it is LayerStart }
+                if ("gaugefast" !in without) slowGauges(steps, from, park)
+                val paths = steps.subList(from, steps.size).filterIsInstance<Extrude>()
                 steps += plymeld.program.Park(park.first, park.second, maxOf(0.0, spec.minLayerTimeS - layerTimeS(paths, park)))
             }
         }
@@ -1607,20 +1614,24 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
     /**
      * The shelves' layers above their first, low to high, each as a slice of the spine and shelves lays it with the job's
      * settings ([Waves.job]): the planner's own walls, solid and top fill, order, and seams ([Planner]), each path at the
-     * speed, acceleration, and flow the writer lays it at ([plymeld.gcode.KlipperWriter.laidAt]) and with the planner's own
+     * speed, acceleration, and flow the writer lays it at ([plymeld.gcode.KlipperWriter.laidAt]), slowed over the waves as a
+     * slice slows it (the cover and the ramp after it, [plymeld.core.WaveRamp]), and with the planner's own
      * choice of whether the travel into it retracts. Left out, as belonging to a whole job and not to a path: brim and support;
-     * the minimum layer time's slow-down (the plate waits the time out parked instead, so each line prints at its own
-     * speed); arcs, wipes, and routed travels (an exact program's paths are written point by point as given).
+     * the minimum layer time's slow-down (on the shelves' layers the plate waits the time out parked instead, so each line
+     * prints at its own speed); arcs, wipes, and routed travels (an exact program's paths are written point by point as given).
      */
     private val slicedShelves: List<List<Extrude>> by lazy {
         val wv = spec.waves!!; val job = wv.job
         val model = shelfModel(); val tops = LongArray(model.size) { (it + 1) * h }
         val walls = Planner.walls(job, model, tops)
-        val layers = Planner.paths(job, model, walls, Planner.regions(job, walls), tops, objectWide = false)
+        val layers = Planner.paths(job, model, walls, Planner.regions(job, walls), tops, objectWide = false, waveCover = "shelfcover" !in without)
         val writer = plymeld.gcode.KlipperWriter(job, emptyMap(), "")
+        val ramp = plymeld.core.WaveRamp(layers)
         layers.takeLast(wv.shelfLayers - 1).map { l ->
             l.paths.flatMap { p ->
-                val pieces = plymeld.core.Scarf.extrudes(p, l.topZUm, spec.tool)
+                val laid = ArrayList<Step>(plymeld.core.Scarf.extrudes(p, l.topZUm, spec.tool))
+                if ("shelfspeed" !in without) ramp.lay(l.index, job, laid)
+                val pieces = laid.map { it as Extrude }
                 pieces.zip(writer.laidAt(pieces)) { e, at -> e.withExact(Exact(Waves.shelfCell(e.feature), at.speeds, at.accel, at.flowRatio, spec.retractMm)) }
             // the layer's first path is reached from the plate's other tests, not from the slice's layer below
             }.mapIndexed { i, e -> if (i == 0) e.withRetract(true) else e }
@@ -1760,6 +1771,26 @@ class CalibrationPlate(private val spec: CalibrationSpec, private val without: S
 
     /** Where the head waits out a layer's cooling pause: [PlateGeometry.parkFront] in front of the plate, at its middle (bed coordinates, µm). */
     fun parkUm(): Pair<Long, Long> = bounds().let { b -> (spec.originXUm + (b[0] + b[2]) / 2) to (spec.originYUm + b[1] - PlateGeometry.parkFront) }
+
+    /**
+     * A layer of the wave gauges and the ruler post alone ([Waves.gaugesAlone]: the gauges' up-steps above the shelves), a few short lines that at the
+     * frame's speed are over in a fraction of a second: slowed as a slice slows a layer shorter than its minimum layer time, as far as the time
+     * asks and no slower than the filament's minimum speed; what is still missing is waited out parked, as on every layer.
+     * The layer's steps are [steps] from [from]. Not where the job's filament is not slowed for cooling.
+     */
+    private fun slowGauges(steps: MutableList<Step>, from: Int, park: Pair<Long, Long>) {
+        val job = spec.waves?.job ?: return
+        val paths = steps.subList(from, steps.size).filterIsInstance<Extrude>()
+        if (!job.slowDownForCooling || !Waves.gaugesAlone(paths.map { it.exact!!.label })) return
+        val fast = paths[0].exact!!.speed(0)
+        val mm = paths.sumOf { p -> (Planner.polylineLength(p.xy) + if (p.closed) Math.hypot((p.xy[0] - p.xy[p.xy.size - 2]).toDouble(), (p.xy[1] - p.xy[p.xy.size - 1]).toDouble()) else 0.0) / 1000.0 }
+        // the travels take what they take; the lines have the rest of the time
+        val rest = spec.minLayerTimeS - (layerTimeS(paths, park) - mm / fast)
+        val slow = maxOf(minOf(job.slowDownMinSpeed, fast), if (rest > 0) minOf(fast, mm / rest) else fast)
+        if (slow >= fast) return
+        for (i in from until steps.size) (steps[i] as? Extrude)?.let { e -> val x = e.exact!!
+            steps[i] = e.withExact(Exact(x.label, doubleArrayOf(slow), x.accel, x.flowRatio, x.retractMm)) }
+    }
 
     /**
      * A layer's own time (s), a lower bound: its paths at their speeds, the travels between them and to the

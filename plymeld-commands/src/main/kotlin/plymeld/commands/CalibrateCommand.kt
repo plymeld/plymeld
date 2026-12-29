@@ -634,6 +634,8 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         val noPause = without("pause")
         val ownTimes = CalibrationCheck.layerTimes(noPause)
         val pauseMatters = spec.minLayerTimeS > 0 && ownTimes.any { it < spec.minLayerTimeS - 0.05 }
+        // the wave gauges' own layers slowed for the layer's time (where the frame's speed already takes it, nothing is left to miss)
+        val gaugesSlowed = waves != null && without("gaugefast") != gcodeOf(plate)
         val oneFan = bands.map { it.fanPct }.distinct().size == 1
         // each control a copy of the whole plate, made when it is checked and dropped after: a large plate's twenty-odd
         // copies held at once would take several times the memory of the plate itself
@@ -696,12 +698,16 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "the waved shelves laid as laid (no waves)" to { without("nowaves") },
             "the waved shelves' fronts each a path of its own, all laid the same way" to { without("wavesoneway") },
             "the wave shelves' upper layers in rings to the middle, not as a slice lays them" to { without("shelfrings") },
+            "the layer over the waves filled as any solid layer, not with their cover" to { without("shelfcover") },
+            "the layers above the waves at their features' speeds over them too" to { without("shelfspeed") },
             "the wave gauges' fronts left uncut" to { without("gaugeflat") },
             "the wave pairs as close as a pair's own shelves and gauge" to { without("wavepairgap") },
             "wave pair 1's labels left out" to { without("wavelabel") },
             (if (waves.hasControl(0)) "wave pair 1's W and C swapped" else "wave pair 1's W a C (it has no control)") to { without("wavemark") },
             "the wave gauges' up-steps as wide as their steps down (no shoulder at 0)" to { without("gaugewide") },
             "the wave gauges ending at the shelves' underside (no up-steps)" to { without("gaugedown") },
+        )) + (if (!gaugesSlowed) emptyList() else listOf(
+            "the wave gauges' own layers at the frame's speed, not slowed for the minimum layer time" to { without("gaugefast") },
         )) + (if (waves == null || waves.reachesUm.indices.all { waves.hasControl(it) }) emptyList() else listOf(
             "an as-laid control laid beside every wave shelf, where the plate gives some none" to { without("wavecontrol") },
         )) + (if (waves == null || waves.reachesUm.size < 2) emptyList() else listOf(
@@ -803,7 +809,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
                 "at ${wv.tempC} C, fan ${n(wv.fanPct)} % (a slice's wave overhangs': ${if (printTemp != null) "--print-temp" else "the filament's temperature.print"} and its part fan, cooling.fan)" +
                 (if (wavesAlone) ", the plate's one temperature" else " in band ${bd.index + 1} (${bd.tempC} C, fan ${n(bd.fanPct)} %, the band nearest that temperature with room for the gauge" +
                     (if (wv.switches(bd)) "; on the shelves' layers they print last, after a parked wait for their temperature, the band's other tests at the band's)" else ")")) + ", " +
-                "${wv.shelfLayers} layers from z ${n(first * h / 1000.0)} mm; waves at most ${n(wv.params.spacingUm / 1000.0)} mm apart${waveFrontsCondition(wv, plate)}, ${n(wv.params.beadUm / 1000.0)} mm beads of ${n(wv.beadAreaMm2)} mm2 at ${n(wv.waveSpeed)} mm/s (plan.technique.wave_overhang), the layers above them as a slice of the spine and shelves lays them; " +
+                "${wv.shelfLayers} layers from z ${n(first * h / 1000.0)} mm; waves at most ${n(wv.params.spacingUm / 1000.0)} mm apart${waveFrontsCondition(wv, plate)}, ${n(wv.params.beadUm / 1000.0)} mm beads of ${n(wv.beadAreaMm2)} mm2 at ${n(wv.waveSpeed)} mm/s (plan.technique.wave_overhang), the layers above them as a slice of the spine and shelves lays them, the first of them the waves' cover, from the spine out at ${n(wv.job.waveCoverSpeed)} mm/s and at most ${n(wv.job.waveCoverAccel)} mm/s2 (plan.technique.wave_overhang.cover); " +
                 (if (wv.controls.any { it }) "as laid: ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)} and ${n(wv.lineSpeed)} mm/s; " else "") + "gauge ${wv.steps(bands, h, baseLayers)} steps of ${n(wv.stepLayers * h / 1000.0)} mm (${wv.stepLayers} layers) down " +
                 "and ${plymeld.core.calibrate.Waves.UP_STEPS} up from the shelves' underside (above it ${n(PlateGeometry.gaugeUpW / 1000.0)} mm wide, not ${n(PlateGeometry.gaugeW / 1000.0)}: the shoulder its 0), every other one cut ${n(PlateGeometry.notchDepth / 1000.0)} mm, the first each way cut")
         }
@@ -813,7 +819,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "retraction speed ${n(s.retractSpeed)} mm/s, travel ${n(s.travelSpeed)} mm/s, lift ${n(s.zHopUm / 1000.0)} mm (the filament's and tool's own)") }
         say(when {
             spec.minLayerTimeS <= 0 -> "no cooling pause (hardware.filament.<key>.cooling.layer.time.min is 0)"
-            pauseMatters -> "cooling pause: every layer at least ${n(spec.minLayerTimeS)} s (the filament's minimum layer time, hardware.filament.<key>.cooling.layer.time.min), the head parked in front of the plate for the rest; temperature waits parked too"
+            pauseMatters -> "cooling pause: every layer at least ${n(spec.minLayerTimeS)} s (the filament's minimum layer time, hardware.filament.<key>.cooling.layer.time.min), the head parked in front of the plate for the rest${if (gaugesSlowed) ", the layers of the wave gauges alone laid slower first (cooling.speed.min at the slowest)" else ""}; temperature waits parked too"
             else -> "cooling pause: none needed: every layer takes at least ${n(ownTimes.filter { it > 0 }.minOrNull() ?: 0.0)} s on its own, past the filament's minimum layer time (hardware.filament.<key>.cooling.layer.time.min) of ${n(spec.minLayerTimeS)} s (the head still parks between layers; temperature waits parked there)"
         })
         val lv = levelling(config, s)
@@ -1059,7 +1065,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
                     "gauge ${wv.steps(spec.bands, spec.layerUm, spec.baseLayers)} steps of ${n(wv.stepLayers * spec.layerUm / 1000.0)} mm down (every other one cut, the first under the shelves cut) " +
                     "and ${plymeld.core.calibrate.Waves.UP_STEPS} up (${n(PlateGeometry.gaugeUpW / 1000.0)} mm wide above the shelves' underside, the shoulder its 0, the first above it cut), " +
                     "bore ${n(s.nozzleDiameterUm / 1000.0)} mm, waves spacing ${n(wv.params.spacingUm / 1000.0)} mm${waveFrontsCondition(wv, plate)}, overlap ${n(wv.params.overlapUm / 1000.0)} mm, neck.min ${n(wv.params.minNeckUm / 1000.0)} mm, bead ${n(wv.params.beadUm / 1000.0)} mm, line.area ${n(wv.beadAreaMm2)} mm2, ${n(wv.waveSpeed)} mm/s; " +
-                    "as laid ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)}, ${n(wv.lineSpeed)} mm/s; ${n(wv.accel)} mm/s2; the layers above the first as a slice of the spine and shelves lays them") }
+                    "as laid ${n(wv.lineUm / 1000.0)} mm bridge lines at flow ${n(wv.lineFlow)}, ${n(wv.lineSpeed)} mm/s; ${n(wv.accel)} mm/s2; the layers above the first as a slice of the spine and shelves lays them, the first of them over the waves (their cover) at ${n(wv.job.waveCoverSpeed)} mm/s, at most ${n(wv.job.waveCoverAccel)} mm/s2") }
             spec.ledges?.let { lg -> add("; overhang_ledges = shares ${lg.shares.joinToString(", ") { n(it) }} of the line width (left to right), ${n(lg.speed)} mm/s, ${n(lg.accel)} mm/s2, every band") }
             for (b in spec.bands) add("; band ${b.index + 1} = z ${n(b.fromUm / 1000.0)}-${n(b.readToUm / 1000.0)} mm, ${b.tempC} C, fan ${n(b.fanPct)} %" +
                 (m?.let { mt -> ", wait (M109) before the layer at z ${n((b.fromUm + spec.layerUm) / 1000.0)} mm, melt floor top at z ${n(spec.meltReadLayer(b.index) * spec.layerUm / 1000.0)} mm, " +

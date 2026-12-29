@@ -4897,7 +4897,9 @@ shelf than the job has walls, fill inside the walls, and fill that crosses the l
 g-code path by path (order, direction, points, speed, acceleration, filament, retractions, and lifts), with the control that the
 concentric rings are not; the crossing fill and the starts, with the rings and one layer's fill laid over the same as
 controls; a changed speed, filament, or width caught; and the plate under twelve other jobs (seams, wall counts and
-orders, patterns, ironing, fuzzy skin, scarf seams).
+orders, patterns, ironing, fuzzy skin, scarf seams). Decision 117 gives the first layer over the waves a treatment of its
+own and the layers after it a slice's slow speeds over the waves, which this decision left out; and slows the layers of the
+gauges alone.
 
 ## 116. A wave overhang's fronts lay the plastic of their strips, and are joined back and forth into one path (2026-12-28)
 
@@ -4965,3 +4967,73 @@ sample toolpath (docs/renders/technique_wave_overhang_fronts.png); WaveShelvesTe
 slice's g-code path by path, joined and separate (order, direction, joins, filament, speed, acceleration, retractions, and
 lifts; the control, fronts all laid the same way, fails it), and its check against another spacing's; FilamentReadingsTest
 the fronts on the sheet, and a plate from before.
+
+## 117. The fill right over a wave overhang is its cover: laid across the fronts from what is supported, slowly, and before the walls (2026-12-28)
+
+**Context.** A wave overhang's beads are a sheet one layer thick, held along the edge it was grown from. The layer over it
+is the first that is laid on something rather than grown, and was planned as if that were an ordinary layer: internal
+solid infill (or top surface) at the job's infill angle, 45 degrees to the fronts by default, so a line starts and ends
+anywhere on the sheet, and most cross only some of the fronts; after the walls; at the acceleration of hidden lines, the
+machine's highest. A slice was meant to lay each segment over the beads slowly, back to the usual speeds over the next
+layers by a lifted bridge's sequence. Two things missed that. Where the machine reads arcs, the writer fitted a path of
+three segments or more to arcs as a whole, at its feature's speed, unless it had overhang shares (outer walls): the inner
+walls and the zigzag fill over the beads ran at full speed (a Benchy's solid fill at 111 mm/s where 4 was planned). And
+the filament plate's wave shelves, which take these layers from the planner (decision 115), took the paths and not those
+speeds: 170 mm/s there on the sample config. Whether speed, acceleration, direction, or order is what a sheet does not bear is not measured.
+
+**Decision.**
+
+- A feature of its own, `Wave overhang, cover`. Of the layer right over a wave overhang's beads, what its walls leave,
+  solid infill, sparse infill, or top surface, is the cover where it lies over what the waves covered, and two nozzle
+  widths on over the fills beside it, for its lines to start on. It is one line width of solid infill, at solid infill's
+  flow. The rest of the layer is planned as before, so a job without waves gets the same commands,
+  byte for byte. A lifted bridge's layers
+  have their own rules and no cover. Slivers narrower than the nozzle are left to the fills. A band of solid infill round the whole
+  layer that runs over the waves on one side is still judged as the band it is, its loops stopping at the cover: judged
+  as the strip that is left, it would be left out on every side.
+- Direction: straight lines at right angles to the fronts under each piece of it, the fronts' directions averaged by
+  length. Each line is laid from its supported end toward the free edge, side by side in one sweep, a path of its own:
+  laid back and forth, every other line would start on the sheet at its free edge.
+- Fronts that bend or come from several sides: a line of that direction with neither end on what is supported is not
+  laid so. What such lines would have filled becomes pieces of their own, each at right angles to its own fronts, held also by
+  the cover already laid beside it, again and again up to six times. Fronts with no main direction (all round a post)
+  take the direction a bridge hanging off one side is laid in.
+- Order: an island's cover is laid before any of its walls. A wall loop is never cut for it: one that runs partly over
+  the waves is laid whole, after the cover, and slowed only on its stretches over the beads.
+- Speed and acceleration are settings, `plan.technique.wave_overhang.cover.speed` and `.cover.acceleration`, for the
+  cover's lines and for the walls of its layer where they run over the beads. Bundled, the speed follows a lifted
+  bridge's print speed (`plan.technique.bridge.print.speed`), what was planned there before; an ordinary bridge's speed
+  (`plan.mechanism.motion.bridge.speed`) is several times that, and would have made the planned speed over the waves faster.
+  Bridges have no acceleration of their own, so the acceleration follows the visible lines', the lower of the two a job
+  has. Neither is measured.
+- The layers after the cover are as before: their usual fills, order, and accelerations, over the waves at a lifted bridge's
+  speeds (`plan.technique.bridge.ramp_speeds`, `ramp_growth`) from the cover's up.
+- Where the cover's layer is also the top (a shelf two layers thick), the cover is the top there, laid once; ironing, where
+  the job irons, still runs over it.
+- The writer fits a path with speeds or accelerations of its own along it to arcs run by run, a run the segments that share
+  speed, fan, flow, and acceleration, so arcs and slow stretches no longer exclude each other. This holds for every such
+  path: a lifted bridge's too, and a region's acceleration cap, whose paths had lost their arcs.
+- A wave bead that lies over an earlier layer's beads keeps the waves' own speed (it was given the layers', twice it), and
+  ironing its own where that is the lower: the slow layers over the waves slow, never speed up.
+- One class, `WaveRamp`, gives the speeds over the beads to a slice's layers and to the filament plate's wave shelves. The
+  plate's check holds the shelves to them: the cover instead of any other fill, its lines straight out from the spine, before
+  the walls, and every line over the waves at its layer's speed.
+- A plate's layers that hold only the wave gauges (and the ruler post), above everything read, are slowed for the filament's
+  minimum layer time as a slice's short layers are, down to its slowest speed, before the head waits out the rest parked. The
+  wait alone let each of them be laid in a fraction of a second. On every other layer the plate still only waits: a line that is
+  read keeps the speed the page says.
+
+**Rejected.** Joining the cover's lines back and forth: fewer stops, but half the lines start at the free edge; worth measuring.
+Cutting the wall loops where they leave the waves: two more ends per loop on the surface. Two crossing layers of cover:
+the layer after it already crosses it. Bridge flow for the cover: it lies on beads, not over air. The cover's area taken
+from the ones the walls leave alone, with no reach past the beads: its lines would start at the sheet's edge, on nothing
+that holds them. A fixed low acceleration: a number with no source.
+
+**Consequences.** A cover's travels keep their retraction and lift, so the nozzle is not dragged over the lines just laid: a
+retraction per line, where a zigzag had few. On the sample config the wave shelves alone at 15, 20, 25, and 30 mm go from
+31.1 to 43.5 min (plymeld's predictions). A job laid per filament (several filaments in one object) gets the cover, but, as before, not
+the slow walls over the beads or the slow layers after it. WaveCoverTest holds the cover's direction, order, starts, speed,
+and acceleration, on straight, bent, and closed fronts, with the ordinary fill, and the same lines turned round, as the
+controls that fail, the slow speeds kept where arcs are fitted, and a job without waves unchanged; WaveOverhangSliceTest the same through `plymeld slice`; WaveShelvesTest
+the plate against a sliced mesh, and a layer of gauges alone against the minimum layer time. The sample toolpath is
+docs/renders/technique_wave_overhang_cover.png.

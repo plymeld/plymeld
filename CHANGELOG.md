@@ -17,6 +17,14 @@ section the release's version and date.
   fronts), the path ends and the next front starts another, always after the fronts it leans on.
   `plan.technique.wave_overhang.fronts` = `"joined"`, the default, or `"separate"`, each front a path of its own as
   before; not yet measured against each other. The filament plate's waved shelves follow the setting.
+- The fill right over a wave overhang's beads is their cover, a feature of its own (`Wave overhang, cover`): straight lines
+  across the fronts, each from what is supported toward the free edge, laid before the layer's walls, where it was solid
+  infill or top surface at the job's infill angle, after them. The beads are a sheet one layer thick held at one edge, so
+  the lines over it are laid as over air: at `plan.technique.wave_overhang.cover.speed` (a lifted bridge's print speed
+  unless set) and at most `plan.technique.wave_overhang.cover.acceleration` (the visible lines' unless set; it
+  was the machine's print acceleration), the walls of that layer where they run over the beads too. Where the fronts bend
+  or grow from several sides, each part's lines run across its own fronts. The layers after it are as before. Neither
+  value is measured yet. A job without wave overhangs is unchanged.
 - No comment line plymeld writes into g-code is longer than the machine's cap, `hardware.machine.<key>.gcode.comment.max`
   (160 characters unless set): some printers' firmware reads lines into a buffer of fixed size, which a long comment may
   overrun. A longer comment (a value in the source block, a calibration plate's conditions, a long model name) is
@@ -35,8 +43,10 @@ section the release's version and date.
   `--wave-controls` asks (`none` by default, `all`, or a list of the plate's reaches): a control is expected to fail at
   any reach waves are needed for, and its loose strands may disturb the readings beside it. The layers above a shelf's
   first are the ones a slice of the spine and shelves lays with the job's settings: the walls round the shelf and its
-  piece of the spine as one outline, straight solid fill and a top surface that cross from layer to layer, each line at
-  its feature's speed and acceleration, the loops starting where the job's seam rule puts them. The shelves print at the
+  piece of the spine as one outline, the waves' cover, and over it straight fill and a top surface that cross it, each line
+  at the speed and acceleration a slice gives it (slow over the waves, back to its feature's own over a few layers), the
+  loops starting where the job's seam rule puts them. The layers above everything, which hold only the gauges, are
+  printed slowly enough for the filament's minimum layer time, not in a fraction of a second and a wait. The shelves print at the
   nozzle temperature and part fan a slice lays wave overhangs at (the filament's print temperature, or `--print-temp`,
   and its part fan), in the band nearest that temperature with room for the gauge under them; the wave shelves alone are
   one band at those conditions, with no ruler post, and end at the gauges' top. `calibrate filament readings` writes
@@ -225,6 +235,11 @@ section the release's version and date.
 
 ### Fixed
 
+- The layers over a wave overhang keep their slow speeds on machines that read arcs. A path fitted to arcs was laid whole
+  at its feature's speed, so inner walls and solid fill over the beads ran at full speed (111 mm/s on a Benchy where 4
+  was planned); only outer walls and straight lines were slowed. A lifted bridge's layers after its first were open to the same.
+  Such paths are now fitted to arcs stretch by stretch, each at its own speed. A wave bead over an earlier layer's beads
+  is laid at the waves' own speed (it was laid at twice it), and ironing over the waves no faster than ironing.
 - A wave overhang's fronts no longer lay more plastic than the strip each covers. The last front lay as close to the one
   before as the overhang's edge left it, with a whole bead's plastic: up to several times the others' along the free
   edge. Where that edge is equally far out all along, the fronts are now spaced evenly, a little closer than

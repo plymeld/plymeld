@@ -62,7 +62,10 @@ class Extrude(
      * (plan.mechanism.motion.speed.max, MotionRegions); NaN = none. null = no segment has one.
      */
     val speedMax: DoubleArray? = null,
-    /** Each segment's most acceleration (mm/s²), a region's cap (plan.mechanism.motion.acceleration.max); NaN = none; null = no segment has one. */
+    /**
+     * Each segment's most acceleration (mm/s²): a region's cap (plan.mechanism.motion.acceleration.max), a wall's over a wave
+     * overhang's beads (plan.technique.wave_overhang.cover.acceleration); NaN = none; null = no segment has one.
+     */
     val accelMax: DoubleArray? = null,
     /**
      * A run of a closed wall loop laid as several open paths (a scarf seam's ramp, the rest of the loop, its closing pass:
@@ -118,6 +121,8 @@ class Extrude(
     fun withHopOnly(hop: Boolean) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hop, speedMax, accelMax, ofLoop, scarf, partSettings, flowShares)
     /** The same path with [retractBefore] set (the retraction decision clearing the planner's hidden travels; a calibration plate's path reached from another of its tests). */
     fun withRetract(retract: Boolean) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retract, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings, flowShares)
+    /** The same path accelerating at most [accel] along it (one value per segment, NaN = no cap of its own). */
+    fun withAccelMax(accel: DoubleArray?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accel, ofLoop, scarf, partSettings, flowShares)
     fun withSegmentSpeeds(speeds: DoubleArray?) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, overhangShare, ePerMmOverride, retractBefore, widths, exact, zs, heights, via, speeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings, flowShares)
     /** The same path printed exactly at [ex]'s values (the writer's own rules do not apply to it: overhang shares left out). */
     fun withExact(ex: Exact) = Extrude(feature, xy, closed, zUm, widthUm, heightUm, tool, null, ePerMmOverride, retractBefore, widths, ex, zs, heights, via, segmentSpeeds, hopOnly, speedMax, accelMax, ofLoop, scarf, partSettings, flowShares)
