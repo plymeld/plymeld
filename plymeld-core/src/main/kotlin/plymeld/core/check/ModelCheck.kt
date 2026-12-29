@@ -21,7 +21,7 @@ import java.util.Locale
  *    narrowest place for a line, plan.layer.walls.feature.min, fits touching the outline there): a hole in a band a
  *    line or two wide, whose walls on either side the uncovered rule counts as near. Within a line of a convex corner, and
  *    on a layer laid with wave beads, not judged;
- *  - hole: a spot of the cross-section no line covers, closed in by walls alone (not the outline's, not an infill's gap),
+ *  - hole: a spot of the cross-section no line covers, closed in by walls and solid fills (not the outline's, not a sparse infill's gap),
  *    wider than that narrowest place for a line and narrower than the walls hand to infill ([HoleCheck]): a hole inside the
  *    walls. On a layer laid with wave beads, not judged;
  *  - laid twice: a spot where two runs' lines lie over each other further than the planner overlaps lines on purpose
@@ -84,6 +84,8 @@ object ModelCheck {
                        val feature: String = "",
                        /** Its run: what the nozzle lays without stopping ([layers]); one number a run, increasing through the file. */
                        val run: Int = 0) {
+        /** A sparse infill line: the one fill that leaves ground between its lines by design. */
+        val sparse: Boolean get() = feature == "Sparse infill"
         var bead: Double = w
         var t: Double = Double.NaN
     }
@@ -624,7 +626,7 @@ object ModelCheck {
             val hole = if (model.any { it.wave }) null else HoleCheck.widest(loops, model, edges, fuzzMm, infillMinMm)
             val badHole = hole != null && hole.widthMm > floor + 2 * HoleCheck.CELL_MM
             if (badHole) { uncPts += doubleArrayOf(hole.x, hole.y)
-                out += "layer at z ${f(layer.z, 3)}: a hole inside the walls ${f(hole.widthMm, 2)} mm wide (${f(hole.areaMm2, 3)} mm2, at ${f(hole.x, 2)}, ${f(hole.y, 2)}), where the model holds a line: no line laid there" }
+                out += "layer at z ${f(layer.z, 3)}: a hole inside the walls ${f(hole.widthMm, 2)} mm wide (${f(hole.areaMm2, 3)} mm2, at ${f(hole.x, 2)}, ${f(hole.y, 2)}), beside ${hole.beside.joinToString(" and ") { it.lowercase() }}, where the model holds a line: no line laid there" }
             // plastic laid twice (DoubledCheck): two lines over each other further than neighboring lines overlap by plan, over
             // a spot wider than the narrowest place a line is laid in, read to a grid cell either side. Measured on every
             // layer (the slice's "laid twice" line), a problem only when DoubledCheck.REFUSES; drawn in the layer's picture

@@ -15,7 +15,11 @@ import java.util.Locale
  *    0.29 mm wide on its top layers: refused too, read by hand when the rule was made);
  *  - fuzzy skin: the outer loop jittered 0.3 mm in and out (two points out, two in, 0.8 mm apart) opens gaps between it and
  *    the next loop, closed in by the two (read 0.30 mm wide): passed with the fuzzy skin's thickness given (the check's own
- *    allowance for it), refused without it (the control: the gaps are there to see).
+ *    allowance for it), refused without it (the control: the gaps are there to see);
+ *  - a solid fill: the same box filled with lines side by side passes as a top surface, internal solid or a bridge; a 1 mm
+ *    stretch of one line left out, in the middle of the box (4 mm from the innermost loop, past the walls' band) or beside
+ *    the innermost loop, is a hole and refused where it is, as a stretch of a wall is; control: the same lines named sparse
+ *    infill, whose gaps are by design, pass.
  */
 class HoleCheckTest : StringSpec({
     val model = listOf(testBox(100f, 100f, 0f, 110f, 110f, 0.4f))
@@ -51,16 +55,30 @@ class HoleCheckTest : StringSpec({
         pts += pts[0]
         return pts
     }
-    fun layer(z: Double, gap: Boolean, jitter: Double): String {
+    /** Lines side by side (0.398 mm apart: bead contact for a line 0.44 mm wide and 0.2 mm thick) along X inside the three loops, named [feature]; the line nearest [gapY] left out from x 104 to 105. */
+    fun filled(feature: String, gapY: Double): String {
+        val sb = StringBuilder(); val n = 18; val pitch = 7.16 / n
+        val at = (0..n).minByOrNull { Math.abs(101.42 + it * pitch - gapY) }
+        for (k in 0..n) {
+            val y = 101.42 + k * pitch
+            val gone = !gapY.isNaN() && k == at
+            sb.append(if (gone) path(feature, listOf(doubleArrayOf(101.42, y), doubleArrayOf(104.0, y))) + path(feature, listOf(doubleArrayOf(105.0, y), doubleArrayOf(108.58, y)))
+                else path(feature, listOf(doubleArrayOf(101.42, y), doubleArrayOf(108.58, y))))
+        }
+        return sb.toString()
+    }
+    fun layer(z: Double, gap: Boolean, jitter: Double, fill: String? = null, fillGapY: Double = Double.NaN): String {
         val sb = StringBuilder("; CHANGE_LAYER\n; Z_HEIGHT: $z\n; LAYER_HEIGHT: 0.2\nG1 E-0.8 F2400\nG1 Z${f(z + 0.2)} F600\nG1 X100.22 Y100.22 F18000\nG1 Z$z\nG1 E0.8 F2400\n")
         sb.append(path("Outer wall", square(0.22, step = if (jitter > 0) 0.8 else 0.5, jitter = jitter)))
         sb.append(path("Inner wall", square(0.62), gapFrom = if (gap) 104.0 else Double.NaN, gapTo = 105.0))
         sb.append(path("Inner wall", square(1.02)))
+        if (fill != null) return sb.append(filled(fill, fillGapY)).toString()
         var y = 101.6
         while (y < 108.5) { sb.append(path("Sparse infill", listOf(doubleArrayOf(101.3, y), doubleArrayOf(108.7, y)))); y += 1.2 }
         return sb.toString()
     }
-    fun file(gap: Boolean = false, jitter: Double = 0.0) = "$start\nG1 X5 Y5 Z0.3 F6000\nG1 X50 Y5 E5\n" + layer(0.2, false, jitter) + layer(0.4, gap, jitter) +
+    fun file(gap: Boolean = false, jitter: Double = 0.0, fill: String? = null, fillGapY: Double = Double.NaN) = "$start\nG1 X5 Y5 Z0.3 F6000\nG1 X50 Y5 E5\n" +
+        layer(0.2, false, jitter) + layer(0.4, gap, jitter, fill, fillGapY) +
         "G1 E-0.8 F2400\nG1 Z2 F600\nG1 X150 Y150 F6000\nM104 S0\n"
     fun check(text: String, fuzz: Double = 0.0) = ModelCheck.check(text, model, 0.0, featureMinMm = 0.17, fuzzMm = fuzz)
     fun holes(pr: List<String>) = pr.filter { it.contains("a hole inside the walls") }
@@ -77,6 +95,19 @@ class HoleCheckTest : StringSpec({
         // where it is: between x 104 and 105, about 0.6 mm in from the box's side (y 100.4 to 100.8)
         val at = Regex("at ([0-9.]+), ([0-9.]+)\\)").find(h[0])!!.groupValues
         (at[1].toDouble() in 103.8..105.2 && at[2].toDouble() in 100.3..100.9) shouldBe true
+    }
+    "a stretch of a solid fill's line left out is a hole, in the middle of the box and beside the walls; controls: whole, and as sparse infill, no hole" {
+        for (fill in listOf("Top surface", "Internal solid infill", "Bridge")) for (y in listOf(105.0, 101.42)) {
+            val whole = check(file(fill = fill)); val cut = check(file(fill = fill, fillGapY = y))
+            println("$fill, a stretch at y $y left out: $cut; whole: $whole")
+            whole.shouldBeEmpty()
+            val h = holes(cut).single()
+            h.startsWith("layer at z 0.400: a hole inside the walls") shouldBe true
+            (fill.lowercase() in h) shouldBe true                                  // it names the lines beside it
+            val at = Regex("at ([0-9.]+), ([0-9.]+)\\)").find(h)!!.groupValues
+            (at[1].toDouble() in 104.0..105.0 && Math.abs(at[2].toDouble() - y) <= 0.3) shouldBe true
+        }
+        check(file(fill = "Sparse infill", fillGapY = 105.0)).shouldBeEmpty()
     }
     "fuzzy skin's gaps pass with its thickness given; control: refused without it" {
         val text = file(jitter = 0.3)

@@ -235,6 +235,13 @@ section the release's version and date.
 
 ### Fixed
 
+- The pre-print check, and `plymeld render --mark-bare`, find ground left bare beside a surface's or another solid fill's
+  lines. The rule for a hole inside the walls passed over any spot such a line bordered, as if it were a sparse infill's
+  gap, and read only as deep into the model as its walls lie: where a top's lines did not reach into a corner, the check
+  said less was bare than was (0.10 mm where 0.38 mm lay bare). It now reads all the ground solid fills lie on, leaves
+  out only what a sparse infill's line borders, and names the kinds of line beside the hole. The limit is as before
+  (the narrowest place a line is laid in, `plan.layer.walls.feature.min` and the slicing tolerance a side), so files
+  whose solid fills leave wider ground bare, which passed, are refused.
 - A surface in round rings (`concentric-inside-out`) no longer stops the slice with an error (`Index -1 out of bounds`)
   where the ground left for a ring between two of its arcs is so small that it holds a single point of the line. Nothing
   is laid there.

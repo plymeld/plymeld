@@ -1003,6 +1003,8 @@ the outside where both sets of inner loops end (decision 31), pockets inside an 
 an inner loop's turns at a sharp end; benchy 83 layers, the test plate 30. A stretch of a two-part ridge's sparse-infill region read as a hole
 until the infill-width rule.
 
+Amended by 122: a spot a solid fill's line borders is a hole too; only a sparse infill's gaps are left out.
+
 ## 31. A short line between walls is kept where its area is wider than the narrowest place a line is laid in (2026-11-15)
 
 **Context.** The walls drop an open center line shorter than plan.layer.walls.length_factor.min times its width, and one
@@ -5040,3 +5042,29 @@ and acceleration, on straight, bent, and closed fronts, with the ordinary fill, 
 controls that fail, the slow speeds kept where arcs are fitted, and a job without waves unchanged; WaveOverhangSliceTest the same through `plymeld slice`; WaveShelvesTest
 the plate against a sliced mesh, and the layers of gauges alone against minimum layer times from 0 to 60 s, for one to five shelves. The sample toolpath is
 docs/renders/technique_wave_overhang_cover.png.
+
+## 122. The hole rule judges the ground beside solid fills; only a sparse infill's gaps are by design (2026-12-29)
+
+**Context.** Decision 30 counts a bare spot as a hole only where walls alone close it in, and leaves out any spot an infill
+or surface line borders: "an infill's gaps and its corners against the walls are by design". That holds for a sparse
+infill. A top or bottom surface, internal solid, and a bridge are laid side by side to leave nothing, so ground bare
+beside their lines is plastic missing, on a surface in sight. The rule also read only the band the walls lie in. So a
+pocket where a fill's lines do not reach a corner was never judged, and the check's own figure for the layer (its widest
+hole, which `plymeld render --mark-bare` shows) was that of the widest spot among walls: on a wedge with its top in round
+rings, 0.10 mm where a circle 0.38 mm across fits in what is bare, over the limit of 0.23 mm.
+
+**Decision.** A spot is a hole when the lines of walls and solid fills close it in: it reaches no point outside the
+cross-section, no sparse infill line, and not the edge of the ground read, which now takes in the solid fills' ground
+besides the walls' band. The limit and the bound of two inner lines are decision 30's. The message names the kinds of line
+beside the spot. A tile of the grid lying whole under the lines is one shared tile once its row is read, so a wide solid
+layer costs a reference a tile, not a byte a cell (decision 42).
+
+**Rejected.** A wider limit beside a fill: a spot a line could have been laid in is bare whatever borders it. Judging
+surfaces in sight alone: internal solid carries the surface over it, and the rule reads nothing of what lies above.
+
+**Consequences.** Fills in plain lines leave such ground too, where their lines run along a hole's or a curve's edge (what decision 64
+leaves unchanged) and in corners, and files that passed are refused. Still not seen: a bare spot two inner lines wide or
+wider, which the rule takes for sparse infill's ground, whatever closes it in. Tests: HoleCheckTest (a stretch of one line of a top, internal
+solid, or a bridge left out, in the middle of a box and beside its walls, refused where it is; controls: the fill whole, and the same
+lines as sparse infill, pass); SurfacePocketTest (two tops' corners read from the file's lines and the mesh by the test's own
+geometry, the check's width the same to two cells). Both were seen to fail with the rule as it was.
