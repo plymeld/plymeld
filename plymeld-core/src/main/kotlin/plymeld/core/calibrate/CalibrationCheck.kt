@@ -201,7 +201,9 @@ object CalibrationCheck {
      * at least half of it. The fill over the waves is their cover, at the cover's own speed and acceleration, solid fill's
      * width; another line may be as slow as the shelves' layers are over the waves ([overWaves]), where [waveUpper] looks for
      * it. Where the job slows short walls or short lines (motion.short_walls, motion.steady), or lays scarf
-     * seams, a line may be slower, and a scarf's ramp thinner.
+     * seams, a line may be slower, and a scarf's ramp thinner; a ramp at constant flow (technique.scarf_seam.ramp) also faster
+     * where it is thinner, no faster than the machine's print speed and carrying no more than the full-height line does at the
+     * scarf's speed.
      */
     private fun shelfMove(spec: CalibrationSpec, mv: Move): String? {
         val job = spec.waves!!.job
@@ -233,7 +235,10 @@ object CalibrationCheck {
         val tol = 1.0 / 60 + v * 0.002
         val at = mv.fMmMin / 60
         val slowHere = !cover && slow != null && Math.abs(at - slow) <= tol
-        if (!slowHere && (at > v + tol || (!slowed && at < v - tol))) return "${fmt(at, 2)} mm/s, not ${fmt(v, 2)} (a ${if (cover) "wave cover's" else if (visible) "visible line's" else "hidden line's"}, by the job's settings)"
+        // a ramp's thin step at constant flow: over the wall's speed, under the full line's flow at the scarf's
+        val rampStep = scarfs && job.scarfConstantFlow && at > v && at <= minOf(machine, job.speedMax ?: Double.POSITIVE_INFINITY) + tol &&
+            at * perMm <= minOf(v, held(job.scarfSpeed)) * (want * job.scarfFlow + slack) * 1.01
+        if (!slowHere && !rampStep && (at > v + tol || (!slowed && at < v - tol))) return "${fmt(at, 2)} mm/s, not ${fmt(v, 2)} (a ${if (cover) "wave cover's" else if (visible) "visible line's" else "hidden line's"}, by the job's settings)"
         val usual = if (visible) job.visibleAccel else job.defaultAccel
         val a = minOf(if (cover) job.waveCoverAccel else if (slowHere && up == 1) minOf(usual, job.waveCoverAccel) else usual, job.accelMax ?: Double.POSITIVE_INFINITY)
         if (Math.abs(mv.accel - a) > 0.5) return "acceleration ${fmt(mv.accel)}, not ${fmt(a)}"

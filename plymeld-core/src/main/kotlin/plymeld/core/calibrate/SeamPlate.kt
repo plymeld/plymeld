@@ -15,6 +15,7 @@ import plymeld.program.LayerStart
 import plymeld.program.LiftTo
 import plymeld.program.PrintObject
 import plymeld.program.PrintProgram
+import plymeld.program.RampSpeed
 import plymeld.program.SetFan
 import plymeld.program.Step
 
@@ -34,16 +35,17 @@ import plymeld.program.Step
  *  7. a square piece whose front face leans out 30 degrees from vertical (an underside facing the viewer), a point seam in
  *     the middle of that face; 8. the same at 45 degrees.
  * Piece 3 is the reference a corner and an underside are read against, pieces 1 and 3 the references of their scarfs.
- * The scarf is plymeld's own ([Scarf.extrudes]: the ramp, the loop, the ramp again), at the config's scarf length and
- * starting thickness; a corner is a corner by the slicer's rule (plan.technique.corner_seam.corner_angle).
+ * The scarf is a slice's own ([Scarf.extrudes]: the ramp, the loop, the ramp again), at the config's scarf length, starting
+ * thickness, steps, and flow, its ramp and the ramp laid again at the scarf's speed as a slice lays them (plan.technique.
+ * scarf_seam.speed, .ramp: [RampSpeed]); a corner is a corner by the slicer's rule (plan.technique.corner_seam.corner_angle).
  *
  * **The marks, geometry not text**: the slab's front-left corner is chamfered (the origin; the chamfered edge is the
  * front, which faces the viewer); a tick is cut into the slab's front and back edges between each pair of pieces, every
  * [SeamGeometry.tickLongEvery]th long: count the ticks from the chamfer for the piece's number.
  *
  * **Printed exactly as specified**: the slab's first layer at the first layer's values and width, its layers above at the
- * frame's; every outer wall at a visible wall's speed and acceleration (the condition the seams are read under; no
- * overhang slow-down on the leaning faces: their step-out is a 30 or 45 degree overhang's), every inner wall at the
+ * frame's; every outer wall, but for a scarf's ramp and the ramp laid again, at a visible wall's speed and acceleration (the
+ * condition the seams are read under; no overhang slow-down on the leaning faces: their step-out is a 30 or 45 degree overhang's), every inner wall at the
  * machine's print speed, both held to the filament's maximum flow; the slab's first layer at the filament's first-layer temperature, its layers
  * above heating to the pieces' (the filament's print temperature), waited for with the head parked in front of the slab,
  * the part fan off on the first layer and the filament's own from the second. Lengths in µm, speeds mm/s, accelerations mm/s².
@@ -133,6 +135,14 @@ class SeamSpec(
     val adhesion: PathValues, val frame: PathValues, val outer: PathValues, val inner: PathValues,
     /** The scarf seams' ramp length (µm, plan.technique.scarf_seam.length) and starting thickness (a share of the layer, .start). */
     val scarfUm: Long, val scarfStart: Double,
+    /** Their ramps' longest step (µm, .step) and the flow of the ramp and the ramp laid again (times [flowRatio], .flow). */
+    val scarfStepUm: Long, val scarfFlow: Double,
+    /**
+     * The speed (mm/s) the ramp ends at, its bead full height, and is laid again at (.speed, no faster than the outer walls);
+     * whether its thinner steps go faster, at that flow ([scarfConstantFlow], .ramp), and the fastest they may (the machine's
+     * print speed, plan.mechanism.motion.speed.max).
+     */
+    val scarfSpeed: Double, val scarfConstantFlow: Boolean, val rampMost: Double,
     /** A corner by the slicer's rule (degrees, plan.technique.corner_seam.corner_angle): for the page. */
     val cornerDeg: Double,
     /** How far the nozzle rises off the finished plate (µm, the travel lift). */
@@ -149,6 +159,7 @@ class SeamSpec(
         require(layerUm > 0 && firstLayerUm > 0 && widthUm > 0 && innerWidthUm > 0 && firstWidthUm > 0) { "the layer heights and line widths are above 0" }
         require(scarfUm >= 2 * widthUm) { "a scarf seam's ramp of ${scarfUm / 1000.0} mm is under two line widths: no scarf (plan.technique.scarf_seam.length)" }
         require(scarfStart in 0.0..1.0) { "the scarf's starting thickness is a share of the layer, 0..1 (got $scarfStart)" }
+        require(scarfStepUm > 0 && scarfFlow > 0 && scarfSpeed > 0 && rampMost > 0) { "a scarf seam's step, flow, and speeds are above 0" }
         require(widthUm < SeamGeometry.piece / 4) { "a ${widthUm / 1000.0} mm wall leaves no room in a ${SeamGeometry.piece / 1000.0} mm piece" }
     }
 
@@ -242,7 +253,8 @@ class SeamSpec(
  * front face, not its corner), "lean" (piece 7 vertical, not leaning), "inner" (piece 3's inner wall seamed at the front,
  * under the outer wall's seam), "ticks" (no ticks), "chamfer" (no chamfer), "order" (the pieces in reverse order on every
  * layer), "outerfirst" (each piece's outer wall before its inner), "slabspeed" (the slab's upper layers at the outer wall's
- * speed, not the frame's), "firsttemp" (the slab's first layer at the pieces' temperature), "piecewait" (no wait for the
+ * speed, not the frame's), "ramp" (the scarfs' ramps at constant speed where the specification says constant flow, and the
+ * other way round), "firsttemp" (the slab's first layer at the pieces' temperature), "piecewait" (no wait for the
  * pieces' temperature before them).
  */
 class SeamPlate(private val spec: SeamSpec, private val without: Set<String> = emptySet()) {
@@ -334,6 +346,13 @@ class SeamPlate(private val spec: SeamSpec, private val without: Set<String> = e
         return l
     }
 
+    /** Piece [k]'s scarf run [e], its ramp or the ramp laid again: at the scarf's speed, the ramp's thinner steps faster at constant flow. */
+    private fun exScarf(k: Int, e: Extrude): Exact {
+        val constantFlow = spec.scarfConstantFlow != ("ramp" in without)
+        val v = if (e.scarfRamp && constantFlow) RampSpeed.speeds(e, spec.scarfSpeed, spec.rampMost) else doubleArrayOf(spec.scarfSpeed)
+        return Exact(spec.outerLabel(k), v, spec.outer.accel, spec.outer.flowRatio * spec.scarfFlow, spec.outer.retractMm)
+    }
+
     fun program(): PrintProgram {
         val steps = ArrayList<Step>()
         val ox = spec.originXUm; val oy = spec.originYUm
@@ -370,8 +389,8 @@ class SeamPlate(private val spec: SeamSpec, private val without: Set<String> = e
                 val exIn = Exact(spec.innerLabel(k), doubleArrayOf(spec.inner.speed), spec.inner.accel, spec.inner.flowRatio, spec.inner.retractMm)
                 val exOut = Exact(spec.outerLabel(k), doubleArrayOf(spec.outer.speed), spec.outer.accel, spec.outer.flowRatio, spec.outer.retractMm)
                 val innerStep = Extrude("Inner wall", innerLoop(k, i), true, z, spec.innerWidthUm, h, tool = spec.tool, exact = exIn)
-                val tp = ToolPath(Feature.OUTER_WALL, outerLoop(k, i), true, spec.widthUm, h, scarfUm = if (scarfed(k)) spec.scarfUm else 0L, scarfStart = spec.scarfStart)
-                val outerSteps = Scarf.extrudes(tp, z, spec.tool).map { e -> Extrude(e.feature, e.xy, e.closed, e.zUm, e.widthUm, e.heightUm, spec.tool, null, null, true, null, exOut, e.zs, e.heights) }
+                val tp = ToolPath(Feature.OUTER_WALL, outerLoop(k, i), true, spec.widthUm, h, scarfUm = if (scarfed(k)) spec.scarfUm else 0L, scarfStart = spec.scarfStart, scarfStepUm = spec.scarfStepUm)
+                val outerSteps = Scarf.extrudes(tp, z, spec.tool).map { e -> Extrude(e.feature, e.xy, e.closed, e.zUm, e.widthUm, e.heightUm, spec.tool, null, null, true, null, if (e.scarf) exScarf(k, e) else exOut, e.zs, e.heights) }
                 if ("outerfirst" in without) { steps += outerSteps; steps += innerStep } else { steps += innerStep; steps += outerSteps }
             }
         }

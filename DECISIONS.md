@@ -392,7 +392,8 @@ with no wipe. Both of the scarf's ends carry a blob.
   strip, a longer step crosses the pocket's edge unretracted and draws strands.
 
 The scarf's own speed, step and flow became settings beside them (`plan.technique.scarf_seam.speed`: half the visible
-lines' speed, a placeholder; `.step`: 1 mm, the constant it was; `.flow`: 100 %).
+lines' speed, a placeholder; `.step`: 1 mm, the constant it was; `.flow`: 100 %). (Decision 123: the ramp's thinner steps go
+faster than `.speed`, at one flow.)
 
 **Rejected.** `inner_first` as the default: the outer wall is then laid pressed against the wall beside it, at some cost
 to its surface, and the nozzle still arrives on it from inside, which `inner_outer_inner` keeps. Restoring during the
@@ -5123,3 +5124,50 @@ where it is needed is met where it is not.
 `"where_needed"` supports the flatter part, `"always"` both, `"never"` none, in the slice and in the one that reads the plan
 file; the filament's share moved to 10 % brings in the gentle part, to 98 % leaves nothing to support, which the plan says.
 LockedSteepUndersideTest holds the generator's part.
+
+## 123. A scarf seam's ramp is laid at constant flow (2026-12-29)
+
+**Context.** A scarf's ramp grows from `plan.technique.scarf_seam.start` of the layer's height to all of it, and was
+laid at one speed, `.speed` (decision 17). Its flow so started at about `start` times the full-height line's at that
+speed, right after a line (usually an inner wall) that flows several times faster. The pressure in the nozzle falls more
+slowly than that, so plastic keeps coming that the thin bead has no room for, and may be left as a bump where the scarf
+starts, on the face the scarf is there to keep smooth.
+
+**Decision.** `plan.technique.scarf_seam.ramp` says how the ramp is laid. `"constant_flow"`, bundled: each step's speed
+is the full-height line's (`.speed`, with every cap on it) divided by the step's share of that line's cross-section
+(`plymeld.program.RampSpeed`), so the flow is the full-height line's from the first point on. `"constant_speed"` is the
+ramp as it was. The setting names the part of the scarf and what is held constant along it; `.speed` keeps its meaning
+at the ramp's full height and for the closing pass.
+
+- What bounds a printing line bounds the ramp. A step is no faster than the machine's print speed, the object's
+  `motion.speed.max`, the caps by a line's length (decision 23's short walls and steady share), and its region's cap. A
+  step held back carries less flow: allowed, the same every time, and said among the seam decision's facts (how many
+  steps, what holds them, the flow left at the first). The filament's melt rate needs no cap of its own: the ramp
+  carries what its full-height line does, which is held to it. The visible lines' speed is not a bound: it is what a
+  full visible bead is laid at, and a thin step may pass it.
+- The slow-down for a layer's minimum time slows every step by one factor, so the flow stays one along the ramp, and it
+  counts the ramp's time as laid. No scarf is laid on a first layer. A ramp is never fitted to arcs, as before.
+- The acceleration is the firmware's to apply: from a standing start the head reaches a step's speed only after some
+  distance, and the facts say how far.
+- The closing pass is unchanged: one speed, its flow stepping down where it starts and running out with its bead. The
+  same step exists there, in reverse; matching it is a change of its own.
+- The seam plate lays its scarfs as a slice does, by these settings, so what is graded is what a slice prints; its check
+  works out each step's flow from the plate's g-code.
+
+**Rejected.** A flow target of its own, or the inner wall's: a new number, or a speed the thin steps mostly could not
+reach. Starting the ramp thicker: the ramp's shape is `start`'s, and a thicker start is a more visible one. A switch
+(`constant_flow = true`): the other value would have no name. Making constant speed the bundled value until a print
+measures it: neither is measured, and the reason for the bump is known for one of them.
+
+**Consequences.** Every slice with scarf seams changes in the feeds of its ramps; its shape and plastic do not change.
+On a layer slowed for its minimum time, the time the ramps no longer take goes to its other lines, slowed further: the
+hidden ones first, the visible ones where the hidden give no more. The step from the line before to the ramp is smaller,
+not gone: the ramp's flow is the full-height line's at the scarf's speed, and an inner wall may flow faster still. On a
+small layer slowed for its minimum time the hidden lines are slowed first, and the inner wall before the ramp may flow
+slower than it: the step is then up, not down. The bundled scarf share (`method.quality.seam.scarf_share`) was read from
+a plate laid before this, its scarfs at the outer walls' speed; a plate laid now reads the scarf a slice lays. The seam
+decision still costs a scarf as its closing pass at the visible lines' speed, and says so.
+`plan.technique.scarf_seam.step` was missing from the paths stage's key, so a re-slice after changing it alone kept the
+old steps; it is in now. ScarfSettingsTest reads each step's flow from the g-code (control: at constant speed it starts
+at the bead's share), a machine whose print speed holds the thin steps, and a layer slowed for its minimum time;
+SeamSampleTest draws the flow along the ramp for both values.

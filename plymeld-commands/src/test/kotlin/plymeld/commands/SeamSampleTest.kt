@@ -4,6 +4,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.doubles.shouldBeLessThan
+import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import plymeld.commands.TechniqueSamples.cylinder
 import plymeld.commands.TechniqueSamples.prism
@@ -15,8 +16,17 @@ import plymeld.check.TechniqueRender.Mark
 import plymeld.check.TechniqueRender.Panel
 import plymeld.check.TechniqueRender.View
 import plymeld.check.reviewRender
+import java.awt.BasicStroke
+import java.awt.Color
+import java.awt.Font
+import java.awt.RenderingHints
+import java.awt.geom.Line2D
+import java.awt.geom.Path2D
+import java.awt.image.BufferedImage
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.Locale
+import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -31,6 +41,10 @@ import kotlin.math.hypot
  *    for the bundled 10 mm scarf length, and its loop's last move feeds under half the layer's median plastic per mm (the
  *    end re-printed thinning); with them off no outer wall move changes Z, and the plain seams lie in the window
  *    the picture draws round the scarf seams;
+ *  - the flow along that post's scarf at constant flow (`plan.technique.scarf_seam.ramp`, bundled) and at constant speed, drawn
+ *    as a chart: on a layer half way up, every step of the ramp carries, by its plastic and feed, the full-height line's flow at
+ *    the scarf's speed; at constant speed its first step carries under a third of it (the control), and every other
+ *    move of the wall is the same in both;
  *  - least-visible seams against back seams on a round post (radius 10 mm, 5 mm high, no corner) looked at from its left
  *    (`plan.view_from = "left"`, the model's small-x side): with `plan.seam = "least_visible"` every layer's outer wall
  *    starts on the right, turned away from the viewer (within 45 degrees of +X round the post's axis); with `"back"` at
@@ -103,6 +117,42 @@ class SeamSampleTest : StringSpec({
         ), reviewRender("technique_scarf_seam.png"), zScale = 10.0, center = ax, facing = facing)
     }
 
+    "the flow along a scarf's ramp: at constant flow against at constant speed" {
+        Files.writeString(d.resolve("post_flow.stl"), stl(cylinder(0.0, 0.0, 10.0, 5.0)))
+        fun file(ramp: String) = slice(d, listOf("post_flow.stl"), "[plan]\nseam = \"corners\"\ntechnique.scarf_seam.enabled = \"true\"\ntechnique.scarf_seam.ramp = \"$ramp\"\n" +
+            // (no slow-down for a small layer's minimum time, which would slow the inner wall before the ramp and not the ramp)
+            "[hardware.filament.pla-generic]\ncooling.slowdown.enabled = \"false\"\n", "scarf_$ramp.gcode")
+        val flow = file("constant_flow"); val speed = file("constant_speed")
+        val k = flow.nearestLayer(2.5)
+        /** A layer's outer wall: its moves, how many are its ramp's, and the last inner wall move printed before it. */
+        class Wall(val ms: List<TechniqueRender.Move>, val ramp: Int, val before: TechniqueRender.Move, val diameter: Double) {
+            fun mm3(m: TechniqueRender.Move) = m.ePerMm * m.speed * Math.PI * diameter * diameter / 4
+            val full = ms[ramp]
+        }
+        fun wall(p: TechniqueRender.Toolpath): Wall {
+            val l = p.layer(k); val ms = l.filter { it.feature == "Outer wall" }
+            return Wall(ms, ms.indexOfLast { abs(it.z1 - it.z0) > 1e-4 } + 1, l.last { it.feature == "Inner wall" && it.index < ms.first().index }, p.filamentDiameter)
+        }
+        val a = wall(flow); val b = wall(speed)
+        // the scarf's speed: the closing pass's, the last move's
+        val scarfSpeed = a.ms.last().speed
+        val want = a.mm3(a.full) * scarfSpeed / a.full.speed
+        val fa = a.ms.take(a.ramp).map(a::mm3); val fb = b.ms.take(b.ramp).map(b::mm3)
+        fun said(v: List<Double>) = v.joinToString(" ") { "%.2f".format(Locale.ROOT, it) }
+        println("layer $k: inner wall before %.2f mm3/s; the full-height line at %.0f mm/s %.2f; the rest at %.0f mm/s %.2f".format(Locale.ROOT, a.mm3(a.before), scarfSpeed, want, a.full.speed, a.mm3(a.full)))
+        println("constant_flow: mm/s ${said(a.ms.take(a.ramp).map { it.speed })}; mm3/s ${said(fa)}")
+        println("constant_speed: mm/s ${said(b.ms.take(b.ramp).map { it.speed })}; mm3/s ${said(fb)}")
+        withClue("constant flow: ${said(fa)} against $want") { fa.all { abs(it / want - 1) < 0.02 } shouldBe true }
+        withClue("constant speed (control) starts under a third of it: ${said(fb)}") { fb.first() shouldBeLessThan want / 3 }
+        a.ms.size shouldBe b.ms.size
+        withClue("only the ramp's feeds differ") { a.ms.indices.all { i -> val x = a.ms[i]; val y = b.ms[i]; x.x1 == y.x1 && x.y1 == y.y1 && x.e == y.e && (i < a.ramp || x.speed == y.speed) } shouldBe true }
+        val out = reviewRender("technique_scarf_seam_flow.png")
+        rampChart(out, a.mm3(a.before), want, listOf(
+            Triple("constant_flow", Color(0x25, 0x7D, 0xE0), a.ms.take(a.ramp).map { it.length to a.mm3(it) }),
+            Triple("constant_speed", Color(0xF4, 0x72, 0x30), b.ms.take(b.ramp).map { it.length to b.mm3(it) })), a.mm3(a.full))
+        withClue("the picture is written") { Files.size(out) shouldBeGreaterThan 5_000L }
+    }
+
     "least-visible seams against back seams: a round post looked at from its left" {
         Files.writeString(d.resolve("post_view.stl"), stl(cylinder(0.0, 0.0, 10.0, 5.0)))
         val view = "[plan]\nview_from = \"left\"\n"
@@ -130,3 +180,59 @@ class SeamSampleTest : StringSpec({
         ), reviewRender("technique_least_visible_seam.png"))
     }
 })
+
+/**
+ * A chart of the plastic a second (mm³/s) along a scarf's ramp into [out] (PNG): the inner wall before it at [before], each
+ * of [series] (its value of plan.technique.scarf_seam.ramp, its color, its steps as length mm to mm³/s), and the loop after
+ * the ramp at [after]; a dashed line at [full], the full-height line's at the scarf's speed.
+ */
+private fun rampChart(out: Path, before: Double, full: Double, series: List<Triple<String, Color, List<Pair<Double, Double>>>>, after: Double) {
+    val w = 900; val h = 460; val x0 = 70; val x1 = w - 30; val y0 = h - 60; val y1 = 100
+    val rampMm = series.maxOf { s -> s.third.sumOf { it.first } }; val pad = 3.0      // the walls either side, mm drawn
+    val step = listOf(1.0, 2.0, 5.0, 10.0).first { it * 6 >= maxOf(before, after) }
+    val top = Math.ceil(maxOf(before, after) * 1.05 / step) * step
+    fun sx(mm: Double) = x0 + (mm + pad) / (rampMm + 2 * pad) * (x1 - x0)
+    fun sy(v: Double) = y0 - v / top * (y0 - y1)
+    val ink = Color(0x22, 0x22, 0x22); val muted = Color(0x6B, 0x6B, 0x6B)
+    val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB); val g = img.createGraphics()
+    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+    g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+    fun text(s: String, x: Double, y: Double, size: Int = 12, bold: Boolean = false, color: Color = ink, end: Boolean = false, middle: Boolean = false) {
+        g.font = Font(Font.SANS_SERIF, if (bold) Font.BOLD else Font.PLAIN, size); g.color = color
+        val tw = g.fontMetrics.stringWidth(s)
+        g.drawString(s, (x - (if (end) tw.toDouble() else if (middle) tw / 2.0 else 0.0)).toFloat(), y.toFloat())
+    }
+    g.color = Color.WHITE; g.fillRect(0, 0, w, h)
+    text("Scarf seam: the plastic a second along its ramp", 16.0, 24.0, 16, bold = true)
+    text("a round post's outer wall, one layer (not slowed for its minimum time), from the g-code: each move's plastic per mm times its speed (mm³/s)", 16.0, 44.0, color = muted)
+    var lx = 16.0
+    for ((name, c, _) in series) {
+        g.color = c; g.stroke = BasicStroke(2f); g.draw(Line2D.Double(lx, 66.0, lx + 22, 66.0))
+        val label = "plan.technique.scarf_seam.ramp = \"$name\""
+        text(label, lx + 28, 70.0); lx += 28 + g.fontMetrics.stringWidth(label) + 26
+    }
+    var v = 0.0
+    while (v <= top + 1e-9) {
+        g.color = Color(0xE4, 0xE4, 0xE4); g.stroke = BasicStroke(1f); g.draw(Line2D.Double(x0.toDouble(), sy(v), x1.toDouble(), sy(v)))
+        text("%.0f".format(Locale.ROOT, v), x0 - 8.0, sy(v) + 4, color = muted, end = true); v += step
+    }
+    var mm = 0
+    while (mm <= rampMm + 0.5) { text("$mm", sx(mm.toDouble()), y0 + 18.0, color = muted, middle = true); mm += 2 }
+    text("mm along the loop from the seam", (x0 + x1) / 2.0, y0 + 40.0, color = muted, middle = true)
+    // the full-height line's flow at the scarf's speed
+    g.color = muted; g.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(5f, 4f), 0f)
+    g.draw(Line2D.Double(sx(-pad), sy(full), sx(rampMm + pad), sy(full)))
+    // what both share: the inner wall before, the loop after
+    g.color = ink; g.stroke = BasicStroke(2f)
+    g.draw(Line2D.Double(sx(-pad), sy(before), sx(-0.05), sy(before))); g.draw(Line2D.Double(sx(rampMm + 0.05), sy(after), sx(rampMm + pad), sy(after)))
+    text("the inner wall before", sx(-pad) + 2, sy(before) - 8); text("the rest of the loop", sx(rampMm + pad), sy(after) - 8, end = true)
+    for ((_, c, steps) in series) {
+        val path = Path2D.Double(); var at = 0.0
+        for ((i, s) in steps.withIndex()) { if (i == 0) path.moveTo(sx(at), sy(s.second)) else path.lineTo(sx(at), sy(s.second)); at += s.first; path.lineTo(sx(at), sy(s.second)) }
+        g.color = c; g.stroke = BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND); g.draw(path)
+    }
+    text("the full-height line at the scarf's speed", sx(rampMm / 2), sy(full) - 8, color = muted, middle = true)
+    g.dispose()
+    out.parent?.let { Files.createDirectories(it) }
+    ImageIO.write(img, "png", out.toFile())
+}

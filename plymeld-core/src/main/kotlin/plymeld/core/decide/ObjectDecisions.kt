@@ -79,21 +79,22 @@ object ObjectDecisions {
         val noWalls = SeamDecision.Walls(emptyList(), emptyList(), LongArray(0), s.outerWallWidthUm, s.innerWallWidthUm, s.firstLayerWidthUm)
         val params = SeamDecision.Params(s.seamCornerDeg, s.scarfLengthUm, s.scarfStart, s.visibleSpeed, visibility, shares, timeS,
             "the baseline's predicted time from the technique decision's finalists")
-        if (placementLock != null && scarfLock != null) return SeamDecision.decide(name, noWalls, params, weights, placementLock, scarfLock)
+        val ramp = { SeamDecision.rampFact(s) }
+        if (placementLock != null && scarfLock != null) return SeamDecision.decide(name, noWalls, params, weights, placementLock, scarfLock, ramp = ramp)
         // decided already (`slice` after `plan` in one run carries plan.seam and the scarf's where with their provenance):
         // kept as it is, not weighed again (re-running the decision can take minutes on a model of many parts)
         val already = Resolver.resolveOrNull(setup, "plan.seam", ctx)
         val alreadyScarf = Resolver.resolveOrNull(setup, "plan.technique.scarf_seam.where", ctx)
         if (already != null && alreadyScarf != null)
             return SeamDecision.decide(name, noWalls, params, weights, SeamDecision.Lock(already.value as String, "${already.from} (decided earlier, kept)"),
-                SeamDecision.Lock(alreadyScarf.value as String, "${alreadyScarf.from} (decided earlier, kept)"))
+                SeamDecision.Lock(alreadyScarf.value as String, "${alreadyScarf.from} (decided earlier, kept)"), ramp = ramp)
         val tPrep = System.nanoTime()
         val (outlines, w, topsUm) = try { slicer.wallsForDecision(setup) } catch (e: IllegalStateException) { return null } catch (e: IllegalArgumentException) { return null }
         if (topsUm.isEmpty()) return null
         val prepS = (System.nanoTime() - tPrep) / 1e9
         val printed = w.effOutlines.mapIndexed { i, e -> if (i == 0) outlines[0] else e }
         val walls = SeamDecision.Walls(w.walls.map { it.walls }, printed, topsUm, s.outerWallWidthUm, s.innerWallWidthUm, s.firstLayerWidthUm)
-        return SeamDecision.decide(name, walls, params, weights, placementLock, scarfLock, prepS)
+        return SeamDecision.decide(name, walls, params, weights, placementLock, scarfLock, prepS, ramp)
     }
 
     /**

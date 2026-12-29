@@ -9,6 +9,7 @@ import plymeld.program.ObjectEnd
 import plymeld.program.ObjectStart
 import plymeld.program.OverhangSpeed
 import plymeld.program.PrintProgram
+import plymeld.program.RampSpeed
 import java.io.Writer
 import java.util.Locale
 
@@ -289,7 +290,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     var x = sx; var y = sy
                     for (k in 1..count) { val idx = k % m; val nx = p.xy[2 * idx] / 1000.0; val ny = p.xy[2 * idx + 1] / 1000.0; len += Math.hypot(nx - x, ny - y); x = nx; y = ny }
                     // a path of no length takes no time, whatever its speed (0 / 0 made the layer's time NaN)
-                    sp[i] = pathSpeed(p, fl); ex[i] = if (len == 0.0) 0.0 else len / sp[i]; px = x; py = y
+                    sp[i] = pathSpeed(p, fl); ex[i] = if (len == 0.0) 0.0 else pathSeconds(p, fl, len); px = x; py = y
                 }
                 Timed(ex, tr, ps.map { pathObject[it] }, sp, BooleanArray(ps.size) { ps[it].feature in VISIBLE })
             }
@@ -370,7 +371,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 var len = 0.0; val m = p.xy.size / 2; val segs = if (p.closed) m else m - 1
                 for (k in 0 until segs) { val j = (k + 1) % m; len += Math.hypot((p.xy[2 * j] - p.xy[2 * k]).toDouble(), (p.xy[2 * j + 1] - p.xy[2 * k + 1]).toDouble()) }
                 // a path of no length takes no time, whatever its speed (0 / 0 wrote "NaN s" in a comment's time)
-                return if (len == 0.0) 0.0 else len / 1000.0 / pathSpeed(p, fl)
+                return if (len == 0.0) 0.0 else pathSeconds(p, fl, len / 1000.0)
             }
             // the estimate up to each step: before[k] = the extrusions' seconds of steps 0 until k
             val before = DoubleArray(stepsList.size + 1)
@@ -984,8 +985,13 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // one cap on every segment (the purge tower's first layer: plan.mechanism.purge.tower.first_layer.speed) caps the
                 // path's own speed, so the path is still fitted to arcs; caps that differ along it are laid segment by segment
                 val uniformCap = p.speedMax?.let { a -> a.firstOrNull()?.takeIf { c -> !c.isNaN() && a.all { it == c } } }
-                val baseSpeed = Math.min(fixedSpeed ?: Math.max(Math.min(s.slowDownMinSpeed, pathSpeed(p, first)), pathSpeed(p, first) * slowF),
-                    uniformCap ?: Double.POSITIVE_INFINITY)
+                val unslowed = pathSpeed(p, first)
+                val slowed = Math.max(Math.min(s.slowDownMinSpeed, unslowed), unslowed * slowF)
+                val baseSpeed = Math.min(fixedSpeed ?: slowed, uniformCap ?: Double.POSITIVE_INFINITY)
+                // a scarf seam's ramp at constant flow: each segment's own speed ([rampSpeeds], every cap on the path in it but a
+                // region's, applied below), all slowed alike for the layer's minimum time: its flow stays one, and its time grows by
+                // as much as the slow-down counted ([pathSeconds])
+                val ramp = if (fixedSpeed != null) null else rampSpeeds(p, unslowed, first)?.let { a -> DoubleArray(a.size) { a[it] * (slowed / unslowed) } }
                 val m = p.xy.size / 2
                 val count = if (p.closed) m else m - 1
                 // variable width (arachne center lines) or a curved layer's varying thickness: each segment's
@@ -1027,7 +1033,9 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 if (toReturn - returnOnPath > 1e-9) out.write("G1 E${n(toReturn - returnOnPath)} F${f(s.deretractSpeed)}\n")
                 // either laid segment by segment, not fitted to arcs
                 val ownEnds = returnOnPath > 0 || coastMm > 0
-                out.write("G1 F${f(baseSpeed)}\n")
+                // (a ramp at constant flow starts at its first segment's; the move onto the seam, with nothing pushed, is no part of it)
+                val startSpeed = if (ramp == null || inside != null) baseSpeed else Math.min(ramp[0], p.speedMax?.get(0)?.takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY)
+                out.write("G1 F${f(startSpeed)}\n")
                 // restored inside the seam: onto it, nothing pushed
                 if (inside != null) {
                     out.write("G1 X${n(sx)} Y${n(sy)}\n"); x = sx; y = sy
@@ -1067,7 +1075,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // overhang speed, with the part fan at its overhang fan (back to the layer's after)
                 val ps = pathSettings[p] ?: s
                 val from = OverhangSpeed.from(p.widthUm, p.heightUm)
-                var curF = f(baseSpeed)
+                var curF = f(startSpeed)
                 /** Segment [k]'s (from vertex k) speed (as written) and part fan (%), by its overhang share. */
                 fun segSpeedFan(k: Int): Pair<String, Double> {
                     val share = p.overhangShare!![k]
@@ -1116,15 +1124,19 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                     val own = ownSpeed(k - 1)
                     // the segment's region cap (MotionRegions), over whatever speed it prints at
                     val segCap = p.speedMax?.get(k - 1)?.takeIf { !it.isNaN() } ?: Double.POSITIVE_INFINITY
+                    // the speed it prints at where nothing slows it: the path's, or its own on a ramp at constant flow (its flow is the
+                    // full-height line's there, which the melt cap already holds)
+                    val baseK = ramp?.get(k - 1) ?: baseSpeed
+                    val capK = if (ramp != null) baseK else cap
                     val speedK: Double? = if (share != null) {
                         val over = share / 1000.0 > from
-                        val graded = OverhangSpeed.graded(share / 1000.0, baseSpeed, scaled(ps, s.bridgeSpeed), from)
+                        val graded = OverhangSpeed.graded(share / 1000.0, baseK, scaled(ps, s.bridgeSpeed), from)
                         // the overhang fan over air, on the first layer too, where the fan is otherwise off: a first layer
                         // has over-air shares only where layers follow an arch's underside (its first layer over the hollow)
                         fanTo(if (over && (fanOnHere || first)) Math.max(layerFan, ps.overhangFanPct) else layerFan)
-                        own ?: fixedSpeed ?: Math.min(cap, if (over && ps.overhangSpeed != null) Math.min(graded, scaled(ps, ps.overhangSpeed!!)) else graded)
-                    } else if (segFixed != null) own ?: baseSpeed
-                    else if (p.speedMax != null) baseSpeed else null
+                        own ?: fixedSpeed ?: Math.min(capK, if (over && ps.overhangSpeed != null) Math.min(graded, scaled(ps, ps.overhangSpeed!!)) else graded)
+                    } else if (segFixed != null) own ?: baseK
+                    else if (p.speedMax != null || ramp != null) baseK else null
                     if (speedK != null) { val fk = f(Math.min(speedK, segCap)); if (fk != curF) { out.write("G1 F$fk\n"); curF = fk } }
                     accelTo(k - 1)
                     val nx = p.xy[2 * idx] / 1000.0; val ny = p.xy[2 * idx + 1] / 1000.0
@@ -1211,7 +1223,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
 
     /**
      * What this writer lays the line [pieces] at above an object's first layer (one path, or a scarfed loop's three runs,
-     * Scarf.extrudes), by its plate settings: the feature's speed and its caps ([pathSpeed]), graded over an overhang, its
+     * Scarf.extrudes), by its plate settings: the feature's speed and its caps ([pathSpeed]; a scarf's ramp at constant flow
+     * its own along it, [rampSpeeds]), graded over an overhang, its
      * acceleration (its own caps along it, [Extrude.accelMax], left out: the path carries them), and its flow ratio (1 for a path
      * with its own filament per mm); where the path has its own speeds along it ([Extrude.segmentSpeeds]), those, under the
      * melt and speed caps. For a calibration plate whose paths are a
@@ -1223,7 +1236,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         try {
             return pieces.map { p ->
                 val base = pathSpeed(p, first = false); val from = OverhangSpeed.from(p.widthUm, p.heightUm)
-                val speeds = p.overhangShare?.takeIf { a -> a.any { it / 1000.0 > from } }?.let { a -> DoubleArray(if (p.closed) p.xy.size / 2 else p.xy.size / 2 - 1) { k -> overhangSpeed(plate, a[k], base, from) } }
+                val ramp = rampSpeeds(p, base, first = false)
+                val speeds = p.overhangShare?.takeIf { a -> a.any { it / 1000.0 > from } }?.let { a -> DoubleArray(if (p.closed) p.xy.size / 2 else p.xy.size / 2 - 1) { k -> overhangSpeed(plate, a[k], ramp?.get(k) ?: base, from) } } ?: ramp
                 val m = p.xy.size / 2; val count = if (p.closed) m else m - 1
                 val cap = minOf(plate.maxVolumetric / (p.heightUm / 1000.0 * (p.widthUm / 1000.0 - p.heightUm / 1000.0 * (1 - Math.PI / 4))), plate.speedMax ?: Double.POSITIVE_INFINITY)
                 val own = p.segmentSpeeds?.let { a -> DoubleArray(count) { k -> if (a[k].isNaN()) speeds?.get(k) ?: base else minOf(scaled(plate, a[k]), cap) } }
@@ -1240,13 +1254,59 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
 
     /**
      * [p]'s speed: its own ([ownSpeed]), a scarf seam's ramp and closing pass no faster than the scarf's speed, and the caps
-     * by its line's length ([lengthCap]), the lowest of them.
+     * by its line's length ([lengthCap]), the lowest of them. A scarf's ramp at constant flow is laid at it where its bead is
+     * the layer's full height, faster before that ([rampSpeeds]).
      */
     private fun pathSpeed(p: Extrude, first: Boolean): Double {
         val ps = pathSettings[p] ?: s
         // a scarf seam's ramp and closing pass: no faster than the scarf's own speed (plan.technique.scarf_seam.speed)
         val scarf = if (p.scarf) ps.scarfSpeed else Double.POSITIVE_INFINITY
         return minOf(ownSpeed(p, ps, first), scarf, lengthCap(p, ps, first))
+    }
+
+    /**
+     * Each segment's speed (mm/s) on [p], a scarf seam's ramp laid at constant flow (plan.technique.scarf_seam.ramp), from
+     * [full], its speed at full height ([pathSpeed]): RampSpeed, held to [rampCap]. Null for any other path, for a ramp laid at
+     * one speed, and on an object's first layer, where no line goes past the first layer's speed.
+     */
+    private fun rampSpeeds(p: Extrude, full: Double, first: Boolean): DoubleArray? {
+        if (!p.scarfRamp || first || !(pathSettings[p] ?: s).scarfConstantFlow) return null
+        return RampSpeed.speeds(p, full, rampCap(p, pathSettings[p] ?: s, first).first)
+    }
+
+    /**
+     * The fastest a scarf's ramp [p] is laid, however thin its bead, and the setting that says so: the machine's print speed (no
+     * printing move goes faster, which the pre-print check holds), its object's cap, and the caps by its line's length. The
+     * filament's melt rate is none of them: at constant flow the ramp carries what its full-height line does, held to it
+     * already ([ownSpeed]).
+     */
+    private fun rampCap(p: Extrude, ps: SliceSettings, first: Boolean): Pair<Double, String> = listOfNotNull(
+        ps.hiddenSpeed to "the machine's print speed (hardware.machine.<key>.motion.print.speed)",
+        ps.speedMax?.let { it to "the fastest any line prints (plan.mechanism.motion.speed.max)" },
+        lengthCap(p, ps, first).takeIf { it.isFinite() }?.let { it to "the caps by a line's length (plan.mechanism.motion.short_walls, .steady)" }).minBy { it.first }
+
+    /**
+     * How the ramp of a scarfed loop's three runs [pieces] (Scarf.extrudes) is laid by this writer's plate settings, for the
+     * plan to say: [full] mm/s where its bead is full height, each segment at [speeds] mm/s with [shares] of the full line's
+     * cross-section; [cap] the fastest it may go and [capBy] what says so; [accel] its acceleration (mm/s²).
+     */
+    class RampLaid(val full: Double, val speeds: DoubleArray, val shares: DoubleArray, val cap: Double, val capBy: String, val accel: Double)
+    fun rampLaid(pieces: List<Extrude>): RampLaid {
+        require(pieces.size == 3 && pieces[0].scarf) { "a scarfed loop's three runs, its ramp first" }
+        val up = pieces[0]
+        Line(pieces, pieces[1]).let { l -> for (p in pieces) lineOf[p] = l }
+        try {
+            val full = pathSpeed(up, first = false); val n = up.xy.size / 2 - 1
+            val (cap, by) = rampCap(up, plate, first = false)
+            return RampLaid(full, rampSpeeds(up, full, first = false) ?: DoubleArray(n) { full }, DoubleArray(n) { RampSpeed.share(up, it) }, cap, by, accelOf(up, plate))
+        } finally { for (p in pieces) lineOf.remove(p) }
+    }
+
+    /** The seconds [p], [lenMm] mm long, takes at its unslowed speed ([pathSpeed]; a scarf's ramp at constant flow, [rampSpeeds]), overhangs not counted. */
+    private fun pathSeconds(p: Extrude, first: Boolean, lenMm: Double): Double {
+        val v = pathSpeed(p, first)
+        val ramp = rampSpeeds(p, v, first) ?: return lenMm / v
+        return ramp.indices.sumOf { k -> Math.hypot((p.xy[2 * k + 2] - p.xy[2 * k]) / 1000.0, (p.xy[2 * k + 3] - p.xy[2 * k + 1]) / 1000.0) / ramp[k] }
     }
 
     /** [p]'s feature speed capped by the filament's melt rate for its bead (w, h) and by its object's speed cap (motion.speed.max). */

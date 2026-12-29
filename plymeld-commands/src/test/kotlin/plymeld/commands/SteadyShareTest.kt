@@ -120,7 +120,7 @@ class SteadyShareTest : StringSpec({
         // 97 %: the small box's scarfed walls (about 32 mm laid) come under their own speed, the large box's (about 88) do not
         val capped = lines(cfs, listOf(boxes), scarf + "plan.mechanism.motion.steady.share=97%")
         val free = lines(cfs, listOf(boxes), scarf)
-        // the scarfed walls are read as one line each (several feeds: the ramps at the scarf's speed), and some are capped
+        // the scarfed walls are read as one line each (several feeds: the ramps' steps, the closing passes at the scarf's speed), and some are capped
         val slowed = check("two boxes, scarf seams", capped, free, 0.97)
         val scarfed = capped.filter { it.feature == "Outer wall" && it.layer > 1 && it.feeds.distinct().size > 1 }
         (scarfed.isNotEmpty()) shouldBe true

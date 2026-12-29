@@ -4638,10 +4638,17 @@
                   ]
                 },
                 "speed": {
-                  "description": "a scarf seam's ramp and its closing pass no faster than this (the bead's thickness and the nozzle's height change along them). Bundled: half the visible lines' speed (plan.mechanism.motion.visible.speed), a placeholder until a print measures it — a speed (mm/s); or a formula (= ...)",
+                  "description": "a scarf seam's closing pass, and its ramp where its bead reaches the layer's full height, no faster than this (the bead's thickness and the nozzle's height change along them); the thinner steps before that as scarf_seam.ramp says: faster, at the same flow, or at this speed too. Bundled: half the visible lines' speed (plan.mechanism.motion.visible.speed), a placeholder until a print measures it — a speed (mm/s); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
+                  ]
+                },
+                "ramp": {
+                  "description": "how a scarf seam's ramp is laid, the stretch that starts the loop thin and rises to the layer's height: constant_flow = each step's speed is the full-height line's (scarf_seam.speed) divided by the step's share of that line's cross-section, so the plastic flows at one rate along the whole ramp, from its first point; a step this makes faster than the machine prints (hardware.machine.<key>.motion.print.speed), or than plan.mechanism.motion.speed.max or the caps on short lines (plan.mechanism.motion.short_walls, .steady) allow, is laid at that limit, its flow lower, and `plymeld plan` says so among the seams' facts. constant_speed = the whole ramp at scarf_seam.speed, its flow starting at the thin bead's share of the full line's and rising with it. The closing pass is laid at one speed either way. Bundled: constant_flow, plymeld's choice, not measured: where the flow drops at the ramp's start, the nozzle's pressure falls more slowly, and the surplus plastic may be left there as a bump",
+                  "enum": [
+                    "constant_flow",
+                    "constant_speed"
                   ]
                 },
                 "step": {
@@ -6921,10 +6928,17 @@
                   ]
                 },
                 "speed": {
-                  "description": "a scarf seam's ramp and its closing pass no faster than this (the bead's thickness and the nozzle's height change along them). Bundled: half the visible lines' speed (plan.mechanism.motion.visible.speed), a placeholder until a print measures it — a speed (mm/s); or a formula (= ...)",
+                  "description": "a scarf seam's closing pass, and its ramp where its bead reaches the layer's full height, no faster than this (the bead's thickness and the nozzle's height change along them); the thinner steps before that as scarf_seam.ramp says: faster, at the same flow, or at this speed too. Bundled: half the visible lines' speed (plan.mechanism.motion.visible.speed), a placeholder until a print measures it — a speed (mm/s); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
+                  ]
+                },
+                "ramp": {
+                  "description": "how a scarf seam's ramp is laid, the stretch that starts the loop thin and rises to the layer's height: constant_flow = each step's speed is the full-height line's (scarf_seam.speed) divided by the step's share of that line's cross-section, so the plastic flows at one rate along the whole ramp, from its first point; a step this makes faster than the machine prints (hardware.machine.<key>.motion.print.speed), or than plan.mechanism.motion.speed.max or the caps on short lines (plan.mechanism.motion.short_walls, .steady) allow, is laid at that limit, its flow lower, and `plymeld plan` says so among the seams' facts. constant_speed = the whole ramp at scarf_seam.speed, its flow starting at the thin bead's share of the full line's and rising with it. The closing pass is laid at one speed either way. Bundled: constant_flow, plymeld's choice, not measured: where the flow drops at the ramp's start, the nozzle's pressure falls more slowly, and the surplus plastic may be left there as a bump",
+                  "enum": [
+                    "constant_flow",
+                    "constant_speed"
                   ]
                 },
                 "step": {
@@ -9173,10 +9187,17 @@
                   ]
                 },
                 "speed": {
-                  "description": "a scarf seam's ramp and its closing pass no faster than this (the bead's thickness and the nozzle's height change along them). Bundled: half the visible lines' speed (plan.mechanism.motion.visible.speed), a placeholder until a print measures it — a speed (mm/s); or a formula (= ...)",
+                  "description": "a scarf seam's closing pass, and its ramp where its bead reaches the layer's full height, no faster than this (the bead's thickness and the nozzle's height change along them); the thinner steps before that as scarf_seam.ramp says: faster, at the same flow, or at this speed too. Bundled: half the visible lines' speed (plan.mechanism.motion.visible.speed), a placeholder until a print measures it — a speed (mm/s); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
+                  ]
+                },
+                "ramp": {
+                  "description": "how a scarf seam's ramp is laid, the stretch that starts the loop thin and rises to the layer's height: constant_flow = each step's speed is the full-height line's (scarf_seam.speed) divided by the step's share of that line's cross-section, so the plastic flows at one rate along the whole ramp, from its first point; a step this makes faster than the machine prints (hardware.machine.<key>.motion.print.speed), or than plan.mechanism.motion.speed.max or the caps on short lines (plan.mechanism.motion.short_walls, .steady) allow, is laid at that limit, its flow lower, and `plymeld plan` says so among the seams' facts. constant_speed = the whole ramp at scarf_seam.speed, its flow starting at the thin bead's share of the full line's and rising with it. The closing pass is laid at one speed either way. Bundled: constant_flow, plymeld's choice, not measured: where the flow drops at the ramp's start, the nozzle's pressure falls more slowly, and the surplus plastic may be left there as a bump",
+                  "enum": [
+                    "constant_flow",
+                    "constant_speed"
                   ]
                 },
                 "step": {

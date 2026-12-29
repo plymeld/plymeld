@@ -52,6 +52,15 @@ class SeamDecisionTest : StringSpec({
         d.value.placement shouldBe SeamDecision.Placement.CORNERS
     }
 
+    "how a scarf's ramp is laid is a fact of the decision where it has scarf seams, locked or weighed; control: none without" {
+        val w = walls(ring(64, 8.0), 5); val q = Weights.parse("quality=3,speed=0", "test"); val s = Weights.parse("quality=0,speed=1", "test")
+        val corners = SeamDecision.Lock("corners", "plan.seam (test)")
+        SeamDecision.decide("cyl", w, params, q, corners, SeamDecision.Lock("smooth", "test"), ramp = { "the ramp" }).facts.contains("the ramp") shouldBe true
+        SeamDecision.decide("cyl", w, params, q, null, null, null, { "the ramp" }).facts.contains("the ramp") shouldBe true
+        SeamDecision.decide("cyl", w, params, q, corners, SeamDecision.Lock("none", "test"), ramp = { error("asked for, with no scarf") }).facts.contains("the ramp") shouldBe false
+        SeamDecision.decide("cyl", w, params, s, null, null, null, { error("asked for, with no scarf") }).value.scarf shouldBe "none"
+    }
+
     "half a lock: the placement locked, scarf seams weighed among its candidates only; control: unlocked, every placement weighed" {
         val half = SeamDecision.decide("box", walls(square(20.0), 20), params, Weights.parse("quality=1,speed=1", "test"), SeamDecision.Lock("back", "plan.seam (test)"), null)
         half.overridden shouldBe false

@@ -4,10 +4,12 @@ import plymeld.core.Feature
 import plymeld.core.LayerPlanOut
 import plymeld.core.Overhangs
 import plymeld.core.Planner
+import plymeld.core.Scarf
 import plymeld.core.SeamScar
 import plymeld.core.Seams
 import plymeld.core.ToolPath
 import plymeld.geom.Polygon
+import plymeld.model.SliceSettings
 import java.util.Locale
 
 /**
@@ -121,6 +123,37 @@ object SeamDecision {
         return Measured(c, SeamScar.measure(layers, p.visibility, p.shares, belows, ex), extraS)
     }
 
+    /**
+     * How object settings [s] lay a scarf seam's ramp, for the decision's facts: its speeds and flow as the writer lays them
+     * (KlipperWriter.rampLaid, on a square loop four ramps round of the outer walls' width), which limit holds its thin steps
+     * back and how many, and how far the head runs up to speed from a standing start. Null where there is no scarf to lay.
+     */
+    fun rampFact(s: SliceSettings): String? {
+        val lengthUm = s.scarfLengthUm ?: return null; val start = s.scarfStart ?: return null
+        val pieces = Scarf.extrudes(ToolPath(Feature.OUTER_WALL, longArrayOf(0, 0, lengthUm, 0, lengthUm, lengthUm, 0, lengthUm), true, s.outerWallWidthUm, s.layerHeightUm,
+            scarfUm = lengthUm, scarfStart = start, scarfStepUm = s.scarfStepUm), s.layerHeightUm, 0)
+        if (pieces.size != 3) return null
+        val r = plymeld.gcode.KlipperWriter(s, emptyMap(), "").rampLaid(pieces)
+        fun pct(v: Double) = "%.0f %%".format(Locale.ROOT, v * 100)
+        fun mmS(v: Double) = "%.0f mm/s".format(Locale.ROOT, v)
+        val what = "%s mm ramp from %s of the layer's height".format(Locale.ROOT, fmt(lengthUm / 1000.0), pct(start))
+        if (!s.scarfConstantFlow) return "a scarf seam's $what, at one speed, ${mmS(r.full)} (plan.technique.scarf_seam.ramp = \"constant_speed\"): its flow starts at ${pct(r.shares[0])} of the full-height line's and rises with its bead"
+        val held = r.speeds.indices.filter { r.full / r.shares[it] > r.speeds[it] * (1 + 1e-9) }
+        // from a standing start, the first point where the speed the acceleration allows, sqrt(2 a s), reaches the step's
+        val xy = pieces[0].xy; var at = 0.0; var reached: Double? = null
+        for (k in r.speeds.indices) {
+            val end = at + Math.hypot((xy[2 * k + 2] - xy[2 * k]) / 1000.0, (xy[2 * k + 3] - xy[2 * k + 1]) / 1000.0)
+            val need = r.speeds[k] * r.speeds[k] / (2 * r.accel)
+            if (need <= end) { reached = maxOf(need, at); break }
+            at = end
+        }
+        return "a scarf seam's $what, at constant flow (plan.technique.scarf_seam.ramp): ${mmS(r.full)} at full height, ${mmS(r.speeds[0])} at its first step, a bead ${pct(r.shares[0])} of the full line's; " +
+            (if (held.isEmpty()) "no limit holds a step back, so the flow is one along it"
+            else "its first ${held.size} of ${r.speeds.size} steps are held to ${mmS(r.cap)} by ${r.capBy}, so their flow is lower: ${pct(r.shares[0] * r.speeds[0] / r.full)} of the full-height line's at the first") +
+            "; from a standing start the acceleration (%.0f mm/s²) reaches the ramp's speed %s".format(Locale.ROOT, r.accel, reached?.let { "after %.1f mm".format(Locale.ROOT, it) } ?: "only past its end") +
+            (if (s.shortWallLengthMm != null || s.steadyShare != null) "; a shorter loop's ramp may be held to less by the caps by a line's length (plan.mechanism.motion.short_walls, .steady)" else "")
+    }
+
     /** A lock: its value (plan.seam's placement, or scarf seams' where: "none" when off) and where it comes from. */
     class Lock(val value: String, val source: String)
 
@@ -131,12 +164,15 @@ object SeamDecision {
      */
     fun decide(name: String, w: Walls, p: Params, weights: Weights, placementLock: Lock?, scarfLock: Lock?,
                /** Seconds the caller spent slicing and walling the object for this decision (said in a fact beside the decision's own times). */
-               prepS: Double? = null): Decision<Choice> {
+               prepS: Double? = null,
+               /** How this object's settings lay a scarf's ramp ([rampFact]): a fact of the decision, asked only where it has scarf seams (a setting read counts as used). */
+               ramp: () -> String? = { null }): Decision<Choice> {
         val step = "seams ($name)"
         val standIns = listOfNotNull(
             "seam_scar's shares come from one seam plate's grades (whole steps), on one filament unless this config's are its own: a scarf seam %s of a point seam's blemish (method.quality.seam.scarf_share), a point seam in a corner %s (method.quality.seam.corner_share)".format(Locale.ROOT, fmt(p.shares.scarf), fmt(p.shares.corner)),
             "measured on flat layers of the plan's height (a plan following the surfaces has more or fewer layers: every candidate alike); fuzzy skin's veto of a scarf not applied here",
-            if (p.timeScaleS == null) "the scarf's extra pass is not scored: no print time to score it against" else null,
+            if (p.timeScaleS == null) "the scarf's extra pass is not scored: no print time to score it against"
+                else "the scarf's time is its closing pass's length at the visible lines' speed: the pass's own slower speed (plan.technique.scarf_seam.speed) and what the ramp takes more or less than a plain wall (.ramp) are not in it",
             p.visibility?.sample?.let { "least_visible weighs what hides a point nearby (the object's own geometry) from ${it.words()}: placeholders" })
         val lockedPlacement = placementLock?.let { l -> Placement.entries.firstOrNull { it.start == l.value } ?: Placement.CORNERS }
         val lockWords = listOfNotNull(placementLock?.let { "plan.seam = ${it.value} (${it.source})" },
@@ -145,7 +181,7 @@ object SeamDecision {
         if ((placementLock != null && scarfLock != null) || cands.isEmpty()) {
             // locked whole (or nothing left to weigh: the locks name a candidate these values cannot make, kept as locked)
             val c = Choice(lockedPlacement ?: Placement.CORNERS, scarfLock?.value ?: "none", placementLock != null, scarfLock != null)
-            return Decision(step, c, "locked: $lockWords", listOf("the seams are locked here; nothing weighed"), standIns = standIns, overridden = true)
+            return Decision(step, c, "locked: $lockWords", listOf("the seams are locked here; nothing weighed") + listOfNotNull(if (c.scarf != "none") ramp() else null), standIns = standIns, overridden = true)
         }
         // where the time goes (on a model of many parts this decision can take minutes): the overhangs, the layer
         // preparation, each candidate's measure
@@ -176,7 +212,7 @@ object SeamDecision {
             (p.timeScaleS?.let { "the scarf's extra pass (its length again at %.0f mm/s) scored as time against the print's %.0f s (%s)".format(Locale.ROOT, p.visibleSpeedMmS ?: 0.0, it, p.timeScaleWhat) } ?: "the scarf's extra pass not scored (no print time known)"),
             "candidates: " + cands.joinToString { it.toString() } + (if (p.cornerDeg == null) " (no corner seam: plan.technique.corner_seam.corner_angle unset)" else "") +
                 (if (p.scarfLengthUm == null || p.scarfStart == null) " (no scarf seam: plan.technique.scarf_seam.length or .start unset)" else ""),
-            "weights: $weights", timeFact)
+            "weights: $weights", timeFact) + listOfNotNull(if (win.scarf != "none") ramp() else null)
         val alts = ranked.map { s -> val m = measured.getValue(s.item)
             Alternative(s.item.toString(), "%.4f: %s%s".format(Locale.ROOT, s.total, Scoring.explain(s).removePrefix("score ").substringAfter(" ", "").ifEmpty { "" },
                 " [seam scar %.2f mm², %d point + %d scarf seams, jogs %.1f mm, scarf pass +%.0f s]".format(Locale.ROOT, m.scar.scarMm2, m.scar.pointSeams, m.scar.scarfSeams, m.scar.jogMm, m.scarfExtraS)), chosen = s === winScored) }

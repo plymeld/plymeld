@@ -256,7 +256,10 @@ where = "smooth"
 covered = "point"                                       # a seam another part covers is hidden: a point seam there, no ramp onto the faces beside it
 length = "10 mm"
 start = "0.25"
-speed = "= plan.mechanism.motion.visible.speed * 0.5"   # the ramp and its closing pass at half the visible lines' speed
+speed = "= plan.mechanism.motion.visible.speed * 0.5"   # the closing pass, and the ramp at full height, at half the visible lines' speed
+# the ramp's thin steps laid faster, so the plastic flows at one rate from its first point: a drop in flow at the ramp's
+# start may leave the surplus there as a bump. plymeld's choice, not measured
+ramp = "constant_flow"
 step = "1 mm"                                           # the ramp rises in steps no longer than this
 flow = "100%"                                           # the ramp and its closing pass at their own plastic, as laid
 

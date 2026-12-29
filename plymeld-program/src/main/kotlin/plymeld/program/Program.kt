@@ -72,7 +72,10 @@ class Extrude(
      * Scarf.extrudes): its material on its left, as a closed loop's, for where the writer restores and wipes.
      */
     val ofLoop: Boolean = false,
-    /** A scarf seam's ramp or its closing pass: laid at the scarf's own speed and flow (plan.technique.scarf_seam.speed, .flow). */
+    /**
+     * A scarf seam's ramp or its closing pass: laid at the scarf's own speed and flow (plan.technique.scarf_seam.speed, .flow),
+     * the ramp ([scarfRamp]) faster where its bead is thinner at constant flow (plan.technique.scarf_seam.ramp, RampSpeed).
+     */
     val scarf: Boolean = false,
     /**
      * The group of its object's parts whose own settings it prints with (parts with settings of their own: IncrementalSlicer
@@ -111,6 +114,9 @@ class Extrude(
         via?.let { v -> var k = 0; while (k + 1 < v.size) { val bx = v[k] / 1000.0; val by = v[k + 1] / 1000.0; sum += Math.hypot(bx - ax, by - ay); ax = bx; ay = by; k += 2 } }
         return sum + Math.hypot(xy[0] / 1000.0 - ax, xy[1] / 1000.0 - ay)
     }
+
+    /** Whether this is a scarf seam's ramp, its bead growing from thin to the layer's; its closing pass, laid over it, thins. */
+    val scarfRamp: Boolean get() = scarf && heights != null && heights.first() < heights.last()
 
     /** Whether any vertex leaves the path's single Z or thickness: a curved layer's path. */
     val curved: Boolean get() = zs != null || heights != null

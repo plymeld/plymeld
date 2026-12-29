@@ -11,6 +11,18 @@ section the release's version and date.
 
 ### Added
 
+- `plan.technique.scarf_seam.ramp`: how a scarf seam's ramp is laid, the stretch that starts the loop thin and rises to
+  the layer's height. `"constant_flow"`, the default: each step goes faster by as much as its bead is thinner, so the
+  plastic flows at one rate along the whole ramp, the rate of the full-height line at `scarf_seam.speed`.
+  `"constant_speed"`: the whole ramp at that speed, as before, its flow starting at a share of the full line's (a
+  quarter, with the bundled `start`); a drop in flow the nozzle's pressure cannot follow may leave the surplus as a bump
+  where the scarf starts. Which looks better is not measured yet. No step goes faster than the machine prints, nor past
+  `plan.mechanism.motion.speed.max` or the caps on short lines; one held back carries less, and `plymeld plan` says how
+  the ramp is laid, how many steps are held, and by what. The ramp's shape and plastic are unchanged, and so is the
+  closing pass. Every slice with scarf seams changes in its ramps' speeds, and on layers slowed for their minimum time
+  in the other lines' too: the time the ramps no longer take goes to them. The seam plate (`plymeld calibrate seams`)
+  now lays its scarfs at a slice's speeds, flow, and steps (its ramps and closing passes were at the outer walls'
+  speed).
 - A region's `support = "where_needed"`: support locked on like `"always"`, but only under the faces in the region too steep
   to hold themselves up. The limit is the one support has everywhere (the filament's `overhang.share` of the outer wall's
   line width, and `plan.support.column.width`); `plymeld plan` states it with each value's source. Where no face in the
@@ -210,7 +222,7 @@ section the release's version and date.
   every printer (100 mm/s) and half its print acceleration. On a Creator 5 or a QIDI Q2 (a top speed of 600 mm/s) the
   visible lines print at 150 mm/s where they printed at 100; their acceleration is unchanged where `plymeld init` wrote
   the machine (Creator 5: 30000 / 4 = 7500 mm/s2; Q2: 20000 / 4 = 5000 mm/s2), and moves where the print acceleration you
-  set is not half the highest. What follows the visible speed moves with it: short walls and scarf seams' ramps at half of
+  set is not half the highest. What follows the visible speed moves with it: short walls and scarf seams at half of
   it (75 mm/s where 50), the purge tower above its first layer at it (150 mm/s on a Creator 5 where 100), the seam
   decision's cost of a scarf's extra pass, the visible surfaces of calibration plates (each still held to the filament's
   melt rate), and the time predicted. A machine plymeld ships no values for takes its travel speed and travel acceleration
@@ -240,6 +252,8 @@ section the release's version and date.
 
 ### Fixed
 
+- Changing only `plan.technique.scarf_seam.step` between two slices of one session (the window's) lays the scarf seams'
+  ramps in the new steps; the toolpaths made with the old step were used again.
 - A region with `support = "always"` gets support under every downward face in it when the slice reads a plan file, as it
   does when the slice decides its own plan. Read from a plan file, the region's spot supported only the faces too steep to
   hold themselves up, so a region over a steep underside got none and the pre-print check refused the slice. A plan file

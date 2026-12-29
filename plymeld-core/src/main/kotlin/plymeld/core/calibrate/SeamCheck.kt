@@ -14,7 +14,9 @@ package plymeld.core.calibrate
  *    round piece's front-most point), its inner wall at the back; a point seam's loop lies flat on its layer and ends where
  *    it began; a scarf seam's loop begins with a ramp (its first line starting at the layer's bottom plus the scarf's starting
  *    thickness, rising to the layer's top over the scarf length), runs flat back to the seam, then lays the ramp again, the
- *    two ramps' plastic together one layer's;
+ *    two ramps' plastic together one layer's (times the scarf's flow); the ramp laid again at the scarf's speed, the ramp at
+ *    it too, or at constant flow: each line's plastic per second, read from the g-code, the full-height line's at that speed,
+ *    or less where the line is at the fastest the ramp may go;
  *  - a leaning piece's front face steps out by its lean each layer (its loop's front read against the specification's), a
  *    vertical piece's stays;
  *  - the pieces in order on every layer, each inner wall before its outer, every layer after the one below;
@@ -65,7 +67,9 @@ object SeamCheck {
                 piece!!.second -> Triple(spec.inner, spec.innerWidthUm, h)
                 else -> Triple(spec.outer, spec.widthUm, h)
             }
-            if (Math.abs(m.fMmMin / 60 - pv.speed) > 1.0 / 60 + 1e-9) first(m.cell, "v", "'${m.cell}': ${fmt(m.fMmMin / 60, 2)} mm/s, not ${fmt(pv.speed, 2)}")
+            // (a scarfed piece's outer wall has its ramps' speeds too: judged run by run in geometry)
+            val scarfed = piece != null && !piece.second && spec.pieces[piece.first].style == SeamStyle.SCARF
+            if (!scarfed && Math.abs(m.fMmMin / 60 - pv.speed) > 1.0 / 60 + 1e-9) first(m.cell, "v", "'${m.cell}': ${fmt(m.fMmMin / 60, 2)} mm/s, not ${fmt(pv.speed, 2)}")
             if (m.widthMm.isNaN() || Math.abs(m.widthMm - lw / 1000.0) > 5e-4) first(m.cell, "w", "'${m.cell}': declared ${fmt(m.widthMm, 3)} mm wide, not ${fmt(lw / 1000.0, 3)}")
             if (Math.abs(m.accel - pv.accel) > 0.5) first(m.cell, "a", "'${m.cell}': acceleration ${fmt(m.accel)}, not ${fmt(pv.accel)}")
             val flat = m.z0Um == m.z1Um
@@ -80,7 +84,6 @@ object SeamCheck {
                 val top = spec.slabTop + (i + 1) * h
                 if (i < 0 || i >= spec.pieceLayers) { first(m.cell, "layer", "'${m.cell}' printed on layer ${m.layer + 1}, which is the slab's or past the plate"); continue }
                 // a scarfed piece's outer wall rises within its layer (its ramp, judged in geometry); every other line ends at the top
-                val scarfed = !piece!!.second && spec.pieces[piece.first].style == SeamStyle.SCARF
                 if (m.z1Um != top && !(scarfed && m.z1Um < top)) first(m.cell, "z", "'${m.cell}': a line ending at z ${m.z1Um / 1000.0} on the layer whose top is ${top / 1000.0}" + if (m.z1Um < top) " (a scarf ramp's line where a point seam is specified)" else "")
             }
         }
@@ -183,6 +186,17 @@ object SeamCheck {
                     val back = (upEnd + 1 until outer.size).firstOrNull { Math.hypot(outer[it].x1 - seam[0], outer[it].y1 - seam[1]) < 0.03 }
                     if (back == null) { first(bad, "$name/return", "$name: after its ramp the loop never returns to the seam (${fmt(seam[0], 2)}, ${fmt(seam[1], 2)})"); continue }
                     val rest = outer.subList(upEnd + 1, back + 1); val down = outer.subList(back + 1, outer.size)
+                    // the speeds: the loop at the outer walls', the ramp laid again at the scarf's, the ramp at it or at its flow
+                    fun v(m: Move) = m.fMmMin / 60
+                    rest.firstOrNull { Math.abs(v(it) - spec.outer.speed) > 1.0 / 60 + 1e-9 }?.let { first(bad, "$name/restv", "$name: ${fmt(v(it), 2)} mm/s between its ramps, not ${fmt(spec.outer.speed, 2)}") }
+                    down.firstOrNull { Math.abs(v(it) - spec.scarfSpeed) > 1.0 / 60 + 1e-9 }?.let { first(bad, "$name/downv", "$name: the ramp laid again at ${fmt(v(it), 2)} mm/s, not the scarf's ${fmt(spec.scarfSpeed, 2)}") }
+                    val rampE = fullE * spec.scarfFlow
+                    if (!spec.scarfConstantFlow) up.firstOrNull { Math.abs(v(it) - spec.scarfSpeed) > 1.0 / 60 + 1e-9 }?.let { first(bad, "$name/upv", "$name: its ramp at ${fmt(v(it), 2)} mm/s, not the scarf's ${fmt(spec.scarfSpeed, 2)} throughout (constant_speed)") }
+                    else up.firstOrNull { m ->
+                        // (a short line's plastic is known to the file's rounding of it)
+                        val want = minOf(spec.scarfSpeed * rampE / (m.e / m.len), maxOf(spec.rampMost, spec.scarfSpeed))
+                        Math.abs(v(m) - want) > want * (0.01 + 1e-5 / m.e) + 1.0 / 60
+                    }?.let { m -> first(bad, "$name/upflow", "$name: a line of its ramp at ${fmt(v(m), 2)} mm/s carries ${fmt(v(m) * m.e / m.len, 4)} mm of filament a second, not the full-height line's ${fmt(spec.scarfSpeed * rampE, 4)} at ${fmt(spec.scarfSpeed, 2)} mm/s (constant_flow, no faster than ${fmt(spec.rampMost, 0)})") }
                     rest.firstOrNull { Math.abs(it.e / it.len - fullE) > fullE * 0.01 + 2e-5 / it.len }?.let { first(bad, "$name/reste", "$name: ${fmt(it.e / it.len, 5)} mm of filament per mm between its ramps, not the bead's ${fmt(fullE, 5)}") }
                     val downLen = down.sumOf { it.len }
                     if (Math.abs(downLen - upLen) > 0.1) first(bad, "$name/downlen", "$name: the ramp laid again is ${fmt(downLen, 2)} mm, not the ramp's ${fmt(upLen, 2)}")
@@ -191,7 +205,7 @@ object SeamCheck {
                         if (Math.hypot(last.x1 - q.x1, last.y1 - q.y1) > 0.03) first(bad, "$name/downend", "$name: the second ramp ends at (${fmt(last.x1, 2)}, ${fmt(last.y1, 2)}), not where the first did (${fmt(q.x1, 2)}, ${fmt(q.y1, 2)})")
                         if (down.any { it.z0Um != top || it.z1Um != top }) first(bad, "$name/downz", "$name: the second ramp is not laid at the layer's top ${top / 1000.0}")
                         val both = up.sumOf { it.e } + down.sumOf { it.e }
-                        if (Math.abs(both - upLen * fullE) > upLen * fullE * 0.03) first(bad, "$name/rampe", "$name: the two ramps lay ${fmt(both, 4)} mm of filament over ${fmt(upLen, 2)} mm, not one layer's ${fmt(upLen * fullE, 4)}")
+                        if (Math.abs(both - upLen * rampE) > upLen * rampE * 0.03) first(bad, "$name/rampe", "$name: the two ramps lay ${fmt(both, 4)} mm of filament over ${fmt(upLen, 2)} mm, not one layer's ${fmt(upLen * rampE, 4)}")
                     }
                 }
             }

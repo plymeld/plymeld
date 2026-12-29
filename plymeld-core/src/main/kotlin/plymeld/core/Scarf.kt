@@ -8,9 +8,11 @@ import plymeld.program.Extrude
  *
  *  1. the ramp: from the seam along the first L of the loop (L = plan.technique.scarf_seam.length, at most half the loop), the bead
  *     growing from plan.technique.scarf_seam.start of the layer's thickness to all of it, its top rising with it from just above the
- *     layer below to the layer's top;
+ *     layer below to the layer's top; the writer lays its thinner steps faster, so the flow is one along it
+ *     (plan.technique.scarf_seam.ramp = "constant_flow", RampSpeed), or the whole ramp at one speed;
  *  2. the rest of the loop at the layer's top, back to the seam;
- *  3. the ramp again at the layer's top, the bead thinning from what the ramp left open to nothing.
+ *  3. the ramp again at the layer's top, the bead thinning from what the ramp left open to nothing, at one speed: its flow
+ *     starts at the share the ramp left open at the seam and runs out with the bead.
  *
  * Over the ramp the two wedges add up to one layer, so the loop has no seam blob and no gap: its start and end are
  * smeared along L instead of meeting at a point. A loop of varying width (a narrow island's bead, Beads) scarfs alike, each

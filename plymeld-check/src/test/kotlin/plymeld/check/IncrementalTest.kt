@@ -60,6 +60,23 @@ class IncrementalTest : StringSpec({
         (out.toString() == first.toString()) shouldBe false   // control: the change had an effect
     }
 
+    // a scarf's ramp: its speeds are the writer's, its steps the path's (once missing from the paths' key, so a change to the
+    // step reused the old steps)
+    for ((key, value, expected) in listOf(
+        Triple("plan.technique.scarf_seam.ramp", "constant_speed", listOf("gcode")),
+        Triple("plan.technique.scarf_seam.step", "0.5 mm", listOf("paths", "gcode")))) {
+        "with scarf seams on, changing $key re-runs exactly $expected, and matches a from-scratch slice" {
+            val scarfed = "plan.technique.scarf_seam.enabled" to true
+            val inc = IncrementalSlicer(listOf(soup), "test")
+            val first = StringWriter()
+            inc.slice(setup(scarfed), first) shouldBe listOf("slice", "walls", "regions", "paths", "gcode")
+            val out = StringWriter()
+            inc.slice(setup(scarfed, key to value), out) shouldBe expected
+            (out.toString() == fresh(scarfed, key to value)) shouldBe true
+            (out.toString() == first.toString()) shouldBe false   // control: the change had an effect
+        }
+    }
+
     "no change at all re-runs only the g-code writer" {
         val inc = IncrementalSlicer(listOf(soup), "test")
         inc.slice(setup(), StringWriter())
