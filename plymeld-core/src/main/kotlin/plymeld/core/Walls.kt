@@ -119,6 +119,8 @@ object Walls {
                  * [outline] is the surface.
                  */
                 surface: List<Polygon>? = null,
+                /** [surface] shrunk by a distance, round, where it is kept for the other parts of the object ([Insets]); null: made here. */
+                surfaceInset: ((Long) -> List<Polygon>)? = null,
                 /**
                  * The ground other filaments' walls leave bare on this layer beside [outline], across the boundary between
                  * parts ([bare] of their walls): a pocket of this outline's thin areas is judged with it ([wideBeside]).
@@ -269,7 +271,7 @@ object Walls {
                 // a part's tip that another part closes in ([grown], a tip between parts, [surface]), its band claims the tip
                 // and its bead stops short of it, round: read so there, the pocket is left to the thin areas
                 val laid = if (!bandsAsLaid) band
-                    else if (k == 0) (if (tipped && surface != null) outerAsLaid(loop, band, inside, f.inset, outline, surface, toleranceUm + sample) else band)
+                    else if (k == 0) (if (tipped && surface != null) outerAsLaid(loop, band, inside, f.inset, outline, toleranceUm + sample, surfaceInset ?: { d -> shrunk(surface, d) }) else band)
                     else Booleans.difference(Booleans.intersection(Offset.offset(loop, f.sk / 2, Offset.Join.ROUND), outline), inside)
                 if (laid !== band) asLaid = true
                 coveredLaid = if (coveredLaid.isEmpty()) laid else Booleans.union(coveredLaid, laid)
@@ -575,20 +577,32 @@ object Walls {
         return turned >= minTurn
     }
 
+    /** A [surface] shrunk by [d], round. */
+    private fun shrunk(surface: List<Polygon>, d: Long): List<Polygon> = Offset.offset(surface, -d, Offset.Join.ROUND)
+
+    /**
+     * An object's [layers] shrunk, each layer by each distance asked for once and kept: its parts' walls on a layer all read
+     * the same one ([arachne]'s surfaceInset).
+     */
+    class Insets(private val layers: List<List<Polygon>>) {
+        private val held = List(layers.size) { java.util.concurrent.ConcurrentHashMap<Long, List<Polygon>>() }
+        fun at(i: Int, d: Long): List<Polygon> = held[i][d] ?: shrunk(layers[i], d).also { held[i][d] = it }
+    }
+
     /**
      * An outer loop's [band] (mitred into the outline's corners, [grown]) as its bead lays it where a corner lies inside the
      * object, a part's tip closed in by another part: there the bead, round, stops short of the tip the band claims (in a
      * corner of angle a, by a bead of radius r, a pocket 2 r (1 / sin(a / 2) - 1) / (1 / sin(a / 2) + 1) across: 0.15 mm
      * for a 0.44 mm line at 60 deg, the usual bevel, 0.26 mm at 30 deg). Each piece the round band leaves of the mitred one
-     * is read as the bead's where it keeps more than [edgeUm] from the object's [surface] (the tips at the surface are the
-     * outline's, open to the outside). [inset]: the loop's distance from the outline; [inside]: the loop's inner side.
+     * is read as the bead's where it keeps more than [edgeUm] from the object's surface, given shrunk by a distance as
+     * [surfaceInset] (the tips at the surface are the outline's, open to the outside). [inset]: the loop's distance from the outline; [inside]: the loop's inner side.
      */
     private fun outerAsLaid(loop: List<Polygon>, band: List<Polygon>, inside: List<Polygon>, inset: Long, outline: List<Polygon>,
-                            surface: List<Polygon>, edgeUm: Long): List<Polygon> {
+                            edgeUm: Long, surfaceInset: (Long) -> List<Polygon>): List<Polygon> {
         val round = Booleans.difference(Booleans.intersection(Offset.offset(loop, inset, Offset.Join.ROUND), outline), inside)
         val tips = Booleans.difference(band, round)
         if (tips.isEmpty()) return band
-        val edge = Booleans.difference(outline, Offset.offset(surface, -edgeUm, Offset.Join.ROUND))
+        val edge = Booleans.difference(outline, surfaceInset(edgeUm))
         val inner = plymeld.geom.Polygons.group(tips).filter { (o, _) -> edge.isEmpty() || Booleans.intersection(listOf(o), edge).isEmpty() }
         return if (inner.isEmpty()) band else Booleans.difference(band, inner.flatMap { (o, hs) -> listOf(o) + hs })
     }

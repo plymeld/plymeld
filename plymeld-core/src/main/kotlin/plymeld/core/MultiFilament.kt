@@ -141,14 +141,15 @@ object MultiFilament {
         class Mid(val u: String, val st: SliceSettings, val areas: List<List<Polygon>>, val w: Planner.WallsOut, val r: List<LayerRegions>)
         val unitAreas = order.map { u -> splits.map { it.bySpool[u] ?: emptyList() } }
         val unitSt = order.map { u -> unitSettings[u] ?: s }
-        val first = order.indices.map { k -> timed("walls") { Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], progress = progress, whole = union) } }
+        val insets = Walls.Insets(union)
+        val first = order.indices.map { k -> timed("walls") { Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], progress = progress, whole = union, insets = insets) } }
         // A pocket each filament's walls leave at a junction between parts (a tip pointing at a third part's edge, the corners
         // beside it) may each be narrower than a line's floor, and together one hole wider. Each filament's thin areas judge
         // their pockets again with the ground the OTHER filaments' walls left bare beside them, as first built: every
         // filament reads the others' first build only, so none depends on which filament goes first; where two filaments' tips
         // meet at one hole, only the one holding more of it lays a line there (BarePocketsTest)
         val walled = if (!pocketsBeside) first else timed("walls beside") { wallsBeside(order.indices.toList(), unitSt, unitAreas, first, pocketsInSequence) { k, beside ->
-            Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], whole = union, bareBeside = beside, prior = first[k]) } }
+            Planner.walls(unitSt[k], unitAreas[k], layerTopsUm, wholeFirst = union[0], whole = union, bareBeside = beside, prior = first[k], insets = insets) } }
         val mids = order.mapIndexed { k, u ->
             val st = unitSt[k]
             val areas = unitAreas[k]

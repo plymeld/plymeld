@@ -337,7 +337,9 @@ object Planner {
               onBed: List<Polygon>? = null, progress: Progress = Progress.NONE,
               /** The settings this stage reads, as text (IncrementalSlicer's WALL_KEYS): the layer cache's settings part; every setting read so far by default. */
               settingsKey: String = s.key(), whole: List<List<Polygon>>? = null,
-              bareBeside: List<List<Polygon>>? = null, prior: WallsOut? = null): WallsOut {
+              bareBeside: List<List<Polygon>>? = null, prior: WallsOut? = null,
+              /** [whole]'s layers shrunk, kept for the object's other filaments' walls. */
+              insets: Walls.Insets? = whole?.let { Walls.Insets(it) }): WallsOut {
         val hs = heights(layerTopsUm)
         val sk = settingsKey
         // layers are independent here: all cores, results in layer order; each layer's walls kept (LayerCache) by what they read
@@ -363,7 +365,8 @@ object Planner {
                 "arachne" -> Walls.arachne(o, s.wallLoops, wo, wi, h, s.minBeadUm, s.minFeatureUm, s.minLengthFactor, s.transitionLengthUm,
                     s.wallCornerMinDeg, s.wallCornerTurnDeg,
                     toleranceUm = s.resolutionUm, endOverlap = s.infillWallOverlap, maxBeadUm = s.maxBeadFor(wi),
-                    surface = whole?.get(i)?.let { if (first && s.elephantFootUm > 0) Offset.offset(it, -s.elephantFootUm) else it }, bareBeside = beside)
+                    surface = whole?.get(i)?.let { if (first && s.elephantFootUm > 0) Offset.offset(it, -s.elephantFootUm) else it },
+                    surfaceInset = if (insets == null || (first && s.elephantFootUm > 0)) null else { d -> insets.at(i, d) }, bareBeside = beside)
                 else -> error("wall style '${s.wallGenerator}' is not known (fixed_width or variable_width; classic or arachne in another slicer's file)")
             }
             }
