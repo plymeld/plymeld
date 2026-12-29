@@ -11,6 +11,11 @@ section the release's version and date.
 
 ### Added
 
+- A region's `support = "where_needed"`: support locked on like `"always"`, but only under the faces in the region too steep
+  to hold themselves up. The limit is the one support has everywhere (the filament's `overhang.share` of the outer wall's
+  line width, and `plan.support.column.width`); `plymeld plan` states it with each value's source. Where no face in the
+  region needs support, none is laid and the plan says so; where faces need it and none can be laid, the plan refuses, as
+  it does for `"always"`. Where the two overlap, `"always"` holds. `plymeld plan` also says each region's support rule.
 - A wave overhang's consecutive fronts are laid back and forth as one path: at a front's end a short extruded link beside
   the overhang's edge leads to the next front, laid the other way, with no stop, retraction, or lift between them. Where
   the ends do not meet (a front splits, merges, or closes on itself, or the edge leans more than 45 degrees to the

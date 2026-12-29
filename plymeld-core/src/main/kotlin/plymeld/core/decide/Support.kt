@@ -17,6 +17,9 @@ import java.util.Locale
  * - [LockedSpot] is a region the user locks support on (`plan.object.<key>.region.<key>.support = "always"`): a requirement,
  *   never weighed away; every downward face inside it is supported, whether or not it needs support, and a plan under
  *   which no line of support can be laid in it is refused (plymeld.core.IncrementalSlicer.bareLockedSpots).
+ *   With support = "where_needed" ([LockedSpot.needed]) it is a requirement alike, for the faces in it too steep to hold
+ *   themselves up alone, by the limit the survey and the generator read (plymeld.model.Overhang, the narrowest column); where
+ *   it holds none, nothing is laid in it and the plan says so ([SupportPlan.Spot.notNeeded]).
  * - [order] is the print order of a support column beside the model's layers (searched, not assumed): finished first
  *   where the head clears it, or interleaved layer by layer.
  */
@@ -82,6 +85,9 @@ object Support {
     fun firstSavingS(layers: Int, distanceMm: Double, travelSpeedMmS: Double?): Double? =
         travelSpeedMmS?.takeIf { it > 0 }?.let { layers * 2 * distanceMm / it }
 
+    /** The faces a locked spot supports, in words: every downward one, or ([needed]) the ones too steep to hold themselves up. */
+    fun facesOf(needed: Boolean): String = if (needed) "the faces in it too steep to hold themselves up" else "every downward face in it"
+
     /** One support spot's words for the decision's log and the explain. */
     fun words(s: SupportPlan.Spot): String = (if (s.locked) "locked spot '${s.id}'" else s.id) + " " + s.region.words +
         ", standing on ${s.standsOn}, ${s.order.words}"
@@ -89,7 +95,8 @@ object Support {
 
 /**
  * A region of an object the user locks support on (`plan.object.<key>.region.<key>.support = "always"`): every downward face
- * in it is supported, whatever the switch or the weights decide; a requirement. In each pose the region is turned with the
+ * in it is supported, whatever the switch or the weights decide; a requirement. With support = "where_needed" ([needed])
+ * the faces in it too steep to hold themselves up are, just as surely. In each pose the region is turned with the
  * model ([Region.posed]: its box's bounding box there, cut to its height range).
  */
 class LockedSpot(val key: String, val area: Region, val source: String) {
@@ -98,6 +105,8 @@ class LockedSpot(val key: String, val area: Region, val source: String) {
         this(key, Region(key, doubleArrayOf(minX, maxX, minY, maxY, minZ, maxZ), null, null, null, null, null, source, support = Region.ALWAYS), source)
 
     val words: String get() = area.words
+    /** Whether only the faces that need support get it (support = "where_needed"), not every downward one. */
+    val needed: Boolean get() = area.support == Region.WHERE_NEEDED
 
     /** The spot in pose [pose] (the posed model's bounding box is [bounds]): its region from the posed model's corner and bottom. */
     fun posed(pose: Pose, bounds: DoubleArray): Coordination.Volume.Region = area.posed(pose, bounds).region
@@ -111,20 +120,29 @@ class LockedSpot(val key: String, val area: Region, val source: String) {
 class SupportPlan(val spots: List<Spot>) {
     /**
      * One spot: [region] (the overhang faces, in the posed model); [locked] = the user's requirement (every downward face
-     * in it is supported) rather than a chosen overhang region (the faces needing support in it); [order] of its column
+     * in it is supported; [needed]: the faces needing support in it) rather than a chosen overhang region (the faces needing
+     * support in it, while the weights choose it); [order] of its column
      * beside the model's layers; [standsOn] what the column rests on (words); [columnMm] the column's height.
      */
     class Spot(val id: String, val region: Coordination.Volume.Region, val locked: Boolean, val order: Coordination.Order, val standsOn: String,
                val columnMm: Double, val standsOnMm: Double? = null,
                /** Why its column has this order (the search's words; not part of its identity). */
-               val why: String = "") {
-        override fun equals(other: Any?) = other is Spot && region == other.region && locked == other.locked && order == other.order
+               val why: String = "",
+               /** A locked spot of support = "where_needed" ([LockedSpot.needed]). */
+               val needed: Boolean = false,
+               /** A [needed] spot no face of which needs support at the plan's layers: nothing is laid in it (by the search's measure, then read on the chosen plan's own layers; not part of its identity). */
+               val notNeeded: Boolean = false) {
+        /** This spot, found to hold no face that needs support ([none]), or to hold some. */
+        fun needing(none: Boolean) = Spot(id, region, locked, order, standsOn, columnMm, standsOnMm, why, needed, notNeeded = needed && none)
+        override fun equals(other: Any?) = other is Spot && region == other.region && locked == other.locked && order == other.order && needed == other.needed
         override fun hashCode() = region.hashCode() * 31 + order.hashCode()
     }
 
     val any: Boolean get() = spots.isNotEmpty()
     val locked: List<Spot> get() = spots.filter { it.locked }
     val chosen: List<Spot> get() = spots.filter { !it.locked }
+    /** The spots support is laid in: all but the regions of support = "where_needed" that need none. */
+    val laid: List<Spot> get() = spots.filter { !it.notNeeded }
     /** For a plan's short form: `+support(n)`, with `!` for each locked spot. */
     val short: String get() = "+support(" + spots.joinToString("") { if (it.locked) "!" else "" } + spots.size + ")"
     val words: String get() = if (spots.isEmpty()) "no support" else "support under " + spots.joinToString("; ") { Support.words(it) }

@@ -231,10 +231,10 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
             val where = if (on) config.scoped("plan", listOf("technique", "scarf_seam", "where"), Site(obj = o))?.value as String? ?: "smooth" else "none"
             plymeld.core.decide.SeamDecision.Lock(where, "${e.key} (${e.source})") }
         val bondLock = config.scoped("plan", listOf("bond_cooling"), Site(obj = o))?.let { e -> when (e.value) { "on" -> true; "off" -> false; else -> null }?.let { it to "${e.key} (${e.source})" } }
-        // the regions; those with support = "always" are the spots support is locked on, whether or not a plan file is read: its
+        // the regions; those with support = "always" or "where_needed" are the spots support is locked on, whether or not a plan file is read: its
         // spots hold their boxes and orders too, and the plan takes those as the region's own (PoseFacts.planSpotFor)
         val rs = regions(o)
-        val lockedSpots = rs.filter { it.support == plymeld.core.decide.Region.ALWAYS }.map { plymeld.core.decide.LockedSpot(it.key, it, it.source) }
+        val lockedSpots = rs.filter { it.support in plymeld.core.decide.Region.LOCKS_ON }.map { plymeld.core.decide.LockedSpot(it.key, it, it.source) }
         return Plan.Companion.ObjectLocks(pose, techniques?.first?.at(h), h, flatHeights(o), lockedSpots, planSpots, inserts(o),
             seam = seamLock, scarf = scarfLock, bondCooling = bondLock, islands = islands(o), regions = rs)
     }
@@ -708,7 +708,7 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
                     // the locked spots are written as the plan's own spots too (first), so `slice` decides nothing again and never meets
                     // the switch locked off beside a locked spot (that plan file was refused by plymeld's own rule)
                     append(comment((if (decidedHere) "support decided per overhang (plan.support.enabled unset): " else "support locked by the plan given (its spots, kept or as given): ") +
-                        (if (locked.isEmpty()) "" else "${locked.size} locked spot(s) (a region's support = \"always\", under the region's name: every downward face in its box, as long as the job has the region) and ") +
+                        (if (locked.isEmpty()) "" else "${locked.size} locked spot(s) (a region's support = \"always\" or \"where_needed\", under the region's name: every downward face in its box, or the faces needing support there, as long as the job has the region) and ") +
                         "${chosen.size} spot(s) ${if (decidedHere) "chosen" else "locked"} (the faces needing support within its box), each with its box " +
                         "(x, y from the posed object's corner, z from its bottom) and its column's print order beside the model's layers") + "\n")
                     // a locked spot under its region's name; the others named by what they hold up: the part whose box holds the

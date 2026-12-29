@@ -5085,3 +5085,41 @@ at the plan's end. LockedSteepUndersideTest: undersides stepping out 0.03, 0.065
 their whole width, clear of the model by the side gap, under 2 % of the interface unheld; with no locked spot they get
 none, and a 0.3 mm ledge none in a locked spot either. SupportAlwaysSteepTest holds the whole path: the plan file and the
 slice that reads it, the refusals and when they come, and touching regions.
+
+## 119. A region's "where_needed" locks support on under the faces that need it, by the limit support has everywhere (2026-12-29)
+
+**Context.** A region's `support = "always"` supports every downward face in it (decision 118). Over a large region most
+of those faces may hold themselves up, and the support under them costs plastic, time, and scars for nothing. Leaving the
+rule out hands the region to the search, which may leave a face it was wanted under. Nothing said "where it is needed, and
+surely".
+
+**Decision.** A third rule, `support = "where_needed"`, a requirement as `"always"` is: not weighed, refused with the
+switch off, kept through a plan file, named in the plan's facts. It holds the faces that need support, by the reading the
+generator and the search's survey have of a face everywhere:
+
+- A layer that steps out past the one below by more than the filament's `overhang.share` of the outer wall's line width
+  (`plymeld.model.Overhang`), in an overhang that, stacked, is somewhere as wide as `plan.support.column.width`. No number is
+  added: the plan's facts state the limit with each setting's value and source. A region reads its object's limit; neither
+  setting is one a region can hold.
+- Where the side gap takes a needed face's roof right under the top gap, the roof starts lower, as in an `"always"` region.
+- A region no face of which needs support lays nothing, which is what it asks for: the plan says so, and the pre-print
+  check does not look for support there. It is read on the plan's own layers, by the generator's own first step
+  (`Supports.anyNeeded`). Where a face does need support and no line can be laid, the plan refuses as for `"always"`.
+- With the switch on, a face in the region is supported even where wave overhangs reach it: the region's rule wins over the
+  switch, as `"always"` does.
+- Over the same faces as a `"never"` region it is refused, as `"always"` is, by the same rule. Where an `"always"` and a
+  `"where_needed"` region overlap, `"always"` holds: every face it supports includes the ones the other does, so both are
+  met.
+
+**Rejected.** A number of the region's own for how steep is too steep: the limit is the filament's, measured, and one more
+number beside it could disagree. (To let a region hold its own, the limit needs a `plan.support` setting that defaults to
+the filament's, which the survey and the generator then read by region.) Leaving out `plan.support.column.width`, as
+`"always"` does: specks no column can stand under are not faces that need support, and a region over fine engraving would
+fill with dabs; `"always"` still holds them. Refusing a region that needs no support, as `"always"` refuses one with no
+downward face: whether a face needs it moves with the layer height and the filament, and a rule that asks for support
+where it is needed is met where it is not.
+
+**Consequences.** SupportWhereNeededTest: one underside, gentle then flatter, looking to a region of each rule:
+`"where_needed"` supports the flatter part, `"always"` both, `"never"` none, in the slice and in the one that reads the plan
+file; the filament's share moved to 10 % brings in the gentle part, to 98 % leaves nothing to support, which the plan says.
+LockedSteepUndersideTest holds the generator's part.

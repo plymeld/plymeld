@@ -76,7 +76,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
          */
         class ObjectLocks(val pose: Pose? = null, val techniques: TechniquePlan? = null, /** a locked flat layer height (mm): no candidates */ val layerHeightMm: Double? = null,
                          val flatHeights: FlatLayers.Heights? = null,
-                         /** The spots the user forces support on (a region's support = "always"): requirements. */
+                         /** The spots the user forces support on (a region's support = "always" or "where_needed"): requirements. */
                          val lockedSpots: List<LockedSpot> = emptyList(),
                          /**
                           * Support spots a plan file locks (plan.object.<key>.support.spot.<key>): the faces needing support within them get it,
@@ -352,6 +352,16 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 return Overhang((share.value as Number).toDouble(), (width.value as Number).toDouble()) to
                     "share: the filament's, ${share.from}; width: the outer wall's, ${width.from}"
             }
+            /** When a face of object [k] needs support, in words: the limit a region's support = "where_needed" reads, each setting with its value and source. */
+            fun neededLimit(k: Int): String {
+                val (o1, _) = overhang(k)
+                fun from(id: String) = Resolver.resolve(setup, id, plymeld.model.Context(k)).from
+                val column = Resolver.resolveOrNull(setup, "plan.support.column.width", plymeld.model.Context(k))
+                val s = plymeld.model.SliceSettings.of(setup, plymeld.model.Context(k, record = false))
+                return "a face needs support where a layer steps out more than %s mm past the one below: %s %% (hardware.filament.overhang.share: %s) of the outer wall's %s mm line (plan.layer.walls.outer.line.width: %s); one nowhere %s mm across (plan.support.column.width%s) gets none"
+                    .format(Locale.ROOT, Control.fmt(o1.stepMm), Control.fmt(o1.share * 100), from("hardware.filament.overhang.share"), Control.fmt(o1.widthMm), from("plan.layer.walls.outer.line.width"),
+                        Control.fmt((s.supportMinWidthUm ?: (2 * s.supportWidthUm)) / 1000.0), column?.let { ": ${it.from}" } ?: ", unset: two support lines, plan.support.line.width: ${from("plan.support.line.width")}")
+            }
             val oh = overhang(0)
             // the plate's weights (the object order, the pose facts' defaults), not the first object's own
             val wr = Resolver.resolvePlate(setup, "job.priorities")
@@ -622,13 +632,19 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     Region.conflict(rs, poses[k].value, posed[k].second)?.let { error("'${objects[k].first}': $it") }
                     Decision(d.step, d.value.withRegions(pr), d.why,
                         d.facts + rs.map { r -> "region '${r.key}' (${r.source}): ${r.words}; " + listOfNotNull(r.speedMax?.let { "lines in it at most %s mm/s".format(Locale.ROOT, Control.fmt(it)) },
-                            r.accelMax?.let { "accelerating at most %s mm/s²".format(Locale.ROOT, Control.fmt(it)) }).joinToString(", ") },
+                            r.accelMax?.let { "accelerating at most %s mm/s²".format(Locale.ROOT, Control.fmt(it)) },
+                            when (r.support) {
+                                Region.ALWAYS -> "support locked on under every downward face in it (support = \"always\")"
+                                Region.WHERE_NEEDED -> "support locked on where it is needed (support = \"where_needed\"): ${neededLimit(k)}"
+                                Region.NEVER -> "no support under the faces in it (support = \"never\")"
+                                else -> null
+                            }).joinToString(", ") },
                         d.alternatives, d.standIns, d.overridden)
                 }
             }
             // curved islands a plan locks: each found on the posed object by
             // the point on its cap, carried on its technique plan to the slice (its own layers, merged by height with the flat ones)
-            val techniques = techniques2.mapIndexed { k, d ->
+            val techniques3 = techniques2.mapIndexed { k, d ->
                 val locked = o.objects.getOrNull(k)?.islands.orEmpty()
                 if (locked.isEmpty()) d else {
                     val name = objects[k].first
@@ -662,15 +678,23 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 }
             }
             // a locked spot is a requirement: where the layers and the pose chosen leave no room for a line of support under its
-            // faces, the plan says so here, not the pre-print check once the object is sliced
-            for ((k, d) in techniques.withIndex()) {
-                if (d.value.support?.locked.isNullOrEmpty()) continue
+            // faces, the plan says so here, not the pre-print check once the object is sliced; and where a region of support =
+            // "where_needed" holds no face that needs it, that nothing is laid there
+            val techniques = techniques3.mapIndexed { k, d ->
+                if (d.value.support?.locked.isNullOrEmpty()) return@mapIndexed d
                 val st = withLayerHeights(setup, objects.indices.map { if (it == k) d.value.layerHeightMm else null }, "decided: the plan's flat layer height")
                 val bare = plymeld.core.IncrementalSlicer(posed[k].second, "plan", objects[k].first, k, d.value).bareLockedSpots(st)
-                if (bare.isEmpty()) continue
+                if (bare.refused.isEmpty()) return@mapIndexed if (d.value.support.locked.none { it.needed }) d else {
+                    val none = bare.notNeeded.map { it.id }.toSet()
+                    val read = d.value.withSupport(SupportPlan(d.value.support.spots.map { it.needing(none = it.locked && it.id in none) }))
+                    if (none.isEmpty()) return@mapIndexed Decision(d.step, read, d.why, d.facts, d.alternatives, d.standIns, d.overridden)
+                    val words = "no face in " + bare.notNeeded.joinToString { "region '${it.id}'" } + " needs support, so none is laid there"
+                    Decision(d.step, read, "${d.why}; $words",
+                        d.facts + "$words (support = \"where_needed\"): ${neededLimit(k)}", d.alternatives, d.standIns, d.overridden)
+                }
                 val s = plymeld.model.SliceSettings.of(st, plymeld.model.Context(k, record = false))
                 val source = o.objects.getOrNull(k)?.lockedSpots.orEmpty().associate { it.key to it.source }
-                error("'${objects[k].first}': " + bare.joinToString("; ") { "region '${it.id}' (${source[it.id]}) locks support on, but no support can be laid in it (${it.region.words})" } +
+                error("'${objects[k].first}': " + bare.refused.joinToString("; ") { "region '${it.id}' (${source[it.id]}) locks support on" + (if (it.needed) " where it is needed, and faces in it need it" else "") + ", but no support can be laid in it (${it.region.words})" } +
                     ". Support stands under a downward face where its column is clear of the model's side by plan.support.gap.side (%s mm), lies at least plan.support.gap.top under the face, and is wide enough for a support line (plan.support.line.width, %s mm)"
                         .format(Locale.ROOT, Control.fmt(plymeld.core.Planner.supportSideGapUm(s) / 1000.0), Control.fmt(s.supportWidthUm / 1000.0)) +
                     (if (s.supportOnPlateOnly) ", straight up from the bed (plan.support.from_bed_only = true)" else "") +

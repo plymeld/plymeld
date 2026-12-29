@@ -7,7 +7,8 @@ import java.util.Locale
  * coordinates ([box]: x0, x1, y0, y1, z0, z1 mm), a height range as printed ([fromMm], [toMm], from the object's bottom), the
  * lines it holds by the faces they lay ([facing]), or several of these together; a line is in it where every one given holds.
  * The values set under it apply to the lines in it: the motion caps ([speedMax], [accelMax]; Schema.REGION_VALUES); and its
- * support rule ([support]: [ALWAYS], every downward face in it supported, or [NEVER], none; null = the object's own rule).
+ * support rule ([support]: [ALWAYS], every downward face in it supported, [WHERE_NEEDED], those too steep to hold themselves
+ * up, or [NEVER], none; null = the object's own rule).
  */
 class Region(val key: String, val box: DoubleArray?, val fromMm: Double?, val toMm: Double?, val facing: Set<Coordination.Facing>?,
              val speedMax: Double?, val accelMax: Double?, val source: String, val support: String? = null,
@@ -18,22 +19,25 @@ class Region(val key: String, val box: DoubleArray?, val fromMm: Double?, val to
              val section: Boolean = false) {
     companion object {
         const val ALWAYS = "always"
+        const val WHERE_NEEDED = "where_needed"
         const val NEVER = "never"
+        /** The support rules that lock support on: a requirement each, [ALWAYS] the stronger where two regions overlap (it holds every face the other does). */
+        val LOCKS_ON = listOf(ALWAYS, WHERE_NEEDED)
 
         /** How close (mm) a level face lies to the height two regions share to be on it ([conflictPosed]): the model file's own rounding, a geometric tolerance. */
         private const val LEVEL_MM = 1e-3
 
         /**
-         * Two regions of [regions] that hold the same faces with opposite support rules, one locking support on and one
+         * Two regions of [regions] that hold the same faces with opposite support rules, one locking support on ([LOCKS_ON]) and one
          * keeping it off, in words; null where none do. Read in the object's pose when it is known ([posed]: the posed model's
          * parts); before that ([posed] null) only what is so in every pose is said: two boxes sharing volume, or two height
          * ranges overlapping. Regions that only touch hold no face together, unless a level face looking down lies on the
          * height they share.
          */
         fun conflict(regions: List<Region>, pose: Pose?, posed: List<plymeld.mesh.TriangleSoup>?): String? {
-            val on = regions.filter { it.support == ALWAYS }; val off = regions.filter { it.support == NEVER }
+            val on = regions.filter { it.support in LOCKS_ON }; val off = regions.filter { it.support == NEVER }
             if (on.isEmpty() || off.isEmpty()) return null
-            fun words(a: Region, b: Region, where: String) = "region '${a.key}' (${a.source}) locks support on, and region '${b.key}' (${b.source}) keeps it off, over the same faces$where: move one, or drop one rule"
+            fun words(a: Region, b: Region, where: String) = "region '${a.key}' (${a.source}) locks support on (support = \"${a.support}\"), and region '${b.key}' (${b.source}) keeps it off, over the same faces$where: move one, or drop one rule"
             if (pose == null || posed == null) {
                 for (a in on) for (b in off) if (a.overlapsInEveryPose(b)) return words(a, b, "")
                 return null
@@ -89,7 +93,7 @@ class Region(val key: String, val box: DoubleArray?, val fromMm: Double?, val to
         require(fromMm == null || toMm == null || fromMm < toMm) { "region '$key' ($source): from (${Control.fmt(fromMm!!)} mm) must be below to (${Control.fmt(toMm!!)} mm)" }
         require(section || speedMax != null || accelMax != null || support != null) {
             "region '$key' ($source) sets nothing for the lines in it: give it a value (${plymeld.config.Schema.REGION_VALUES.joinToString { "region.$key.${it.removePrefix("plan.")}" }}) or a support rule (region.$key.support)" }
-        require(support == null || support == ALWAYS || support == NEVER) { "region '$key' ($source): support is \"always\" or \"never\", not \"$support\"" }
+        require(support == null || support == NEVER || support in LOCKS_ON) { "region '$key' ($source): support is \"always\", \"where_needed\", or \"never\", not \"$support\"" }
         require(support == null || facing == null) {
             "region '$key' ($source): a support rule holds the region's downward faces, so facing is not read with it; give the support rule a region of its own" }
         require(speedMax == null || speedMax > 0) { "region '$key' ($source): speed.max must be above 0" }

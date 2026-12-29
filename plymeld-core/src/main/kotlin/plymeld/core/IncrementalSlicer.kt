@@ -511,7 +511,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         val blocked = technique.regions.filter { it.support == plymeld.core.decide.Region.NEVER }.map { box(it.region) } +
             (if (s!!.enableSupport == true) technique.waves.map { box(it) } else emptyList())
         val sp = technique.support ?: return if (blocked.isNotEmpty() && s!!.enableSupport == true) Supports.Regions(null, emptyList(), blocked) else null
-        return Supports.Regions(sp.chosen.map { box(it.region) }, sp.locked.map { box(it.region) }, blocked)
+        return Supports.Regions(sp.chosen.map { box(it.region) }, sp.locked.filter { !it.needed }.map { box(it.region) }, blocked, sp.locked.filter { it.needed }.map { box(it.region) })
     }
 
     /**
@@ -1671,32 +1671,44 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     }
 
     /**
+     * The plan's locked spots without a line of support ([bareLockedSpots]): the [refused], whose faces want support where
+     * none can be laid, and the [notNeeded], regions of support = "where_needed" no face of which needs it.
+     */
+    class BareSpots(val refused: List<plymeld.core.decide.SupportPlan.Spot>, val notNeeded: List<plymeld.core.decide.SupportPlan.Spot>)
+
+    /**
      * The plan's locked support spots in which the slice would lay no support line: read before the slice from its own layers
      * and its own support generator, the locked spots' alone ([Planner.supportOf], [Planner.supportPaths]), a spot having
      * support where a line of it reaches a point in the spot's box, as the pre-print check asks (check.SupportCheck). The
-     * layers are the object's as cut, its parts together; only those up to the highest spot are read.
+     * layers are the object's as cut, its parts together; only those up to the highest spot are read. A region of support =
+     * "where_needed" that holds no overhang by the generator's own reading (Supports.anyNeeded) needs none.
      */
-    fun bareLockedSpots(setup: Setup): List<plymeld.core.decide.SupportPlan.Spot> {
-        val spots = technique.support?.locked.orEmpty()
-        if (spots.isEmpty()) return emptyList()
+    fun bareLockedSpots(setup: Setup): BareSpots {
+        // the spots every downward face of is supported first, as their boxes are read below
+        val spots = technique.support?.locked.orEmpty().sortedBy { it.needed }
+        if (spots.isEmpty()) return BareSpots(emptyList(), emptyList())
         this.setup = setup
         val st = SliceSettings.of(setup, ctx)
         s = st
         val (layers, tops) = sliceStage.get()
         val rg = supportRegions()!!
         val hs = Planner.heights(tops)
-        val n = tops.indices.count { i -> rg.locked.any { tops[i] - 2 * hs[i] < it.z1 } }
+        val boxes = rg.locked + rg.needed
+        val n = tops.indices.count { i -> boxes.any { tops[i] - 2 * hs[i] < it.z1 } }
         val topsN = tops.copyOf(n)
         val covered = Planner.coverAt(coverBoxes(), stripCovers(tops), tops).filterKeys { it < n }
-        val sup = Planner.supportOf(st, plannedOutlines(layers, tops).subList(0, n), topsN, Supports.Regions(emptyList(), rg.locked, rg.blocked), covered)
+        val outlines = plannedOutlines(layers, tops).subList(0, n)
+        val idle = BooleanArray(spots.size) { k -> spots[k].needed &&
+            !Supports.anyNeeded(outlines, Planner.supportParams(st, Supports.Regions(emptyList(), emptyList(), rg.blocked, listOf(boxes[k])), covered), topsN, boxes[k]) }
+        val sup = Planner.supportOf(st, outlines, topsN, Supports.Regions(emptyList(), rg.locked, rg.blocked, rg.needed), covered)
         val laying = Supports.Laying.of(st); val grid = laying.grid(st.supportAngleDeg)
-        val seen = BooleanArray(spots.size)
+        val seen = idle.copyOf()
         for (i in 0 until n) {
             if (seen.all { it }) break
-            for (pt in Planner.supportPaths(st, sup[i], i == 0, hs[i], laying, grid)) for ((k, b) in rg.locked.withIndex())
+            for (pt in Planner.supportPaths(st, sup[i], i == 0, hs[i], laying, grid)) for ((k, b) in boxes.withIndex())
                 if (!seen[k]) seen[k] = (0 until pt.xy.size / 2).any { q -> pt.xy[2 * q] in b.x0..b.x1 && pt.xy[2 * q + 1] in b.y0..b.y1 }
         }
-        return spots.filterIndexed { k, _ -> !seen[k] }
+        return BareSpots(spots.filterIndexed { k, _ -> !seen[k] }, spots.filterIndexed { k, _ -> idle[k] })
     }
 
     fun planned(setup: Setup): List<LayerPlanOut> {

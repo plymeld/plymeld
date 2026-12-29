@@ -18,7 +18,8 @@ import plymeld.geom.Polygon
  * support starts lower, where its column is clear of the gap: it is laid under the whole underside, keeps the side gap,
  * and stands. Controls: the same underside with support on and no locked spot gets none (each step is within the
  * filament's overhang step); a ledge narrower than the side gap over a straight wall gets none in a locked spot either
- * (no column is ever clear of the gap), a wider one does.
+ * (no column is ever clear of the gap), a wider one does. A box of support = "where_needed" ([Supports.Regions.needed])
+ * supports its overhang alone, starting lower in the same way.
  */
 class LockedSteepUndersideTest : StringSpec({
     fun u(v: Double) = Math.round(v * 1000)
@@ -32,9 +33,9 @@ class LockedSteepUndersideTest : StringSpec({
     fun ramp(step: Double) = List(n) { j -> listOf(sq(0.0, 0.0, 10.0 + step * (j - from + 1).coerceIn(0, to - from), 10.0)) }
     fun ledge(width: Double) = List(n) { j -> listOf(sq(0.0, 0.0, if (j < from) 10.0 else 10.0 + width, 10.0)) }
     val spot = Supports.Box(u(9.0), u(16.0), u(-1.0), u(11.0), tops[from - 1] - 2 * h, tops[to] + h)
-    fun params(regions: Supports.Regions?) = Supports.Params(overhangStepUm = 140, xyGapUm = 400, topGapLayers = 3, interfaceTopLayers = 2, interfaceBottomLayers = 0,
+    fun params(regions: Supports.Regions?, sideGap: Long = 400) = Supports.Params(overhangStepUm = 140, xyGapUm = sideGap, topGapLayers = 3, interfaceTopLayers = 2, interfaceBottomLayers = 0,
         onPlateOnly = false, lineWidthUm = 400, regions = regions, minWidthUm = 800, grid = Supports.Grid(0.0, 2000 + 400))
-    fun gen(model: List<List<Polygon>>, regions: Supports.Regions?) = Supports.generate(model, LongArray(n) { h }, params(regions), tops)
+    fun gen(model: List<List<Polygon>>, regions: Supports.Regions?, sideGap: Long = 400) = Supports.generate(model, LongArray(n) { h }, params(regions, sideGap), tops)
     val locked = Supports.Regions(emptyList(), listOf(spot))
     fun total(g: List<LayerSupport>) = g.sumOf { area(SupportStanding.laid(it, 400)) }
 
@@ -62,6 +63,25 @@ class LockedSteepUndersideTest : StringSpec({
     "a ledge within the side gap of a straight wall gets no support in a locked spot; control: a wider one does" {
         total(gen(ledge(0.3), locked)) shouldBe 0.0
         total(gen(ledge(2.0), locked)) shouldBeGreaterThan 10.0
+    }
+
+    "a box of support = where_needed supports the overhang alone, from lower where that is what clears the side gap; controls: a step within the limit gets none, and a chosen box none either where the gap takes the roof" {
+        val needed = Supports.Regions(emptyList(), emptyList(), emptyList(), listOf(spot)); val chosen = Supports.Regions(listOf(spot), emptyList())
+        // each layer within the overhang step (0.14 mm): the face holds itself up
+        total(gen(ramp(0.1), needed)) shouldBe 0.0
+        Supports.anyNeeded(ramp(0.1), params(needed), tops, spot) shouldBe false
+        // past it, with a side gap of 1 mm (TEST VALUE): under the top gap the roof lies within the gap on both its layers
+        val model = ramp(0.16)
+        Supports.anyNeeded(model, params(needed, 1000), tops, spot) shouldBe true
+        total(gen(model, chosen, 1000)) shouldBe 0.0
+        val g = gen(model, needed, 1000)
+        total(g) shouldBeGreaterThan 10.0
+        for (j in g.indices) { val l = SupportStanding.laid(g[j], 400); if (l.isNotEmpty()) area(Booleans.intersection(l, Offset.offset(model[j], 990))) shouldBeLessThan 0.01 }
+        // where the roof clears the gap right under the top gap, the two are one
+        total(gen(ledge(4.0), needed)) shouldBe (total(gen(ledge(4.0), chosen)) plusOrMinus 1e-6)
+        // a blocked box over it (a region wave overhangs lay) gives way to it
+        total(gen(ledge(4.0), Supports.Regions(emptyList(), emptyList(), listOf(spot), listOf(spot)))) shouldBeGreaterThan 10.0
+        total(gen(ledge(4.0), Supports.Regions(listOf(spot), emptyList(), listOf(spot)))) shouldBe 0.0
     }
 
     "a locked spot's level underside is supported as one chosen by its need: nothing starts lower there" {

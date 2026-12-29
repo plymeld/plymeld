@@ -20,8 +20,9 @@ import plymeld.geom.Polygons
  *     small faces and the columns under them. What this drops: specks (a narrow engraved groove's
  *     ceiling a fraction of a line wide) and faces narrower than a column, which get no support at all. A locked spot
  *     (a region's support = "always") is never filtered: every downward face in it is supported, however little each
- *     layer steps out and however narrow, wherever a column clears the model's side gap under it ([lateRoofs]); a
- *     blocked box (support = "never") gets none.
+ *     layer steps out and however narrow, wherever a column clears the model's side gap under it ([lateRoofs]); in a box
+ *     of support = "where_needed" the overhang is what it is anywhere (the step, the speck filter), and supported
+ *     whatever else the plan chose; a blocked box (support = "never") gets none.
  *  2. The faces support is judged by ([Faces]): the overhang's pieces joined across the layers as the speck filter
  *     stacks them, so a sloped face's per-layer strips are one face.
  *  3. The roof and the body under it ([generate]), and support standing on the model kept clear of it
@@ -52,10 +53,12 @@ object Supports {
      * Where support is generated: [chosen] boxes (null = everywhere, the switch locked on): an overhang outside every box
      * gets no support; [locked] boxes: every downward face in them gets support, whether or not it needs it (the
      * user's locked spots); [blocked] boxes: no support under any face in them (a region's support = "never", or, the
-     * switch on, an overhang region wave overhangs lay: TechniquePlan.waves).
+     * switch on, an overhang region wave overhangs lay: TechniquePlan.waves); [needed] boxes: the overhang in them is
+     * supported as in a chosen box, over a blocked one too, and where its roof would lie within the side gap it starts lower
+     * as a locked box's does ([lateRoofs]) (a region's support = "where_needed").
      */
-    class Regions(val chosen: List<Box>?, val locked: List<Box>, val blocked: List<Box> = emptyList()) {
-        val any: Boolean get() = chosen == null || chosen.isNotEmpty() || locked.isNotEmpty()
+    class Regions(val chosen: List<Box>?, val locked: List<Box>, val blocked: List<Box> = emptyList(), val needed: List<Box> = emptyList()) {
+        val any: Boolean get() = chosen == null || chosen.isNotEmpty() || locked.isNotEmpty() || needed.isNotEmpty()
     }
 
     /**
@@ -166,7 +169,8 @@ object Supports {
 
     /**
      * Step 1: the overhang of each layer (empty for layer 0). With [Params.regions]: the overhang within the
-     * chosen boxes only, plus every downward face (the layer beyond the one below, no step allowed) within a locked box;
+     * chosen boxes and those of support = "where_needed" only, plus every downward face (the layer beyond the one below, no
+     * step allowed) within a locked box;
      * [layerTopsUm] places each layer in the boxes' height ranges (needed then).
      */
     fun overhangs(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray? = null): List<List<Polygon>> =
@@ -200,7 +204,7 @@ object Supports {
             val under = below(i)
             val over = Booleans.difference(outlines[i], Offset.offset(under, p.overhangStepUm))
             faces?.add(if (over.isEmpty()) emptyList() else Booleans.difference(outlines[i], under))
-            val chosenHere = rg?.chosen?.filter { it.spans(layerTopsUm!![i - 1], layerTopsUm[i]) }?.map { it.polygon() }
+            val chosenHere = rg?.chosen?.plus(rg.needed)?.filter { it.spans(layerTopsUm!![i - 1], layerTopsUm[i]) }?.map { it.polygon() }
             raw.add(if (chosenHere == null) over else if (chosenHere.isEmpty() || over.isEmpty()) emptyList() else Booleans.intersection(over, chosenHere))
         }
         val stacks = if (faces != null && n > 1) stackOf(raw, faces, stackTops!!, stackW) else List(n) { emptyList() }
@@ -208,17 +212,14 @@ object Supports {
         return Overhangs(regions(outlines, p, layerTopsUm, kept, ::below), stacks)
     }
 
-    /** Step 1's regions: the overhang [kept] by the speck filter, less the blocked boxes, plus the locked spots' downward faces. */
+    /** Step 1's regions: the overhang [kept] by the speck filter, less the blocked boxes (but in a [Regions.needed] one), plus the locked spots' downward faces. */
     private fun regions(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray?, kept: List<List<Polygon>>, below: (Int) -> List<Polygon>): List<List<Polygon>> {
         val n = outlines.size
         val rg = p.regions
         if (rg == null || (rg.locked.isEmpty() && rg.blocked.isEmpty())) return kept
         // a blocked box (a region support is kept off): no overhang in it on the layers of its height range
-        fun unblocked(i: Int, ov: List<Polygon>): List<Polygon> {
-            if (ov.isEmpty() || i == 0) return ov
-            val here = rg.blocked.filter { it.spans(layerTopsUm!![i - 1], layerTopsUm[i]) }.map { it.polygon() }
-            return if (here.isEmpty()) ov else Booleans.difference(ov, here)
-        }
+        fun unblocked(i: Int, ov: List<Polygon>): List<Polygon> =
+            if (ov.isEmpty() || i == 0) ov else unblocked(ov, rg, layerTopsUm!![i - 1], layerTopsUm[i])
         if (rg.locked.isEmpty()) return List(n) { i -> unblocked(i, kept[i]) }
         // a locked spot: every downward face in it, filtered by nothing (a blocked box over it is refused before this)
         return List(n) { i ->
@@ -231,6 +232,25 @@ object Supports {
                 }
             }
         }
+    }
+
+    /** [set] on a layer from [bottom] to [top], less the blocked boxes of [rg] but where a [Regions.needed] box holds it. */
+    private fun unblocked(set: List<Polygon>, rg: Regions, bottom: Long, top: Long): List<Polygon> {
+        val blocked = rg.blocked.filter { it.spans(bottom, top) }.map { it.polygon() }
+        if (blocked.isEmpty()) return set
+        val needed = rg.needed.filter { it.spans(bottom, top) }.map { it.polygon() }
+        return Booleans.difference(set, if (needed.isEmpty()) blocked else Booleans.difference(blocked, needed))
+    }
+
+    /**
+     * Whether any overhang lies in [box], one of support = "where_needed": the generator's own step 1 ([overhangs] with
+     * [p]) on that box alone; a sliver no wider than [CONTACT_UM] is the integer grid's rounding, not a face.
+     */
+    fun anyNeeded(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray, box: Box): Boolean {
+        val ov = overhangs(outlines, p, layerTopsUm)
+        val area = listOf(box.polygon())
+        return (1 until ov.size).any { i -> ov[i].isNotEmpty() && box.spans(layerTopsUm[i - 1], layerTopsUm[i]) &&
+            Offset.offset(Booleans.intersection(ov[i], area), -CONTACT_UM / 2).isNotEmpty() }
     }
 
     /**
@@ -357,7 +377,7 @@ object Supports {
      *    none of whose pieces stands (no body can be put under it: a narrow hole's ceiling, everything under it within
      *    the side gap of the model) gets no roof, and the body under it goes with it.
      *
-     *  - A locked spot's faces whose roof would lie within the side gap of the model under them (a steep underside) get it
+     *  - A locked spot's faces, or a [Regions.needed] box's overhang, whose roof would lie within the side gap of the model under them (a steep underside) get it
      *    lower, where their column first clears the gap ([lateRoofs]).
      *
      * Deterministic: the same input gives the same output.
@@ -383,7 +403,7 @@ object Supports {
             wanted[k] = if (zone.isEmpty()) overhang[k] else Booleans.union(overhang[k], zone)
         }
         // each layer's roof, in pieces, each with its face; the locked spots' faces whose roof starts lower among them
-        val late = lateRoofs(outlines, p, layerTopsUm, ::grownAt)
+        val late = lateRoofs(outlines, p, layerTopsUm, wanted, ::grownAt)
         val pieces = Array<MutableList<RoofPiece>>(n) { ArrayList() }
         for (j in 0 until n) {
             val from = j + 1 + p.topGapLayers
@@ -442,18 +462,20 @@ object Supports {
      * the way down is dropped, and so is what is still within the side gap under the spot's lowest face: beside a wall
      * that goes on straight down the column would never clear it. So a locked spot's face gets no support only where no
      * column clears the side gap between the spot's highest face and its lowest, or the whole of the column is too narrow
-     * to be laid.
+     * to be laid. In a box of support = "where_needed" ([Regions.needed]) the faces are the ones the generator wants roof
+     * under there ([wanted]), and the same holds of them.
      */
-    private fun lateRoofs(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray?, grownAt: (Int) -> List<Polygon>): Array<LateRoof?>? {
-        val locked = p.regions?.locked.orEmpty()
-        if (locked.isEmpty()) return null
+    private fun lateRoofs(outlines: List<List<Polygon>>, p: Params, layerTopsUm: LongArray?, wanted: Array<List<Polygon>?>, grownAt: (Int) -> List<Polygon>): Array<LateRoof?>? {
+        val locked = p.regions?.locked.orEmpty(); val needed = p.regions?.needed.orEmpty()
+        if (locked.isEmpty() && needed.isEmpty()) return null
         val n = outlines.size
         val out = arrayOfNulls<LateRoof>(n)
-        for (box in locked) {
+        for ((q, box) in (locked + needed).withIndex()) {
             val area = listOf(box.polygon())
             val faces = arrayOfNulls<List<Polygon>>(n)
             for (k in 1 until n) {
                 if (outlines[k].isEmpty() || !box.spans(layerTopsUm!![k - 1], layerTopsUm[k])) continue
+                if (q >= locked.size) { faces[k] = wanted[k]?.let { Booleans.intersection(it, area) }?.ifEmpty { null }; continue }
                 val under = p.covered[k]?.let { Booleans.union(outlines[k - 1], it) } ?: outlines[k - 1]
                 faces[k] = Booleans.intersection(Booleans.difference(outlines[k], under), area).ifEmpty { null }
             }
@@ -498,11 +520,10 @@ object Supports {
         val locked = rg.locked.filter { it.spans(bottom, top) }.map { it.polygon() }
         var s = set
         rg.chosen?.let { ch ->
-            val here = ch.filter { it.spans(bottom, top) }.map { it.polygon() } + locked
+            val here = (ch + rg.needed).filter { it.spans(bottom, top) }.map { it.polygon() } + locked
             s = if (here.isEmpty()) emptyList() else Booleans.intersection(s, here)
         }
-        val blocked = rg.blocked.filter { it.spans(bottom, top) }.map { it.polygon() }
-        return if (s.isEmpty() || blocked.isEmpty()) s else Booleans.difference(s, blocked)
+        return if (s.isEmpty()) s else unblocked(s, rg, bottom, top)
     }
 
     /** The support [generate] lays under the roof [pieces] (each layer's): S top down, then the roof, the body, its loop. */

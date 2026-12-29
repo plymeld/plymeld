@@ -468,7 +468,16 @@ object Planner {
      * and what the plan reads a locked spot by (IncrementalSlicer.bareLockedSpots).
      */
     fun supportOf(s: SliceSettings, printed: List<List<Polygon>>, layerTopsUm: LongArray, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): List<LayerSupport> {
-        val sp = Supports.Params(
+        val sp = supportParams(s, regions, covered)
+        // support on the model kept off it: bottom_z_gap, unset = one layer (1 µm leaves out exactly the layer on the
+        // model's top, Supports.clearAboveModel); "0 mm" = laid onto it
+        return Supports.generate(printed, heights(layerTopsUm), sp, layerTopsUm)
+            .let { gen -> (s.supportBottomZUm ?: 1L).takeIf { it > 0 }?.let { gap -> Supports.clearAboveModel(gen, printed, layerTopsUm, gap, s.supportInterfaceBottom) } ?: gen }
+    }
+
+    /** What the generator reads support by ([supportOf]), from the settings. */
+    fun supportParams(s: SliceSettings, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): Supports.Params =
+        Supports.Params(
             // plymeld's rules: one support line clear of the object to the
             // side, so a line of support never fuses to the wall it runs along; one layer under the
             // object, the least that leaves a parting plane (plan.support.gap.side / top_z_gap when set)
@@ -478,11 +487,6 @@ object Planner {
             // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, two support lines (the narrowest
             // body whose loop closes with room inside it), is supported; plan.support.column.width when set
             minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm, grid = Supports.Laying.of(s).grid(s.supportAngleDeg))
-        // support on the model kept off it: bottom_z_gap, unset = one layer (1 µm leaves out exactly the layer on the
-        // model's top, Supports.clearAboveModel); "0 mm" = laid onto it
-        return Supports.generate(printed, heights(layerTopsUm), sp, layerTopsUm)
-            .let { gen -> (s.supportBottomZUm ?: 1L).takeIf { it > 0 }?.let { gap -> Supports.clearAboveModel(gen, printed, layerTopsUm, gap, s.supportInterfaceBottom) } ?: gen }
-    }
 
     /** The gap kept between support and the model's side (µm): plan.support.gap.side, unset one support line. */
     fun supportSideGapUm(s: SliceSettings): Long = s.supportXyUm ?: s.supportWidthUm
@@ -631,12 +635,13 @@ object Planner {
         val allSparse: List<List<Polygon>> = if (whole == null) regions.map { it.sparse } else requireNotNull(whole.sparse) { "the whole object's printed sparse infill is needed" }
         val out = ArrayList<LayerPlanOut>(n)
         // the support switch is a lock: on = everywhere (and every downward face of a locked
-        // box), off = nowhere, unset = the plan's spots: the chosen boxes, and the locked ones; never in a blocked box (a
+        // box), off = nowhere, unset = the plan's spots: the chosen boxes, and the locked ones (a region's support = "always",
+        // or "where_needed": the overhang in it alone); never in a blocked box (a
         // region's support = "never"); one style of support (Supports.generate)
         val supportOn = s.enableSupport ?: (support?.any == true)
         val supportRegions: Supports.Regions? = when {
             support == null -> null
-            s.enableSupport == true -> if (support.locked.isEmpty() && support.blocked.isEmpty()) null else Supports.Regions(null, support.locked, support.blocked)
+            s.enableSupport == true -> if (support.locked.isEmpty() && support.blocked.isEmpty() && support.needed.isEmpty()) null else Supports.Regions(null, support.locked, support.blocked, support.needed)
             else -> support
         }
         val supportTopGap = supportTopGapLayers(s)
