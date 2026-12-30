@@ -13,6 +13,8 @@ import plymeld.geom.Polygons
  *    control: a line centered there would lie on what is laid), and a round spot, whose middle line is a point;
  *  - two spots with a laid line between them get a line each; controls: joined where the ground between them is bare, and
  *    where nothing says what is laid (a wall's middle lines, read from the outline alone).
+ *  - the lines of many strips join as they do with every pair of ends read again before each join (Walls.joinEnds keeps what
+ *    a join cannot change); control: joined across no gap they are more.
  * And the line beside a spot swelling over it (FillGaps.swell): it lays less twice than the spot takes, read as the pre-print check reads
  * it (DoubledCheck) with each of the path's own moves a line of its own, so that a path over itself is read too. Control: the
  * same spot taken by the path's turn there, widened.
@@ -54,6 +56,23 @@ class GapLinesTest : StringSpec({
         apart.size shouldBe 2
         crosses(down(spots, bare = listOf(box(0, 0, 3300, 320)), transition = 1000)) shouldBe true
         crosses(Walls.centerLines(spots, minBead, minFeature, widest, 2.0, 1000, outline, minFeature, minFeature + 2 * tol, 0.25)) shouldBe true
+    }
+
+    "the lines of strips crossing at random, far groups of them together, join as they do with every pair of ends read again before each join; control: joined across no gap they are more" {
+        val r = kotlin.random.Random(11); var joins = 0
+        repeat(40) { i ->
+            val strips = (0 until 3).flatMap { g -> List(r.nextInt(2, 9)) {
+                val a = r.nextDouble() * Math.PI; val c = Math.cos(a); val s = Math.sin(a); val long = r.nextDouble(500.0, 2500.0); val half = r.nextDouble(90.0, 260.0)
+                val x = 12000.0 * g + r.nextDouble(-1500.0, 1500.0); val y = r.nextDouble(-1500.0, 1500.0)
+                Polygon(longArrayOf(-1, -1, 1, -1, 1, 1, -1, 1).let { q -> LongArray(8) { k -> val u = q[k / 2 * 2] * long; val v = q[k / 2 * 2 + 1] * half; Math.round(if (k % 2 == 0) x + u * c - v * s else y + u * s + v * c) } }) } }
+            val area = plymeld.geom.Booleans.unionPositive(strips)
+            val far = listOf(Polygon(longArrayOf(-90000, -90000, 90000, -90000, 90000, 90000, -90000, 90000)))
+            fun lines(afresh: Boolean, across: Long = 700) = Walls.centerLines(area, minBead, minFeature, widest, 2.0, across, far, minFeature, minFeature + 2 * tol, 0.25, joinedAfresh = afresh).map { it.xy.toList() to it.widths.toList() }
+            withClue("case $i") { lines(false) shouldBe lines(true) }
+            joins += lines(false, across = 0).size - lines(false).size
+        }
+        println("$joins joins across gaps")
+        joins shouldBeGreaterThan 20
     }
 
     val h = 200L; val w = 400L; val keep = minFeature + 2 * tol; val spacing = Walls.spacing(w, h)

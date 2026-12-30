@@ -5397,10 +5397,12 @@ visible restarts where its pattern meets curved walls: a stand with a spherical 
 paths to 40; no other catalog model gains one. The regression cases: the Benchy's 25 refused layers and the test plate's
 10 to none; the Benchy with 10 fewer retractions, 4.6 mm more filament, and 0.2 min more print time, four of its hidden
 spots with a short line of their own; the test plate with 49 fewer retractions and 7.2 mm more filament; the coupon with
-support 0.2 mm more filament; the other two unchanged. Slicing and checking take more processor time, about 30 % on the
-Benchy and 48 % on the test plate: these lines, and the hole rule's reading of the ground under the solid fills
-(decision 122). A fill's path with a narrowed or widened stretch is written as straight moves, not fitted to arcs
-(decision 64).
+support 0.2 mm more filament; the other two unchanged. Slicing and checking the Benchy takes no more processor time than
+without these lines and the hole rule's reading of the ground under the solid fills (decision 122), the test plate about
+17 % more, and a stand 30 mm tall and 190 mm across, a sparse infill along the solid on most of its layers, about twice
+as long: every bead of a layer is cut off its ground to find what it leaves. Ground that cannot hold a spot is ruled out
+first, by readings that may name a place that holds none and pass over none that does. A fill's path with a narrowed or
+widened stretch is written as straight moves, not fitted to arcs (decision 64).
 
 The checks read what this lays. A bridge's strip beside the wall is filled by a line with both its ends over air: the
 rule for a bridge line held at neither end (decision 68) takes a line as held that lies all along between two lines laid

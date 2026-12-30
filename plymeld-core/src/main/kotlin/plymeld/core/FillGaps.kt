@@ -63,20 +63,28 @@ internal object FillGaps {
         if (inside.isEmpty()) return
         val ground = Booleans.intersection(round, inside).let { g -> val out = infill + omitted; if (out.isEmpty() || g.isEmpty()) g else Booleans.difference(g, Booleans.unionPositive(out)) }
         if (ground.isEmpty()) return
-        val cut = Walls.BeadCut(ground, tol, BATCH)
-        for (p in paths) if (p.raiseUm == 0L && p.afterLayer == null) cut.path(p)
+        // (the ground's pieces no spot can lie in are not cut at all)
+        val pieces = Polygons.group(ground).map { (o, hs) -> listOf(o) + hs }
+        val maybe = BarePlaces.maybe(pieces, paths.filter { it.raiseUm == 0L && it.afterLayer == null }.flatMap(::beads), keep / 2, tol)
+        val may = pieces.filterIndexed { k, _ -> maybe[k] }.flatten().let { ps -> ground.filter { g -> ps.any { it === g } } }
+        val cut = Walls.BeadCut(may, tol, BATCH, all = ground)
+        if (may.isNotEmpty()) for (p in paths) if (p.raiseUm == 0L && p.afterLayer == null) cut.path(p)
         // a path that starts in an omitted area is not laid (Planner's omit): nothing runs on from it, and it swells over nothing
         if (omitted.isNotEmpty()) Polygons.group(omitted).let { o -> paths.removeAll { p -> o.any { (q, hs) -> holds(q, hs, p.xy[0], p.xy[1]) } } }
+        if (may.isEmpty()) return
         val groups = Polygons.group(filled)
+        val sparseBeads = LineBeads(lines, tol)
+        val regions = used.map { q -> q to Polygons.group(q.region) }
+        // whether a spot reaches a sparse line or the core, asked again of the same spot round after round
+        val known = HashMap<List<List<Long>>, Boolean>()
         fun split(p: List<Polygon>) = if (p.isEmpty()) emptyList() else Polygons.group(p).map { (o, hs) -> listOf(o) + hs }
         fun touches(spot: List<Polygon>, region: List<Polygon>): Boolean {
             val near = Offset.offset(spot, tol, Offset.Join.ROUND)
             // (the region round the spot, not the whole layer's)
             val beside = if (near.isEmpty() || region.isEmpty()) emptyList() else Walls.clipToBox(region, near.map { it.bounds() }.reduce { a, q -> longArrayOf(minOf(a[0], q[0]), minOf(a[1], q[1]), maxOf(a[2], q[2]), maxOf(a[3], q[3])) })
-            return (beside.isNotEmpty() && Booleans.intersection(near, beside).isNotEmpty()) || lines.isNotEmpty() && run {
-                val c = Walls.BeadCut(near, tol, Int.MAX_VALUE); for (p in lines) c.path(p)
-                c.rest().sumOf { it.signedAreaMm2() } < near.sumOf { it.signedAreaMm2() } }
+            return (beside.isNotEmpty() && Booleans.intersection(near, beside).isNotEmpty()) || sparseBeads.over(near)
         }
+        fun reaches(spot: List<Polygon>) = known.getOrPut(spot.map { it.xy.asList() }) { touches(spot, core) }
         val spotsLeft = split(opened(cut.rest(), keep / 2))
         val (atInfill, own) = if (infill.isEmpty() && lines.isEmpty()) emptyList<List<Polygon>>() to spotsLeft else spotsLeft.partition { touches(it, infill) }
         // a spot that forks is wider than one line down it in places: what the first lines leave is read again, and so on
@@ -86,14 +94,14 @@ internal object FillGaps {
         while (true) {
             // (which spots beside a sparse infill are holes: read again every round, for a line laid by one of them bounds what
             // it leaves of the ground beside it)
-            val holes = if (beside.isEmpty()) emptyList() else pockets(paths, beside, ground, wide, core, omitted, innerW, keep, tol, ::touches)
+            val holes = if (beside.isEmpty()) emptyList() else pockets(paths, beside, ground, wide, core, omitted, innerW, keep, tol, ::reaches)
             val spots = opened(rest + holes, keep / 2)
             val left = rest.sumOf { it.signedAreaMm2() } + beside.sumOf { it.signedAreaMm2() }
             if (spots.isEmpty() || left >= before) return
             before = left
             val more = Walls.BeadCut(rest, tol, Int.MAX_VALUE); val moreBeside = Walls.BeadCut(beside, tol, Int.MAX_VALUE)
             // the spots a line beside them swells over, and those lines, each taken off once below, as all its swells leave it
-            val pieces = Polygons.group(spots); val swelled = HashSet<Int>(); val swollen = LinkedHashSet<Int>()
+            val pieces = Polygons.group(spots); val circles = HashMap<Int, Pair<LongArray, Long>>(); val swelled = HashSet<Int>(); val swollen = LinkedHashSet<Int>()
             // each line and the spot it lies in; the spots with a line long enough for a start of its own
             val found = down(spots, rest + holes, outline, s.minBeadUm, s.minFeatureUm, s.maxBeadFor(innerW), s.minLengthFactor, s.transitionLengthUm, tol, s.infillWallOverlap).map { l0 ->
                 val l = Walls.simplified(l0, s.resolutionUm); val m = l.xy.size / 4 * 2
@@ -102,14 +110,15 @@ internal object FillGaps {
             val lined = found.filter { long(it.first) }.map { it.second }.toSet()
             for ((l, at) in found) {
                 val m = l.xy.size / 4 * 2
-                val f = used.firstOrNull { q -> Polygons.group(q.region).any { (o, hs) -> holds(o, hs, l.xy[m], l.xy[m + 1]) } ||
-                        q.feature == Feature.COVER && away(q.region, l.xy[m], l.xy[m + 1]) <= q.widthUm / 2.0 }
+                val f = regions.firstOrNull { (q, region) -> region.any { (o, hs) -> holds(o, hs, l.xy[m], l.xy[m + 1]) } ||
+                        q.feature == Feature.COVER && away(q.region, l.xy[m], l.xy[m + 1]) <= q.widthUm / 2.0 }?.first
                     ?: used.minBy { q -> away(q.region, l.xy[m], l.xy[m + 1]) }
                 val long = long(l)
                 // too short for a start of its own: the line beside the spot swells over it, and what that leaves is read again
                 // (beside a longer line of the same spot: what that one leaves of it)
                 if (at in swelled || !long && f.feature != Feature.TOP && at in lined) continue
-                fun swells() = !long && f.feature != Feature.TOP && swell(paths, pieces[at].first, pieces[at].second, heightUm, keep, tol, s.maxBeadFor(innerW), Walls.sampleUm(s.minFeatureUm)).let { if (it >= 0) swollen += it; it >= 0 }
+                fun swells() = !long && f.feature != Feature.TOP && swell(paths, pieces[at].first, pieces[at].second, heightUm, keep, tol, s.maxBeadFor(innerW), Walls.sampleUm(s.minFeatureUm),
+                    circles.getOrPut(at) { widest(pieces[at].first, pieces[at].second, tol) }).let { if (it >= 0) swollen += it; it >= 0 }
                 if (f.feature == Feature.COVER && swells()) { swelled += at; continue }
                 if (f.feature == Feature.COVER) {
                     val cover = paths.filter { it.feature == Feature.COVER }
@@ -131,24 +140,28 @@ internal object FillGaps {
     /**
      * The holes round [spots], ground bare beside a sparse infill, as the pre-print check reads them (HoleCheck): what every line
      * leaves of the ground there, the infill's own ([wide]) too, where a circle too wide to be left bare fits, touching no
-     * sparse line wherever it can be moved to ([touches]), nor [core], and narrower than two inner lines. The rest is the
+     * sparse line wherever it can be moved to, nor [core] ([reaches]), and narrower than two inner lines. The rest is the
      * infill's gap, by design. The check reads a width true to two of its cells, so its circle may be any from the narrowest
      * place a line is laid in to two cells over the check's limit: a spot that is a hole to any of them, a cell apart, is one.
      */
     private fun pockets(paths: List<ToolPath>, spots: List<Polygon>, ground: List<Polygon>, wide: List<Polygon>, core: List<Polygon>, omitted: List<Polygon>, innerW: Long, keep: Long, tol: Long,
-                        touches: (List<Polygon>, List<Polygon>) -> Boolean): List<Polygon> {
+                        reaches: (List<Polygon>) -> Boolean): List<Polygon> {
         val near = Offset.offset(spots, 2 * innerW, Offset.Join.ROUND)
         val all = Booleans.unionPositive(ground + wide).let { val out = core + omitted; if (out.isEmpty()) it else Booleans.difference(it, Booleans.unionPositive(out)) }
-        val cut = Walls.BeadCut(Booleans.intersection(near, all), tol, BATCH)
-        for (p in paths) if (p.raiseUm == 0L && p.afterLayer == null) cut.path(p)
+        val part = Booleans.intersection(near, all)
+        fun left(quick: Boolean): List<Polygon> { val cut = Walls.BeadCut(part, tol, BATCH, quick = quick)
+            for (p in paths) if (p.raiseUm == 0L && p.afterLayer == null) cut.path(p)
+            return cut.rest() }
         // (what reaches the edge of the ground read here goes on past it: not judged)
         val within = Offset.offset(near, -2 * tol, Offset.Join.ROUND)
-        fun open(p: List<Polygon>) = touches(p, core) || Booleans.difference(p, within).isNotEmpty()
+        fun open(p: List<Polygon>) = reaches(p) || Booleans.difference(p, within).isNotEmpty()
         fun split(p: List<Polygon>) = if (p.isEmpty()) emptyList() else Polygons.group(p).map { (o, hs) -> listOf(o) + hs }
         val limit = plymeld.core.check.HoleCheck.limitMm(keep / 1000.0)
         val most = Math.round(plymeld.core.check.HoleCheck.limitMm(limit) * 1000); val cell = Math.round(plymeld.core.check.HoleCheck.CELL_MM * 1000)
         fun closed(p: List<Polygon>, w: Long): List<List<Polygon>> = split(opened(p, w / 2)).flatMap { part -> if (!open(part)) listOf(part) else if (w >= most) emptyList() else closed(part, w + cell) }
-        return closed(cut.rest(), keep).filter { opened(it, innerW).isEmpty() }.flatten()
+        fun holes(quick: Boolean) = closed(left(quick), keep).filter { opened(it, innerW).isEmpty() }.flatten()
+        // (most ground holds none, and that is all a quick cut is asked: what a line is laid in is read from the full one)
+        return if (holes(quick = true).isEmpty()) emptyList() else holes(quick = false)
     }
 
     /**
@@ -233,9 +246,27 @@ internal object FillGaps {
 
     private val BRIDGES = setOf(Feature.BRIDGE, Feature.INTERNAL_BRIDGE)
 
-    private fun Walls.BeadCut.path(p: ToolPath) {
-        val ws = p.widths; val n = p.xy.size / 2
-        chain(n, p.closed, { p.xy[2 * it] }, { p.xy[2 * it + 1] }) { k -> (if (ws == null) p.widthUm else (ws[k] + ws[(k + 1) % n]) / 2) / 2 }
+    /** Half the width path [p]'s move [k] is laid at: the mean of its ends' (µm). */
+    private fun half(p: ToolPath, k: Int): Long { val ws = p.widths; return (if (ws == null) p.widthUm else (ws[k] + ws[(k + 1) % ws.size]) / 2) / 2 }
+
+    private fun Walls.BeadCut.path(p: ToolPath) = chain(p.xy.size / 2, p.closed, { p.xy[2 * it] }, { p.xy[2 * it + 1] }) { half(p, it) }
+
+    /** [p]'s beads, a move at a time, each as wide as [Walls.BeadCut] is given it. */
+    private fun beads(p: ToolPath): List<BarePlaces.Bead> { val n = p.xy.size / 2
+        return (0 until if (p.closed) n else n - 1).map { k -> val j = (k + 1) % n
+            BarePlaces.Bead(p.xy[2 * k].toDouble(), p.xy[2 * k + 1].toDouble(), p.xy[2 * j].toDouble(), p.xy[2 * j + 1].toDouble(), half(p, k).toDouble()) } }
+
+    /** [lines]' beads made once, to ask of one place after another whether any lies over it. */
+    private class LineBeads(lines: List<ToolPath>, tol: Long) {
+        private val polys = ArrayList<Polygon>(); private val at = ArrayList<LongArray>()
+        init { for (p in lines) { var box = LongArray(0)
+            Walls.eachBead(p.xy.size / 2, p.closed, tol, { p.xy[2 * it] }, { p.xy[2 * it + 1] }, { half(p, it) },
+                { x0, y0, x1, y1, r -> box = longArrayOf(minOf(x0, x1) - r, minOf(y0, y1) - r, maxOf(x0, x1) + r, maxOf(y0, y1) + r); 2 }) { polys += it!!; at += box } } }
+        fun over(place: List<Polygon>): Boolean {
+            val boxes = place.filter { it.isCcw() }.map { it.bounds() }
+            val near = polys.indices.filter { k -> val b = at[k]; boxes.any { q -> !(b[2] < q[0] || b[0] > q[2] || b[3] < q[1] || b[1] > q[3]) } }.map { polys[it] }
+            return near.isNotEmpty() && Booleans.difference(place, near).sumOf { it.signedAreaMm2() } < place.sumOf { it.signedAreaMm2() }
+        }
     }
 
     private fun holds(o: Polygon, hs: List<Polygon>, x: Long, y: Long) = Polygons.contains(o, x, y) && hs.none { Polygons.contains(it, x, y) }
@@ -252,8 +283,9 @@ internal object FillGaps {
      * shorter than [stepUm]. Only a line that runs past the spot swells, not one that ends or turns there: wider at its turn it
      * would lie over itself. A fill's line before an inner wall.
      */
-    internal fun swell(paths: MutableList<ToolPath>, o: Polygon, hs: List<Polygon>, heightUm: Long, keepUm: Long, tol: Long, mostUm: Long, stepUm: Long): Int {
-        val (at, r) = widest(o, hs, tol)
+    internal fun swell(paths: MutableList<ToolPath>, o: Polygon, hs: List<Polygon>, heightUm: Long, keepUm: Long, tol: Long, mostUm: Long, stepUm: Long,
+                       /** The spot's widest circle. */ circle: Pair<LongArray, Long> = widest(o, hs, tol)): Int {
+        val (at, r) = circle
         /**
          * Whether path [p] runs past the spot at (x, y), [t] along its move [k], rather than ending or turning there: wider by [by] it
          * lies half of that over toward the spot, which clears its far side only as far as it runs across the way there; what is left

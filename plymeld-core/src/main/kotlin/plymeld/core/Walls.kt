@@ -1200,49 +1200,75 @@ object Walls {
 
     /**
      * Ground with lines' beads taken off it, [batch] pieces at a time ([chain], then [rest]). [sag]: how far a disc's
-     * polygon may fall short of its circle (µm).
+     * polygon may fall short of its circle (µm). [all]: the ground [ground] is some whole pieces of, the others being of no
+     * interest: the beads are taken off in the pieces' batches they would be with all of it, so what is left of [ground] is, to
+     * the vertex, what would be with all of it.
      */
-    internal class BeadCut(ground: List<Polygon>, private val sag: Long, private val batch: Int) {
+    internal class BeadCut(ground: List<Polygon>, private val sag: Long, private val batch: Int, all: List<Polygon> = ground,
+                           /**
+                            * True: a bead clear of the ground is left out, though its piece's box takes it in ([GroundGrid]): much quicker
+                            * round a ring, and what is left is the same but for a unit or two of rounding (a bead far off moves the
+                            * rounded corners of one it crosses).
+                            */
+                           private val quick: Boolean = false) {
         private var res = ground
         // each piece's own box: the ground may lie round a few corners spread over the layer, and their joint box would take
         // in every bead of it
         private val boxes = ground.filter { it.isCcw() }.map { it.bounds() }
+        private val allBoxes = if (all === ground) boxes else all.filter { it.isCcw() }.map { it.bounds() }
         private val beads = ArrayList<Polygon>()
-        private fun cut() { if (beads.isNotEmpty() && res.isNotEmpty()) res = Booleans.difference(res, beads); beads.clear() }
-        fun near(x0: Long, y0: Long, x1: Long, y1: Long, r: Long) = boxes.any { q -> !(x1 + r < q[0] || x0 - r > q[2] || y1 + r < q[1] || y0 - r > q[3]) }
+        private var batched = 0
+        private fun cut() { if (beads.isNotEmpty() && res.isNotEmpty()) res = Booleans.difference(res, beads); beads.clear(); batched = 0 }
+        private fun near(x0: Long, y0: Long, x1: Long, y1: Long, r: Long, boxes: List<LongArray>): Boolean { val lx = minOf(x0, x1) - r; val hx = maxOf(x0, x1) + r; val ly = minOf(y0, y1) - r; val hy = maxOf(y0, y1) + r
+            return boxes.any { q -> !(hx < q[0] || lx > q[2] || hy < q[1] || ly > q[3]) } }
+        fun near(x0: Long, y0: Long, x1: Long, y1: Long, r: Long) = near(x0, y0, x1, y1, r, boxes)
+        /** Whether a bead there counts in its batch, and whether it is taken off [ground]. */
+        private fun counts(x0: Long, y0: Long, x1: Long, y1: Long, r: Long) = near(x0, y0, x1, y1, r, allBoxes)
+        private fun taken(x0: Long, y0: Long, x1: Long, y1: Long, r: Long) = (allBoxes === boxes || near(x0, y0, x1, y1, r, boxes)) && (precise == null || precise!!.meets(x0, y0, x1, y1, r))
+        private val precise by lazy { if (!quick || ground.isEmpty()) null else GroundGrid(ground) }
         /** One line's beads: [n] points, closed or open, segment s from point s to the next with half-width [rOf] (s). */
         fun chain(n: Int, closed: Boolean, x: (Int) -> Long, y: (Int) -> Long, rOf: (Int) -> Long) {
-            val segs = if (closed) n else n - 1
-            for (s in 0 until segs) {
-                if (res.isEmpty()) return
-                val t = (s + 1) % n; val r = rOf(s)
-                val ax = x(s); val ay = y(s); val bx = x(t); val by = y(t)
-                if (!near(minOf(ax, bx), minOf(ay, by), maxOf(ax, bx), maxOf(ay, by), r)) continue
-                val dx = (bx - ax).toDouble(); val dy = (by - ay).toDouble(); val l = Math.hypot(dx, dy)
-                if (l >= 1.0) {
-                    val ox = Math.round(-dy / l * r); val oy = Math.round(dx / l * r)
-                    beads += Polygon(longArrayOf(ax + ox, ay + oy, ax - ox, ay - oy, bx - ox, by - oy, bx + ox, by + oy))
-                }
-                if (beads.size >= batch) cut()
-            }
-            for (k in 0 until n) {
-                if (res.isEmpty()) return
-                val inS = if (k > 0) k - 1 else if (closed) n - 1 else -1
-                val outS = if (k < segs) k else -1
-                val r = maxOf(if (inS >= 0) rOf(inS) else 0L, if (outS >= 0) rOf(outS) else 0L)
-                if (!near(x(k), y(k), x(k), y(k), r)) continue
-                val joint = inS < 0 || outS < 0 || Math.abs(rOf(inS) - rOf(outS)) > sag || run {
-                    val p = if (k > 0) k - 1 else n - 1; val q = (k + 1) % n
-                    val ux = (x(k) - x(p)).toDouble(); val uy = (y(k) - y(p)).toDouble(); val vx = (x(q) - x(k)).toDouble(); val vy = (y(q) - y(k)).toDouble()
-                    val lu = Math.hypot(ux, uy); val lv = Math.hypot(vx, vy)
-                    // the notch between two quads turning by t is r (1 - cos t/2) deep
-                    lu < 1.0 || lv < 1.0 || r * (1 - Math.sqrt(((1 + (ux * vx + uy * vy) / (lu * lv)) / 2).coerceIn(0.0, 1.0))) > sag
-                }
-                if (joint) { beads += Offset.disc(x(k), y(k), r, sag); if (beads.size >= batch) cut() }
+            eachBead(n, closed, sag, x, y, rOf, { x0, y0, x1, y1, r -> if (res.isEmpty()) return; if (!counts(x0, y0, x1, y1, r)) 0 else if (taken(x0, y0, x1, y1, r)) 2 else 1 }) {
+                if (it != null) beads += it
+                if (++batched >= batch) cut()
             }
         }
         /** The ground the lines so far leave. */
         fun rest(): List<Polygon> { cut(); return res }
+    }
+
+    /**
+     * The polygons one line's beads are made of: [n] points, closed or open, segment s from point s to the next with half-width
+     * [rOf] (s): each segment's, then a disc wherever two leave a notch between them deeper than [sag]. [wanted]: asked of each by
+     * its axis's two ends and its half-width, 0 to pass it over, 1 to be told of it only (null to [take]), 2 to be given it.
+     */
+    internal inline fun eachBead(n: Int, closed: Boolean, sag: Long, x: (Int) -> Long, y: (Int) -> Long, rOf: (Int) -> Long, wanted: (Long, Long, Long, Long, Long) -> Int, take: (Polygon?) -> Unit) {
+        val segs = if (closed) n else n - 1
+        for (s in 0 until segs) {
+            val t = (s + 1) % n; val r = rOf(s)
+            val ax = x(s); val ay = y(s); val bx = x(t); val by = y(t)
+            val want = wanted(ax, ay, bx, by, r)
+            if (want == 0) continue
+            val dx = (bx - ax).toDouble(); val dy = (by - ay).toDouble(); val l = Math.hypot(dx, dy)
+            if (l < 1.0) continue
+            val ox = Math.round(-dy / l * r); val oy = Math.round(dx / l * r)
+            take(if (want == 1) null else Polygon(longArrayOf(ax + ox, ay + oy, ax - ox, ay - oy, bx - ox, by - oy, bx + ox, by + oy)))
+        }
+        for (k in 0 until n) {
+            val inS = if (k > 0) k - 1 else if (closed) n - 1 else -1
+            val outS = if (k < segs) k else -1
+            val r = maxOf(if (inS >= 0) rOf(inS) else 0L, if (outS >= 0) rOf(outS) else 0L)
+            val want = wanted(x(k), y(k), x(k), y(k), r)
+            if (want == 0) continue
+            val joint = inS < 0 || outS < 0 || Math.abs(rOf(inS) - rOf(outS)) > sag || run {
+                val p = if (k > 0) k - 1 else n - 1; val q = (k + 1) % n
+                val ux = (x(k) - x(p)).toDouble(); val uy = (y(k) - y(p)).toDouble(); val vx = (x(q) - x(k)).toDouble(); val vy = (y(q) - y(k)).toDouble()
+                val lu = Math.hypot(ux, uy); val lv = Math.hypot(vx, vy)
+                // the notch between two quads turning by t is r (1 - cos t/2) deep
+                lu < 1.0 || lv < 1.0 || r * (1 - Math.sqrt(((1 + (ux * vx + uy * vy) / (lu * lv)) / 2).coerceIn(0.0, 1.0))) > sag
+            }
+            if (joint) take(if (want == 1) null else Offset.disc(x(k), y(k), r, sag))
+        }
     }
 
     /** How many bead pieces [bare] takes off the ground at a time: a lookup's batch, not a dimension of the print. */
@@ -1440,7 +1466,9 @@ object Walls {
                      * Two ends are joined across a gap only where the run between them stays inside this ground (what a layer's
                      * lines leave bare, [thin] its wide enough spots: FillGaps); null: wherever [outline] lets them.
                      */
-                    within: List<Polygon>? = null): List<CenterLine> {
+                    within: List<Polygon>? = null,
+                    /** True: every pair of ends read again before each join, all lines together (joinEnds; a test's control). */
+                    joinedAfresh: Boolean = false): List<CenterLine> {
         // one triangulation per connected thin piece: one for a whole layer's thin areas can run out of
         // memory on a large model's layer
         val lines = plymeld.geom.Polygons.group(thin).map { (o, hs) -> val piece = listOf(o) + hs
@@ -1455,7 +1483,7 @@ object Walls {
         val outlineGrid by lazy { EdgeGrid(outline.flatMap { p -> (0 until p.size).map { e -> longArrayOf(p.x(e), p.y(e), p.x((e + 1) % p.size), p.y((e + 1) % p.size)) } }, maxOf(maxWidthUm, 4 * minFeatureUm)) }
         val bare = within?.let { plymeld.geom.Polygons.group(it).map { (o, hs) -> Triple(o, hs, o.bounds()) } }
         fun laidOf(ls: List<CenterLine>): List<CenterLine> {
-            val joined = joinEnds(ls, transitionUm, sampleUm(minFeatureUm), endOverlap, keepWiderUm, minBeadUm, onePairAtJunction) { ax, ay, bx, by -> (outline.isEmpty() ||
+            val joined = joinEnds(ls, transitionUm, sampleUm(minFeatureUm), endOverlap, keepWiderUm, minBeadUm, onePairAtJunction, joinedAfresh) { ax, ay, bx, by -> (outline.isEmpty() ||
                 (0..8).none { k -> outlineGrid.within(ax + (bx - ax) * k / 8.0, ay + (by - ay) * k / 8.0, minFeatureUm / 2.0) }) &&
                 // (the two ends themselves lie on their lines)
                 (bare == null || (1..7).all { k -> val x = Math.round(ax + (bx - ax) * k / 8.0); val y = Math.round(ay + (by - ay) * k / 8.0)
@@ -1768,19 +1796,63 @@ object Walls {
      * where its fork was pruned. The ends left at the point spring from the joined line and join nothing (giveWay cuts them
      * back): two pairs joined at a crossing laid two lines over each other across the junction's whole width.
      */
-    private fun joinEnds(lines: List<CenterLine>, joinUm: Long, slackUm: Long, overlap: Double, keepWiderUm: Long, minBeadUm: Long, onePair: Boolean,
+    private fun joinEnds(lines: List<CenterLine>, joinUm: Long, slackUm: Long, overlap: Double, keepWiderUm: Long, minBeadUm: Long, onePair: Boolean, afresh: Boolean,
                          crossable: (Double, Double, Double, Double) -> Boolean): List<CenterLine> {
-        val open = lines.filter { l -> val n = l.xy.size / 2; !(l.xy[0] == l.xy[2 * n - 2] && l.xy[1] == l.xy[2 * n - 1]) }.toMutableList()
-        val closed = lines - open.toSet()
-        fun end(l: CenterLine, last: Boolean): LongArray { val k = if (last) l.xy.size / 2 - 1 else 0; return longArrayOf(l.xy[2 * k], l.xy[2 * k + 1]) }
-        fun reversed(l: CenterLine): CenterLine {
+        val open = lines.indices.filter { val l = lines[it]; val n = l.xy.size / 2; !(l.xy[0] == l.xy[2 * n - 2] && l.xy[1] == l.xy[2 * n - 1]) }
+        // The lines in groups none of which reaches another: a join, and what forbids one, looks no further from a line's end than
+        // the gap crossed and the slack past it. Each group keeps its own best pair, sought again only where it was joined; the best of
+        // all the groups' is joined first, so the joins and their order are those of all the lines together
+        val isOpen = BooleanArray(lines.size); for (i in open) isOpen[i] = true
+        val groups = (if (afresh) listOf(lines.indices.toList()) else near(lines, joinUm + slackUm)).filter { g -> g.any { isOpen[it] } }
+            .map { g -> JoinGroup(g.filter { isOpen[it] }, g.filter { !isOpen[it] }.map { lines[it] }, lines, joinUm, slackUm, overlap, keepWiderUm, minBeadUm, onePair, afresh, crossable) }
+        var next = lines.size
+        val queue = java.util.PriorityQueue(groups.filter { it.seek() })
+        while (queue.isNotEmpty()) { val g = queue.poll(); g.join(next++); if (g.seek()) queue += g }
+        val closed = lines.indices.filter { !isOpen[it] }.map { lines[it] }
+        return closed + groups.flatMap { g -> g.open.indices.map { g.order[it] to g.open[it] } }.sortedBy { it.first }.map { it.second }
+    }
+
+    /** [lines]' places in groups, each in order: two whose boxes lie within [reachUm] of each other, x and y each, are in one. */
+    private fun near(lines: List<CenterLine>, reachUm: Long): List<List<Int>> {
+        val boxes = lines.map { boxOf(it) }
+        val up = IntArray(lines.size) { it }
+        fun root(i: Int): Int { var r = i; while (up[r] != r) { up[r] = up[up[r]]; r = up[r] }; return r }
+        val byX = lines.indices.sortedBy { boxes[it][0] }
+        for (a in byX.indices) { val p = boxes[byX[a]]
+            for (b in a + 1 until byX.size) { val q = boxes[byX[b]]
+                if (q[0] > p[2] + reachUm) break
+                if (q[1] <= p[3] + reachUm && q[3] >= p[1] - reachUm) up[root(byX[b])] = root(byX[a]) } }
+        return lines.indices.groupBy { root(it) }.values.toList()
+    }
+
+    /** The box round a line's points (minX, minY, maxX, maxY). */
+    private fun boxOf(m: CenterLine): LongArray {
+        var x0 = Long.MAX_VALUE; var y0 = Long.MAX_VALUE; var x1 = Long.MIN_VALUE; var y1 = Long.MIN_VALUE
+        for (k in 0 until m.xy.size / 2) { x0 = minOf(x0, m.xy[2 * k]); x1 = maxOf(x1, m.xy[2 * k]); y0 = minOf(y0, m.xy[2 * k + 1]); y1 = maxOf(y1, m.xy[2 * k + 1]) }
+        return longArrayOf(x0, y0, x1, y1)
+    }
+
+    /**
+     * Some of [joinEnds]' lines, none near any of the others: the [open] ones, in the order they stand in among all the lines
+     * ([order]), and the [closed]. In a queue, the one whose best pair is joined first, of all the groups, comes first.
+     */
+    private class JoinGroup(at: List<Int>, val closed: List<CenterLine>, lines: List<CenterLine>, joinUm: Long, slackUm: Long, private val overlap: Double,
+                            private val keepWiderUm: Long, private val minBeadUm: Long, private val onePair: Boolean, private val afresh: Boolean,
+                            private val crossable: (Double, Double, Double, Double) -> Boolean) : Comparable<JoinGroup> {
+        val order = at.toMutableList(); val open = at.map { lines[it] }.toMutableList()
+        /** The best pair found ([seek]) and its score. */
+        private var best = Double.MAX_VALUE; private var next: Pair? = null
+        override fun compareTo(other: JoinGroup): Int = compareValuesBy(this, other, { it.best }, { it.next!!.ai }, { it.next!!.bi })
+
+        private fun end(l: CenterLine, last: Boolean): LongArray { val k = if (last) l.xy.size / 2 - 1 else 0; return longArrayOf(l.xy[2 * k], l.xy[2 * k + 1]) }
+        private fun reversed(l: CenterLine): CenterLine {
             val n = l.xy.size / 2
             return CenterLine(LongArray(2 * n) { k -> l.xy[2 * (n - 1 - k / 2) + k % 2] }, LongArray(n) { l.widths[n - 1 - it] })
         }
-        val lim = joinUm.toDouble() * joinUm
+        private val lim = joinUm.toDouble() * joinUm
         // the way a line runs out at an end (unit vector), for ends on one point: the pair that runs on straightest is joined
         // (three lines from one junction: the two in line make one path, the third springs from it and gives way)
-        fun outward(l: CenterLine, last: Boolean): DoubleArray {
+        private fun outward(l: CenterLine, last: Boolean): DoubleArray {
             val n = l.xy.size / 2; val k = if (last) n - 1 else 0
             var j = if (last) n - 2 else 1
             while (j in 0 until n && l.xy[2 * j] == l.xy[2 * k] && l.xy[2 * j + 1] == l.xy[2 * k + 1]) j += if (last) -1 else 1
@@ -1792,18 +1864,14 @@ object Walls {
         // a branch of a junction the other runs through: it joins nothing across a gap (giveWay cuts it back). Joined to an
         // end nearby, the joining segment ran back over the other line's branch (a junction's three forks: one laid out and
         // back over another).
-        val s = slackUm.toDouble()
+        private val s = slackUm.toDouble()
         // each line's box, to pass over the lines an end is nowhere near
-        val boxes = java.util.IdentityHashMap<CenterLine, LongArray>()
-        fun boxOf(m: CenterLine): LongArray = boxes.getOrPut(m) {
-            var x0 = Long.MAX_VALUE; var y0 = Long.MAX_VALUE; var x1 = Long.MIN_VALUE; var y1 = Long.MIN_VALUE
-            for (k in 0 until m.xy.size / 2) { x0 = minOf(x0, m.xy[2 * k]); x1 = maxOf(x1, m.xy[2 * k]); y0 = minOf(y0, m.xy[2 * k + 1]); y1 = maxOf(y1, m.xy[2 * k + 1]) }
-            longArrayOf(x0, y0, x1, y1)
-        }
-        fun springs(l: CenterLine, last: Boolean): Boolean {
+        private val boxes = java.util.IdentityHashMap<CenterLine, LongArray>()
+        private fun box(m: CenterLine): LongArray = boxes.getOrPut(m) { boxOf(m) }
+        private fun springs(l: CenterLine, last: Boolean): Boolean {
             val p = end(l, last); val px = p[0].toDouble(); val py = p[1].toDouble()
             for (m in open.asSequence().filter { it !== l } + closed.asSequence()) {
-                val b = boxOf(m)
+                val b = box(m)
                 if (px < b[0] - s || px > b[2] + s || py < b[1] - s || py > b[3] + s) continue
                 val n = m.xy.size / 2
                 if (Math.hypot(px - m.xy[0], py - m.xy[1]) <= s || Math.hypot(px - m.xy[2 * n - 2], py - m.xy[2 * n - 1]) <= s) continue
@@ -1817,10 +1885,10 @@ object Walls {
          * does not run through it). The end's own line counts where a join made it run through the point before: a
          * crossing's branch joined across a gap at its far end to the line through the junction is still a branch there.
          */
-        fun runsThrough(l: CenterLine, last: Boolean): Boolean {
+        private fun runsThrough(l: CenterLine, last: Boolean): Boolean {
             val p = end(l, last); val px = p[0].toDouble(); val py = p[1].toDouble()
             for (m in open.asSequence() + closed.asSequence()) {
-                val b = boxOf(m)
+                val b = box(m)
                 if (px < b[0] - s || px > b[2] + s || py < b[1] - s || py > b[3] + s) continue
                 val n = m.xy.size / 2
                 fun near(k: Int) = Math.hypot(px - m.xy[2 * k], py - m.xy[2 * k + 1]) <= s
@@ -1836,9 +1904,9 @@ object Walls {
         }
         // whether each end springs, kept from one join to the next: a join changes it only for an end within the slack of the
         // joined line's ends or of the segment joining the two (elsewhere the joined line is what the two were, end for end)
-        val springing = java.util.IdentityHashMap<CenterLine, Array<Boolean?>>()
-        fun springsMemo(i: Int, last: Boolean): Boolean {
-            val l = open[i]; val m = springing.getOrPut(l) { arrayOfNulls(2) }; val k = if (last) 1 else 0
+        private val springing = java.util.IdentityHashMap<CenterLine, Array<Boolean?>>()
+        private fun springsMemo(l: CenterLine, last: Boolean): Boolean {
+            val m = springing.getOrPut(l) { arrayOfNulls(2) }; val k = if (last) 1 else 0
             return m[k] ?: springs(l, last).also { m[k] = it }
         }
         /**
@@ -1847,7 +1915,7 @@ object Walls {
          * contact) though, where it is wider than the narrowest line, it reaches out past their beads by more than
          * [keepWiderUm].
          */
-        fun lost(l: CenterLine, a: CenterLine, b: CenterLine): Boolean {
+        private fun lost(l: CenterLine, a: CenterLine, b: CenterLine): Boolean {
             if (!onePair || keepWiderUm == Long.MAX_VALUE) return false
             val n = l.xy.size / 2
             var pocket = 0.0
@@ -1860,42 +1928,74 @@ object Walls {
             }
             return pocket > keepWiderUm
         }
-        while (true) {
-            var best = Double.MAX_VALUE; var bi = -1; var bj = -1; var biLast = false; var bjLast = false
-            for (i in open.indices) for (j in i + 1 until open.size) for (il in listOf(false, true)) for (jl in listOf(false, true)) {
-                val a = end(open[i], il); val b = end(open[j], jl)
-                val dx = (a[0] - b[0]).toDouble(); val dy = (a[1] - b[1]).toDouble(); val d = dx * dx + dy * dy
-                if (d > lim) continue
-                // an end that springs from a line joins nothing across a gap; on one point, nothing where a line already runs
-                // through the point (a junction another pair is joined through)
-                if (d > 1.0 && (springsMemo(i, il) || springsMemo(j, jl))) continue
-                if (onePair && d <= 1.0 && (runsThrough(open[i], il) || runsThrough(open[j], jl))) continue
-                // closest first; ends on one point (within a micron) before any other, the straighter pair first (the dot of
-                // the ways they run out: -1 runs straight on), a pair that leaves another branch there lost after every
-                // pair that leaves none (the dot is at most 1: still before any pair across a gap)
-                val score = if (d <= 1.0) { val u = outward(open[i], il); val v = outward(open[j], jl)
-                    val leaves = open.indices.any { k -> k != i && k != j && listOf(false, true).any { kl -> val c = end(open[k], kl)
-                        val ex = (c[0] - a[0]).toDouble(); val ey = (c[1] - a[1]).toDouble()
-                        ex * ex + ey * ey <= 1.0 && lost(open[k], open[i], open[j]) } }
-                    -2.0 + u[0] * v[0] + u[1] * v[1] + (if (leaves) 2.0 else 0.0) } else d
-                if (score < best && crossable(a[0].toDouble(), a[1].toDouble(), b[0].toDouble(), b[1].toDouble())) { best = score; bi = i; bj = j; biLast = il; bjLast = jl }
+        /**
+         * Two lines' ends ([q]: which end of the one that stands first, 0 its first or 2 its last, and 1 more for the other's last)
+         * no further apart than a join crosses. What it scores is kept until a join could change it ([join]).
+         */
+        private inner class Pair(val a: CenterLine, val b: CenterLine, val ai: Int, val bi: Int, val q: Int, val d: Double) {
+            val aEnd = end(a, q >= 2); val bEnd = end(b, q % 2 == 1)
+            /** NaN: not known; [Double.MAX_VALUE]: they join nothing. */
+            var score = Double.NaN
+            val crosses by lazy { crossable(aEnd[0].toDouble(), aEnd[1].toDouble(), bEnd[0].toDouble(), bEnd[1].toDouble()) }
+        }
+        private val pairs = ArrayList<Pair>()
+        init { for (i in open.indices) for (j in i + 1 until open.size) pair(i, j) }
+        private fun pair(i: Int, j: Int) {
+            val a = open[i].xy; val b = open[j].xy
+            for (q in 0..3) { val p = if (q >= 2) a.size - 2 else 0; val r = if (q % 2 == 1) b.size - 2 else 0
+                val dx = (a[p] - b[r]).toDouble(); val dy = (a[p + 1] - b[r + 1]).toDouble(); val d = dx * dx + dy * dy
+                if (d <= lim) pairs += Pair(open[i], open[j], order[i], order[j], q, d) }
+        }
+        private fun scoreOf(p: Pair): Double {
+            val il = p.q >= 2; val jl = p.q % 2 == 1
+            // an end that springs from a line joins nothing across a gap; on one point, nothing where a line already runs
+            // through the point (a junction another pair is joined through)
+            if (p.d > 1.0) return if (springsMemo(p.a, il) || springsMemo(p.b, jl)) Double.MAX_VALUE else p.d
+            if (onePair && (runsThrough(p.a, il) || runsThrough(p.b, jl))) return Double.MAX_VALUE
+            // closest first; ends on one point (within a micron) before any other, the straighter pair first (the dot of
+            // the ways they run out: -1 runs straight on), a pair that leaves another branch there lost after every
+            // pair that leaves none (the dot is at most 1: still before any pair across a gap)
+            val u = outward(p.a, il); val v = outward(p.b, jl)
+            val leaves = open.any { l -> l !== p.a && l !== p.b && listOf(false, true).any { kl -> val c = end(l, kl)
+                val cx = (c[0] - p.aEnd[0]).toDouble(); val cy = (c[1] - p.aEnd[1]).toDouble()
+                cx * cx + cy * cy <= 1.0 && lost(l, p.a, p.b) } }
+            return -2.0 + u[0] * v[0] + u[1] * v[1] + (if (leaves) 2.0 else 0.0)
+        }
+        /** The pair joined next in the group, kept; false: none is. */
+        fun seek(): Boolean {
+            best = Double.MAX_VALUE; next = null
+            if (afresh) { springing.clear(); for (p in pairs) p.score = Double.NaN }
+            for (p in pairs) {
+                if (p.score.isNaN()) p.score = scoreOf(p)
+                if (p.score > best || p.score == Double.MAX_VALUE) continue
+                val n = next
+                // of two that score the same, the one whose lines stand first
+                if (p.score == best && n != null && compareValuesBy(p, n, { it.ai }, { it.bi }, { it.q }) >= 0) continue
+                if (p.crosses) { best = p.score; next = p }
             }
-            if (bi < 0) break
-            // orient: open[bi] ends at the joined end, open[bj] starts there
-            val a = if (biLast) open[bi] else reversed(open[bi])
-            val b = if (bjLast) reversed(open[bj]) else open[bj]
+            return next != null
+        }
+        /** Joins the pair found, the line they make standing at [place]. */
+        fun join(place: Int) {
+            val p = next!!
+            // orient: the first ends at the joined end, the second starts there
+            val a = if (p.q >= 2) p.a else reversed(p.a)
+            val b = if (p.q % 2 == 1) reversed(p.b) else p.b
             val joined = CenterLine(a.xy + b.xy, a.widths + b.widths)
-            springing.remove(open[bi]); springing.remove(open[bj])
-            open.removeAt(bj); open.removeAt(bi); open.add(joined)
+            springing.remove(p.a); springing.remove(p.b)
+            for (l in listOf(p.a, p.b)) { val k = open.indexOfFirst { it === l }; open.removeAt(k); order.removeAt(k) }
+            open.add(joined); order.add(place)
+            pairs.removeIf { it.a === p.a || it.a === p.b || it.b === p.a || it.b === p.b }
             val na = a.xy.size / 2
             val seg = longArrayOf(a.xy[2 * na - 2], a.xy[2 * na - 1], b.xy[0], b.xy[1])
             val f = end(joined, false); val g = end(joined, true)
-            for ((l, m) in springing) for (k in 0..1) if (m[k] != null) {
-                val p = end(l, k == 1); val px = p[0].toDouble(); val py = p[1].toDouble()
-                if (pointSegUm(px, py, seg) <= s || Math.hypot(px - f[0], py - f[1]) <= s || Math.hypot(px - g[0], py - g[1]) <= s) m[k] = null
-            }
+            // (elsewhere the joined line is what the two were, end for end)
+            fun changes(at: LongArray): Boolean { val px = at[0].toDouble(); val py = at[1].toDouble()
+                return pointSegUm(px, py, seg) <= s + 1 || Math.hypot(px - f[0], py - f[1]) <= s + 1 || Math.hypot(px - g[0], py - g[1]) <= s + 1 }
+            for ((l, m) in springing) for (k in 0..1) if (m[k] != null && changes(end(l, k == 1))) m[k] = null
+            for (q in pairs) if (!q.score.isNaN() && (changes(q.aEnd) || changes(q.bEnd))) q.score = Double.NaN
+            for (i in 0 until open.size - 1) pair(i, open.size - 1)
         }
-        return closed + open
     }
 
     private fun centerLinesOfPiece(thin: List<Polygon>, minBeadUm: Long, minFeatureUm: Long, maxWidthUm: Long, minLengthFactor: Double, transitionUm: Long, outline: List<Polygon>,
