@@ -284,6 +284,29 @@ section the release's version and date.
 
 ### Fixed
 
+- Solid layers no longer have small holes where a fill's lines do not come out even: in a corner the lines cross, beside
+  a curved edge they run nearly along, in a strip between two solid areas, in the middle of a small round one, past the
+  end of a wall's line, or where two lobes of a part meet at a narrow notch over another filament's part. Each spot wide
+  enough for a line gets one as wide as the spot, on tops, bottoms, bridges, the cover over a wave overhang, and the
+  solid layers under them; on hidden layers a spot too short for a line with a start of its own is filled by the line
+  beside it, laid wider there. Sparse infill's gaps are as before.
+- The pre-print check reads a curved island's wave beads at the model's side as its wall there, and asks for no wall at the
+  foot of a side the island's layer runs down onto: a ramp under the default settings was refused for both.
+- The pre-print check no longer reads a coasted path end (`hardware.filament.retract.coast.distance`) as a hole beside a
+  solid fill (the pressure left in the nozzle lays it), nor a line as narrower than it is where a restore is spread over
+  its start after a retraction (`hardware.filament.retract.return.distance`).
+- A sharp corner no longer has a pocket between the line down its tip and the solid fill: the walls' line runs on to where
+  the fill begins, wherever a line fits between them. A top or bottom in round rings (`concentric-inside-out`) keeps a
+  short arc in a corner's tip where leaving it out would leave a hole.
+- The pre-print check, and `plymeld render --mark-bare`, find ground left bare beside a surface's or another solid fill's
+  lines. The rule for a hole inside the walls passed over any spot such a line bordered, as if it were a sparse infill's
+  gap, and read only as deep into the model as its walls lie: where a top's lines did not reach into a corner, the check
+  said less was bare than was (0.10 mm where 0.38 mm lay bare). It now reads all the ground solid fills lie on, leaves
+  out only what a sparse infill's line borders under more of the model, and names the kinds of line beside the hole. On the
+  top of the model a bare patch is a hole however wide it is; a hole joined to a wide bare area only by a crack is judged
+  on its own, and so is each island of a layer beside one with wave beads. The limit is as before
+  (the narrowest place a line is laid in, `plan.layer.walls.feature.min` and the slicing tolerance a side), so files
+  whose solid fills leave wider ground bare, which passed, are refused.
 - Changing only `plan.technique.scarf_seam.step` between two slices of one session (the window's) lays the scarf seams'
   ramps in the new steps; the toolpaths made with the old step were used again.
 - Where a top surface runs under other parts standing on it (`plan.layer.top.under_parts`), the solid under them is as
@@ -304,6 +327,8 @@ section the release's version and date.
 - A surface in round rings (`concentric-inside-out`) no longer stops the slice with an error (`Index -1 out of bounds`)
   where the ground left for a ring between two of its arcs is so small that it holds a single point of the line. Nothing
   is laid there.
+- A ring of such a surface that just touches the end of its region, as at a pointed corner's tip, stays inside the region.
+  The rest of the ring was laid over the walls and a little past the model's outline.
 - A calibration plate's first layer takes the filament's whole minimum layer time where that is longer than the layer. Its
   wait was short by one travel from the parking place, about a tenth of a second, which the first layer does not make, and
   the plate could be refused by its own check. The end g-code's moves no longer count as the last layer's time in that check.

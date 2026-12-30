@@ -174,41 +174,15 @@ object DoubledCheck {
                     (lists[q] ?: IntStack().also { lists[q] = it }).push(k)
                 }
         }
-        // each window on its own: a cell's last run (0: none yet) and first feature
-        val lastRun = IntArray(WIN * WIN); val first = ByteArray(WIN * WIN)
-        val keys = LongStack(); val pairs = IntStack()
-        val out = DoubleArray(2)
-        val sparse = names.indexOf(SPARSE) + 1
+        // each window on its own
+        val w = Window(names.indexOf(SPARSE) + 1); val keys = w.keys; val pairs = w.pairs
         var capped = false
         windows@ for (q in lists.indices) {
             val list = lists[q] ?: continue
             if (list.size < 2) continue
-            val i0 = (q % nwi + wi0) * WIN; val j0 = (q / nwi + wj0) * WIN
-            java.util.Arrays.fill(lastRun, 0); java.util.Arrays.fill(first, 0)
-            for (m in 0 until list.size) {
-                val k = list[m]
-                val r = rad[k]; val run = segs[k].run + 1; val f = code[k].toInt()
-                val ja = maxOf(j0, Math.floor((minOf(ay[k], by[k]) - r) / c - 0.5).toInt())
-                val jb = minOf(j0 + WIN - 1, Math.ceil((maxOf(ay[k], by[k]) + r) / c - 0.5).toInt())
-                for (j in ja..jb) {
-                    if (!plymeld.core.IslandCheck.capsuleSpan(ax[k], ay[k], bx[k], by[k], r, (j + 0.5) * c, out)) continue
-                    val ia = maxOf(i0, Math.ceil(out[0] / c - 0.5).toInt()); val ib = minOf(i0 + WIN - 1, Math.floor(out[1] / c - 0.5).toInt())
-                    val row = (j - j0) * WIN - i0
-                    for (i in ia..ib) {
-                        val p = row + i
-                        val lr = lastRun[p]
-                        if (lr == run) continue
-                        if (lr == 0) { lastRun[p] = run; first[p] = f.toByte(); continue }
-                        lastRun[p] = run
-                        val g = first[p].toInt()
-                        if (g < 0) continue                                   // already doubled
-                        if (g == sparse && f == sparse) continue              // a sparse infill's families crossing
-                        first[p] = (g or 0x80).toByte()
-                        if (keys.size >= MAX_CELLS) { capped = true; break@windows }
-                        keys.push((i.toLong() shl 32) or (j.toLong() and 0xffffffffL)); pairs.push((g shl 8) or f)
-                    }
-                }
-            }
+            w.start((q % nwi + wi0) * WIN, (q / nwi + wj0) * WIN)
+            for (m in 0 until list.size) { val k = list[m]
+                if (!w.lay(ax[k], ay[k], bx[k], by[k], rad[k], segs[k].run + 1, code[k].toInt())) { capped = true; break@windows } }
         }
         if (keys.size == 0) return Reading.NONE
         // the doubled cells in spots
@@ -247,6 +221,43 @@ object DoubledCheck {
             result += Spot(width, (i + 0.5) * c, (j + 0.5) * c, cells.size * c * c, names[(pr shr 8) - 1], names[(pr and 0xff) - 1])
         }
         return Reading(result.sortedByDescending { it.widthMm }, capped)
+    }
+
+    /** A window of cells read line by line: each cell's last run (0: none yet) and first feature; the cells laid twice, and the two features each. */
+    private class Window(private val sparse: Int) {
+        private val lastRun = IntArray(WIN * WIN); private val first = ByteArray(WIN * WIN)
+        val keys = LongStack(); val pairs = IntStack()
+        private val out = DoubleArray(2); private var i0 = 0; private var j0 = 0
+        fun start(i0: Int, j0: Int) { this.i0 = i0; this.j0 = j0; java.util.Arrays.fill(lastRun, 0); java.util.Arrays.fill(first, 0) }
+        /** The bead of half-width [r] round (ax, ay)-(bx, by) laid over the window, of run [run] and feature [f]; false: [MAX_CELLS] are laid twice. */
+        fun lay(ax: Double, ay: Double, bx: Double, by: Double, r: Double, run: Int, f: Int): Boolean {
+            val c = CELL_MM
+            val ja = maxOf(j0, Math.floor((minOf(ay, by) - r) / c - 0.5).toInt())
+            val jb = minOf(j0 + WIN - 1, Math.ceil((maxOf(ay, by) + r) / c - 0.5).toInt())
+            for (j in ja..jb) {
+                if (!plymeld.core.IslandCheck.capsuleSpan(ax, ay, bx, by, r, (j + 0.5) * c, out)) continue
+                val ia = maxOf(i0, Math.ceil(out[0] / c - 0.5).toInt()); val ib = minOf(i0 + WIN - 1, Math.floor(out[1] / c - 0.5).toInt())
+                if (!row(ia, ib, j, run, f)) return false
+            }
+            return true
+        }
+        private fun row(ia: Int, ib: Int, j: Int, run: Int, f: Int): Boolean {
+            val row = (j - j0) * WIN - i0
+            for (i in ia..ib) {
+                val p = row + i
+                val lr = lastRun[p]
+                if (lr == run) continue
+                lastRun[p] = run
+                if (lr == 0) { first[p] = f.toByte(); continue }
+                val g = first[p].toInt()
+                if (g < 0) continue                                   // already doubled
+                if (g == sparse && f == sparse) continue              // a sparse infill's families crossing
+                first[p] = (g or 0x80).toByte()
+                if (keys.size >= MAX_CELLS) return false
+                keys.push((i.toLong() shl 32) or (j.toLong() and 0xffffffffL)); pairs.push((g shl 8) or f)
+            }
+            return true
+        }
     }
 
     /**

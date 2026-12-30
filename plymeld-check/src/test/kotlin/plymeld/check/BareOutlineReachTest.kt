@@ -47,7 +47,8 @@ class BareOutlineReachTest : StringSpec({
         }
         return sb.append("G1 E-0.8 F2400\nG1 Z2 F600\nM104 S0\n").toString()
     }
-    fun problems(text: String) = ModelCheck.check(text, parts, 0.0, featureMinMm = 0.175, infillMinMm = 0.88, slicingTolMm = 0.0125, endOverlap = 0.25)
+    // (hand-written layers with no solid top: topsLaid off)
+    fun problems(text: String) = ModelCheck.check(text, parts, 0.0, featureMinMm = 0.175, infillMinMm = 0.88, slicingTolMm = 0.0125, endOverlap = 0.25, topsLaid = false)
 
     "a line wider than the walls' usual one covers the outline as far as its bead reaches; control: the line left out, refused" {
         val wide = problems(gcode(0.73))

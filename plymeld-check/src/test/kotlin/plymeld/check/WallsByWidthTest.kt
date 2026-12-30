@@ -44,7 +44,8 @@ class WallsByWidthTest : StringSpec({
     /*
      * Fuzzy skin moves the outer wall's points in and out by up to its thickness, opening gaps between it and the next loop;
      * the pre-print check reads each wall that much wider for the hole rule (as `slice` passes it), and these pass. Control:
-     * without the allowance the same files are refused for holes (the gaps are there: 0.25 mm wide on the block and the lens).
+     * without the allowance the same files are refused for holes (the gaps are there: 0.25 mm wide on the block and the lens),
+     * so no line is laid in the texture either (FillGaps).
      */
     "fuzzy skin: the block and the lens pass the pre-print check" {
         for ((n, parts) in listOf("block" to listOf(block), "lens alone" to listOf(lensAlone))) {

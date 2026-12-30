@@ -155,25 +155,28 @@ class SliceCommand : ModelConfigCommand("slice") {
  */
 internal fun curvedRead(text: String, plan: plymeld.core.decide.Plan, setup: plymeld.model.Setup, zBase: Double): plymeld.core.check.CurvedCheck.Read? {
     require(plan.layout.placed.size == 1) { "a plate of ${plan.layout.placed.size} objects is read object by object (PlateCheck)" }
-    // curved islands: each found again on the model by the plan's lock (its point, start, and layer height), placed with it
-    val locked = plan.layout.techniques[0].islands
-    if (locked.isNotEmpty()) {
-        val ctx = plymeld.model.Context(plan.layout.objectIndex[0])
-        fun mm(id: String) = (plymeld.model.Resolver.resolveOrNull(setup, id, ctx)?.value as Number?)?.toDouble() ?: error("curved islands need ${id.replace("hardware.tool.", "hardware.tool.<key>.")}")
-        val lim = curvedLimits(plan, setup, 0)
-        // the cone the plan found the islands with (Plan.nozzleCone: the strictest of the object's tools')
-        val cone = plymeld.core.decide.Plan.nozzleCone(setup, ctx.obj) ?: error("curved islands need the nozzle's angle and height of every tool printing them: ${plymeld.model.NozzleCone.WHERE}")
-        val p = plymeld.core.decide.CurvedRegions.Params(cone.angleDeg, cone.heightMm,
-            plan.layout.techniques[0].layerHeightMm ?: mm("plan.technique.flat.layer.height"), lim.minLayerMm,
-            minStartMm = (plymeld.model.Resolver.resolveOrNull(setup, "plan.mechanism.adhesion.first_layer.height", ctx)?.value as Number?)?.toDouble() ?: 0.0,
-            creaseDeg = plymeld.core.decide.Plan.islandCrease(setup, ctx.obj, plan.parts.size))
-        val parts = plan.parts
-        val islands = plymeld.core.decide.CurvedIsland.resolve(parts, locked.map { plymeld.core.decide.CurvedIsland.Lock(it.key, it.seedXMm, it.seedYMm, it.startMm, it.layerMm) }, p, p.layerMm, lim.maxLayerMm)
-            .map { it.placed(parts.minOf { s -> s.bounds()[0] }, parts.minOf { s -> s.bounds()[1] }) }
-        return plymeld.core.check.CurvedCheck.readIslands(text, parts, zBase, islands, lim)
-    }
+    placedIslands(plan, setup)?.let { (islands, lim) -> return plymeld.core.check.CurvedCheck.readIslands(text, plan.parts, zBase, islands, lim) }
     val spec = curvedSpec(plan, setup, 0) ?: return null
     return plymeld.core.check.CurvedCheck.read(text, plan.parts, zBase, spec)
+}
+
+/** A lone object's curved islands, each found again on the model by the plan's lock (its point, start, and layer height) and placed with it, and the limits they are judged by; null: it has none. */
+internal fun placedIslands(plan: plymeld.core.decide.Plan, setup: plymeld.model.Setup): Pair<List<plymeld.core.decide.CurvedIsland>, plymeld.core.check.CurvedCheck.Limits>? {
+    val locked = plan.layout.techniques[0].islands
+    if (locked.isEmpty()) return null
+    val ctx = plymeld.model.Context(plan.layout.objectIndex[0])
+    fun mm(id: String) = (plymeld.model.Resolver.resolveOrNull(setup, id, ctx)?.value as Number?)?.toDouble() ?: error("curved islands need ${id.replace("hardware.tool.", "hardware.tool.<key>.")}")
+    val lim = curvedLimits(plan, setup, 0)
+    // the cone the plan found the islands with (Plan.nozzleCone: the strictest of the object's tools')
+    val cone = plymeld.core.decide.Plan.nozzleCone(setup, ctx.obj) ?: error("curved islands need the nozzle's angle and height of every tool printing them: ${plymeld.model.NozzleCone.WHERE}")
+    val p = plymeld.core.decide.CurvedRegions.Params(cone.angleDeg, cone.heightMm,
+        plan.layout.techniques[0].layerHeightMm ?: mm("plan.technique.flat.layer.height"), lim.minLayerMm,
+        minStartMm = (plymeld.model.Resolver.resolveOrNull(setup, "plan.mechanism.adhesion.first_layer.height", ctx)?.value as Number?)?.toDouble() ?: 0.0,
+        creaseDeg = plymeld.core.decide.Plan.islandCrease(setup, ctx.obj, plan.parts.size))
+    val parts = plan.parts
+    val islands = plymeld.core.decide.CurvedIsland.resolve(parts, locked.map { plymeld.core.decide.CurvedIsland.Lock(it.key, it.seedXMm, it.seedYMm, it.startMm, it.layerMm) }, p, p.layerMm, lim.maxLayerMm)
+        .map { it.placed(parts.minOf { s -> s.bounds()[0] }, parts.minOf { s -> s.bounds()[1] }) }
+    return islands to lim
 }
 
 /**

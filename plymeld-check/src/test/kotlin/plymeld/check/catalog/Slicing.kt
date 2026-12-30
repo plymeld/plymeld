@@ -100,7 +100,7 @@ object Slicing {
         val sf = ModelCheck.Surface(w.plan.parts, zBase, g)
         val m = ModelCheck.checkAll(g, w.plan.parts, zBase, surface = sf, featureMinMm = floorMm,
             fuzzMm = fuzzMm, infillMinMm = 2 * SliceSettings.of(w.setup).innerWallWidthUm / 1000.0,
-            slicingTolMm = SliceSettings.of(w.setup).resolutionUm / 1000.0, endOverlap = SliceSettings.of(w.setup).infillWallOverlap)
+            slicingTolMm = SliceSettings.of(w.setup).resolutionUm / 1000.0, endOverlap = SliceSettings.of(w.setup).infillWallOverlap, topsLaid = SliceSettings.of(w.setup).topLayers > 0)
         return ModelCheck.Result(GcodeCheck.check(g, Expectations.forSetup(w.setup, sf::at)) + m.problems, m.laidTwice)
     }
 
@@ -121,7 +121,7 @@ object Slicing {
                 handOverMm = (s.sliverWidthUm ?: 0L) / 1000.0, featureMinMm = (s.minFeatureUm + 2 * s.resolutionUm) / 1000.0,
                 firstLayerInsetMm = s.elephantFootUm / 1000.0, surfaceHandOverMm = if (s.sliverAtSurface == "neighbor") s.sliverHandOverUm / 1000.0 else 0.0,
                 fuzzMm = if (s.fuzzySkin == "none") 0.0 else s.fuzzyThicknessUm / 1000.0, infillMinMm = 2 * s.innerWallWidthUm / 1000.0,
-                slicingTolMm = s.resolutionUm / 1000.0, endOverlap = s.infillWallOverlap, supportReach = SupportStandingCheck.Reach.of(s))
+                slicingTolMm = s.resolutionUm / 1000.0, endOverlap = s.infillWallOverlap, supportReach = SupportStandingCheck.Reach.of(s), topsLaid = s.topLayers > 0)
         return ModelCheck.Result(GcodeCheck.check(w.g, Expectations.forSetup(w.setup, sf::at, tools.toSet(), tools.toSet())) + m.problems, m.laidTwice,
             m.said, m.unlisted, m.support)
     }

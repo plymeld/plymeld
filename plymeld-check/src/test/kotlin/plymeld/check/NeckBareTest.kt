@@ -61,7 +61,8 @@ class NeckBareTest : StringSpec({
         return sb.append("G1 E-0.8 F2400\nG1 Z2 F600\nM104 S0\n").toString() to parts
     }
     fun problems(neck: Double) = case(neck).let { (text, parts) ->
-        ModelCheck.check(text, parts, 0.0, featureMinMm = 0.175, infillMinMm = 0.88, slicingTolMm = 0.0125, endOverlap = 0.25) }
+        // (hand-written layers with no solid top: topsLaid off)
+        ModelCheck.check(text, parts, 0.0, featureMinMm = 0.175, infillMinMm = 0.88, slicingTolMm = 0.0125, endOverlap = 0.25, topsLaid = false) }
 
     "a neck narrower than a line's floor holds no line along it: nothing refused; control: a neck that holds one, bare, refused" {
         val thin = problems(0.10)

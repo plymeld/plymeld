@@ -40,13 +40,11 @@ class BridgeSampleTest : StringSpec({
     val all: (TechniqueRender.Move) -> Boolean = { it.layer >= 0 }
 
     "a lifted bridge against flat layers: a strip rising between pillars 6 and 12 mm high, by print order" {
-        threeMf(d.resolve("ramp.3mf"), "ramp", listOf(
-            "supports" to box(-28.0, -5.0, 0.0, -20.0, 5.0, 6.0) + box(20.0, -5.0, 0.0, 28.0, 5.0, 12.0),
-            "strip" to strip(listOf(-28.0 to 6.0, -20.0 to 6.0, 20.0 to 12.0, 28.0 to 12.0))))
-        // the head's outline as LiftedBridgeTest has it for this ramp: the nozzle 70 mm from the head's -X side, 20 mm from its
-        // +X side, so the head clears the tall pillar while the nozzle is low at the strip's other end
-        val head = "[hardware.tool.t1]\nhead.nozzle.x = \"70 mm\"\nhead.nozzle.y = \"40 mm\"\nhead.size.x = \"90 mm\"\nhead.size.y = \"75 mm\"\n"
-        val flat = slice(d, listOf("ramp.3mf"), SOLID + head, "ramp_flat.gcode")
+        TechniqueSamples.ramp(d.resolve("ramp.3mf"))
+        val head = TechniqueSamples.RAMP_HEAD
+        // (the comparison is with flat layers: the strip's sloped top gets no curved island, which the search chooses for it
+        // where nothing is locked, CurvedIslandRampTest)
+        val flat = slice(d, listOf("ramp.3mf"), SOLID + head + "[job]\nfaces.sloped_top.look = \"concentric_steps\"\n", "ramp_flat.gcode")
         val lifted = slice(d, listOf("ramp.3mf"), SOLID + head + "[plan.object.ramp]\nband.1.technique = \"bridge\"\n", "ramp_lifted.gcode")
         /** The first move over the gap between the pillars, and the last move on the tall pillar (x 20..28 from the middle). */
         fun order(p: TechniqueRender.Toolpath): Pair<Int, Int> {

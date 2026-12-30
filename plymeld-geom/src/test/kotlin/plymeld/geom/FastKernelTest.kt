@@ -8,7 +8,7 @@ import java.util.Random
 
 /**
  * The kernel's fast paths against the plain ones, exactly: the split and the Booleans against [SlowKernel], the windings
- * measured once per chain against those measured at every piece, [PointLocator] and [Polygons.contains] against every edge
+ * measured once per connected group of chains, or per chain, against those measured at every piece, [PointLocator] and [Polygons.contains] against every edge
  * read in turn, [Polygon.simplified] against its rule written out. The inputs are random and made to be degenerate: soups
  * on grids a few units wide (vertices on edges, edges lying on each other, repeated vertices), rings moved by a few units
  * against themselves, outlines beside their own offsets, a long edge among short ones. Each comparison has its control: a
@@ -79,12 +79,21 @@ class FastKernelTest : StringSpec({
         }
     }
 
-    fun List<Pair<List<Polygon>, List<Polygon>>>.agreeing(chainsOf: (IntArray, IntArray, Int) -> IntArray) = count { (a, b) ->
-        val x = Booleans.keptPieces(a, b, Booleans.Op.XOR, null, false, chainsOf); val y = Booleans.keptPieces(a, b, Booleans.Op.XOR, null, false, Booleans::eachPiece)
+    fun List<Pair<List<Polygon>, List<Polygon>>>.agreeing(each: Boolean, chainsOf: (IntArray, IntArray, Int) -> IntArray) = count { (a, b) ->
+        val x = Booleans.keptPieces(a, b, Booleans.Op.XOR, null, false, chainsOf, each); val y = Booleans.keptPieces(a, b, Booleans.Op.XOR, null, false, Booleans::eachPiece, each = true)
         x.from.toIntArray().contentEquals(y.from.toIntArray()) && x.to.toIntArray().contentEquals(y.to.toIntArray())
     }
     "the windings of a chain's first piece are those of all its pieces" {
-        operands(420).agreeing(Booleans::chains) shouldBe 420
+        operands(420).agreeing(each = true, Booleans::chains) shouldBe 420
+    }
+    "the windings taken round the points chains meet at are those measured, from far fewer pieces" {
+        operands(420).agreeing(each = false, Booleans::chains) shouldBe 420
+        operands(420).agreeing(each = false, Booleans::eachPiece) shouldBe 420
+        // a hatch of overlapping lines, as a fill's beads are: one connected group
+        val hatch = List(60) { Polygon(longArrayOf(400L * it, 0, 400L * it + 420, 0, 400L * it + 20_420, 20_000, 400L * it + 20_000, 20_000)) }
+        fun measured(each: Boolean) = Booleans.keptPieces(listOf(square(5_000, 5_000, 10_000)), hatch, Booleans.Op.DIFFERENCE, null, false, each = each).measured
+        measured(each = false) shouldBe 1
+        measured(each = true) shouldBeGreaterThan 200
     }
     "control: chains carried on through points where outlines meet are rejected" {
         val through = { from: IntArray, to: IntArray, points: Int ->
@@ -94,7 +103,7 @@ class FastKernelTest : StringSpec({
             for (i in from.indices) { var p = i; while (p >= 0 && chain[p] < 0) { chain[p] = i; p = out[to[p]] } }
             chain
         }
-        operands(420).agreeing(through) shouldBeLessThan 300
+        operands(420).agreeing(each = true, through) shouldBeLessThan 300
     }
 
     /** The point's place against [p], every edge read in turn on points: inside, or on its boundary. */
