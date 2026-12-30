@@ -573,6 +573,45 @@ class WaveShelvesTest : StringSpec({
         widths.size shouldBeGreaterThan 1
     }
 
+    "a stretch of a path narrower than the job's line needs a gap to lie in, wherever in the path it is; controls: narrow moves across a neighbor between its own lines, and a long narrow step over a neighbor to a line down a gap, are caught" {
+        val deep = specOf(waves(depths, layers = 5)); val deepText = CalibrationPlate(deep).gcode(s, setup.foreignTemplateVars, "test")
+        val lay = Regex("^G1 X(\\S+) Y(\\S+) E(\\S+)$")
+        fun area(w: Double) = (h / 1000.0) * (w - (h / 1000.0) * (1 - Math.PI / 4))
+        fun f(v: Double) = "%.3f".format(java.util.Locale.ROOT, v)
+        /** The plate [text] with the middle one of the lines over 3 mm long in [cell], [own] mm wide, with a like line beside it to its left, laid by [how] (its start, its end, a point by how far along it and how far to its side toward a neighbor, and a move there of a width). */
+        fun bent(text: String, cell: String, own: Double, beside: Double, how: (move: (Double, Double, Double) -> String) -> String): String {
+            val lines = text.lines(); var on = false; var x = Double.NaN; var y = Double.NaN; var layer = 0
+            class Line(val layer: Int, val at: Int, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val e: Double) { val len = Math.hypot(x1 - x0, y1 - y0) }
+            val long = ArrayList<Line>()
+            for ((i, l) in lines.withIndex()) {
+                if (l.startsWith("; CHANGE_LAYER") || l.startsWith(";LAYER_CHANGE")) layer++
+                if (l.startsWith("; CELL")) on = l.trim() == "; CELL: $cell"
+                val nx = Regex("^G1 .*X(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: x; val ny = Regex("^G1 .*Y(-?[0-9.]+)").find(l)?.groupValues?.get(1)?.toDouble() ?: y
+                lay.matchEntire(l)?.let { m -> if (on) Line(layer, i, x, y, nx, ny, m.groupValues[3].toDouble()).let { q -> if (q.len > 3.0) long += q } }
+                x = nx; y = ny
+            }
+            val sided = long.filter { q -> val mx = (q.x0 + q.x1) / 2 - (q.y1 - q.y0) / q.len * beside; val my = (q.y0 + q.y1) / 2 + (q.x1 - q.x0) / q.len * beside
+                long.any { o -> o.layer == q.layer && o !== q && Math.abs((mx - o.x0) * (o.y1 - o.y0) - (my - o.y0) * (o.x1 - o.x0)) / o.len < 0.05 && ((mx - o.x0) * (o.x1 - o.x0) + (my - o.y0) * (o.y1 - o.y0)) / o.len in 0.0..o.len } }
+            sided.size shouldBeGreaterThan 10
+            val q = sided[sided.size / 2]; val ux = (q.x1 - q.x0) / q.len; val uy = (q.y1 - q.y0) / q.len
+            var px = q.x0; var py = q.y0
+            val made = how { along, aside, w -> val nx = q.x0 + ux * along * q.len - uy * aside; val ny = q.y0 + uy * along * q.len + ux * aside
+                val e = q.e / q.len * area(w) / area(own) * Math.hypot(nx - px, ny - py); px = nx; py = ny
+                "G1 X${f(nx)} Y${f(ny)} E${"%.5f".format(java.util.Locale.ROOT, e)}" }
+            return lines.mapIndexed { i, l -> if (i == q.at) made else l }.joinToString("\n")
+        }
+        for ((of, feature, w) in listOf(Triple(spec to text, "wave overhang, cover", s.solidWidthUm / 1000.0), Triple(spec to text, "top surface", s.topWidthUm / 1000.0), Triple(deep to deepText, "internal solid infill", s.solidWidthUm / 1000.0))) {
+            val next = w - (h / 1000.0) * (1 - Math.PI / 4); val narrow = w - 0.06
+            fun said(how: ((Double, Double, Double) -> String) -> String) = CalibrationCheck.check(of.first, bent(of.second, "wave shelf $feature", w, next, how)).filter { "'wave shelf $feature'" in it && "in no gap as wide" in it }
+            withClue(feature) {
+                // the same line in the same pieces, each its own width: nothing to say
+                said { m -> listOf(m(0.3, 0.0, w), m(0.5, 0.0, w), m(0.7, 0.0, w), m(1.0, 0.0, w)).joinToString("\n") }.shouldBeEmpty()
+                said { m -> listOf(m(0.3, 0.0, w), m(0.5, next, narrow), m(0.7, 0.0, narrow), m(1.0, 0.0, w)).joinToString("\n") }.size shouldBeGreaterThan 0
+                said { m -> listOf(m(0.3, 0.0, w), m(0.8, next, narrow), m(0.9, next, narrow - 0.03)).joinToString("\n") }.size shouldBeGreaterThan 0
+            }
+        }
+    }
+
     "the shelves' upper layers follow the job's settings, whatever they are, and pass the check; read against another job's, they do not" {
         val base = arrayOf<Pair<String, Any>>("plan.mechanism.adhesion.prime.enabled" to false, "plan.faces.under.technique" to "wave_overhang")
         fun job(vararg v: Pair<String, Any>) = plymeld.core.calibrate.Waves.jobOf(testSetup(*base, *v))
