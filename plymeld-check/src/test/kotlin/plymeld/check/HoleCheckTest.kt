@@ -171,6 +171,15 @@ class HoleCheckTest : StringSpec({
         // under more of the model it is not told from such a region either (HoleCheck)
         judged(cut, topsLaid = true, parts = listOf(testBox(100f, 100f, 0f, 110f, 110f, 0.6f))).shouldBeEmpty()
     }
+    "at an open section's top the model goes on: a patch of a fill left out there is an infill region, not open air; control: refused where the section reaches the model's own top" {
+        val solid = Stretch(from, to, "Internal solid infill")
+        val cut = rows { k -> if (k in 8..10) listOf(Stretch(from, 104.0, solid.feature), Stretch(106.0, to, solid.feature)) else listOf(solid) }
+        /** The box cut at its top, as a slice hands the check a section's parts, the section's box ending at [top]. */
+        fun section(top: Double) = holes(ModelCheck.check(cut, model, 0.0, featureMinMm = 0.17, infillMinMm = infillMin,
+            surface = ModelCheck.Surface(model, 0.0, cut, cut = doubleArrayOf(99.0, 111.0, 99.0, 111.0, top))))
+        section(0.4).shouldBeEmpty()
+        section(1.4).size shouldBe 1
+    }
     "a hole joined by a crack to a wide bare area is a hole of its own; control: the hole filled, the crack and the wide area left" {
         val solid = "Internal solid infill"
         // lines 8 to 10 left out from x 106 to 107.5 (1.15 mm across); between it and the hole line 9 runs thinner, 0.05 mm short of its neighbors on each side

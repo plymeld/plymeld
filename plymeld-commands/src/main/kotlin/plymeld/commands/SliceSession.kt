@@ -195,7 +195,9 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         fun cutOf(j: Int): DoubleArray? = plan.layout.techniques[j].regions.firstOrNull { it.section }?.let { r ->
             val pl = plan.layout.placed[j]; val g = r.region
             val bx = pl.parts.minOf { it.bounds()[0] }; val by = pl.parts.minOf { it.bounds()[1] }
-            doubleArrayOf(bx + g.x0, bx + g.x1, by + g.y0, by + g.y1, pl.parts.minOf { it.bounds()[2] } + g.toMm) }
+            // (a section that reaches the model's own top is not open there: its box ends clear of it, as cutParts' does of the bed)
+            val z0 = pl.parts.minOf { it.bounds()[2] }; val z1 = pl.parts.maxOf { it.bounds()[5] }
+            doubleArrayOf(bx + g.x0, bx + g.x1, by + g.y0, by + g.y1, if (z0 + g.toMm >= z1 - 1e-6) z1 + 1.0 else z0 + g.toMm) }
         // ... and its parts cut to that box, each cut face closed (SectionCut): inside the box their cross-sections are the
         // whole model's, and the check reads a mesh the size of what prints (several copies of a large model, read whole,
         // can run out of memory). A part with nothing in the box is left out, its tool with it. A model the cut refuses

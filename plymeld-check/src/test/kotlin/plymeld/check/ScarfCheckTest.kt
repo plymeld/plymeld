@@ -63,7 +63,8 @@ class ScarfCheckTest : StringSpec({
         return sb.append("G1 E-0.8 F2400\nG1 Z2 F600\nM104 S0\n").toString()
     }
     val parts = listOf(box(105.0, 105.0, 115.0, 115.0, 0.4))
-    fun problems(text: String) = ModelCheck.check(text, parts, 0.0, featureMinMm = 0.17, infillMinMm = 2 * w, slicingTolMm = 0.0125, endOverlap = 0.25)
+    // (hand-written layers with no solid top: topsLaid off)
+    fun problems(text: String) = ModelCheck.check(text, parts, 0.0, featureMinMm = 0.17, infillMinMm = 2 * w, slicingTolMm = 0.0125, endOverlap = 0.25, topsLaid = false)
 
     "a scarf seam's ramp and the pass over it are one line: nothing refused; control: the ramp alone, a hole refused beside it" {
         val joined = problems(gcode(closing = true))

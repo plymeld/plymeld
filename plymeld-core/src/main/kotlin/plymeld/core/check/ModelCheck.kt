@@ -946,8 +946,12 @@ object ModelCheck {
         private fun overZ(k: Int) = cutZ[k] + layerLines[k].h
         // each part's loops there, all made by [ready] (over), each let go once its layer is read ([release])
         private val aboves = arrayOfNulls<List<Polygon>>(layerLines.size)
-        /** The model's cross-section over layer [k]: its cut one layer height above the layer's middle, whatever prints it (another frame, or nothing: an open section's cut). */
-        internal fun above(k: Int): List<Polygon> =
+        /**
+         * The model's cross-section over layer [k]: its cut one layer height above the layer's middle, whatever prints it (another
+         * frame, or nothing). Over an open section's top ([cut]) the model is not read, its parts cut there: the layer's own ground,
+         * for the model goes on.
+         */
+        internal fun above(k: Int): List<Polygon> = if (cut != null && layerLines[k].z + layerLines[k].h / 2 > cut[4] + 1e-6) loops(k) else
             (aboves[k] ?: parts.flatMap { p -> Slicer.slice(p, doubleArrayOf(overZ(k)))[0].loops }).let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }
         /** Whether this g-code has a layer at [layerZ]. */
         fun has(layerZ: Double): Boolean = byZ.containsKey(Math.round(layerZ * 1000))

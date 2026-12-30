@@ -56,7 +56,8 @@ class DoubledCheckTest : StringSpec({
         return sb.toString()
     }
     fun file(second: String) = "$start\nG1 X5 Y5 Z0.3 F6000\nG1 X50 Y5 E5\n" + layer(0.2) + second + "G1 E-0.8 F2400\nG1 Z2 F600\nG1 X150 Y150 F6000\nM104 S0\n"
-    fun check(text: String, endOverlap: Double = 0.25) = ModelCheck.checkAll(text, model, 0.0, featureMinMm = 0.17, slicingTolMm = 0.01, endOverlap = endOverlap)
+    // (hand-written layers with no solid top: topsLaid off)
+    fun check(text: String, endOverlap: Double = 0.25) = ModelCheck.checkAll(text, model, 0.0, featureMinMm = 0.17, slicingTolMm = 0.01, endOverlap = endOverlap, topsLaid = false)
     /** The spots the rule found, each with its layer's height. */
     fun found(r: ModelCheck.Result) = r.laidTwice.layers.flatMap { l -> l.reading.spots.map { l.z to it } }
     fun refusedTwice(r: ModelCheck.Result) = r.problems.filter { it.contains("plastic laid twice") }

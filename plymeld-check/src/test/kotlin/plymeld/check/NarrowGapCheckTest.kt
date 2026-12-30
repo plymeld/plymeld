@@ -65,7 +65,8 @@ class NarrowGapCheckTest : StringSpec({
     "a 3 um gap (a V groove sliced 1 um above its tip) is not outline: the block printed as one region passes" {
         val soup = grooveBlock(0.299f)
         (gapMm(soup, 0.3) in 0.001..0.010) shouldBe true
-        val problems = ModelCheck.check(gcode, listOf(soup), 0.0)
+        // (hand-written layers with no solid top: topsLaid off)
+        val problems = ModelCheck.check(gcode, listOf(soup), 0.0, topsLaid = false)
         problems.forEach { println("  $it") }
         problems shouldBe emptyList()
     }
