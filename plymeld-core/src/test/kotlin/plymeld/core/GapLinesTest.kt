@@ -8,7 +8,7 @@ import plymeld.geom.Polygon
 import plymeld.geom.Polygons
 
 /**
- * The lines down what a layer's solid fills leave bare (FillGaps.down), on synthetic spots (µm):
+ * The lines down what a layer's walls and solid fills leave bare (FillGaps.down), on synthetic spots (µm):
  *  - each lies inside its spot, whatever its shape: a crescent and a ring, whose bounding boxes' middles lie outside them (the
  *    control: a line centered there would lie on what is laid), and a round spot, whose middle line is a point;
  *  - two spots with a laid line between them get a line each; controls: joined where the ground between them is bare, and

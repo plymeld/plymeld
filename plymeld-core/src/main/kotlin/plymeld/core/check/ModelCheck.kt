@@ -57,6 +57,19 @@ object ModelCheck {
     /** Features that are the model itself (both dialects' names). */
     internal val MODEL = setOf("Outer wall", "Inner wall", "Overhang wall", "Sparse infill", "Internal solid infill", "Solid infill",
         "Top surface", "Bottom surface", "Bridge", "Internal Bridge", "Gap infill", "Ironing", "Wave overhang", ABOVE, COVER)
+    /**
+     * The widest hole a layer's planned [paths] leave in its [outline], (width, x, y; mm), where it is one this check refuses
+     * the layer's file for, by the same reading and limit ([HoleCheck], a hole wider than its limitMm); null: none. What lies
+     * under the open air is judged as the rest; the file's check reads the model's mesh there too.
+     */
+    fun hole(outline: List<Polygon>, paths: List<plymeld.core.ToolPath>, s: plymeld.model.SliceSettings): DoubleArray? {
+        val segs = paths.flatMapIndexed { run, p -> val n = p.xy.size / 2; (0 until if (p.closed) n else n - 1).map { k -> val j = (k + 1) % n
+            Seg(p.xy[2 * k] / 1000.0, p.xy[2 * k + 1] / 1000.0, p.xy[2 * j] / 1000.0, p.xy[2 * j + 1] / 1000.0, p.widthUm / 1000.0, p.feature.label in WALLS || p.feature == plymeld.core.Feature.INNER_WALL,
+                infill = p.feature.label in INFILL, feature = p.feature.label, run = run).also { q -> p.widths?.let { q.bead = (it[k] + it[j]) / 2000.0 } } } }
+        val edges = Grid(outline.flatMap { p -> (0 until p.size).flatMap { i -> val j = (i + 1) % p.size; listOf(p.x(i) / 1000.0, p.y(i) / 1000.0, p.x(j) / 1000.0, p.y(j) / 1000.0) } }.toDoubleArray())
+        val floor = (s.minFeatureUm + 2 * s.resolutionUm) / 1000.0
+        return HoleCheck.widest(outline, segs, edges, if (s.fuzzySkin == "none") 0.0 else s.fuzzyThicknessUm / 1000.0, HoleCheck.circleMm(floor), 2 * s.innerWallWidthUm / 1000.0)?.takeIf { it.widthMm > HoleCheck.limitMm(floor) }?.let { doubleArrayOf(it.widthMm, it.x, it.y) }
+    }
     /** What stands along the model's outline: a wall, or a wave bead carrying the edge over air (its last bead runs along the far edge, half a bead in). */
     internal val WALLS = setOf("Outer wall", "Overhang wall", "Wave overhang", ABOVE)
     /** A wave bead laid one layer above its own (IncrementalSlicer.WAVE_ABOVE): one of the next layer's lines. */

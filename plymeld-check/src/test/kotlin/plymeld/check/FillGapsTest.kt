@@ -7,12 +7,14 @@ import plymeld.check.catalog.Catalog
 import plymeld.check.catalog.Models
 import plymeld.check.catalog.Shapes
 import plymeld.check.catalog.Slicing
+import plymeld.geom.Booleans
+import plymeld.geom.Polygon
 import plymeld.mesh.Slicer
 import plymeld.model.SliceSettings
 import java.util.Locale
 
 /**
- * What the solid fills leave bare is filled (FillGaps): the triangle in a corner a line fill crosses, the
+ * What the walls and solid fills leave bare is filled (FillGaps): the triangle in a corner a line fill crosses, the
  * wedge its lines leave along an edge, the strip between two fills, the round middle of a piece laid in
  * loops. A long one gets a line of its own; one too short for that, the end of a path beside it running on, or the hidden
  * line beside it swelling over it. Each model's file passes the pre-print check's hole rule; with the lines over one such spot left out, a
@@ -20,6 +22,10 @@ import java.util.Locale
  * check refuses it there, and the tests' own reading ([Bare]) finds a circle wider than the narrowest place a line is laid
  * in, which as written it does not. The lines over the spot lay the plastic it takes: a line hardly longer than a point
  * would cover it by its round ends, and lay next to nothing.
+ *
+ * A spot is read whole, wherever it lies: over plates and lobes of many shapes, planned from their outlines, the pre-print
+ * check's own reading of the planned lines (ModelCheck.hole: its circle, its limit) finds no hole. Control: with the ground read only to
+ * a line's width round the fills and in from the outline, as a spot lying across that edge is a sliver to it, some are left.
  *
  * Ground that is a sparse infill's is left: a part with no infill stays hollow.
  */
@@ -163,6 +169,66 @@ class FillGapsTest : StringSpec({
         }
         println("lines in gaps beside omitted ground: $gaps, on layers bare without them: $opened; with nothing omitted, $beyond past it")
         (gaps > 0 && opened > 0 && beyond > 0) shouldBe true
+    }
+
+    /** How many layers of [plans] (an outline and its filaments' areas each) the check would refuse for a hole, planned with the spots read [whole] or not. */
+    fun refused(s: SliceSettings, heightUm: Long, plans: List<Pair<List<Polygon>, List<List<Polygon>>>>, whole: Boolean): List<Pair<Int, Int>> {
+        plymeld.core.Planner.gapSpotsWhole = whole
+        try {
+            // the first layer, an inner one, and the top, all solid
+            val tops = LongArray(5) { heightUm * (it + 1) }
+            return plans.flatMapIndexed { c, (outline, areas) ->
+                val models = areas.map { a -> tops.map { a } }
+                val layers = if (models.size == 1) plymeld.core.Planner.walls(s, models[0], tops).let { w -> listOf(plymeld.core.Planner.paths(s, models[0], w, plymeld.core.Planner.regions(s, w), tops)) }
+                    else plymeld.core.MultiFilament.plan(s, models, areas.indices.map { "spool ${it + 1}" }, areas.indices.toList(), tops, "spool 1").filaments.map { it.layers }
+                listOf(0, 2, 4).filter { i -> plymeld.core.check.ModelCheck.hole(outline, layers.flatMap { it[i].paths }, s) != null }.map { c to it } }
+        } finally { plymeld.core.Planner.gapSpotsWhole = true }
+    }
+    fun ellipse(x: Double, y: Double, a: Double, b: Double, n: Int = 144) = Polygon(LongArray(2 * n) { i -> val q = 2 * Math.PI * (i / 2) / n; Math.round(20000 + 1000 * (if (i % 2 == 0) x + a * Math.cos(q) else y + b * Math.sin(q))) })
+    /** 0.44 mm lines, every layer solid. */
+    val more = listOf<Pair<String, Any>>("plan.layer.walls.inner.line.width" to "0.44 mm", "plan.layer.walls.outer.line.width" to "0.44 mm", "plan.layer.solid.line.width" to "0.44 mm",
+        "plan.layer.top.thickness" to "3 mm", "plan.support.enabled" to false)
+    fun solid(walls: String) = SliceSettings.of(testSetup(*more.toTypedArray(), "plan.layer.walls.thickness" to walls))
+
+    "a spot across the edge of the ground near a fill is filled whole: no plate with a round hole near its slanting edges keeps a hole; control: read to that edge, some do" {
+        val r = kotlin.random.Random(7)
+        val plates = List(250) { c ->
+            val turn = DoubleArray(3) { k -> 2 * Math.PI * k / 3 + r.nextDouble(-0.6, 0.6) }; val size = r.nextDouble(6.0, 11.0)
+            val radius = r.nextDouble(0.8, 3.0); val x = r.nextDouble(-2.5, 2.5); val y = r.nextDouble(-2.5, 2.5)
+            val plate = if (c % 2 == 0) Polygon(LongArray(6) { i -> Math.round(20000 + 1000 * size * if (i % 2 == 0) Math.cos(turn[i / 2]) else Math.sin(turn[i / 2])) }) else ellipse(0.0, 0.0, size / 1.6, size / 1.6, 96)
+            val holes = listOf(ellipse(x, y, radius, radius, 96)) + if (c % 2 == 0) emptyList() else listOf(ellipse(-x, r.nextDouble(-2.5, 2.5), 1.0, 1.0, 96))
+            Booleans.difference(listOf(plate), Booleans.unionPositive(holes)).let { it to listOf(it) } }.filter { it.first.isNotEmpty() }
+        // two walls and three
+        fun all(whole: Boolean) = listOf("0.8 mm", "1.2 mm").flatMap { refused(solid(it), 80, plates, whole) }
+        val whole = all(true); val cut = all(false)
+        println("plates with a hole (plate, layer), of ${plates.size}: $whole; read to the edge (control) $cut")
+        whole shouldBe emptyList()
+        cut.isNotEmpty() shouldBe true
+    }
+
+    "a pocket where two lobes of a part meet at a notch over another filament's inlay is filled, though it lies as near the outline as its outer wall; control: read to the outer wall's edge, some are left" {
+        val r = kotlin.random.Random(3)
+        val lobes = List(120) {
+            val r1 = r.nextDouble(4.0, 7.0); val r2 = r.nextDouble(3.0, 6.0); val half = r.nextDouble(1.5, 0.9 * minOf(r1, r2)); val deep = r.nextDouble(-0.1, 0.5)
+            val b = r.nextDouble(1.0, 2.5); val a = r.nextDouble(0.8, 1.3)
+            val body = Booleans.unionPositive(listOf(ellipse(-Math.sqrt(r1 * r1 - half * half), -half, r1, r1), ellipse(Math.sqrt(r2 * r2 - half * half), -half, r2, r2)))
+            val inlay = listOf(ellipse(r.nextDouble(-0.5, 0.5), -deep - b, a, b))
+            body to listOf(Booleans.difference(body, inlay), Booleans.intersection(inlay, body)) }
+        val s = solid("1.2 mm")
+        val whole = refused(s, 80, lobes, true); val cut = refused(s, 80, lobes, false)
+        // two of the shapes written, a hole on the first layer behind the notch's tip: the whole check passes each file, and refuses each control's
+        // (the inlay the first part, its ground taken out of the lobes')
+        fun prism(p: Polygon) = Shapes.prism((0 until p.size).map { doubleArrayOf(p.x(it) / 1000.0 + 80, p.y(it) / 1000.0 + 80) }, 0.0, 0.52)
+        fun files(whole: Boolean): List<plymeld.core.check.ModelCheck.Result> { plymeld.core.Planner.gapSpotsWhole = whole
+            try { return listOf(81, 118).map { c -> val (body, areas) = lobes[c]
+                Slicing.sliceCheck(Slicing.write(listOf(prism(areas[1].single()), prism(body.single())), Slicing.WALLS, "job.part_overlap" to "lower_filament", *more.toTypedArray(), "plan.layer.walls.thickness" to "1.2 mm")) } } finally { plymeld.core.Planner.gapSpotsWhole = true } }
+        val written = files(true); val without = files(false)
+        println("written: ${written.map { it.problems }}, laid twice ${written.map { it.laidTwice.areaMm2 }} mm2; read to the edge (control) ${without.map { it.problems }}, ${without.map { it.laidTwice.areaMm2 }} mm2")
+        written.flatMap { it.problems } shouldBe emptyList()
+        without.map { w -> w.problems.count { "a hole inside the walls" in it } } shouldBe listOf(1, 1)
+        println("lobes with a hole (shape, layer), of ${lobes.size}: $whole; read to the edge (control) $cut")
+        whole shouldBe emptyList()
+        cut.isNotEmpty() shouldBe true
     }
 
     "a part with no infill stays hollow: nothing is laid in the ground an infill would fill" {

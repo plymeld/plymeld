@@ -284,9 +284,10 @@ section the release's version and date.
 
 ### Fixed
 
-- Solid layers no longer have small holes where a fill's lines do not come out even: in a corner the lines cross, beside a
-  curved edge they run nearly along, in a strip between two solid areas, in the middle of a small round one. Each spot
-  wide enough for a line gets one as wide as the spot, on tops, bottoms, bridges, the cover over a wave overhang, and the
+- Solid layers no longer have small holes where a fill's lines do not come out even: in a corner the lines cross, beside
+  a curved edge they run nearly along, in a strip between two solid areas, in the middle of a small round one, past the
+  end of a wall's line, or where two lobes of a part meet at a narrow notch over another filament's part. Each spot wide
+  enough for a line gets one as wide as the spot, on tops, bottoms, bridges, the cover over a wave overhang, and the
   solid layers under them; on hidden layers a spot too short for a line with a start of its own is filled by the line
   beside it, laid wider there. Sparse infill's gaps are as before.
 - The pre-print check reads a curved island's wave beads at the model's side as its wall there, and asks for no wall at the

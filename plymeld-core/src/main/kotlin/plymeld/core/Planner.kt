@@ -78,7 +78,9 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
                 * Each segment's plastic as a share of the path's own ([ePerMmOverride]), segment k from vertex k: a wave overhang's
                 * bead where the strip it lays is narrower than its spacing ([WavePaths]). null = the path's own throughout.
                 */
-               val flowShares: DoubleArray? = null) {
+               val flowShares: DoubleArray? = null,
+               /** Fuzzy skin: how far this loop's points lie in or out of its wall's line at most (µm); 0 = none. What its texture leaves bare is no gap ([FillGaps]). */
+               val fuzzUm: Long = 0) {
     /**
      * The same open path run end to start, every per-vertex field reversed with it. Rebuilding a
      * path field by field once dropped [widths]: a reversed center line printed at its widest
@@ -90,7 +92,7 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
         val m = xy.size / 2
         val r = LongArray(xy.size)
         for (k in 0 until m) { r[2 * k] = xy[2 * (m - 1 - k)]; r[2 * k + 1] = xy[2 * (m - 1 - k) + 1] }
-        return ToolPath(feature, r, false, widthUm, heightUm, null, ePerMmOverride, retractBefore, widths?.reversedArray(), raiseUm = raiseUm, waveFill = waveFill, climbFrom = climbFrom, afterLayer = afterLayer, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, flowShares = flowShares?.reversedArray())
+        return ToolPath(feature, r, false, widthUm, heightUm, null, ePerMmOverride, retractBefore, widths?.reversedArray(), raiseUm = raiseUm, waveFill = waveFill, climbFrom = climbFrom, afterLayer = afterLayer, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, flowShares = flowShares?.reversedArray(), fuzzUm = fuzzUm)
     }
 
     /**
@@ -162,10 +164,10 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
     }
 
     /** The same path with [retractBefore] set ([island]: cleared by [Planner.keepInIsland]). */
-    fun withRetract(retract: Boolean, island: Boolean = false) = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, retract, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden = island, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, scarfStepUm = scarfStepUm, flowShares = flowShares)
+    fun withRetract(retract: Boolean, island: Boolean = false) = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, retract, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden = island, sequence = sequence, speck = speck, hopOnly = hopOnly, wall = wall, scarfStepUm = scarfStepUm, flowShares = flowShares, fuzzUm = fuzzUm)
 
     /** The same path entered by a lifted travel without a retraction ([hopOnly]). */
-    fun withHop() = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, true, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden, sequence, speck, hopOnly = true, wall = wall, scarfStepUm = scarfStepUm, flowShares = flowShares)
+    fun withHop() = ToolPath(feature, xy, closed, widthUm, heightUm, overhangShare, ePerMmOverride, true, widths, scarfUm, scarfStart, raiseUm, waveFill, climbFrom, afterLayer, islandHidden, sequence, speck, hopOnly = true, wall = wall, scarfStepUm = scarfStepUm, flowShares = flowShares, fuzzUm = fuzzUm)
 }
 
 /**
@@ -205,6 +207,9 @@ class LayerPlanOut(val index: Int, val topZUm: Long, val heightUm: Long, val pat
  * group is ordered to cut travel ([Ordering]; top, bottom, and ironing as one-way sweeps).
  */
 object Planner {
+    /** False: the ground the lines leave bare is read only to a line's width round the solid fills and in from the outline ([FillGaps]; a test's control). */
+    @Volatile var gapSpotsWhole: Boolean = true
+
     /**
      * The longest connector joining two infill lines along the region's boundary, in line spacings
      * (the rule top and bottom surfaces had): between ADJACENT lines the
@@ -796,7 +801,8 @@ object Planner {
             }
             bridgeAnchors[i]?.let { kb.text("anchor").polys(it) }
             if (coreLast[i] >= 0) kb.polys(coreRegion.getValue(coreLast[i]))
-            if (i == 0) { kb.text(onBed != null).polys(onBed ?: emptyList()).polys(allOutlines[0]) }
+            if (i == 0) { kb.text(onBed != null).polys(onBed ?: emptyList()).polys(allOutlines[0]).polys(asPrinted[0]) }
+            if (!gapSpotsWhole) kb.text("gap spots cut")
             // the other parts beside this one, for one part of several: they leave out a speck in front of one and lay a seam
             // one covers as a point seam
             if (otherParts != null) kb.text("others").polys(otherPartsAt[i].value)
@@ -1257,9 +1263,9 @@ object Planner {
                     val lw = loopWidths?.max() ?: w
                     // over the waves the loop is open runs on supported material, no seam or scarf (the beads carry the edge over air)
                     val runs = overWaves(xy, true)
-                    if (runs != null) { for (rn in runs) if (rn.size >= 4) paths.add(ToolPath(feature, rn, false, lw, h, wall = k)); continue }
+                    if (runs != null) { for (rn in runs) if (rn.size >= 4) paths.add(ToolPath(feature, rn, false, lw, h, wall = k, fuzzUm = if (fuzz) s.fuzzyThicknessUm else 0)); continue }
                     paths.add(ToolPath(feature, xy, true, lw, h, shares, scarfUm = scarfUm,scarfStart = s.scarfStart ?: 0.0, widths = loopWidths,
-                        wall = k, scarfStepUm = s.scarfStepUm))
+                        wall = k, scarfStepUm = s.scarfStepUm, fuzzUm = if (fuzz) s.fuzzyThicknessUm else 0))
                 }
             }
             if (!s.innerWallsFirst) center()
@@ -1721,7 +1727,7 @@ object Planner {
             // the ground those lines and the walls leave bare, where a line fits: a line down it (FillGaps)
             FillGaps.lay(paths, listOf(FillGaps.Fill(Feature.COVER, coverArea, solidW), FillGaps.Fill(Feature.TOP, topLeft, topW), FillGaps.Fill(Feature.BOTTOM, bottomFill, solidW), FillGaps.Fill(Feature.BRIDGE, airBridge, bw),
                 FillGaps.Fill(Feature.INTERNAL_BRIDGE, ib, bw), FillGaps.Fill(Feature.SOLID, internalSolid + narrowSolid, solidW)), sparseRegion, if (coreLast[i] >= 0) coreRegion.getValue(coreLast[i]) else emptyList(),
-                effOutlines[i], s, h, first, omitted)
+                effOutlines[i], s, h, first, omitted, waveCovered, asPrinted[i], allPrinted[i], gapSpotsWhole)
             // Ironing (ironing_type "top"): the layer's whole exposed top — this layer minus the next,
             // walls included, less the areas left out ([omit]) — shrunk by half a line (+ ironing_inset) so
             // the nozzle stays inside the edges. Other ironing types are not implemented.

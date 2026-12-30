@@ -65,7 +65,7 @@ class SliceSettings private constructor(r: (String) -> Any, opt: (String) -> Any
     val wallGenerator by setting { text("plan.layer.walls.style") }
     /** The walls each side lays along the line between a curved island's layers and the flat layers, where it is inside the model. */
     val islandBoundaryWalls by setting { int("plan.technique.curved.island.boundary.walls") }
-    /** The thresholds of a thin area's lines: the variable-width walls', and with either wall style those of the lines that fill what the solid fills leave bare (a config without them says so). */
+    /** The thresholds of a thin area's lines: the variable-width walls', and with either wall style those of the lines that fill what the walls and solid fills leave bare (a config without them says so). */
     val minBeadUm by setting { Math.round(num("plan.layer.walls.line.width.min") * 1000) }
     val minFeatureUm by setting { Math.round(num("plan.layer.walls.feature.min") * 1000) }
     val minLengthFactor by setting { num("plan.layer.walls.length_factor.min") }
