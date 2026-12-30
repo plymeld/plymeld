@@ -5387,7 +5387,7 @@ stop and a restart for a dab of plastic in the middle of a solid layer.
 %), 44 of them retracted, and 0.08 % more filament; on nine shapes in four top patterns, 277 to none. A top gains
 visible restarts where its pattern meets curved walls: a stand with a spherical cup goes from 20 to 42, its top from 13
 paths to 44; no other catalog model gains one. The regression cases: the Benchy's 25 refused layers and the test plate's
-10 to none; the Benchy with 9 fewer retractions, 4.9 mm more filament, and 0.2 min more print time, five of its hidden
+10 to none; the Benchy with 9 fewer retractions, 5.0 mm more filament, and 0.2 min more print time, three of its hidden
 spots with a short line of their own; the test plate with 49 fewer retractions and 7.3 mm more filament; the coupon with
 support 0.2 mm more filament; the other two unchanged. Slicing and checking take more processor time, about 30 % on the
 Benchy and 48 % on the test plate: these lines, and the hole rule's reading of the ground under the solid fills
