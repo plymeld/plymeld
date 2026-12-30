@@ -179,6 +179,8 @@ class RenderCommand : CliktCommand(name = "render") {
         require(curvedSpec(plan, pr.result.setup, 0) == null) { "--mark-bare and --mark-laid-twice read flat layers; $name's object has curved ones (the check reads them in their own warp, not yet here)" }
         val setup = pr.result.setup
         val s = plymeld.model.SliceSettings.of(setup, plymeld.model.Context(0))
+        // (the object's own and each part's, on its own filament)
+        val each = setup.objects[0].parts.indices.map { plymeld.model.SliceSettings.of(setup, plymeld.model.Context(0, it)) } + s
         val zaa = plymeld.core.check.Expectations.forZaa(setup, listOf(plan.layout.objectIndex[0] to plan.parts), zBase, false)
         val parts = if (markBare) plan.parts else null
         req.checkMarks = { zs ->
@@ -186,7 +188,8 @@ class RenderCommand : CliktCommand(name = "render") {
             plymeld.core.check.ModelCheck.marks(text, parts, zBase, zs, zaa = zaa,
                 featureMinMm = (s.minFeatureUm + 2 * s.resolutionUm) / 1000.0, firstLayerInsetMm = s.elephantFootUm / 1000.0,
                 fuzzMm = if (s.fuzzySkin == "none") 0.0 else s.fuzzyThicknessUm / 1000.0, infillMinMm = 2 * s.innerWallWidthUm / 1000.0,
-                slicingTolMm = s.resolutionUm / 1000.0, endOverlap = s.infillWallOverlap)
+                slicingTolMm = s.resolutionUm / 1000.0, endOverlap = s.infillWallOverlap,
+                coastMm = each.maxOf { it.coastMm ?: 0.0 }, returnMm = each.maxOf { it.returnDistanceMm ?: 0.0 })
         }
     }
 

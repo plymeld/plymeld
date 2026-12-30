@@ -22,6 +22,9 @@ import java.util.Locale
  *  - control: across the arm with support's interface under it, one layer of gap below: nothing found;
  *  - control: across the arm with support under it but a plate of the model between the support and the arm (the support
  *    holds the plate, not the arm): found;
+ *  - a line along the arm in the strip between an inner wall and a bridge line held at the bar, its own ends over air:
+ *    nothing found; controls: without the wall, with the wall laid after it, and with the bridge line beside it itself over
+ *    air: found;
  *  - a link between two lines, shorter than three line widths, over air at both ends: not judged.
  */
 class HeldBridgeCheckTest : StringSpec({
@@ -74,6 +77,15 @@ class HeldBridgeCheckTest : StringSpec({
     }
     "control: support under a plate of the model, the plate between it and the arm: found" {
         held(file(support(0.4), layer(1.2, across)), listOf(bar, arm, plate)).size shouldBe 1
+    }
+    "a line filling the strip between a wall and a held bridge line is held between them; controls: no wall, the wall laid later, the bridge line itself over air" {
+        fun up(feature: String, x: Double, from: Double = 107.2) = path(feature, listOf(doubleArrayOf(x, from), doubleArrayOf(x, 119.7)))
+        val wall = up("Inner wall", 106.6); val beside = up("Bridge", 107.3); val strip = up("Bridge", 106.95, from = 109.0)
+        held(file(layer(1.2, wall + beside + strip))).shouldBeEmpty()
+        held(file(layer(1.2, wall + strip + beside))).shouldBeEmpty()
+        held(file(layer(1.2, beside + strip))).single() shouldContain "1 bridge line(s) over air"
+        held(file(layer(1.2, beside + strip + wall))).single() shouldContain "1 bridge line(s) over air"
+        held(file(layer(1.2, wall + up("Bridge", 107.3, from = 109.0) + strip))).single() shouldContain "2 bridge line(s) over air"
     }
     "a link shorter than three line widths over air at both ends is not judged; the same run as a line is" {
         held(file(layer(1.2, path("Bridge", listOf(doubleArrayOf(108.0, 115.0), doubleArrayOf(109.1, 115.0)))))).shouldBeEmpty()

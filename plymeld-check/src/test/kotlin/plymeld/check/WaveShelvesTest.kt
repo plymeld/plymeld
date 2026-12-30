@@ -329,18 +329,19 @@ class WaveShelvesTest : StringSpec({
      * its filament, and whether the travel into it retracted and lifted (the first path's on a layer, reached from whatever
      * was printed before the layer, left out: null).
      */
-    data class Laid(val feature: String, val pts: List<String>, val f: List<String>, val accel: List<String>, val e: List<String>, val retracted: Boolean?, val lifted: Boolean?)
+    data class Laid(val feature: String, val pts: List<String>, val f: List<String>, val accel: List<String>, val e: List<String>, val retracted: Boolean?, val lifted: Boolean?, val width: String)
     /** The paths of the layer whose top is [zMm] in [g], in order; [cells]: only those in cells starting so (a plate), else all. */
     fun laid(g: String, zMm: String, cells: String?): List<Laid> {
         val out = ArrayList<Laid>()
         var z = ""; var feature = ""; var f = ""; var a = ""; var x = ""; var y = ""; var cell = ""
-        var pts = ArrayList<String>(); var es = ArrayList<String>(); var pf = ArrayList<String>(); var pa = ArrayList<String>(); var pc = false; var pfe = ""
+        var pts = ArrayList<String>(); var es = ArrayList<String>(); var pf = ArrayList<String>(); var pa = ArrayList<String>(); var pc = false; var pfe = ""; var width = ""; var pw = ""
         var pulled = false; var up = false; var pr = false; var pl = false
-        fun end() { if (pts.isNotEmpty() && pc) out += Laid(pfe, pts, pf, pa, es, if (out.isEmpty()) null else pr, if (out.isEmpty()) null else pl); pts = ArrayList(); es = ArrayList(); pf = ArrayList(); pa = ArrayList() }
+        fun end() { if (pts.isNotEmpty() && pc) out += Laid(pfe, pts, pf, pa, es, if (out.isEmpty()) null else pr, if (out.isEmpty()) null else pl, pw); pts = ArrayList(); es = ArrayList(); pf = ArrayList(); pa = ArrayList() }
         for (raw in g.lineSequence()) {
             val l = raw.trim()
             if (l.startsWith("; CELL: ")) { end(); cell = l.removePrefix("; CELL: ") }
             Regex("^; FEATURE: (.*)|^;TYPE:(.*)").find(l)?.let { feature = it.groupValues[1] + it.groupValues[2] }
+            Regex("^(?:;WIDTH:|; LINE_WIDTH:) ?(.*)").find(l)?.let { width = it.groupValues[1].trim() }
             Regex("^(?:;Z:|; Z_HEIGHT: ?)(.*)").find(l)?.let { end(); z = it.groupValues[1].trim() }
             Regex("ACCEL=(\\S+)|^M204 S(\\S+)").find(l)?.let { a = it.groupValues[1] + it.groupValues[2] }
             val c = l.substringBefore(';').trim(); if (!c.startsWith("G1 ")) continue
@@ -350,7 +351,7 @@ class WaveShelvesTest : StringSpec({
             v('Z')?.let { zz -> if (z.isNotEmpty() && zz.toDouble() > z.toDouble() + 1e-6) up = true }
             val nx = v('X') ?: x; val ny = v('Y') ?: y; val e = v('E')
             if (e != null && !e.startsWith("-") && (nx != x || ny != y)) {
-                if (pts.isEmpty()) { pts.add("$x $y"); pfe = feature; pc = z == zMm && (cells == null || cell.startsWith(cells)); pr = pulled; pl = up; pulled = false; up = false }
+                if (pts.isEmpty()) { pts.add("$x $y"); pfe = feature; pw = width; pc = z == zMm && (cells == null || cell.startsWith(cells)); pr = pulled; pl = up; pulled = false; up = false }
                 pts.add("$nx $ny"); es.add(e); pf.add(f); pa.add(a)
             } else if (nx != x || ny != y || c.contains(" Z") || e != null) end()
             x = nx; y = ny
@@ -438,10 +439,14 @@ class WaveShelvesTest : StringSpec({
         over(laid(slice, "5.4", null)) shouldBe setOf(Triple("Wave overhang, cover", 4.0, "3000"), Triple("Inner wall", 4.0, "3000"), Triple("Outer wall", 4.0, "3000"))
         for (ps in listOf(laid(slice, "5.4", null), laid(text, "5.4", "wave shelf "))) {
             val cover = ps.withIndex().filter { it.value.feature == "Wave overhang, cover" }
-            (cover.size > 6 * 5) shouldBe true
-            cover.forEach { (_, p) -> p.pts.size shouldBe 2; p.pts[0].substringBefore(' ') shouldBe p.pts[1].substringBefore(' '); (p.pts[0].substringAfter(' ').toDouble() > p.pts[1].substringAfter(' ').toDouble() + 3) shouldBe true }
+            // the cover's own lines, all at one width; a line down a gap they leave is as wide as the gap
+            val own = cover.groupBy { it.value.width }.maxBy { it.value.size }.value
+            (own.size > 6 * 5) shouldBe true
+            own.forEach { (_, p) -> p.pts.size shouldBe 2; p.pts[0].substringBefore(' ') shouldBe p.pts[1].substringBefore(' '); (p.pts[0].substringAfter(' ').toDouble() > p.pts[1].substringAfter(' ').toDouble() + 3) shouldBe true }
             // each pair is one island: its cover before its walls, so a pair's first path is a cover's
             for (k in depths.indices) { val a = (plate.shelfX(k, true).first + 100_000 - PlateGeometry.waveSpineEnd) / 1000.0; val b = (plate.shelfX(k, false).second + 100_000 + PlateGeometry.waveSpineEnd) / 1000.0
+                val laidThere = cover.filter { (_, p) -> p.pts.first().substringBefore(' ').toDouble() in a..b }.map { it in own }
+                withClue("pair ${k + 1}: the lines down a gap after the cover's own") { laidThere shouldBe laidThere.sortedDescending() }
                 val mine = ps.filter { p -> p.pts.first().substringBefore(' ').toDouble() in a..b }.map { it.feature }
                 withClue("pair ${k + 1}: $mine") { mine.lastIndexOf("Wave overhang, cover") shouldBe mine.count { it == "Wave overhang, cover" } - 1; mine.any { it.endsWith("wall") } shouldBe true } }
         }

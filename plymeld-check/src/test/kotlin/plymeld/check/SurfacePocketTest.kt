@@ -13,11 +13,12 @@ import java.util.Locale
 
 /**
  * The pockets in a top surface's corners, read by the pre-print check's hole rule (HoleCheck) and by the tests' own reading
- * ([Bare]: the largest circle that fits in what no line covers): a wedge narrowing to a point with its top in round rings
- * (concentric-inside-out), whose lines do not reach into its corner.
+ * ([Bare]: the largest circle that fits in what no line covers). Two shapes whose tops end in corners a pattern's lines do
+ * not reach: a wedge narrowing to a point with its top in round rings (concentric-inside-out), and a square with its top in a
+ * spiral (archimedeanchords: a corner past the last turn).
  *
- * As written, the lines laid in such ground (the walls' middle line running on into the tip, a short arc)
- * leave none wider than the check allows, by either reading, and nothing is refused.
+ * As written, the lines laid in such ground (the walls' middle line running on into the tip, a short arc, a line down what
+ * the fill leaves) leave none wider than the check allows, by either reading, and nothing is refused.
  *
  * Control: with the lines over the pocket left out, the tests' reading finds a pocket wider than the check allows; the check reads the same width there, to two cells of its grid, and
  * refuses the file, naming the top surface beside it. Read as an infill's gap, by design, as ground a surface's line borders
@@ -29,7 +30,8 @@ class SurfacePocketTest : StringSpec({
     /** A top: its pattern, its shape, the window (x0, y0, x1, y1) round its corner, clear of the outline's own corner (bare past the outer loop's round turn), and the circle (its middle and radius) the lines laid in the corner pass through. */
     class Case(val name: String, val pattern: String, val shape: List<DoubleArray>, val at: DoubleArray, val x: Double, val y: Double, val rMm: Double)
     val cases = listOf(
-        Case("wedge, rings", "concentric-inside-out", listOf(p(cx - 7, cy), p(cx + 6, cy - 3.5), p(cx + 6, cy + 3.5)), doubleArrayOf(cx - 2.0, cy - 0.7, cx + 0.5, cy + 0.7), 99.2, 100.0, 0.3))
+        Case("wedge, rings", "concentric-inside-out", listOf(p(cx - 7, cy), p(cx + 6, cy - 3.5), p(cx + 6, cy + 3.5)), doubleArrayOf(cx - 2.0, cy - 0.7, cx + 0.5, cy + 0.7), 99.2, 100.0, 0.3),
+        Case("square, spiral", "archimedeanchords", Shapes.rect(cx - 5, cy - 5, cx + 5, cy + 5), doubleArrayOf(cx + 2.5, cy + 2.5, cx + 4.2, cy + 4.2), 103.54, 103.54, 0.2))
 
     for (c in cases) "${c.name}: no pocket is left in the top's corner; control: with the lines laid in it left out, the check reads it as wide as it is, and refuses it" {
         val w = Slicing.write(listOf(Shapes.prism(c.shape, 0.0, 1.2)), Slicing.WALLS, "plan.layer.top.pattern" to c.pattern)

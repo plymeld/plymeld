@@ -266,6 +266,13 @@ section the release's version and date.
 
 ### Fixed
 
+- Solid layers no longer have small holes where a fill's lines do not come out even: in a corner the lines cross, beside a
+  curved edge they run nearly along, in a strip between two solid areas, in the middle of a small round one. Each spot
+  wide enough for a line gets one as wide as the spot, on tops, bottoms, bridges, the cover over a wave overhang, and the
+  solid layers under them. Sparse infill's gaps are as before.
+- The pre-print check no longer reads a coasted path end (`hardware.filament.retract.coast.distance`) as a hole beside a
+  solid fill (the pressure left in the nozzle lays it), nor a line as narrower than it is where a restore is spread over
+  its start (`hardware.filament.retract.return.distance`).
 - A sharp corner no longer has a pocket between the line down its tip and the solid fill: the walls' line runs on to where
   the fill begins, wherever a line fits between them. A top or bottom in round rings (`concentric-inside-out`) keeps a
   short arc in a corner's tip where leaving it out would leave a hole.

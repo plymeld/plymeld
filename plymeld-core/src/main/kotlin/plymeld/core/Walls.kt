@@ -343,7 +343,20 @@ object Walls {
                 val slivers = Booleans.intersection(thin0, beside)
                 val spots = if (slivers.isEmpty()) slivers else Offset.offset(slivers, -keepWider / 2, Offset.Join.ROUND)
                 if (spots.isEmpty()) Booleans.difference(thin0, beside) else {
-                    val narrow = plymeld.geom.Polygons.group(slivers).filter { (o, hs) -> spots.none { p -> inIsland(o, hs, p.x(0), p.y(0)) } }
+                    // (and only where its line's round end leaves the piece of infill region beside it as wide as one has to be:
+                    // in a piece just that wide the line would take of it, and leave a pocket no infill line crosses)
+                    val r = innerWidthUm + (innerWidthUm - si + 1) / 2 + toleranceUm
+                    val pieces = plymeld.geom.Polygons.group(thick)
+                    fun leavesInfill(o: Polygon, hs: List<Polygon>): Boolean {
+                        if (!infillPastFlanks) return true
+                        val near = Offset.offset(listOf(o) + hs, maxOf(1L, toleranceUm), Offset.Join.ROUND)
+                        val taken = Offset.offset(listOf(o) + hs, r + innerWidthUm / 2, Offset.Join.ROUND)
+                        return pieces.filter { (po, phs) -> Booleans.intersection(near, listOf(po) + phs).isNotEmpty() }.all { (po, phs) ->
+                            val fit = Offset.offset(left, -r, Offset.Join.ROUND)
+                            val own = if (fit.isEmpty()) fit else Booleans.intersection(fit, listOf(po) + phs)
+                            own.isNotEmpty() && Booleans.difference(own, taken).isNotEmpty() }
+                    }
+                    val narrow = plymeld.geom.Polygons.group(slivers).filter { (o, hs) -> spots.none { p -> inIsland(o, hs, p.x(0), p.y(0)) } || !leavesInfill(o, hs) }
                         .flatMap { (o, hs) -> listOf(o) + hs }
                     if (narrow.isEmpty()) thin0 else Booleans.difference(thin0, narrow)
                 }
@@ -1162,9 +1175,6 @@ object Walls {
         val inArea = clipToBox(area, nb)
         var res = if (inArea.isEmpty()) inArea else Booleans.intersection(inArea, near)
         if (res.isEmpty()) return res
-        // each piece's own box: the ground lies round a few corners spread over the layer, and their joint box would take in
-        // every bead of it
-        val boxes = res.filter { it.isCcw() }.map { it.bounds() }
         val ground = res
         // the infill region near the ground (grown from where it is cut, it stays a line clear of it), with its lines' reach
         val reach = 2 * innerWidthUm
@@ -1176,9 +1186,29 @@ object Walls {
         // ends, where the width steps, and at a corner turning enough to open a notch between the quads (a finely divided
         // curve turns little at each point, and its quads meet within the sag). Every piece is counter-clockwise, so the
         // difference reads them together by the nonzero rule, with no union of them first.
-        val sag = maxOf(1L, toleranceUm)
-        val beads = ArrayList<Polygon>()
-        fun cut() { if (beads.isNotEmpty() && res.isNotEmpty()) res = Booleans.difference(res, beads); beads.clear() }
+        val cut = BeadCut(res, maxOf(1L, toleranceUm), BARE_BATCH)
+        for ((k, lv) in lw.walls.withIndex()) for ((li, p) in lv.withIndex()) {
+            val ws = lw.widthsOf(k, li); val w = if (k == 0) outerWidthUm else innerWidthUm
+            val q = p.bounds(); val r = (if (ws == null) w else ws.max()) / 2 + toleranceUm
+            if (p.size < 2 || !cut.near(q[0], q[1], q[2], q[3], r)) continue
+            cut.chain(p.size, true, p::x, p::y) { s -> (if (ws == null) w else maxOf(ws[s], ws[(s + 1) % p.size])) / 2 + toleranceUm }
+        }
+        for (c in lw.center) if (c.xy.size >= 4)
+            cut.chain(c.xy.size / 2, false, { c.xy[2 * it] }, { c.xy[2 * it + 1] }) { s -> maxOf(c.widths[s], c.widths[s + 1]) / 2 + toleranceUm }
+        return cut.rest()
+    }
+
+    /**
+     * Ground with lines' beads taken off it, [batch] pieces at a time ([chain], then [rest]). [sag]: how far a disc's
+     * polygon may fall short of its circle (µm).
+     */
+    internal class BeadCut(ground: List<Polygon>, private val sag: Long, private val batch: Int) {
+        private var res = ground
+        // each piece's own box: the ground may lie round a few corners spread over the layer, and their joint box would take
+        // in every bead of it
+        private val boxes = ground.filter { it.isCcw() }.map { it.bounds() }
+        private val beads = ArrayList<Polygon>()
+        private fun cut() { if (beads.isNotEmpty() && res.isNotEmpty()) res = Booleans.difference(res, beads); beads.clear() }
         fun near(x0: Long, y0: Long, x1: Long, y1: Long, r: Long) = boxes.any { q -> !(x1 + r < q[0] || x0 - r > q[2] || y1 + r < q[1] || y0 - r > q[3]) }
         /** One line's beads: [n] points, closed or open, segment s from point s to the next with half-width [rOf] (s). */
         fun chain(n: Int, closed: Boolean, x: (Int) -> Long, y: (Int) -> Long, rOf: (Int) -> Long) {
@@ -1193,7 +1223,7 @@ object Walls {
                     val ox = Math.round(-dy / l * r); val oy = Math.round(dx / l * r)
                     beads += Polygon(longArrayOf(ax + ox, ay + oy, ax - ox, ay - oy, bx - ox, by - oy, bx + ox, by + oy))
                 }
-                if (beads.size >= BARE_BATCH) cut()
+                if (beads.size >= batch) cut()
             }
             for (k in 0 until n) {
                 if (res.isEmpty()) return
@@ -1208,19 +1238,11 @@ object Walls {
                     // the notch between two quads turning by t is r (1 - cos t/2) deep
                     lu < 1.0 || lv < 1.0 || r * (1 - Math.sqrt(((1 + (ux * vx + uy * vy) / (lu * lv)) / 2).coerceIn(0.0, 1.0))) > sag
                 }
-                if (joint) { beads += Offset.disc(x(k), y(k), r, sag); if (beads.size >= BARE_BATCH) cut() }
+                if (joint) { beads += Offset.disc(x(k), y(k), r, sag); if (beads.size >= batch) cut() }
             }
         }
-        for ((k, lv) in lw.walls.withIndex()) for ((li, p) in lv.withIndex()) {
-            val ws = lw.widthsOf(k, li); val w = if (k == 0) outerWidthUm else innerWidthUm
-            val q = p.bounds(); val r = (if (ws == null) w else ws.max()) / 2 + toleranceUm
-            if (p.size < 2 || !near(q[0], q[1], q[2], q[3], r)) continue
-            chain(p.size, true, p::x, p::y) { s -> (if (ws == null) w else maxOf(ws[s], ws[(s + 1) % p.size])) / 2 + toleranceUm }
-        }
-        for (c in lw.center) if (c.xy.size >= 4)
-            chain(c.xy.size / 2, false, { c.xy[2 * it] }, { c.xy[2 * it + 1] }) { s -> maxOf(c.widths[s], c.widths[s + 1]) / 2 + toleranceUm }
-        cut()
-        return res
+        /** The ground the lines so far leave. */
+        fun rest(): List<Polygon> { cut(); return res }
     }
 
     /** How many bead pieces [bare] takes off the ground at a time: a lookup's batch, not a dimension of the print. */

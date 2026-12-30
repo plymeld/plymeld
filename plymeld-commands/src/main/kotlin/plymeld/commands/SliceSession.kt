@@ -230,6 +230,12 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         // for the laid-twice rule: overlaps between lines the planner makes on purpose
         fun slicingTol(j: Int): Double = plymeld.model.SliceSettings.of(setup, plymeld.model.Context(j)).resolutionUm / 1000.0
         fun endOverlap(j: Int): Double = plymeld.model.SliceSettings.of(setup, plymeld.model.Context(j)).infillWallOverlap
+        // how much of a path's end object j's filaments coast over (hardware.filament.retract.coast.distance), and over how much
+        // of a path's start they spread a restore (...return.distance): the longest of its parts', each on its own filament
+        fun longest(j: Int, of: (plymeld.model.SliceSettings) -> Double?): Double =
+            (setup.objects[j].parts.indices.map { plymeld.model.Context(j, it) } + plymeld.model.Context(j)).maxOf { of(plymeld.model.SliceSettings.of(setup, it)) ?: 0.0 }
+        fun coast(j: Int): Double = longest(j) { it.coastMm }
+        fun returnOver(j: Int): Double = longest(j) { it.returnDistanceMm }
         // what a support line may rest on (the support-standing rule): the object's overhang step, support spacing and gaps
         fun supportReach(j: Int) = plymeld.core.check.SupportStandingCheck.Reach.of(plymeld.model.SliceSettings.of(setup, plymeld.model.Context(j)))
         val plate = if (!several) null else {
@@ -237,7 +243,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             val objs = plan.layout.placed.withIndex().map { (j, pl) ->
                 val tools = partTools.subList(at, at + pl.parts.size).also { at += pl.parts.size }
                 val (ps, ts) = if (curvedSpec(plan, setup, j) == null) cutParts(j, pl.parts, tools) else pl.parts to tools
-                plymeld.core.check.PlateCheck.Obj(pl.name, ps, ts, curvedSpec(plan, setup, j), cutOf(j), handOver(j), featureMin(j), firstInset(j), surfaceHandOver(j), fuzz(j), infillMin(j), slicingTol(j), endOverlap(j), supportReach(j))
+                plymeld.core.check.PlateCheck.Obj(pl.name, ps, ts, curvedSpec(plan, setup, j), cutOf(j), handOver(j), featureMin(j), firstInset(j), surfaceHandOver(j), fuzz(j), infillMin(j), slicingTol(j), endOverlap(j), supportReach(j), coast(j), returnOver(j))
             }
             if (sequential) plymeld.core.check.PlateCheck.oneAtATime(text, objs, zBase, Path.of("$output.check"), zaa)
             else plymeld.core.check.PlateCheck.together(text, objs, zBase, Path.of("$output.check"), zaa)
@@ -249,9 +255,9 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val checkTools = lone?.second ?: partTools
         // several lifted bridges in a lone object: each frame (what stands on the bed, each bridge) read against its own parts
         val frames = curved?.frames
-        val frameSurfaces = frames?.map { plymeld.core.check.ModelCheck.Surface(it.parts, zBase, it.text, zaaMinMm = if (it.flat) zaa?.minMm else null, clip = it.clip, thickness = it.thickness, innerEdge = it.innerEdge) }
+        val frameSurfaces = frames?.map { plymeld.core.check.ModelCheck.Surface(it.parts, zBase, it.text, zaaMinMm = if (it.flat) zaa?.minMm else null, clip = it.clip, thickness = it.thickness, innerEdge = it.innerEdge, coastMm = coast(0), returnMm = returnOver(0)) }
         val surface = if (frames == null) plymeld.core.check.ModelCheck.Surface(checkParts, zBase, checkText, zaaMinMm = zaa?.minMm, cut = if (several) null else cutOf(0),
-            thickness = if (plate == null) curved?.thickness else null) else null
+            thickness = if (plate == null) curved?.thickness else null, coastMm = if (several) 0.0 else coast(0), returnMm = if (several) 0.0 else returnOver(0)) else null
         val onSurface: (Double, Double, Double, Double) -> Boolean = when {
             plate != null -> plymeld.core.check.ModelCheck.Surfaces(plate.surfaces)::at
             frameSurfaces != null -> plymeld.core.check.ModelCheck.Surfaces(frameSurfaces)::at

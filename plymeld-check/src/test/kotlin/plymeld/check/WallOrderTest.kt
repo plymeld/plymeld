@@ -94,8 +94,9 @@ class WallOrderTest : StringSpec({
         // a loop where it fits and center lines in the rest): the outer loop and a center line inside the strip; inner first,
         // the center line ends at one end of the strip and the outer wall starts at its back, so the step between them is long
         // (a narrow strip)
+        // (the rule that lets a travel inside its island cross to anywhere unretracted off: it is not this step's)
         val s = SliceSettings.of(testSetup("plan.layer.walls.order" to "inner_first", "plan.layer.walls.style" to "variable_width",
-            "plan.layer.walls.thickness" to "0.44 mm"))
+            "plan.layer.walls.thickness" to "0.44 mm", "plan.mechanism.motion.no_retract_in_island" to false))
         val n = 8
         val tops = LongArray(n) { s.firstLayerHeightUm + it * 200L }
         val strip = Polygon(longArrayOf(30_000, 30_000, 60_000, 30_000, 60_000, 31_600, 40_000, 31_600, 40_000, 40_000, 30_000, 40_000))

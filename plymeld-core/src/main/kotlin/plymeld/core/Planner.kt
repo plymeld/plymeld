@@ -1329,8 +1329,8 @@ object Planner {
                         // strip, 0.24 mm: a 0.16 mm "bead", thinner than the layer) is left to the hatch, which crosses it
                         // with lines as long as it is wide. Internal solid (hidden) is left out there, as a hairline is: such
                         // a strip (the shell's band beside a steep face, a fraction of a line wide) was laid as a zigzag of
-                        // line ends a fraction of a millimeter each, often a restart of its own; the walls beside it and
-                        // the layer over it close it
+                        // line ends a fraction of a millimeter each, often a restart of its own; where a line fits down
+                        // it, it gets one below (FillGaps)
                         if (narrow && share < spacing / 2) { if (feature == Feature.SOLID) droppedHere += area else leftovers.add(outer); continue }
                         val widthK = Math.round(share + h * (1 - Math.PI / 4))   // extrusion width with that spacing
                         var placed = false
@@ -1338,7 +1338,7 @@ object Planner {
                             val d = Math.round(share * (k + 0.5))
                             val loops = Offset.offset(listOf(outer), -d).filter { lp -> lp.isCcw() && lp.signedAreaMm2() > 0.01 }
                             // an internal solid loop or piece shorter than two line widths is a dab, as a stub of the hatch is
-                            // (below): left out
+                            // (below): left out, and a line laid in its ground where that is a hole (FillGaps)
                             fun dab(lengthUm: Double) = feature == Feature.SOLID && lengthUm < 2 * width
                             if (holes.isEmpty()) for (lp in loops) {
                                 placed = true
@@ -1455,7 +1455,8 @@ object Planner {
                     for (chain in plymeld.geom.Linker.link(segs, lineIdx, grown, limit, breakAtSplits = feature in monotonic)) {
                         // a sparse or internal solid stub shorter than two line widths is a blob, not infill: it carries
                         // nothing and costs a travel, often a retraction and its restart (grid lines clipped at a region's
-                        // corner, a solid line across a sliver's tip); a visible surface keeps every line
+                        // corner, a solid line across a sliver's tip; a hole that leaves in solid ground gets its line below,
+                        // FillGaps); a visible surface keeps every line
                         if ((feature == Feature.SPARSE || feature == Feature.SOLID) && polylineLength(chain) < 2 * width) { droppedHere += polylineLength(chain) * width / 1e6; continue }
                         paths.add(ToolPath(feature, chain, false, width, height))
                     }
@@ -1716,6 +1717,10 @@ object Planner {
             // the top surface at its usual angle even on a bridge laid all along (lines across the bridge allowed on its
             // finishing layers)
             surface(topLeft, Feature.TOP, topW, Walls.spacing(topW, h), listOf(usualAngle), s.topPattern, ownersOf(6))
+            // the ground those lines and the walls leave bare, where a line fits: a line down it (FillGaps)
+            FillGaps.lay(paths, listOf(FillGaps.Fill(Feature.COVER, coverArea, solidW), FillGaps.Fill(Feature.TOP, topLeft, topW), FillGaps.Fill(Feature.BOTTOM, bottomFill, solidW), FillGaps.Fill(Feature.BRIDGE, airBridge, bw),
+                FillGaps.Fill(Feature.INTERNAL_BRIDGE, ib, bw), FillGaps.Fill(Feature.SOLID, internalSolid + narrowSolid, solidW)), sparseRegion, if (coreLast[i] >= 0) coreRegion.getValue(coreLast[i]) else emptyList(),
+                effOutlines[i], s, h, first)
             // Ironing (ironing_type "top"): the layer's whole exposed top — this layer minus the next,
             // walls included, less the areas left out ([omit]) — shrunk by half a line (+ ironing_inset) so
             // the nozzle stays inside the edges. Other ironing types are not implemented.

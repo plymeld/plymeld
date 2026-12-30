@@ -14,7 +14,10 @@ object CalibrationCheck {
      * later M104 set another (so the nozzle may not be there yet).
      */
     private class Move(val cell: String, val zUm: Long, val lenMm: Double, val e: Double, val fMmMin: Double, val accel: Double, val tempC: Int?, val fanPct: Double, val layer: Int, val widthMm: Double,
-                       val reachedC: Int? = null, val layerZUm: Long = zUm)
+                       val reachedC: Int? = null, val layerZUm: Long = zUm, val path: Path = Path())
+
+    /** The path a move is of (extruding moves end to end, declared one width), by its moves' most plastic per mm. */
+    private class Path { var mostPerMm = 0.0 }
 
     /**
      * The melt plate's read layer (0-based) for band [b], by the plate's own figures, not the specification's bands:
@@ -198,7 +201,7 @@ object CalibrationCheck {
      * outer wall, the top surface) at the visible lines' speed and acceleration, an inner wall at the inner walls', a hidden
      * one at the machine's print speed and acceleration, the speed held to the filament's maximum flow for the width the g-code declares; the fills their
      * settings' width; the filament per mm the bead model's at the declared width, a wall of varying width at most that and
-     * at least half of it. The fill over the waves is their cover, at the cover's own speed and acceleration, solid fill's
+     * at least half of it, a solid fill's line down the ground its lines leave no less than the narrowest line's. The fill over the waves is their cover, at the cover's own speed and acceleration, solid fill's
      * width; another line may be as slow as the shelves' layers are over the waves ([overWaves]), where [waveUpper] looks for
      * it. Where the job slows short walls or short lines (motion.short_walls, motion.steady), or lays scarf
      * seams, a line may be slower, and a scarf's ramp thinner.
@@ -215,13 +218,22 @@ object CalibrationCheck {
         if (mv.widthMm.isNaN()) return "no declared width"
         // the strip of the spine left beside the cover, too narrow for lines across it, is filled with loops as wide as fill it
         val strip = upperLayer(spec, mv.layerZUm) == 1 && feature == "internal solid infill"
-        if (fillW != null && Math.abs(mv.widthMm - fillW / 1000.0) > (if (strip) 0.5 * fillW / 1000.0 else 5e-4)) return "declared ${fmt(mv.widthMm, 3)} mm wide, not ${fmt(fillW / 1000.0, 3)} (the job's)"
+        // a line down the ground a solid fill's lines leave (FillGaps) is as wide as that ground, from the narrowest line to the
+        // widest the walls lay, declared at its widest. Move by move it lays the mean of its ends' widths, so its fullest move
+        // lays no less than the mean of its declared width and the narrowest line's. A fill's path running on into such ground
+        // is declared at its fill's width, which the path is laid at but for that stretch
+        val mayNarrow = feature == "internal solid infill" || feature == "top surface" || cover
+        val ownWidth = fillW != null && Math.abs(mv.widthMm - fillW / 1000.0) <= 5e-4
+        fun plastic(widthUm: Double) = MeltTerraces.bead(Math.round(widthUm), spec.layerUm) / spec.filamentMm2 * job.flowRatio
+        val inGap = mayNarrow && !ownWidth && mv.path.mostPerMm >= 0.99 * plastic((mv.widthMm * 1000 + job.minBeadUm) / 2) && mv.widthMm >= job.minBeadUm / 1000.0 - 5e-4 && mv.widthMm <= job.maxBeadFor(job.innerWallWidthUm) / 1000.0 + 5e-4
+        if (fillW != null && !inGap && Math.abs(mv.widthMm - fillW / 1000.0) > (if (strip) 0.5 * fillW / 1000.0 else 5e-4)) return "declared ${fmt(mv.widthMm, 3)} mm wide, not ${fmt(fillW / 1000.0, 3)} (the job's)"
         val area = MeltTerraces.bead(Math.round(mv.widthMm * 1000), spec.layerUm)
         val perMm = mv.e / mv.lenMm; val want = area / spec.filamentMm2 * job.flowRatio
         val nominal = if (feature == "outer wall") job.outerWallWidthUm else job.innerWallWidthUm
         val scarfs = feature == "outer wall" && job.scarf != "none"
-        val least = if (scarfs) 0.0 else if (wall && Math.abs(mv.widthMm - nominal / 1000.0) > 5e-4) 0.5 else 1.0
         val slack = want * 0.01 + 2e-5 / mv.lenMm
+        val least = if (scarfs) 0.0 else if (wall && Math.abs(mv.widthMm - nominal / 1000.0) > 5e-4) 0.5
+            else if (inGap || (mayNarrow && ownWidth && mv.path.mostPerMm >= want * 0.99)) MeltTerraces.bead(job.minBeadUm, spec.layerUm) / area else 1.0
         if (perMm > want * (if (scarfs) maxOf(1.0, job.scarfFlow) else 1.0) + slack || perMm < want * least - slack)
             return "${fmt(perMm, 5)} mm of filament per mm, not ${fmt(want, 5)} (a ${fmt(mv.widthMm, 3)} mm line ${spec.layerUm / 1000.0} mm thick, flow ratio ${job.flowRatio})"
         val machine = job.hiddenSpeed
@@ -395,7 +407,7 @@ object CalibrationCheck {
             }
             // the bases' layers hold no test (the bases are checked on their own, below)
             if (zUm <= spec.baseLayers * spec.layerUm) continue
-            val ss = segs.map { Seg(it.cell, it.x0, it.y0, it.x1, it.y1, it.speed, zUm, it.flow) }
+            val ss = segs.map { Seg(it.cell, it.x0, it.y0, it.x1, it.y1, it.speed, zUm, it.flow, it.wd) }
             // above the bands' top only the wave gauges' steps up stand (shelves on the last band): the other tests end there
             if (spec.waves != null && zUm > spec.bandsTopUm) {
                 ss.map { it.cell }.filter { it != "wave gauge" }.distinct().firstOrNull()?.let { bad("$zs: '$it' above the bands' top, where only the wave gauges stand") }
@@ -1327,11 +1339,14 @@ object CalibrationCheck {
             seen.fillDeg[name] = deg
             if (up != 1) continue
             // right over the waves the fill is their cover: lines straight out from the spine, each from there toward the free
-            // edge, all of them before any wall of the shelf and its piece of the spine
+            // edge, all of them before any wall of the shelf and its piece of the spine; a line down the ground they leave bare
+            // (FillGaps: declared as wide as that ground, not as the job's) lies as the ground does, after them
             val inner = fill.filter { g -> middle(g).second < seen.front - clear }
             inner.filter { !it.cell.endsWith(COVER) }.let { if (it.isNotEmpty()) bad("$zs: ${it.size} line(s) of '${it[0].cell}' over the waves of $name, not their cover") }
             val cover = fill.filter { it.cell.endsWith(COVER) }
-            cover.count { it.y1 >= it.y0 || Math.abs(it.x1 - it.x0) > 0.02 * it.len + 0.002 }.let { if (it > 0) bad("$zs: $it of the cover's line(s) over $name do not run straight out from the spine toward the free edge") }
+            val (own, gaps) = cover.partition { Math.abs(it.wd - job.solidWidthUm / 1000.0) <= 5e-4 }
+            if (own.isNotEmpty() && gaps.isNotEmpty() && mine.indexOf(gaps.first()) < mine.indexOf(own.last())) bad("$zs: a line down a gap in the cover over $name is laid before the cover's own lines")
+            own.count { it.y1 >= it.y0 || Math.abs(it.x1 - it.x0) > 0.02 * it.len + 0.002 }.let { if (it > 0) bad("$zs: $it of the cover's line(s) over $name do not run straight out from the spine toward the free edge") }
             val firstWall = mine.indexOfFirst { g -> g.cell.endsWith(" wall") && on((g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2) }
             if (cover.isNotEmpty() && firstWall in 0 until mine.indexOf(cover.last())) bad("$zs: walls over $name are laid before its cover")
         }
@@ -1608,6 +1623,7 @@ object CalibrationCheck {
         var layer = -1
         var layerZUm = 0L
         var width = Double.NaN
+        var path = Path(); var pathWidth = Double.NaN; var pathOpen = false
         for (raw in gcode.lineSequence()) {
             val line = raw.trim()
             if (line.startsWith(";LAYER_CHANGE") || line.startsWith("; CHANGE_LAYER")) { layer++; continue }
@@ -1631,8 +1647,11 @@ object CalibrationCheck {
                     num('Z')?.let { zUm = Math.round(it * 1000) }
                     val e = num('E') ?: 0.0
                     val len = if (x.isNaN()) 0.0 else Math.hypot(nx - x, ny - y)
+                    if (len > 0 && e <= 0) pathOpen = false
                     if (e > 0 && len > 0) {
-                        val mv = Move(cell ?: "(none)", zUm, len, e, f, accel, temps[tool], fan, layer, width, reached[tool], layerZUm)
+                        if (!pathOpen || width != pathWidth) { path = Path(); pathWidth = width; pathOpen = true }
+                        path.mostPerMm = maxOf(path.mostPerMm, e / len)
+                        val mv = Move(cell ?: "(none)", zUm, len, e, f, accel, temps[tool], fan, layer, width, reached[tool], layerZUm, path)
                         if (cell != null) inCells += mv else outside += cellsClosed to mv
                     }
                     x = nx; y = ny

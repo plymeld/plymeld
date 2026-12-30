@@ -19,7 +19,13 @@ import java.util.Locale
  *  - a solid fill: the same box filled with lines side by side passes as a top surface, internal solid or a bridge; a 1 mm
  *    stretch of one line left out, in the middle of the box (4 mm from the innermost loop, past the walls' band) or beside
  *    the innermost loop, is a hole and refused where it is, as a stretch of a wall is; control: the same lines named sparse
- *    infill, whose gaps are by design, pass.
+ *    infill, whose gaps are by design, pass;
+ *  - a coasted end (hardware.filament.retract.coast.distance): the same stretch passed over with no filament pushed, a
+ *    retraction after it, is laid by the pressure left in the nozzle, no hole; controls: with no coasting set, with less
+ *    set than the stretch, and with no retraction after it, a hole;
+ *  - a restore spread over a line's start (hardware.filament.retract.return.distance): the line's first 2 mm laid with three
+ *    times the plastic; the rest of it is as wide as before, no hole; control: with no such distance set, the rest reads
+ *    narrower by that share, and the ground beside it as a hole.
  */
 class HoleCheckTest : StringSpec({
     val model = listOf(testBox(100f, 100f, 0f, 110f, 110f, 0.4f))
@@ -95,6 +101,28 @@ class HoleCheckTest : StringSpec({
         // where it is: between x 104 and 105, about 0.6 mm in from the box's side (y 100.4 to 100.8)
         val at = Regex("at ([0-9.]+), ([0-9.]+)\\)").find(h[0])!!.groupValues
         (at[1].toDouble() in 103.8..105.2 && at[2].toDouble() in 100.3..100.9) shouldBe true
+    }
+    "a path's coasted end is no hole; controls: no coasting set, less than the stretch, no retraction after it" {
+        val cut = file(fill = "Top surface", fillGapY = 105.0)
+        val end = Regex("G1 X104\\.000 (Y10[45]\\.[0-9]+) E[0-9.]+\n").findAll(cut).single()
+        fun ended(after: String) = cut.replace(end.value, end.value + "G1 X105.000 ${end.groupValues[1]}\n" + after)
+        fun with(text: String, coastMm: Double) = holes(ModelCheck.check(text, model, 0.0, surface = ModelCheck.Surface(model, 0.0, text, coastMm = coastMm), featureMinMm = 0.17))
+        val coasted = ended("G1 E-0.8 F2400\nG1 E0.8 F2400\n")
+        with(coasted, 1.0).shouldBeEmpty()
+        with(coasted, 0.0).size shouldBe 1
+        with(coasted, 0.5).size shouldBe 1
+        with(ended(""), 1.0).size shouldBe 1
+    }
+    "a restore spread over each line's start leaves no hole beside the rest of it; control: with no distance set, one is read" {
+        val whole = file(fill = "Top surface")
+        val text = Regex("G1 X108\\.580 (Y[0-9.]+) E([0-9.]+)\n").replace(whole) { m ->
+            val perMm = m.groupValues[2].toDouble() / 7.16
+            "G1 X103.420 ${m.groupValues[1]} E${f(2 * perMm * 3)}\nG1 X108.580 ${m.groupValues[1]} E${f(5.16 * perMm)}\n" }
+        (text == whole) shouldBe false
+        fun with(returnMm: Double) = holes(ModelCheck.check(text, model, 0.0, surface = ModelCheck.Surface(model, 0.0, text, returnMm = returnMm), featureMinMm = 0.1))
+        println("a restore over each line's start: with its distance ${with(2.0)}; without ${with(0.0)}")
+        with(2.0).shouldBeEmpty()
+        with(0.0).size shouldBe 1
     }
     "a stretch of a solid fill's line left out is a hole, in the middle of the box and beside the walls; controls: whole, and as sparse infill, no hole" {
         for (fill in listOf("Top surface", "Internal solid infill", "Bridge")) for (y in listOf(105.0, 101.42)) {
