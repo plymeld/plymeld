@@ -109,7 +109,7 @@ internal object FillGaps {
                 // too short for a start of its own: the line beside the spot swells over it, and what that leaves is read again
                 // (beside a longer line of the same spot: what that one leaves of it)
                 if (at in swelled || !long && f.feature != Feature.TOP && at in lined) continue
-                fun swells() = !long && f.feature != Feature.TOP && swell(paths, pieces[at].first, pieces[at].second, heightUm, keep, tol, s.maxBeadFor(innerW)).let { if (it >= 0) swollen += it; it >= 0 }
+                fun swells() = !long && f.feature != Feature.TOP && swell(paths, pieces[at].first, pieces[at].second, heightUm, keep, tol, s.maxBeadFor(innerW), Walls.sampleUm(s.minFeatureUm)).let { if (it >= 0) swollen += it; it >= 0 }
                 if (f.feature == Feature.COVER && swells()) { swelled += at; continue }
                 if (f.feature == Feature.COVER) {
                     val cover = paths.filter { it.feature == Feature.COVER }
@@ -248,11 +248,26 @@ internal object FillGaps {
      * widest line). Beside it: what lies between the line's bead and the spot's widest circle is no wider than [keepUm] (no line
      * is laid there). It is laid wider out to the circle's far side and out by half of that, so its own far side lies where it
      * did and it takes the circle whole (as much of it as the widest line does), tapering back to its own width either way along
-     * it over as much of it as gives the swell the spot's own plastic, no further than the spot lies beside it. A fill's line
-     * before an inner wall.
+     * it over as much of it as gives the swell the spot's own plastic, no further than the spot lies beside it, in moves no
+     * shorter than [stepUm]. Only a line that runs past the spot swells, not one that ends or turns there: wider at its turn it
+     * would lie over itself. A fill's line before an inner wall.
      */
-    private fun swell(paths: MutableList<ToolPath>, o: Polygon, hs: List<Polygon>, heightUm: Long, keepUm: Long, tol: Long, mostUm: Long): Int {
+    internal fun swell(paths: MutableList<ToolPath>, o: Polygon, hs: List<Polygon>, heightUm: Long, keepUm: Long, tol: Long, mostUm: Long, stepUm: Long): Int {
         val (at, r) = widest(o, hs, tol)
+        /**
+         * Whether path [p] runs past the spot at (x, y), [t] along its move [k], rather than ending or turning there: wider by [by] it
+         * lies half of that over toward the spot, which clears its far side only as far as it runs across the way there; what is left
+         * of it, laid over the path's own plastic at a turn, within the tolerance.
+         */
+        fun passes(p: ToolPath, k: Int, t: Double, x: Double, y: Double, by: Double): Boolean {
+            val n = p.xy.size / 2; val far = Math.hypot(at[0] - x, at[1] - y); if (far < 1.0) return false
+            fun across(a: Int, b: Int): Double { val dx = (p.xy[2 * b] - p.xy[2 * a]).toDouble(); val dy = (p.xy[2 * b + 1] - p.xy[2 * a + 1]).toDouble(); val len = Math.hypot(dx, dy)
+                return if (len == 0.0) 1.0 else Math.abs((at[0] - x) * dy - (at[1] - y) * dx) / far / len }
+            val j = (k + 1) % n; val legs = arrayListOf(across(k, j))
+            if (t == 0.0) { if (k > 0 || p.closed) legs += across((k + n - 1) % n, k) else return false }
+            if (t == 1.0) { if (j != 0 && j < n - 1 || p.closed) legs += across(j, (j + 1) % n) else return false }
+            return legs.all { by / 2 * (1 - it) <= tol }
+        }
         for (features in listOf(HIDDEN, setOf(Feature.INNER_WALL))) {
             var best = -1; var bestD = Double.MAX_VALUE; var bestS = 0.0; var qx = 0.0; var qy = 0.0; var qw = 0.0
             for ((i, p) in paths.withIndex()) {
@@ -265,18 +280,17 @@ internal object FillGaps {
                     val x = p.xy[2 * k] + t * dx; val y = p.xy[2 * k + 1] + t * dy
                     val w = p.widths.let { ws -> if (ws == null) p.widthUm.toDouble() else ws[k] + t * (ws[j] - ws[k]) }
                     val d = Math.hypot(x - at[0], y - at[1]) - w / 2
-                    if (d < bestD && mostUm - w > tol) { best = i; bestD = d; bestS = along + t * len; qx = x; qy = y; qw = w }
+                    if (d < bestD && mostUm - w > tol && passes(p, k, t, x, y, minOf(maxOf(d, 0.0) + r, mostUm - w))) { best = i; bestD = d; bestS = along + t * len; qx = x; qy = y; qw = w }
                     along += len
                 }
             }
             if (best < 0 || bestD > r + keepUm) continue
-            val by = minOf(maxOf(bestD, 0.0) + r, mostUm - qw); val wide = Math.round(qw + by)
+            val by = minOf(maxOf(bestD, 0.0) + r, mostUm - qw)
             val p = paths[best]; val n = p.xy.size / 2
             val far = Math.hypot(at[0] - qx, at[1] - qy); if (far < 1.0) continue
-            val over = longArrayOf(Math.round(qx + (at[0] - qx) / far * by / 2), Math.round(qy + (at[1] - qy) / far * by / 2))
+            val nx = (at[0] - qx) / far; val ny = (at[1] - qy) / far
             val taper = (o.signedAreaMm2() + hs.sumOf { it.signedAreaMm2() }) * 1e6 / by
-            // the path's points by how far along it they lie: its own, and the swell's three (its start or end past the
-            // path's: none, the path starts or ends in the swell)
+            // the path's own points by how far along it they lie
             val pts = ArrayList<Pair<Double, LongArray>>(); var total = 0.0
             fun own(k: Int) = p.widths?.get(k) ?: p.widthUm
             for (k in 0 until n) {
@@ -293,11 +307,26 @@ internal object FillGaps {
                 val beside = (0 until o.size).maxOf { side * ((o.x(it) - qx) * ux + (o.y(it) - qy) * uy) }.coerceAtLeast(r.toDouble())
                 return minOf(taper, beside).let { if (p.closed) minOf(it, total / 2 - tol) else it }
             }
-            val s0 = bestS - reach(-1); val s1 = bestS + reach(1)
-            val sides = listOf(s0, s1).mapNotNull { v -> if (p.closed) (v + total) % total else v.takeIf { it > 0 && it < total } }
-            val swell = longArrayOf(over[0], over[1], wide)
             // (a point of the path nearer the swell's middle than the tolerance is that middle)
-            val all = (pts.filter { Math.abs(it.first - bestS) > tol && !(p.closed && total - Math.abs(it.first - bestS) <= tol) } + sides.map { it to on(it) } + (bestS to swell)).sortedBy { it.first }.map { it.second }
+            fun near(s: Double) = Math.abs(s - bestS) <= tol || p.closed && total - Math.abs(s - bestS) <= tol
+            val kept = pts.filter { !near(it.first) }
+            /**
+             * The swell to one side of its middle ([way]: along the path or back), out from the middle, to the path's next point at the
+             * furthest: past it the path runs another way. The line lies as far over toward the spot as it is wider on that side, so its
+             * far side stays where it was; laid at the mean of its ends' widths, a move's sides lie off that by up to a quarter of what
+             * it narrows by: in as many moves as keep that within the tolerance, none shorter than the walls sample a line's width at.
+             */
+            fun side(way: Int): List<LongArray> {
+                val next = kept.map { ((it.first - bestS) * way).let { d -> if (p.closed) (d + total) % total else d } }.filter { it > 0 }.minOrNull() ?: return emptyList()
+                val long = minOf(reach(way), next)
+                val steps = minOf(Math.ceil(by / (4 * tol)), Math.floor(long / stepUm)).toInt().coerceAtLeast(1)
+                return (1..steps).map { k -> val u = 1.0 - k.toDouble() / steps; val c = (bestS + way * long * k / steps).let { v -> on(if (p.closed) (v + total) % total else v) }
+                    longArrayOf(Math.round(c[0] + nx * by / 2 * u), Math.round(c[1] + ny * by / 2 * u), Math.round(c[2] + by * u)) }
+            }
+            val middle = longArrayOf(Math.round(qx + nx * by / 2), Math.round(qy + ny * by / 2), Math.round(qw + by))
+            // (a loop that starts in the swell starts at its middle)
+            val all = (if (p.closed && near(0.0)) listOf(middle) + side(1) + kept.map { it.second } + side(-1).reversed()
+                else kept.filter { it.first < bestS }.map { it.second } + side(-1).reversed() + middle + side(1) + kept.filter { it.first > bestS }.map { it.second })
                 .let { q -> q.filterIndexed { k, v -> k == 0 || v[0] != q[k - 1][0] || v[1] != q[k - 1][1] } }
             val ws = LongArray(all.size) { all[it][2] }
             paths[best] = ToolPath(p.feature, LongArray(2 * all.size) { all[it / 2][it % 2] }, p.closed, laidWidth(ws, p.closed), heightUm, retractBefore = p.retractBefore, widths = ws,

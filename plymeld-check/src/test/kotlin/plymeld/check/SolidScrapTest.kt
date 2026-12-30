@@ -41,8 +41,11 @@ class SolidScrapTest : StringSpec({
     /** Every place a hidden line (internal solid, the bridge under it, an inner wall) swells in [model], wider than most of its path: the widest circle left bare round it (mm) with the line straight there, and as planned. */
     fun swells(model: List<List<Polygon>>): List<Pair<Double, Double>> = Planner.plan(s, model, tops).flatMap { l -> l.paths.filter { it.feature in setOf(Feature.SOLID, Feature.INTERNAL_BRIDGE, Feature.INNER_WALL) && it.widths != null }.flatMap { p -> val own = p.widths!!.toList().groupingBy { it }.eachCount().maxBy { it.value }.key
         val ws = p.widths!!; val m = p.xy.size / 2
-        (0 until m).filter { ws[it] > own + s.resolutionUm }.map { k ->
-            val straight = ToolPath(p.feature, LongArray(p.xy.size - 2) { p.xy[if (it < 2 * k) it else it + 2] }, p.closed, p.widthUm, p.heightUm, widths = LongArray(m - 1) { minOf(ws[if (it < k) it else it + 1], own) })
+        // a swell's middle (no point next to it wider), and the line straight there: without the points the swell moves over
+        (0 until m).filter { ws[it] > own + s.resolutionUm && ws[(it + 1) % m] < ws[it] && ws[(it + m - 1) % m] <= ws[it] }.map { k ->
+            var a = k; var b = k; while (a > 0 && ws[a - 1] > own) a--; while (b < m - 1 && ws[b + 1] > own) b++
+            val left = (0 until m).filter { it !in a..b }
+            val straight = ToolPath(p.feature, LongArray(2 * left.size) { p.xy[2 * left[it / 2] + it % 2] }, p.closed, p.widthUm, p.heightUm, widths = LongArray(left.size) { minOf(ws[left[it]], own) })
             val x = p.xy[2 * k] / 1000.0; val y = p.xy[2 * k + 1] / 1000.0; val at = doubleArrayOf(x - 0.4, y - 0.4, x + 0.4, y + 0.4)
             val rest = l.paths.filter { it !== p }.flatMap(::segs)
             Bare.widest(rest + segs(straight), model[l.index], at).widthMm to Bare.widest(rest + segs(p), model[l.index], at).widthMm } } }

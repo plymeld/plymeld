@@ -200,7 +200,7 @@ object Walls {
                 fits += Fit(sk, inset, strict, of, pieces, tiny, necks)
             }
         }
-        val sample = maxOf(MIN_SAMPLE_UM, minFeatureUm / 2)
+        val sample = sampleUm(minFeatureUm)
         // the narrow islands (where the set walls nowhere all fit: the innermost loop has no fit region in them; step 4)
         val last = if (loops > 0) fits.getOrNull(loops - 1) else null
         val islands = plymeld.geom.Polygons.group(outline)
@@ -1392,6 +1392,8 @@ object Walls {
      * resolution (µm), well under a line width.
      */
     private const val MIN_SAMPLE_UM = 25L
+    /** The step a line's width is sampled at along it, by the narrowest place a line is laid in ([MIN_SAMPLE_UM]). */
+    internal fun sampleUm(minFeatureUm: Long): Long = maxOf(MIN_SAMPLE_UM, minFeatureUm / 2)
 
     /**
      * Center lines of thin areas: the skeleton chained into one polyline per branch, with the line
@@ -1453,12 +1455,12 @@ object Walls {
         val outlineGrid by lazy { EdgeGrid(outline.flatMap { p -> (0 until p.size).map { e -> longArrayOf(p.x(e), p.y(e), p.x((e + 1) % p.size), p.y((e + 1) % p.size)) } }, maxOf(maxWidthUm, 4 * minFeatureUm)) }
         val bare = within?.let { plymeld.geom.Polygons.group(it).map { (o, hs) -> Triple(o, hs, o.bounds()) } }
         fun laidOf(ls: List<CenterLine>): List<CenterLine> {
-            val joined = joinEnds(ls, transitionUm, maxOf(MIN_SAMPLE_UM, minFeatureUm / 2), endOverlap, keepWiderUm, minBeadUm, onePairAtJunction) { ax, ay, bx, by -> (outline.isEmpty() ||
+            val joined = joinEnds(ls, transitionUm, sampleUm(minFeatureUm), endOverlap, keepWiderUm, minBeadUm, onePairAtJunction) { ax, ay, bx, by -> (outline.isEmpty() ||
                 (0..8).none { k -> outlineGrid.within(ax + (bx - ax) * k / 8.0, ay + (by - ay) * k / 8.0, minFeatureUm / 2.0) }) &&
                 // (the two ends themselves lie on their lines)
                 (bare == null || (1..7).all { k -> val x = Math.round(ax + (bx - ax) * k / 8.0); val y = Math.round(ay + (by - ay) * k / 8.0)
                     bare.any { (o, hs, b) -> x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && plymeld.geom.Polygons.contains(o, x, y) && hs.none { plymeld.geom.Polygons.contains(it, x, y) } } }) }
-            return giveWay(joined, endOverlap, maxOf(MIN_SAMPLE_UM, minFeatureUm / 2))
+            return giveWay(joined, endOverlap, sampleUm(minFeatureUm))
         }
         val laid = laidOf(lines.flatMap { it.laid })
         // where pruning left a small area's trunk out, each line keeps the line it would have been joined as with it (what
@@ -1898,7 +1900,7 @@ object Walls {
 
     private fun centerLinesOfPiece(thin: List<Polygon>, minBeadUm: Long, minFeatureUm: Long, maxWidthUm: Long, minLengthFactor: Double, transitionUm: Long, outline: List<Polygon>,
                                    interiorMinUm: Long, keepWiderUm: Long, surface: List<Polygon>?, trunksGo: Boolean, wideAt: List<Polygon>): Pair<List<CenterLine>, Boolean> {
-        val sample = maxOf(MIN_SAMPLE_UM, minFeatureUm / 2)
+        val sample = sampleUm(minFeatureUm)
         // whether a small area's pruning left out a short fork the two longest of the forks cut would have kept (a stub:
         // CenterLine.withStubs)
         var stubbed = false

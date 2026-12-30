@@ -5223,9 +5223,10 @@ circle as wide as the limit was held up in a passage 0.25 mm wide, and the gap p
 hole. A spot whose circles touch what lies outside the cross-section is the outline's, no hole. Under the open air (the
 ground the layer above leaves uncovered, on a plate whose top is laid solid) any other spot is a hole, however wide and
 whatever line is beside it: a top is laid solid. The top of a section left open is not under the open air, for the model
-goes on over it. Under more of the model it is a hole when the lines of walls and solid fills close it in: its circles
-touch no sparse infill line and not the edge of the ground read, and it is narrower than two inner lines. The limit and
-that bound are decision 30's. Each island of a layer is judged on its own; only an island with wave beads is left to the
+goes on over it. Wherever it lies, it is a hole too when the lines of walls and solid fills close it in: its circles
+touch no sparse infill line and not the edge of the ground read, and it is narrower than two inner lines. So a closed
+spot partly under the open air is judged both ways, by its part in the open and by its whole width: judged by the part
+alone, one the layer above covers all but a sliver of passed. The limit and that bound are decision 30's. Each island of a layer is judged on its own; only an island with wave beads is left to the
 wave's own rules. The message names the kinds of line beside the spot. A tile of the grid lying whole under the lines is
 one shared tile once its row is read, so a wide solid layer costs a reference a tile, not a byte a cell (decision 42).
 
@@ -5240,7 +5241,10 @@ model. The file does not say whether that is internal solid left out or the grou
 sparse infill. Tests: HoleCheckTest (a stretch of one line of a top, internal solid, or a bridge left out, in the middle
 of a box and beside its walls, refused where it is; controls: the fill whole, and the same lines as sparse infill, pass;
 three neighboring top lines left out, a hole joined to a wide area by a crack, a hole beside an island with wave beads,
-a pocket touching one sparse line, each refused, each with its control); SurfacePocketTest (two tops' corners read from
+a pocket touching one sparse line, each refused, each with its control; a closed hole with the edge of the layer above
+moved across it, refused at every place; a gap 0.03 mm over the limit refused and one 0.03 mm under it passed, and a hole
+kept apart from a wide area by a passage two cells narrower than the circle and not by one as wide, wherever they lie on
+the grid); SurfacePocketTest (two tops' corners read from
 the file's lines and the mesh by the test's own geometry, the check's width the same to two cells). Both were seen to
 fail with the rule as it was.
 
@@ -5358,9 +5362,13 @@ already left out (one named rule for both). A spot too short for that is filled 
 fill ends beside it, no further into the fill's sweep than that end, the path runs on into it; a compact spot, whose
 middle line is a point or shorter than it is wide, takes a dab of the spot's own plastic that way. Else, on a hidden
 layer, the line beside it swells over it: wider by the spot's width, no wider than the widest line, its far edge in
-place, tapering back to its own width no further than the spot lies beside it. On a top, whose lines are in sight, the
-spot gets a short line of its own; so does a hidden one where every line beside it is the widest line already or a
-bridge's, whose lines keep their width over air.
+place, tapering back to its own width no further than the spot lies beside it, in moves short enough that its far edge
+stays within the slicing tolerance of where it was, but no shorter than the walls sample a line's width at. The line is
+one that runs past the spot. One that ends or turns there is passed over: to clear its far side it moves toward the spot
+by half of what it widens, and where it does not run across that way the rest lies over its own plastic, more of it at a
+hatch's sharp turn than the spot takes. On a top, whose lines are in sight, the spot gets a short line of its own; so does
+a hidden one where no line runs past it, or each that does is the widest line already or a bridge's, whose lines keep
+their width over air.
 
 A spot beside a sparse infill is left where a sparse line bounds it: its gaps are by design. A corner of it that the
 infill's lines do not reach is a hole, judged as the check judges it, and judged again after each round of lines, for a
@@ -5380,15 +5388,15 @@ not, and the lines no longer lie on the same grid from layer to layer. Narrowing
 rings are: a line pattern's lines meet the edge at every angle, and where they cross it steeply there is nothing to
 narrow. A wider limit in the check: the spots are bare.
 
-A line of its own for every spot, however short: 470 more travels on the catalog where the rule above makes 159, each a
+A line of its own for every spot, however short: 470 more travels on the catalog where the rule above makes 154, each a
 stop and a restart for a dab of plastic in the middle of a solid layer.
 
-**Consequences.** On the catalog, with decision 126, 175 layers with a hole to none, for 159 more travels of 14 677 (1.1
-%), 44 of them retracted, and 0.08 % more filament; on nine shapes in four top patterns, 277 to none. A top gains
-visible restarts where its pattern meets curved walls: a stand with a spherical cup goes from 20 to 42, its top from 13
-paths to 44; no other catalog model gains one. The regression cases: the Benchy's 25 refused layers and the test plate's
-10 to none; the Benchy with 9 fewer retractions, 5.0 mm more filament, and 0.2 min more print time, three of its hidden
-spots with a short line of their own; the test plate with 49 fewer retractions and 7.3 mm more filament; the coupon with
+**Consequences.** On the catalog, with decision 126, 175 layers with a hole to none, for 154 more travels of 14 677 (1.0
+%), 39 of them retracted, and 0.07 % more filament; on nine shapes in four top patterns, 277 to none. A top gains
+visible restarts where its pattern meets curved walls: a stand with a spherical cup goes from 20 to 36, its top from 13
+paths to 40; no other catalog model gains one. The regression cases: the Benchy's 25 refused layers and the test plate's
+10 to none; the Benchy with 10 fewer retractions, 4.6 mm more filament, and 0.2 min more print time, four of its hidden
+spots with a short line of their own; the test plate with 49 fewer retractions and 7.2 mm more filament; the coupon with
 support 0.2 mm more filament; the other two unchanged. Slicing and checking take more processor time, about 30 % on the
 Benchy and 48 % on the test plate: these lines, and the hole rule's reading of the ground under the solid fills
 (decision 122). A fill's path with a narrowed or widened stretch is written as straight moves, not fitted to arcs
@@ -5404,14 +5412,18 @@ scale the rest of the path's width is read by, which read the line narrower than
 path left some to return; a path starting with nothing to return is read whole. A path is declared as wide as its widest
 move is laid: declared at the peak of a swell, wider than any move, the check read the whole path wider than it is and
 passed holes beside it. The wave plate's check of its shelves takes a line of another width only in a gap the job's own
-lines leave, no wider than that gap (the move a path steps into it by, narrower than the job's line, lies where the
-path's own lines end), and refuses a cover, a solid layer, or a top laid at another width than the job's.
+lines leave, no wider than that gap, and as narrow as the narrowest line only where the gap is as wide as the narrowest
+place a line is laid in. A path's own line stepping into such a gap beside a wall may reach into the wall as far as that
+path's lines do where they end (`plan.layer.infill.wall_overlap`), and over a fill's line no further than two lines side
+by side overlap. The check refuses a cover, a solid layer, or a top laid at another width than the job's.
 
 Tests: FillGapsTest (each kind of spot on a catalog model: the check passes the file; control: the lines over the spot
 left out, refused there, the bare circle measured by the tests' own geometry; the lines lay the plastic the spot takes;
 no hidden line of a gap has a start of its own under two widths; none is laid past the edge of ground another plan lays;
 a part with no infill stays hollow), GapLinesTest (a crescent, a ring, and a round spot each hold their lines; no line
-runs over a laid one), SolidScrapTest (no path of internal solid shorter than two widths; each swell fills a spot over
+runs over a laid one; a spot at a hatch's turn is taken by the line running past it with less laid twice than the spot
+takes, where the turn widened over it lays many times that), SolidScrapTest (no path of internal solid shorter than two widths; each swell fills a spot over
 the floor without it and leaves none over the limit; a swelled path declared at its widest move), WaveShelvesTest (a
-cover, a solid layer, and a top at another width refused; a gap's line runs outward), HeldBridgeCheckTest,
+cover, a solid layer, and a top at another width refused; narrow moves across a line beside them refused, one, several,
+or long; a gap's line runs outward), HeldBridgeCheckTest,
 HoleCheckTest.

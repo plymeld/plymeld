@@ -13,9 +13,10 @@ import java.util.Locale
 
 /**
  * What the solid fills leave bare is filled (FillGaps): the triangle in a corner a line fill crosses, the
- * crescent where its lines run nearly along a curved edge, the strip between two fills, the round middle of a piece laid in
+ * wedge its lines leave along an edge, the strip between two fills, the round middle of a piece laid in
  * loops. A long one gets a line of its own; one too short for that, the end of a path beside it running on, or the hidden
- * line beside it swelling over it. Each model's file passes the pre-print check's hole rule; with the lines over one such spot left out (control) the
+ * line beside it swelling over it. Each model's file passes the pre-print check's hole rule; with the lines over one such spot left out, a
+ * line swelling over it laid straight (control), the
  * check refuses it there, and the tests' own reading ([Bare]) finds a circle wider than the narrowest place a line is laid
  * in, which as written it does not. The lines over the spot lay the plastic it takes: a line hardly longer than a point
  * would cover it by its round ends, and lay next to nothing.
@@ -30,13 +31,14 @@ class FillGapsTest : StringSpec({
     /**
      * [g] without the lines laid over a spot (a control): on the layer at [z], of [features], every stretch of moves of
      * another width than [own] (the fill's) with a bead over ([x], [y]), taken out whole, and every move of that width whose
-     * middle passes within [rMm] of it. A travel takes their place; what is left of their path is declared as wide as the
+     * middle passes within [rMm] of it; but a stretch between two such moves of its path is that line swelling over the spot, and is laid
+     * straight, as wide as the rest of it. A travel takes the others' place; what is left of their path is declared as wide as the
      * widest of it (a path's declared width is the check's scale for its moves). [wide]: a move's width from its filament per mm.
      */
     fun without(g: String, z: Double, x: Double, y: Double, features: Set<String>, own: Double, rMm: Double, wide: (Double) -> Double): String {
-        class Move(val line: Int, val mark: Int, val stretch: Int, val far: Double, val len: Double, val w: Double)
+        class Move(val line: Int, val mark: Int, val stretch: Int, val far: Double, val len: Double, val w: Double, val path: Int, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val e: Double)
         val out = g.lines().toMutableList(); val moves = ArrayList<Move>()
-        var px = 0.0; var py = 0.0; var feature = ""; var at = 0.0; var mark = -1; var stretch = 0; var on = false
+        var px = 0.0; var py = 0.0; var feature = ""; var at = 0.0; var mark = -1; var stretch = 0; var on = false; var path = 0
         for ((i, l) in out.withIndex()) {
             if (l.startsWith(";Z:")) at = l.substringAfter(':').trim().toDouble()
             if (l.startsWith(";TYPE:")) feature = l.substringAfter(':').trim()
@@ -45,25 +47,34 @@ class FillGapsTest : StringSpec({
             if (ws[0] !in setOf("G0", "G1", "G2", "G3")) continue
             fun num(c: Char) = ws.firstOrNull { it.length > 1 && it[0] == c }?.substring(1)?.toDoubleOrNull()
             val nx = num('X') ?: px; val ny = num('Y') ?: py; val e = num('E') ?: 0.0; val len = Math.hypot(nx - px, ny - py)
-            if (e <= 0 || len == 0.0) on = false
+            if (e <= 0 || len == 0.0) { on = false; path++ }
             else if (feature in features && Math.abs(at - z) < 1e-6) {
                 val w = wide(e / len); val other = Math.abs(w - own) > 0.01
                 if (!other || !on) stretch++
                 on = other
-                moves += Move(i, mark, if (other) stretch else -1, Bare.distance(x, y, px, py, nx, ny), len, w)
+                moves += Move(i, mark, if (other) stretch else -1, Bare.distance(x, y, px, py, nx, ny), len, w, path, px, py, nx, ny, e / len)
             }
             px = nx; py = ny
         }
         val over = moves.filter { it.stretch >= 0 && it.far <= it.w / 2 }.map { it.stretch }.toSet()
-        val gone = moves.filter { it.stretch in over || it.stretch < 0 && it.far <= rMm }.toSet()
+        val straight = HashSet<Int>()
+        for (k in over) {
+            val a = moves.indexOfFirst { it.stretch == k }; val b = moves.indexOfLast { it.stretch == k }
+            val before = moves.getOrNull(a - 1)?.takeIf { it.path == moves[a].path && it.stretch < 0 } ?: continue
+            if (moves.getOrNull(b + 1)?.let { it.path == moves[a].path && it.stretch < 0 } != true) continue
+            straight += k
+            for (i in a until b) out[moves[i].line] = ""
+            out[moves[b].line] = String.format(Locale.ROOT, "G1 X%.3f Y%.3f E%.5f", moves[b].x1, moves[b].y1, before.e * Math.hypot(moves[b].x1 - moves[a].x0, moves[b].y1 - moves[a].y0))
+        }
+        val gone = moves.filter { it.stretch in over && it.stretch !in straight || it.stretch < 0 && it.far <= rMm }.toSet()
         for (m in gone) out[m.line] = out[m.line].substringBefore(';').trim().split(' ').filter { it[0] !in "EIJ" }.joinToString(" ").replaceFirst(Regex("^G[23]"), "G1")
-        for ((k, ms) in moves.groupBy { it.mark }) if (ms.any { it in gone }) ms.filter { it !in gone && it.len >= 0.05 }.maxOfOrNull { it.w }?.let { out[k] = ";WIDTH:" + String.format(Locale.ROOT, "%.3f", it) }
+        for ((k, ms) in moves.groupBy { it.mark }) if (ms.any { it in gone || it.stretch in straight }) ms.filter { it !in gone && it.stretch !in straight && it.len >= 0.05 }.maxOfOrNull { it.w }?.let { out[k] = ";WIDTH:" + String.format(Locale.ROOT, "%.3f", it) }
         return out.joinToString("\n")
     }
 
     /** A spot a fill leaves: what it is, the catalog's model, its layer's top, its middle, and how wide a circle fits there without the line. */
     class Left(val what: String, val model: String, val z: Double, val x: Double, val y: Double, val widthMm: Double)
-    for (c in listOf(Left("a corner", "exposed wedge", 0.28, 59.04, 108.99, 0.25), Left("a curved edge", "oval top in rings", 0.2, 110.26, 98.15, 0.25),
+    for (c in listOf(Left("a corner", "exposed wedge", 0.28, 59.04, 108.99, 0.25), Left("an edge", "speck beside a part", 0.6, 98.04, 99.06, 0.25),
         Left("between two fills", "ridge, flat", 0.84, 68.61, 105.46, 0.67), Left("a round middle", "round posts", 1.0, 95.49, 100.01, 0.42)))
         "${c.what}: the ground the solid fills leave gets a line, with the plastic it takes; control: without it the check refuses the file there (${c.model})" {
             val w = Catalog.byName(c.model).let { e -> if (e.rig.twoTools) Catalog.write(e) else Slicing.write(e.parts(), if (e.rig === Slicing.RIDGE) Slicing.RIDGE_TWO else Slicing.TWO_TOOLS) }; val s = SliceSettings.of(w.setup)
