@@ -693,6 +693,19 @@ object ModelCheck {
     private class Bare(val longest: Double, val x: Double, val y: Double, val pts: List<DoubleArray>)
 
     /**
+     * The side of [loop], one of the cut [edges] (mm), the model is on: 1.0 left of the loop's way round, -1.0 right of it. Read
+     * off its longest edge a hair to the left, not from which way it runs: a mesh turned inside out cuts into loops turned round.
+     */
+    internal fun sideOf(loop: Polygon, edges: Grid): Double {
+        val m = loop.size
+        var best = 0; var bl = -1.0
+        for (i in 0 until m) { val l = Math.hypot((loop.x((i + 1) % m) - loop.x(i)).toDouble(), (loop.y((i + 1) % m) - loop.y(i)).toDouble()); if (l > bl) { bl = l; best = i } }
+        val ax = loop.x(best) / 1000.0; val ay = loop.y(best) / 1000.0; val bx = loop.x((best + 1) % m) / 1000.0; val by = loop.y((best + 1) % m) / 1000.0
+        val l = Math.hypot(bx - ax, by - ay); val eps = minOf(0.01, l / 4)
+        return if (edges.inside((ax + bx) / 2 - (by - ay) / l * eps, (ay + by) / 2 + (bx - ax) / l * eps)) 1.0 else -1.0
+    }
+
+    /**
      * Each outline point of [loops] (the cross-section, outer loops counter-clockwise: the model on their left), every
      * quarter of [w], probed half of [w] in: bare when the model there holds a line (a disc as wide as the narrowest place
      * a line is laid in, [floor], fits in the cross-section touching the outline point within [tol]: an acute corner's
@@ -723,14 +736,7 @@ object ModelCheck {
         for (loop in loops) {
             if (Math.abs(loop.signedAreaMm2()) < w * w * 2) continue                // too small to hold a line
             val m = loop.size
-            // the side the model is on (+1: left of the loop's way round), read off its longest edge a hair to the left
-            val side = run {
-                var best = 0; var bl = -1.0
-                for (i in 0 until m) { val l = Math.hypot((loop.x((i + 1) % m) - loop.x(i)).toDouble(), (loop.y((i + 1) % m) - loop.y(i)).toDouble()); if (l > bl) { bl = l; best = i } }
-                val ax = loop.x(best) / 1000.0; val ay = loop.y(best) / 1000.0; val bx = loop.x((best + 1) % m) / 1000.0; val by = loop.y((best + 1) % m) / 1000.0
-                val l = Math.hypot(bx - ax, by - ay); val eps = minOf(0.01, l / 4)
-                if (edges.inside((ax + bx) / 2 - (by - ay) / l * eps, (ay + by) / 2 + (bx - ax) / l * eps)) 1.0 else -1.0
-            }
+            val side = sideOf(loop, edges)
             // the loop's convex corners (turning toward the model by more than [CORNER_DEG] within a line), by their place along
             // it: within a line of one, the outline is not judged (a wall rounds or cuts a corner, fuzzy skin's resampling across it)
             val at = DoubleArray(m + 1)
