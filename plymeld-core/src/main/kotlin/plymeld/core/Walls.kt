@@ -1433,7 +1433,12 @@ object Walls {
                      * Where a short line is kept as wider than [keepWiderUm] though its area is not, with the ground beside it
                      * that other filaments' walls leave bare ([wideBeside]): one pocket across the boundary between parts.
                      */
-                    wideAt: List<Polygon> = emptyList()): List<CenterLine> {
+                    wideAt: List<Polygon> = emptyList(),
+                    /**
+                     * Two ends are joined across a gap only where the run between them stays inside this ground (what a layer's
+                     * lines leave bare, [thin] its wide enough spots: FillGaps); null: wherever [outline] lets them.
+                     */
+                    within: List<Polygon>? = null): List<CenterLine> {
         // one triangulation per connected thin piece: one for a whole layer's thin areas can run out of
         // memory on a large model's layer
         val lines = plymeld.geom.Polygons.group(thin).map { (o, hs) -> val piece = listOf(o) + hs
@@ -1446,9 +1451,13 @@ object Walls {
             if (pieceCache == null) lay() else pieceCache.getOrPut(PieceKey(piece.map { it.xy })) { lay() } }
         // two ends are not joined across a place the model is narrower than min_feature: the walls lay no line there
         val outlineGrid by lazy { EdgeGrid(outline.flatMap { p -> (0 until p.size).map { e -> longArrayOf(p.x(e), p.y(e), p.x((e + 1) % p.size), p.y((e + 1) % p.size)) } }, maxOf(maxWidthUm, 4 * minFeatureUm)) }
+        val bare = within?.let { plymeld.geom.Polygons.group(it).map { (o, hs) -> Triple(o, hs, o.bounds()) } }
         fun laidOf(ls: List<CenterLine>): List<CenterLine> {
-            val joined = joinEnds(ls, transitionUm, maxOf(MIN_SAMPLE_UM, minFeatureUm / 2), endOverlap, keepWiderUm, minBeadUm, onePairAtJunction) { ax, ay, bx, by -> outline.isEmpty() ||
-                (0..8).none { k -> outlineGrid.within(ax + (bx - ax) * k / 8.0, ay + (by - ay) * k / 8.0, minFeatureUm / 2.0) } }
+            val joined = joinEnds(ls, transitionUm, maxOf(MIN_SAMPLE_UM, minFeatureUm / 2), endOverlap, keepWiderUm, minBeadUm, onePairAtJunction) { ax, ay, bx, by -> (outline.isEmpty() ||
+                (0..8).none { k -> outlineGrid.within(ax + (bx - ax) * k / 8.0, ay + (by - ay) * k / 8.0, minFeatureUm / 2.0) }) &&
+                // (the two ends themselves lie on their lines)
+                (bare == null || (1..7).all { k -> val x = Math.round(ax + (bx - ax) * k / 8.0); val y = Math.round(ay + (by - ay) * k / 8.0)
+                    bare.any { (o, hs, b) -> x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && plymeld.geom.Polygons.contains(o, x, y) && hs.none { plymeld.geom.Polygons.contains(it, x, y) } } }) }
             return giveWay(joined, endOverlap, maxOf(MIN_SAMPLE_UM, minFeatureUm / 2))
         }
         val laid = laidOf(lines.flatMap { it.laid })

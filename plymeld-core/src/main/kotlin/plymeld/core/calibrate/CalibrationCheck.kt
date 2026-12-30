@@ -218,11 +218,12 @@ object CalibrationCheck {
         if (mv.widthMm.isNaN()) return "no declared width"
         // the strip of the spine left beside the cover, too narrow for lines across it, is filled with loops as wide as fill it
         val strip = upperLayer(spec, mv.layerZUm) == 1 && feature == "internal solid infill"
-        // a line down the ground a solid fill's lines leave (FillGaps) is as wide as that ground, from the narrowest line to the
-        // widest the walls lay, declared at its widest. Move by move it lays the mean of its ends' widths, so its fullest move
-        // lays no less than the mean of its declared width and the narrowest line's. A fill's path running on into such ground
-        // is declared at its fill's width, which the path is laid at but for that stretch
-        val mayNarrow = feature == "internal solid infill" || feature == "top surface" || cover
+        // a line that fills ground a solid fill's lines leave (FillGaps) is as wide as that ground, from the narrowest line to the
+        // widest the walls lay, declared at its widest: whether there is such ground where it lies, [gapLines] reads. Move by
+        // move it lays the mean of its ends' widths, so its fullest move lays no less than the mean of its declared width and
+        // the narrowest line's. A fill's path running on into such ground is declared at its fill's width, which the path is
+        // laid at but for that stretch
+        val mayNarrow = feature in SOLID_FILLS
         val ownWidth = fillW != null && Math.abs(mv.widthMm - fillW / 1000.0) <= 5e-4
         fun plastic(widthUm: Double) = MeltTerraces.bead(Math.round(widthUm), spec.layerUm) / spec.filamentMm2 * job.flowRatio
         val inGap = mayNarrow && !ownWidth && mv.path.mostPerMm >= 0.99 * plastic((mv.widthMm * 1000 + job.minBeadUm) / 2) && mv.widthMm >= job.minBeadUm / 1000.0 - 5e-4 && mv.widthMm <= job.maxBeadFor(job.innerWallWidthUm) / 1000.0 + 5e-4
@@ -255,6 +256,8 @@ object CalibrationCheck {
 
     /** The feature name of a wave overhang's cover in the shelves' cells. */
     private const val COVER = "wave overhang, cover"
+    /** The fills of the shelves' upper layers that a line may fill a gap of (FillGaps). */
+    private val SOLID_FILLS = setOf("internal solid infill", "top surface", COVER)
     /** Which layer above the wave shelves' first the one topping at [zUm] is (1 = right over the waves), from the band and the layer count. */
     private fun upperLayer(spec: CalibrationSpec, zUm: Long): Int { val wv = spec.waves!!
         return (zUm / spec.layerUm).toInt() - 1 - ((spec.bands[wv.band].readToUm / spec.layerUm).toInt() - wv.shelfLayers) }
@@ -1274,6 +1277,58 @@ object CalibrationCheck {
     /** What the wave test's lower layers show the ones above: the spine's front face (y), each shelf's x range and reach, and each shelf's fill's direction (degrees, 0 to 180; NaN: no one direction) on the layer below. */
     private class WaveSeen { var front = Double.NaN; val shelves = LinkedHashMap<String, DoubleArray>(); val fillDeg = HashMap<String, Double>() }
 
+    /** A path of a layer's lines end to end: one cell, one declared width. */
+    private class Run(val segs: List<Seg>) { val cell get() = segs[0].cell }
+
+    /**
+     * What is wrong with the lines of a solid fill not laid at their fill's width among [mine], a layer of the shelves above
+     * the waves: such a line fills ground the fill's own lines leave (FillGaps), so it lies in a gap. Read from where the
+     * lines lie, each a bead of the width its own plastic gives:
+     *  - no such move is wider (but as narrow as the narrowest line laid) than the room between its neighbors where it lies, each neighbor overlapped by no more than two
+     *    lines side by side overlap;
+     *  - a path laid at another width for most of its length lies in ground no wider than the widest line, when every such path
+     *    is taken away: lines of another width side by side are a fill of that width, not lines in its gaps;
+     *  - a path declared at another width than its fill's lays that somewhere.
+     * The strip of the spine left beside the cover ([up] 1, internal solid) is filled with loops as wide as fill it: not read.
+     * Returns the lines of the paths laid at their fill's width for most of their length, and those of them that are.
+     */
+    private fun gapLines(spec: CalibrationSpec, mine: List<Seg>, up: Int, zs: String, bad: (String) -> Unit): Pair<Set<Seg>, Set<Seg>> {
+        val job = spec.waves!!.job; val hMm = spec.layerUm / 1000.0
+        val flank = hMm * (1 - Math.PI / 4)
+        fun bead(g: Seg) = g.flow / g.speed / job.flowRatio / hMm + flank
+        // two moves' ends and a section's plastic as the g-code rounds them, and the outlines' own tolerance
+        val tol = 2 * job.resolutionUm / 1000.0 + 0.005
+        fun wantOf(cell: String) = when (cell.removePrefix(Waves.SHELF_CELL)) { "top surface" -> job.topWidthUm; "internal solid infill", COVER -> job.solidWidthUm; else -> null }?.let { it / 1000.0 }
+        val runs = ArrayList<Run>()
+        run { var now = ArrayList<Seg>()
+            for (g in mine) { val l = now.lastOrNull()
+                if (l != null && (l.cell != g.cell || l.wd != g.wd || Math.hypot(l.x1 - g.x0, l.y1 - g.y0) > 0.002)) { runs += Run(now); now = ArrayList() }
+                now += g }
+            if (now.isNotEmpty()) runs += Run(now) }
+        fun other(g: Seg): Boolean { val w = wantOf(g.cell) ?: return false; return Math.abs(bead(g) - w) > w * 0.01 + 2e-5 * spec.filamentMm2 / g.len / hMm }
+        fun read(r: Run) = r.cell.removePrefix(Waves.SHELF_CELL) in SOLID_FILLS && !(up == 1 && r.cell.endsWith("internal solid infill"))
+        val gaps = runs.filter { r -> read(r) && r.segs.filter(::other).sumOf { it.len } > r.segs.sumOf { it.len } / 2 }.toSet()
+        /** The room about the middle of move [k] of [r] between the lines beside it, but [without]'s and the path's own next to it (within twice the move's width along it). */
+        fun room(r: Run, k: Int, without: Set<Run>): Double {
+            val g = r.segs[k]; val x = (g.x0 + g.x1) / 2; val y = (g.y0 + g.y1) / 2; val near = 2 * bead(g)
+            val own = HashSet<Seg>().also { it += g }
+            for (way in listOf(1, -1)) { var s = g.len / 2; var j = k + way; while (j in r.segs.indices && s < near) { own += r.segs[j]; s += r.segs[j].len; j += way } }
+            var d = Double.MAX_VALUE
+            for (q in runs) if (q !in without) for (o in q.segs) if (o !in own) d = minOf(d, segDist(x, y, o.x0, o.y0, o.x1, o.y1) - bead(o) / 2)
+            return 2 * d
+        }
+        val widest = job.maxBeadFor(job.innerWallWidthUm) / 1000.0
+        for (r in runs) { if (!read(r)) continue
+            val w = wantOf(r.cell)!!; val at = r.segs.indices.filter { other(r.segs[it]) }
+            fun say(g: Seg, what: String) = bad("$zs '${r.cell}': a line ${fmt(bead(g), 3)} mm wide by its plastic at ${fmt((g.x0 + g.x1) / 2, 2)}, ${fmt((g.y0 + g.y1) / 2, 2)}, not ${fmt(w, 3)} (the job's), $what")
+            if (at.isEmpty()) { if (Math.abs(r.segs[0].wd - w) > 5e-4) bad("$zs '${r.cell}': declared ${fmt(r.segs[0].wd, 3)} mm wide, not ${fmt(w, 3)} (the job's), and laid at that nowhere"); continue }
+            at.firstOrNull { bead(r.segs[it]) > maxOf(job.minBeadUm / 1000.0, room(r, it, emptySet()) + 2 * flank) + tol }?.let { say(r.segs[it], "in no gap as wide: ${fmt(room(r, it, emptySet()), 3)} mm between the lines beside it") }
+            if (r in gaps) at.firstOrNull { room(r, it, gaps) > widest + tol }?.let { say(r.segs[it], "in no gap of the fill's: ${fmt(room(r, it, gaps), 3)} mm between lines of the job's widths") }
+        }
+        val own = runs.filter { it !in gaps }.flatMapTo(HashSet()) { it.segs }
+        return own to own.filterTo(HashSet()) { !other(it) }
+    }
+
     /**
      * A layer of the wave shelves above their first, from the g-code's own lines, as a slice lays a spine and shelves (never
      * concentric rings to the middle, one like the other): the outer walls run round each shelf and the spine as one, so
@@ -1304,6 +1359,7 @@ object CalibrationCheck {
         val sp = (job.innerWallWidthUm - spec.layerUm * (1 - Math.PI / 4)) / 1000.0
         val walled = 2 * hw + job.wallLoops * sp
         val up = upperLayer(spec, mine[0].zUm)
+        val (ownLines, ownWidth) = gapLines(spec, mine, up, zs, bad)
         // over the waves every line as slow as a slice lays it there; clear of the spine's edge and the free edge, where a line
         // may lie over the beads in part only
         val slow = overWaves(job, up)?.let { v -> minOf(v * minOf(job.speedFactor, 1.0), job.speedMax ?: Double.POSITIVE_INFINITY) }
@@ -1340,13 +1396,14 @@ object CalibrationCheck {
             if (up != 1) continue
             // right over the waves the fill is their cover: lines straight out from the spine, each from there toward the free
             // edge, all of them before any wall of the shelf and its piece of the spine; a line down the ground they leave bare
-            // (FillGaps: declared as wide as that ground, not as the job's) lies as the ground does, after them
+            // ([gapLines]) lies as the ground does, after them
             val inner = fill.filter { g -> middle(g).second < seen.front - clear }
             inner.filter { !it.cell.endsWith(COVER) }.let { if (it.isNotEmpty()) bad("$zs: ${it.size} line(s) of '${it[0].cell}' over the waves of $name, not their cover") }
             val cover = fill.filter { it.cell.endsWith(COVER) }
-            val (own, gaps) = cover.partition { Math.abs(it.wd - job.solidWidthUm / 1000.0) <= 5e-4 }
+            val (own, gaps) = cover.partition { it in ownLines }
+            if (cover.isNotEmpty() && own.isEmpty()) bad("$zs: no line of the cover over $name is laid at the job's width")
             if (own.isNotEmpty() && gaps.isNotEmpty() && mine.indexOf(gaps.first()) < mine.indexOf(own.last())) bad("$zs: a line down a gap in the cover over $name is laid before the cover's own lines")
-            own.count { it.y1 >= it.y0 || Math.abs(it.x1 - it.x0) > 0.02 * it.len + 0.002 }.let { if (it > 0) bad("$zs: $it of the cover's line(s) over $name do not run straight out from the spine toward the free edge") }
+            own.filter { it in ownWidth }.count { it.y1 >= it.y0 || Math.abs(it.x1 - it.x0) > 0.02 * it.len + 0.002 }.let { if (it > 0) bad("$zs: $it of the cover's line(s) over $name do not run straight out from the spine toward the free edge") }
             val firstWall = mine.indexOfFirst { g -> g.cell.endsWith(" wall") && on((g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2) }
             if (cover.isNotEmpty() && firstWall in 0 until mine.indexOf(cover.last())) bad("$zs: walls over $name are laid before its cover")
         }

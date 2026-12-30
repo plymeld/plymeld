@@ -12,9 +12,10 @@ import plymeld.model.SliceSettings
 import java.util.Locale
 
 /**
- * What the solid fills leave bare gets a line of its own (FillGaps): the triangle in a corner a line fill crosses, the
+ * What the solid fills leave bare is filled (FillGaps): the triangle in a corner a line fill crosses, the
  * crescent where its lines run nearly along a curved edge, the strip between two fills, the round middle of a piece laid in
- * loops. Each model's file passes the pre-print check's hole rule; with the lines over one such spot left out (control) the
+ * loops. A long one gets a line of its own; one too short for that, the end of a path beside it running on, or the hidden
+ * line beside it swelling over it. Each model's file passes the pre-print check's hole rule; with the lines over one such spot left out (control) the
  * check refuses it there, and the tests' own reading ([Bare]) finds a circle wider than the narrowest place a line is laid
  * in, which as written it does not. The lines over the spot lay the plastic it takes: a line hardly longer than a point
  * would cover it by its round ends, and lay next to nothing.
@@ -26,16 +27,53 @@ class FillGapsTest : StringSpec({
     val solid = setOf("Top surface", "Bottom surface", "Internal solid infill")
     fun holes(w: Slicing.Written, g: String) = Slicing.problems(w, g).mapNotNull { hole.find(it) }
 
+    /**
+     * [g] without the lines laid over a spot (a control): on the layer at [z], of [features], every stretch of moves of
+     * another width than [own] (the fill's) with a bead over ([x], [y]), taken out whole, and every move of that width whose
+     * middle passes within [rMm] of it. A travel takes their place; what is left of their path is declared as wide as the
+     * widest of it (a path's declared width is the check's scale for its moves). [wide]: a move's width from its filament per mm.
+     */
+    fun without(g: String, z: Double, x: Double, y: Double, features: Set<String>, own: Double, rMm: Double, wide: (Double) -> Double): String {
+        class Move(val line: Int, val mark: Int, val stretch: Int, val far: Double, val len: Double, val w: Double)
+        val out = g.lines().toMutableList(); val moves = ArrayList<Move>()
+        var px = 0.0; var py = 0.0; var feature = ""; var at = 0.0; var mark = -1; var stretch = 0; var on = false
+        for ((i, l) in out.withIndex()) {
+            if (l.startsWith(";Z:")) at = l.substringAfter(':').trim().toDouble()
+            if (l.startsWith(";TYPE:")) feature = l.substringAfter(':').trim()
+            if (l.startsWith(";WIDTH:")) { mark = i; on = false }
+            val ws = l.substringBefore(';').trim().split(' ')
+            if (ws[0] !in setOf("G0", "G1", "G2", "G3")) continue
+            fun num(c: Char) = ws.firstOrNull { it.length > 1 && it[0] == c }?.substring(1)?.toDoubleOrNull()
+            val nx = num('X') ?: px; val ny = num('Y') ?: py; val e = num('E') ?: 0.0; val len = Math.hypot(nx - px, ny - py)
+            if (e <= 0 || len == 0.0) on = false
+            else if (feature in features && Math.abs(at - z) < 1e-6) {
+                val w = wide(e / len); val other = Math.abs(w - own) > 0.01
+                if (!other || !on) stretch++
+                on = other
+                moves += Move(i, mark, if (other) stretch else -1, Bare.distance(x, y, px, py, nx, ny), len, w)
+            }
+            px = nx; py = ny
+        }
+        val over = moves.filter { it.stretch >= 0 && it.far <= it.w / 2 }.map { it.stretch }.toSet()
+        val gone = moves.filter { it.stretch in over || it.stretch < 0 && it.far <= rMm }.toSet()
+        for (m in gone) out[m.line] = out[m.line].substringBefore(';').trim().split(' ').filter { it[0] !in "EIJ" }.joinToString(" ").replaceFirst(Regex("^G[23]"), "G1")
+        for ((k, ms) in moves.groupBy { it.mark }) if (ms.any { it in gone }) ms.filter { it !in gone && it.len >= 0.05 }.maxOfOrNull { it.w }?.let { out[k] = ";WIDTH:" + String.format(Locale.ROOT, "%.3f", it) }
+        return out.joinToString("\n")
+    }
+
     /** A spot a fill leaves: what it is, the catalog's model, its layer's top, its middle, and how wide a circle fits there without the line. */
     class Left(val what: String, val model: String, val z: Double, val x: Double, val y: Double, val widthMm: Double)
-    for (c in listOf(Left("a corner", "exposed wedge", 0.28, 59.04, 108.99, 0.25), Left("a curved edge", "oval top in rings", 0.2, 108.94, 96.79, 0.25),
+    for (c in listOf(Left("a corner", "exposed wedge", 0.28, 59.04, 108.99, 0.25), Left("a curved edge", "oval top in rings", 0.2, 110.26, 98.15, 0.25),
         Left("between two fills", "ridge, flat", 0.84, 68.61, 105.46, 0.67), Left("a round middle", "round posts", 1.0, 95.49, 100.01, 0.42)))
         "${c.what}: the ground the solid fills leave gets a line, with the plastic it takes; control: without it the check refuses the file there (${c.model})" {
             val w = Catalog.byName(c.model).let { e -> if (e.rig.twoTools) Catalog.write(e) else Slicing.write(e.parts(), if (e.rig === Slicing.RIDGE) Slicing.RIDGE_TWO else Slicing.TWO_TOOLS) }; val s = SliceSettings.of(w.setup)
             // (each on the two-tool machine, whose files the tests' reader reads)
             val floor = (s.minFeatureUm + 2 * s.resolutionUm) / 1000.0
             holes(w, w.g).map { it.value } shouldBe emptyList()
-            val bare = Bare.withoutLinesOver(w.g, c.z, c.x, c.y, c.widthMm / 2, solid)
+            val all = WallCoverage.read(w.g, s.filamentDiameterMm, s.flowRatio).layers; val h = all.single { Math.abs(it.z - c.z) < 1e-6 }.h
+            val own = (if (all[0].z == c.z) s.firstLayerWidthUm else maxOf(s.solidWidthUm, s.topWidthUm)) / 1000.0
+            fun wide(e: Double) = e * Math.PI * s.filamentDiameterMm * s.filamentDiameterMm / 4 / s.flowRatio / h + h * (1 - Math.PI / 4)
+            val bare = without(w.g, c.z, c.x, c.y, solid, own, c.widthMm / 2, ::wide)
             val found = holes(w, bare).filter { Math.abs(it.groupValues[1].toDouble() - c.z) < 1e-6 }
             withClue("without the lines over it") { found.size shouldBe 1 }
             val (_, width, x, y, beside) = found.single().destructured
@@ -47,7 +85,7 @@ class FillGapsTest : StringSpec({
             }
             val with = layer(w.g); val without = own(layer(bare)); val laid = own(with)
             // the plastic of the lines over the spot, against the largest disc the tests' reading finds bare without them
-            val plastic = with.segs.filter { q -> q.feature in solid && Bare.distance(without.x, without.y, q.x0, q.y0, q.x1, q.y1) <= without.widthMm / 2 }.sumOf { it.length * it.w }
+            val plastic = with.segs.filter { q -> q.feature in solid && Bare.distance(without.x, without.y, q.x0, q.y0, q.x1, q.y1) <= q.w / 2 }.sumOf { it.length * it.w }
             val disc = Math.PI * without.widthMm * without.widthMm / 4
             println(String.format(Locale.ROOT, "%s: without its lines the check reads %s mm at %s, %s beside %s, the tests' own reading %s; as written %.3f mm; the lines over it lay %.3f mm2, the disc takes %.3f",
                 c.model, width, x, y, beside, without, laid.widthMm, plastic, disc))
@@ -55,6 +93,66 @@ class FillGapsTest : StringSpec({
             (laid.widthMm <= floor) shouldBe true
             (plastic >= 0.9 * disc) shouldBe true
         }
+
+    "no hidden line filling a gap is shorter than two of its widths, a start of its own for a speck of plastic; control: the tops' own are there to read" {
+        val hidden = setOf("Internal solid infill", "Bottom surface", "Internal Bridge")
+        /** The paths of [features] in [g] shorter than two of their declared widths, a path the moves laid without a stop. */
+        fun short(g: String, features: Set<String>): Int {
+            var feature = ""; var width = 0.0; var len = 0.0; var x = 0.0; var y = 0.0; var n = 0
+            fun end() { if (len > 0 && feature in features && len < 2 * width) n++; len = 0.0 }
+            for (l in g.lineSequence()) {
+                Regex("^(?:;TYPE:|; FEATURE: )(.*)").find(l)?.let { end(); feature = it.groupValues[1].trim() }
+                Regex("^(?:;WIDTH:|; LINE_WIDTH: )(.*)").find(l)?.let { end(); width = it.groupValues[1].trim().toDouble() }
+                val ws = l.substringBefore(';').trim().split(' ')
+                if (ws[0] !in setOf("G0", "G1", "G2", "G3")) continue
+                fun num(c: Char) = ws.firstOrNull { it.length > 1 && it[0] == c }?.substring(1)?.toDoubleOrNull()
+                val nx = num('X') ?: x; val ny = num('Y') ?: y; val e = num('E') ?: 0.0; val d = Math.hypot(nx - x, ny - y)
+                if (e > 0 && d > 0) len += d else if (d > 0 || e < 0) end()
+                x = nx; y = ny
+            }
+            end(); return n
+        }
+        var tops = 0
+        for (name in listOf("tip inside a second part", "web 1.0 mm", "ridge, dipped", "round posts", "domed top")) {
+            val w = Catalog.write(Catalog.byName(name)); val n = short(w.g, hidden); tops += short(w.g, setOf("Top surface"))
+            withClue(name) { n shouldBe 0 }
+        }
+        println("short paths of the tops: $tops")
+        (tops > 0) shouldBe true
+    }
+
+    "beside ground another plan lays, a layer's gaps are filled up to it and not past it; controls: with no such ground both sides are, and without the lines in the gaps one is bare" {
+        // discs cut in two pieces along a slanting chord, touching there: the right one another plan's
+        val s = SliceSettings.of(testSetup()); val n = 8
+        fun half(right: Boolean, r: Double, deg: Double): plymeld.geom.Polygon { val a0 = Math.toRadians(deg); val a1 = Math.toRadians(deg + 170.0); val k = 48
+            val (from, to) = if (right) a1 - 2 * Math.PI to a0 else a0 to a1
+            return plymeld.geom.Polygon(LongArray(2 * (k + 1)) { i -> val a = from + (to - from) * (i / 2) / k; Math.round(10_000 + r * if (i % 2 == 0) Math.cos(a) else Math.sin(a)) }) }
+        val tops = LongArray(n) { 200L * (it + 1) }; var gaps = 0; var opened = 0; var beyond = 0
+        for ((r, deg) in listOf(6_000.0 to 80.0, 5_000.0 to 60.0, 4_300.0 to 100.0)) {
+        val left = half(false, r, deg); val right = half(true, r, deg); val model = List(n) { listOf(left, right) }
+        val walls = plymeld.core.Planner.walls(s, model, tops); val regions = plymeld.core.Planner.regions(s, walls)
+        fun plan(omit: List<List<plymeld.geom.Polygon>>?) = plymeld.core.Planner.paths(s, model, walls, regions, tops, omit = omit)
+        fun over(p: plymeld.core.ToolPath): List<Pair<Long, Long>> = (0 until p.xy.size / 2 - 1).flatMap { k -> (0..8).map { q -> p.xy[2 * k] + (p.xy[2 * k + 2] - p.xy[2 * k]) * q / 8 to p.xy[2 * k + 1] + (p.xy[2 * k + 3] - p.xy[2 * k + 1]) * q / 8 } }
+        val deep = plymeld.geom.Offset.offset(listOf(right), -s.resolutionUm)
+        fun inRight(p: plymeld.core.ToolPath) = over(p).any { (x, y) -> deep.any { plymeld.geom.Polygons.contains(it, x, y) } }
+        /** The lines whose width is a gap's, not a fill's. */
+        fun gap(p: plymeld.core.ToolPath) = p.widths != null && p.feature in setOf(plymeld.core.Feature.TOP, plymeld.core.Feature.SOLID, plymeld.core.Feature.BOTTOM)
+        val omitted = plan(List(n) { listOf(right) }); val whole = plan(null)
+        val limit = (s.minFeatureUm + 2 * s.resolutionUm) / 1000.0 + 2 * 0.025
+        fun bare(ps: List<plymeld.core.ToolPath>): Double = Bare.widest(ps.flatMap { p -> val m = p.xy.size / 2; (0 until (if (p.closed) m else m - 1)).map { k -> val j = (k + 1) % m
+            WallCoverage.Seg(p.xy[2 * k] / 1000.0, p.xy[2 * k + 1] / 1000.0, p.xy[2 * j] / 1000.0, p.xy[2 * j + 1] / 1000.0, (p.widths?.let { (it[k] + it[j]) / 2.0 } ?: p.widthUm.toDouble()) / 1000.0, "", 0, 0, 0.0, 0) } },
+            listOf(left), left.bounds().let { b -> DoubleArray(4) { b[it] / 1000.0 } }).widthMm
+        for (l in omitted.filter { l -> l.paths.any(::gap) }) withClue("layer ${l.index}") {
+            l.paths.none(::inRight) shouldBe true
+            gaps += l.paths.count(::gap)
+            (bare(l.paths) <= limit) shouldBe true
+            if (bare(l.paths.filterNot(::gap)) > limit) opened++
+        }
+        beyond += whole.sumOf { l -> l.paths.count { gap(it) && inRight(it) } }
+        }
+        println("lines in gaps beside omitted ground: $gaps, on layers bare without them: $opened; with nothing omitted, $beyond past it")
+        (gaps > 0 && opened > 0 && beyond > 0) shouldBe true
+    }
 
     "a part with no infill stays hollow: nothing is laid in the ground an infill would fill" {
         val block = Shapes.box(Models.CX - 8, Models.CY - 8, 0.0, Models.CX + 8, Models.CY + 8, 6.0)

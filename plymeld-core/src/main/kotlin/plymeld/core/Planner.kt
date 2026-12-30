@@ -24,7 +24,7 @@ enum class Feature(val label: String) {
 class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val widthUm: Long, val heightUm: Long, val overhangShare: IntArray? = null,
                /** Filament mm per mm of path, when not the bead model (ironing). */ val ePerMmOverride: Double? = null,
                /** Retract (and lift) for the travel INTO this path; false when that travel stays hidden inside the part, or inside its island crossing no wall ([Planner.keepInIsland]), over plastic the layer lays ([Planner.overPlastic]). */ val retractBefore: Boolean = true,
-               /** Line width at each vertex (variable-width walls); null = [widthUm] throughout ([widthUm] is then the widest). */ val widths: LongArray? = null,
+               /** Line width at each vertex (variable-width walls, lines in gaps: FillGaps); null = [widthUm] throughout ([widthUm] is then the widest: a point's, or a gap line's widest move). */ val widths: LongArray? = null,
                /** A closed outer wall printed with a scarf seam this long (µm; [Scarf]); 0 = none. */ val scarfUm: Long = 0,
                /** The scarf ramp's starting thickness, a share of the layer. */ val scarfStart: Double = 0.0,
                /**
@@ -575,8 +575,8 @@ object Planner {
               /**
                * Per layer, areas planned for what the layers round them read (shells, bridges, overhangs) but not laid here: a curved
                * island's loops above its start, printed in its own layers (IncrementalSlicer); a path starting inside one is left out
-               * before the layer is ordered, and the ironing, whose area is the layer's exposed top walls included, stops short of
-               * them as of the layer's edges (a line running on into one would be laid at the flat layer's height over ground its
+               * before the layer is ordered, and the ironing, whose area is the layer's exposed top walls included, and the lines in
+               * the ground the fills leave (FillGaps) stop short of them as of the layer's edges (a line running on into one would be laid at the flat layer's height over ground its
                * island's layers print). Null or empty: every path is laid.
                */
               omit: List<List<Polygon>>? = null,
@@ -1289,8 +1289,8 @@ object Planner {
                             val area = piece.sumOf { it.signedAreaMm2() }; val um = 2 * area / piece.sumOf { it.perimeterMm() } * 1000
                             val loopsN = Math.max(1, Math.round(um / spacing).toInt()); val share = um / loopsN
                             val widthK = Math.round(share + height * (1 - Math.PI / 4))
-                            for (k in 0 until loopsN) for (pc in SurfaceFill.outOfHoles(Offset.offset(listOf(o), -Math.round(share * (k + 0.5))).filter { it.isCcw() && it.signedAreaMm2() > 0.01 }, hs + stop, 0L, 2 * widthK))
-                                if ((if (pc.closed) Polygon(pc.xy).perimeterMm() * 1000 else polylineLength(pc.xy)) >= 2 * width)
+                            for (k in 0 until loopsN) for (pc in SurfaceFill.outOfHoles(Offset.offset(listOf(o), -Math.round(share * (k + 0.5))).filter { it.isCcw() && it.signedAreaMm2() > 0.01 }, hs + stop, 0L, shortestPieceUm(widthK)))
+                                if ((if (pc.closed) Polygon(pc.xy).perimeterMm() * 1000 else polylineLength(pc.xy)) >= shortestPieceUm(width))
                                     paths.add(if (pc.closed) ToolPath(feature, seamAtBack(Polygon(pc.xy)).xy, true, widthK, height) else ToolPath(feature, pc.xy, false, widthK, height))
                         }
                     }
@@ -1337,9 +1337,9 @@ object Planner {
                         for (k in 0 until loopsN) {
                             val d = Math.round(share * (k + 0.5))
                             val loops = Offset.offset(listOf(outer), -d).filter { lp -> lp.isCcw() && lp.signedAreaMm2() > 0.01 }
-                            // an internal solid loop or piece shorter than two line widths is a dab, as a stub of the hatch is
+                            // an internal solid loop or piece shorter than a line's shortest piece is a dab, as a stub of the hatch is
                             // (below): left out, and a line laid in its ground where that is a hole (FillGaps)
-                            fun dab(lengthUm: Double) = feature == Feature.SOLID && lengthUm < 2 * width
+                            fun dab(lengthUm: Double) = feature == Feature.SOLID && lengthUm < shortestPieceUm(width)
                             if (holes.isEmpty()) for (lp in loops) {
                                 placed = true
                                 if (dab(lp.perimeterMm() * 1000)) { droppedHere += lp.perimeterMm() * widthK / 1000; continue }
@@ -1348,7 +1348,7 @@ object Planner {
                             // a band's loops follow its outer edge; where the band is narrower than its mean width they would
                             // run on over its hole (the walls round it, or the fill inside it: a Benchy's deck ring would lay two
                             // loops on its cabin's inner wall), so each is cut where its middle leaves the band
-                            else for (pc in SurfaceFill.outOfHoles(loops, holes, 0L, 2 * widthK)) {
+                            else for (pc in SurfaceFill.outOfHoles(loops, holes, 0L, shortestPieceUm(widthK))) {
                                 placed = true
                                 val lenUm = if (pc.closed) Polygon(pc.xy).perimeterMm() * 1000 else polylineLength(pc.xy)
                                 if (dab(lenUm)) { droppedHere += lenUm * widthK / 1e6; continue }
@@ -1382,7 +1382,7 @@ object Planner {
                     .let { g -> if (beside == null || g.isEmpty()) g else Booleans.difference(g, beside(contactInset(width, height) - Math.round(s.infillWallOverlap * width))) }
                 if (feature == Feature.SPARSE && s.sparsePattern == "gyroid") {
                     // gyroid: the surface's cross-section at the layer's middle height, [spacing] its period (Gyroid)
-                    for (pl in Gyroid.curves(grown, spacing, layerTopsUm[i] - height / 2.0, sparseCenter, 2 * width, s.sparseChordUm ?: 0L))
+                    for (pl in Gyroid.curves(grown, spacing, layerTopsUm[i] - height / 2.0, sparseCenter, shortestPieceUm(width), s.sparseChordUm ?: 0L))
                         paths.add(ToolPath(feature, pl, false, width, height))
                     return
                 }
@@ -1395,9 +1395,9 @@ object Planner {
                         all
                     }
                     for (chain in plymeld.geom.Linker.linkAll(segs, grown, s.anchorMaxUm ?: ANCHOR_SPACINGS * spacing)) {
-                        // a sparse stub shorter than two line widths is a blob, not infill: it carries
+                        // a sparse stub shorter than a line's shortest piece is a blob, not infill: it carries
                         // nothing and costs a travel (grid lines clipped at a region's corner)
-                        if (polylineLength(chain) < 2 * width) { droppedHere += polylineLength(chain) * width / 1e6; continue }
+                        if (polylineLength(chain) < shortestPieceUm(width)) { droppedHere += polylineLength(chain) * width / 1e6; continue }
                         paths.add(ToolPath(feature, chain, false, width, height))
                     }
                     return
@@ -1453,11 +1453,11 @@ object Planner {
                         }
                     }
                     for (chain in plymeld.geom.Linker.link(segs, lineIdx, grown, limit, breakAtSplits = feature in monotonic)) {
-                        // a sparse or internal solid stub shorter than two line widths is a blob, not infill: it carries
+                        // a sparse or internal solid stub shorter than a line's shortest piece is a blob, not infill: it carries
                         // nothing and costs a travel, often a retraction and its restart (grid lines clipped at a region's
                         // corner, a solid line across a sliver's tip; a hole that leaves in solid ground gets its line below,
                         // FillGaps); a visible surface keeps every line
-                        if ((feature == Feature.SPARSE || feature == Feature.SOLID) && polylineLength(chain) < 2 * width) { droppedHere += polylineLength(chain) * width / 1e6; continue }
+                        if ((feature == Feature.SPARSE || feature == Feature.SOLID) && polylineLength(chain) < shortestPieceUm(width)) { droppedHere += polylineLength(chain) * width / 1e6; continue }
                         paths.add(ToolPath(feature, chain, false, width, height))
                     }
                 }
@@ -1480,10 +1480,10 @@ object Planner {
                     // the ring patterns are laid as generated, ring after ring in one direction ([ToolPath.sequence])
                     // the rings joined into one path where they lie side by side (SurfaceFill.joined: one start, not one per ring);
                     // the first starts at the back
-                    "concentric-outside-in" -> for (pc in SurfaceFill.joined(SurfaceFill.concentricCut(grown(), spacing, 2 * width)
+                    "concentric-outside-in" -> for (pc in SurfaceFill.joined(SurfaceFill.concentricCut(grown(), spacing, shortestPieceUm(width))
                             .map { if (it.closed) SurfaceFill.Piece(seamAtBack(Polygon(it.xy)).xy, true) else it }, 2 * spacing))
                         paths.add(ToolPath(feature, pc.xy, pc.closed, width, h, sequence = ringSeq++))
-                    "archimedeanchords" -> for (pl in SurfaceFill.archimedeanChords(clipped(), spacing, 2 * width)) paths.add(ToolPath(feature, pl, false, width, h))
+                    "archimedeanchords" -> for (pl in SurfaceFill.archimedeanChords(clipped(), spacing, shortestPieceUm(width))) paths.add(ToolPath(feature, pl, false, width, h))
                     // circles around the piece's middle, arcs where they do not fit (contact placement, as the chords; SurfaceFill.circles),
                     // each running on past its arc beside a wall it runs along, narrowed to what lies within its reach past the
                     // region's edge (reachUm; beside a fill that owns the edge, up to that fill's plastic less this line's reach),
@@ -1494,7 +1494,7 @@ object Planner {
                         val ru = reachUm(width, h, s.infillWallOverlap)
                         val reach = Offset.offset(region, ru - s.resolutionUm).let { g -> if (beside == null || g.isEmpty()) g else
                             Booleans.difference(g, beside(s.resolutionUm - ru)) }
-                        for (pc in SurfaceFill.joined(SurfaceFill.circles(clipped(), spacing, 2 * width, width, reach, s.infillWallOverlap, s.resolutionUm, s.minFeatureUm + 2 * s.resolutionUm), 2 * spacing, width)) {
+                        for (pc in SurfaceFill.joined(SurfaceFill.circles(clipped(), spacing, shortestPieceUm(width), width, reach, s.infillWallOverlap, s.resolutionUm, s.minFeatureUm + 2 * s.resolutionUm), 2 * spacing, width)) {
                             // a whole circle laid as an open path round to its start
                             val xy = if (pc.closed) pc.xy + longArrayOf(pc.xy[0], pc.xy[1]) else pc.xy
                             val ws = pc.widths?.let { if (pc.closed) it + it[0] else it }
@@ -1704,7 +1704,7 @@ object Planner {
                 val beside = ownersOf(5)?.invoke(loopInset).orEmpty()
                 for ((o, hs) in narrowSparse) if (Offset.offset(listOf(o) + hs, -sparseW / 2).isNotEmpty())
                     for (lp in Offset.offset(listOf(o) + hs, -loopInset).let { if (beside.isEmpty() || it.isEmpty()) it else Booleans.difference(it, beside) })
-                        if (lp.size >= 3 && Math.abs(lp.signedAreaMm2()) > 0.01 && lp.perimeterMm() * 1000 >= 2 * sparseW) paths.add(ToolPath(Feature.SPARSE, seamAtBack(lp).xy, true, sparseW, h))
+                        if (lp.size >= 3 && Math.abs(lp.signedAreaMm2()) > 0.01 && lp.perimeterMm() * 1000 >= shortestPieceUm(sparseW)) paths.add(ToolPath(Feature.SPARSE, seamAtBack(lp).xy, true, sparseW, h))
             }
             val sparseOwners = ownersOf(5)
             hatch(wideAll, Feature.SPARSE, sparseW, sparseSpacing, sparseAngles, phases = sparsePhasesAt(layerTopsUm[i], sparseSpacing), beside = sparseOwners)
@@ -1720,7 +1720,7 @@ object Planner {
             // the ground those lines and the walls leave bare, where a line fits: a line down it (FillGaps)
             FillGaps.lay(paths, listOf(FillGaps.Fill(Feature.COVER, coverArea, solidW), FillGaps.Fill(Feature.TOP, topLeft, topW), FillGaps.Fill(Feature.BOTTOM, bottomFill, solidW), FillGaps.Fill(Feature.BRIDGE, airBridge, bw),
                 FillGaps.Fill(Feature.INTERNAL_BRIDGE, ib, bw), FillGaps.Fill(Feature.SOLID, internalSolid + narrowSolid, solidW)), sparseRegion, if (coreLast[i] >= 0) coreRegion.getValue(coreLast[i]) else emptyList(),
-                effOutlines[i], s, h, first)
+                effOutlines[i], s, h, first, omitted)
             // Ironing (ironing_type "top"): the layer's whole exposed top — this layer minus the next,
             // walls included, less the areas left out ([omit]) — shrunk by half a line (+ ironing_inset) so
             // the nozzle stays inside the edges. Other ironing types are not implemented.
@@ -2271,6 +2271,12 @@ object Planner {
         val m = read.xy.size / 4 * 2
         return near(otherParts, read.maxWidthUm)?.invoke(read.xy[m], read.xy[m + 1]) == true
     }
+
+    /**
+     * The shortest piece of a line [widthUm] wide that is laid with a start of its own (µm): two of its widths. A shorter one
+     * is a blob, not a line: it is started, starved, and stopped in one place, and costs a travel.
+     */
+    internal fun shortestPieceUm(widthUm: Long): Long = 2 * widthUm
 
     /** Length (µm) of an open polyline (flat x y ...). */
     fun polylineLength(xy: LongArray): Double { var l = 0.0; for (k in 1 until xy.size / 2) l += Math.hypot((xy[2 * k] - xy[2 * k - 2]).toDouble(), (xy[2 * k + 1] - xy[2 * k - 1]).toDouble()); return l }

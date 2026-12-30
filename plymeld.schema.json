@@ -4775,7 +4775,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "max": {
-                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min — a length (mm); or a formula (= ...)",
+                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min. With either wall style, also the widest line that fills what a solid fill's lines leave bare, and the widest a hidden line swells to over such a place — a length (mm); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
@@ -7054,7 +7054,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "max": {
-                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min — a length (mm); or a formula (= ...)",
+                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min. With either wall style, also the widest line that fills what a solid fill's lines leave bare, and the widest a hidden line swells to over such a place — a length (mm); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
@@ -9302,7 +9302,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "max": {
-                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min — a length (mm); or a formula (= ...)",
+                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min. With either wall style, also the widest line that fills what a solid fill's lines leave bare, and the widest a hidden line swells to over such a place — a length (mm); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"

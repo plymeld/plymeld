@@ -45,8 +45,8 @@ class WaveShelvesTest : StringSpec({
     val SHELF_C = 203; val SHELF_FAN = 70.0
     // every shelf with its control unless [controls] says otherwise (the plates' own default is none: tested below)
     fun waves(depths: LongArray, params: WaveFronts.Params = WaveFronts.overhangParams(s), tempC: Int = SHELF_C, fanPct: Double = SHELF_FAN,
-              controls: BooleanArray = BooleanArray(depths.size) { true }, band: Int = 1, job: SliceSettings = s) =
-        Waves(depths, band, 3, 5, params, s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, s.flowRatio * s.bridgeFlow, job, plymeld.gcode.KlipperWriter(job, emptyMap(), "").accelOfFeature(Feature.WAVE.label), tempC, fanPct, controls)
+              controls: BooleanArray = BooleanArray(depths.size) { true }, band: Int = 1, job: SliceSettings = s, layers: Int = 3) =
+        Waves(depths, band, layers, 5, params, s.waveLineAreaMm2, s.waveSpeed, s.nozzleDiameterUm, 30.0, s.flowRatio * s.bridgeFlow, job, plymeld.gcode.KlipperWriter(job, emptyMap(), "").accelOfFeature(Feature.WAVE.label), tempC, fanPct, controls)
     fun specOf(wv: Waves, firstLayerUm: Long = h) = CalibrationSpec(0, "test", bands, h, w, 1.75,
         adhesion = PathValues(40.0, 5000.0, 1.0, 0.8), frame = PathValues(100.0, 5000.0, 1.0, 0.8),
         melt = null, flowRatio = 1.0, retractMm = 0.8, originXUm = 100_000, originYUm = 100_000, waves = wv, firstLayerUm = firstLayerUm)
@@ -443,6 +443,12 @@ class WaveShelvesTest : StringSpec({
             val own = cover.groupBy { it.value.width }.maxBy { it.value.size }.value
             (own.size > 6 * 5) shouldBe true
             own.forEach { (_, p) -> p.pts.size shouldBe 2; p.pts[0].substringBefore(' ') shouldBe p.pts[1].substringBefore(' '); (p.pts[0].substringAfter(' ').toDouble() > p.pts[1].substringAfter(' ').toDouble() + 3) shouldBe true }
+            // a line down a gap lies past the cover's lines beside it, over the waves: it runs outward too, its end no nearer the
+            // spine (the larger y) than its start; control: the same lines the other way round do not
+            val gaps = cover.map { it.value }.filter { it.width != own[0].value.width }
+            fun outward(p: List<String>) = p.last().substringAfter(' ').toDouble() <= p.first().substringAfter(' ').toDouble()
+            (gaps.size > 0) shouldBe true
+            withClue(gaps.map { it.pts }) { gaps.all { outward(it.pts) } shouldBe true; gaps.none { outward(it.pts.reversed()) } shouldBe true }
             // each pair is one island: its cover before its walls, so a pair's first path is a cover's
             for (k in depths.indices) { val a = (plate.shelfX(k, true).first + 100_000 - PlateGeometry.waveSpineEnd) / 1000.0; val b = (plate.shelfX(k, false).second + 100_000 + PlateGeometry.waveSpineEnd) / 1000.0
                 val laidThere = cover.filter { (_, p) -> p.pts.first().substringBefore(' ').toDouble() in a..b }.map { it in own }
@@ -536,6 +542,35 @@ class WaveShelvesTest : StringSpec({
         CalibrationCheck.check(spec, lines.mapIndexed { i, l -> if (i == feed) "G1 F600" else l }.joinToString("\n")).any { it.contains("'wave shelf wave overhang, cover'") && it.contains("mm/s, not") } shouldBe true
         CalibrationCheck.check(spec, altered { l -> lay.matchEntire(l)?.let { l.substringBefore(" E") + " E" + "%.5f".format(java.util.Locale.ROOT, it.groupValues[1].toDouble() * 1.1) } ?: l }).any { it.contains("'wave shelf wave overhang, cover'") && it.contains("filament per mm") } shouldBe true
         CalibrationCheck.check(spec, altered { l -> if (l.contains("WIDTH:")) l.substringBefore("WIDTH:") + "WIDTH: 0.6" else l }).any { it.contains("'wave shelf wave overhang, cover'") && it.contains("the job's") } shouldBe true
+    }
+
+    "a whole cover or solid layer of the shelves at another width than the job's is caught, declared so, laid so, or both; a line down a gap of it is not (control)" {
+        val lay = Regex("^G1 X\\S+ Y\\S+ E(\\S+)$")
+        // shelves of two more layers: solid ones between the cover and the top
+        val deep = specOf(waves(depths, layers = 5)); val deepText = CalibrationPlate(deep).gcode(s, setup.foreignTemplateVars, "test")
+        CalibrationCheck.check(deep, deepText).shouldBeEmpty()
+        /** The plate [text] with every line of [cell] declared [declared] mm wide and laid with the plastic of a [laid] mm line, for its own [own] mm (null: as it is); how many lines that is. */
+        fun at(text: String, cell: String, own: Double, declared: Double?, laid: Double?): Pair<String, Int> {
+            var on = false; var n = 0
+            fun area(w: Double) = (h / 1000.0) * (w - (h / 1000.0) * (1 - Math.PI / 4))
+            val out = text.lines().joinToString("\n") { l ->
+                if (l.startsWith("; CELL")) on = l.trim() == "; CELL: $cell"
+                if (!on) l else if (l.contains("WIDTH:") && declared != null) l.substringBefore("WIDTH:") + "WIDTH: $declared"
+                else lay.matchEntire(l)?.let { n++; if (laid == null) l else l.substringBefore(" E") + " E" + "%.5f".format(java.util.Locale.ROOT, it.groupValues[1].toDouble() * area(laid) / area(own)) } ?: l }
+            return out to n
+        }
+        CalibrationCheck.check(spec, text).shouldBeEmpty()
+        s.solidWidthUm shouldBe 420L
+        for ((of, feature, w) in listOf(Triple(spec to text, "wave overhang, cover", s.solidWidthUm), Triple(spec to text, "top surface", s.topWidthUm), Triple(deep to deepText, "internal solid infill", s.solidWidthUm))) for ((by, how) in listOf(0.08 to "both", 0.08 to "declared", 0.08 to "laid", -0.06 to "both")) {
+            val other = w / 1000.0 + by; val declared = if (how == "laid") null else other; val laid = if (how == "declared") null else other
+            val (g, n) = at(of.second, "wave shelf $feature", w / 1000.0, declared, laid)
+            n shouldBeGreaterThan 20
+            withClue("$feature declared $declared, laid $laid") { CalibrationCheck.check(of.first, g).any { "'wave shelf $feature'" in it && "(the job's)" in it || "filament per mm" in it } shouldBe true }
+        }
+        // the plate does lay lines at other widths there, down gaps of its fills, and they pass (above)
+        val widths = laid(text, "5.4", "wave shelf ").filter { it.feature == "Wave overhang, cover" }.map { it.width }.toSet()
+        println("the cover's widths: $widths")
+        widths.size shouldBeGreaterThan 1
     }
 
     "the shelves' upper layers follow the job's settings, whatever they are, and pass the check; read against another job's, they do not" {
