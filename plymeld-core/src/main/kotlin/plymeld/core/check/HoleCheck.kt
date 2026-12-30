@@ -62,7 +62,19 @@ internal object HoleCheck {
         val f = ByteArray(T * T)
         /** How far each cell lies from one not bare up and down its column (cells, up to the circle's own reach); null: a tile with none bare. */
         var g: ByteArray? = null
+        /** Whether every cell is inside and under the lines of a solid fill or a wall ([ALL]), and whether any is bare ([ANY_BARE]): eight cells read at a time. */
+        fun sum(): Long {
+            var every = -1L; var some = 0L; var open = 0L
+            for (k in 0 until T * T step 8) { val v = EIGHT.get(f, k) as Long; every = every and v; some = some or v; open = open or (v and (v ushr 1).inv()) }
+            return (if (every and ONES * (INSIDE or COVERED) == ONES * (INSIDE or COVERED) && some and ONES * SPARSE == 0L) ALL else 0L) or (if (open and ONES != 0L) ANY_BARE else 0L)
+        }
     }
+    /** [Tile.sum]'s answers. */
+    private const val ALL = 1L
+    private const val ANY_BARE = 2L
+    /** A byte array read eight bytes at a time, and a one in each of the eight. */
+    private val EIGHT = java.lang.invoke.MethodHandles.byteArrayViewVarHandle(LongArray::class.java, java.nio.ByteOrder.nativeOrder())
+    private const val ONES = 0x0101010101010101L
     /**
      * The tile every one lying whole under the lines, inside the cross-section, is replaced by once its row is read: a wide
      * solid fill is nearly all such tiles (a square 100 mm a side is 16 MB of cells). Never written to.
@@ -225,53 +237,31 @@ internal object HoleCheck {
                 }
             }
             for (k in b * r.nti until (b + 1) * r.nti) { val tile = r.tiles[k] ?: continue
-                // what every cell has, what any has, and whether any is bare, in one pass over them all (no early way out: a
-                // plain loop the compiler reads many cells of at a time)
-                var every = -1; var some = 0; var open = 0
-                for (v in tile.f) { val f = v.toInt(); every = every and f; some = some or f; open = open or (f and (f shr 1).inv()) }
-                if (every and (INSIDE or COVERED) == INSIDE or COVERED && some and SPARSE == 0) r.tiles[k] = FULL
-                else if (open and INSIDE != 0) tile.g = ByteArray(T * T) }
+                val s = tile.sum()
+                if (s and ALL != 0L) r.tiles[k] = FULL else if (s and ANY_BARE != 0L) tile.g = ByteArray(T * T) }
         }
         // the bare cells with room round them: no cell that is not bare as near as half the width to be left (between the
         // cells' middles). First how far each lies from one up and down its column, then along the rows, the nearest of those
         val half2 = (overMm / (2 * c)) * (overMm / (2 * c)) + 1e-9; val reach = Math.floor(Math.sqrt(half2)).toInt() + 1
-        for (a in 0 until r.nti) for (up in listOf(true, false)) {
-            val run = IntArray(T)
-            for (b in if (up) 0 until r.ntj else r.ntj - 1 downTo 0) {
-                val tile = r.tiles[b * r.nti + a]; val g = tile?.g
-                if (g == null) { run.fill(0); continue }
-                for (j in if (up) 0 until T else T - 1 downTo 0) for (i in 0 until T) { val q = j * T + i
-                    run[i] = if (bare(tile.f[q].toInt())) minOf(reach, run[i] + 1) else 0
-                    g[q] = if (up) run[i].toByte() else minOf(run[i], g[q].toInt()).toByte() }
-            }
-        }
-        val row = IntArray(r.nti * T + 2 * reach)
-        for (b in 0 until r.ntj) { if ((0 until r.nti).none { r.tiles[b * r.nti + it]?.g != null }) continue
-            for (j in 0 until T) {
-                for (a in 0 until r.nti) { val g = r.tiles[b * r.nti + a]?.g; for (i in 0 until T) row[reach + a * T + i] = g?.get(j * T + i)?.toInt() ?: 0 }
-                for (a in 0 until r.nti) { val tile = r.tiles[b * r.nti + a] ?: continue; if (tile.g == null) continue
-                    for (i in 0 until T) { val at = reach + a * T + i; val v = row[at]
-                        if (v * v <= half2 || (1 until reach).any { d -> val e = row[at - d]; val f = row[at + d]; d * d + e * e <= half2 || d * d + f * f <= half2 }) continue
-                        val q = j * T + i; tile.f[q] = (tile.f[q].toInt() or ROOM).toByte() } }
-            } }
+        for (a in 0 until r.nti) columns(r, a, reach)
+        // the columns' reach that leaves room at each distance along the row
+        val need = IntArray(reach) { d -> (0..reach).first { e -> d * d + e * e > half2 } }
+        for (b in 0 until r.ntj) rooms(r, b, need)
         // the spots, each read once: its cells, kept only while it may be a hole (an infill region's spot is most of the band),
         // those under the open air on their own
         var best: Hole? = null; var bestCells = LongStack()
-        val stack = LongStack(); val cells = LongStack(); val under = LongStack()
-        fun cellKey(i: Int, j: Int) = (i.toLong() shl 32) or (j.toLong() and 0xffffffffL)
-        // what a circle round a cell with one beside it that has no room touches: as far as its own edge, and a cell on
-        val touch = Math.sqrt(half2) + 1.5; val ring = touch.toInt()
+        val spot = Spot(r, half2, openRows != null)
         val most = if (infillMinMm == Double.MAX_VALUE) Int.MAX_VALUE else Math.ceil(infillMinMm / (2 * c)).toInt()
         /**
          * Takes [hole] for the widest where it is: as wide as the farthest its cells lie from one not bare, searched no further than
          * the walls hand to infill (that wide it is infill's, unless [air]).
          */
         fun judge(hole: LongStack, air: Boolean) {
-            var far = 0.0; var fx = 0; var fy = 0; var orMore = false
+            var far = 0.0; var far2 = 0L; var fx = 0; var fy = 0; var orMore = false
             for (k in 0 until hole.size) {
                 val i = (hole[k] shr 32).toInt(); val j = (hole[k] and 0xffffffffL).toInt()
-                val d = nearestOut(i, j, most) { pi, pj -> val t = r.tileAt(pi, pj); t != null && bare(t.f[at(pi, pj)].toInt()) }
-                if (d > far) { far = d; fx = i; fy = j }
+                val d = nearestOut(i, j, most, far2) { pi, pj -> val t = r.tileAt(pi, pj); t != null && bare(t.f[at(pi, pj)].toInt()) }
+                if (d > far) { far = d; far2 = Math.round(d * d); fx = i; fy = j }
                 if (d > most) { orMore = true; break }
             }
             val width = 2 * minOf(far, most.toDouble()) * c
@@ -285,33 +275,12 @@ internal object HoleCheck {
             for (q in 0 until T * T) {
                 val fq = tile.f[q].toInt()
                 if (fq and ROOM == 0 || fq and SEEN != 0) continue
-                // touching ground outside the cross-section; touching a sparse infill's line or the edge of the ground read
-                var outside = false; var open = false
-                cells.clear(); stack.clear(); under.clear()
-                tile.f[q] = (fq or SEEN).toByte(); stack.push(cellKey(ti * T + q % T, tj * T + q / T))
-                while (stack.size > 0) {
-                    val ck = stack.pop()
-                    val i = (ck shr 32).toInt(); val j = (ck and 0xffffffffL).toInt()
-                    if (r.tileAt(i, j)!!.f[at(i, j)].toInt() and EXPOSED != 0) under.push(ck)
-                    var edge = false
-                    for (d in 0 until 8) {
-                        val nt = r.tileAt(i + DI[d], j + DJ[d]); val nq = at(i + DI[d], j + DJ[d]); val nf = nt?.f?.get(nq)?.toInt() ?: 0
-                        if (nf and ROOM == 0) { edge = true; continue }
-                        if (nf and SEEN == 0) { nt!!.f[nq] = (nf or SEEN).toByte(); stack.push(cellKey(i + DI[d], j + DJ[d])) }
-                    }
-                    if (outside || open && openRows == null) continue
-                    if (!open) cells.push(ck)
-                    if (edge) scan@ for (dj in -ring..ring) for (di in -ring..ring) {
-                        if (di * di + dj * dj > touch * touch) continue
-                        val f = r.tileAt(i + di, j + dj)?.f?.get(at(i + di, j + dj))?.toInt()
-                        if (f == null || f and SPARSE != 0) { open = true; cells.clear() } else if (f and INSIDE == 0) { outside = true; cells.clear(); break@scan }
-                    }
-                }
-                if (outside) continue
+                spot.read(ti * T + q % T, tj * T + q / T)
+                if (spot.outside) continue
                 // what of it lies under the open air, however it is bounded; and all of it, where it is closed in: a closed hole the
                 // layer above covers in part is as wide as it is, not as its uncovered part
-                if (under.size > 0) judge(under, true)
-                if (!open && cells.size > under.size) judge(cells, false)
+                if (spot.under.size > 0) judge(spot.under, true)
+                if (!spot.open && spot.cells.size > spot.under.size) judge(spot.cells, false)
             }
         }
         // the widest one's ground: what its circles cover
@@ -327,11 +296,119 @@ internal object HoleCheck {
             Math.hypot(s.x0 + u * dx - h.x, s.y0 + u * dy - h.y) - s.bead / 2 - (if (s.infill) 0.0 else fuzzMm) <= h.widthMm / 2 + 2 * c
         }.map { it.feature }.distinct().sorted(), h.orMore) }
     }
+    private fun cellKey(i: Int, j: Int) = (i.toLong() shl 32) or (j.toLong() and 0xffffffffL)
+
+    /** A spot read from one of its cells ([read]): [half2], the circle's radius squared (cells); [air]: whether any of the layer lies under the open air. */
+    private class Spot(private val r: Raster, half2: Double, private val air: Boolean) {
+        /** All its cells, kept only while it may be closed in; and those a whole circle round which lies under the open air. */
+        val cells = LongStack(); val under = LongStack()
+        /** Touching ground outside the cross-section (read of an open spot only where it lies under the open air); touching a sparse infill's line or the edge of the ground read. */
+        var outside = false; private set
+        var open = false; private set
+        private val stack = LongStack(); private val rim = LongStack()
+        // what a circle round a cell with one beside it that has no room touches: as far as its own edge, and a cell on
+        private val nearI: IntArray; private val nearJ: IntArray
+        init {
+            val touch = Math.sqrt(half2) + 1.5; val ring = touch.toInt()
+            val near = (-ring..ring).flatMap { dj -> (-ring..ring).filter { di -> di * di + dj * dj <= touch * touch }.map { it to dj } }
+            nearI = IntArray(near.size) { near[it].first }; nearJ = IntArray(near.size) { near[it].second }
+        }
+
+        fun read(i0: Int, j0: Int) {
+            outside = false; open = false
+            cells.clear(); stack.clear(); under.clear(); rim.clear()
+            val f = r.tileAt(i0, j0)!!.f; val q = at(i0, j0); f[q] = (f[q].toInt() or SEEN).toByte(); stack.push(cellKey(i0, j0))
+            while (stack.size > 0) {
+                val ck = stack.pop(); val edge = spread(ck)
+                if (outside) continue
+                // an open spot is a hole only where it lies under the open air: whether it touches ground outside too is read
+                // once it is known to, below
+                if (open) { if (edge && air) rim.push(ck); continue }
+                cells.push(ck)
+                if (edge) touching(ck)
+            }
+            if (under.size > 0) for (k in 0 until rim.size) { if (outside) break; touching(rim[k]) }
+            if (open || outside) cells.clear()
+        }
+
+        /** Takes the cells beside [ck] with room into the spot; whether any beside it has none. */
+        private fun spread(ck: Long): Boolean {
+            val i = (ck shr 32).toInt(); val j = (ck and 0xffffffffL).toInt()
+            val f = r.tileAt(i, j)!!.f; val here = at(i, j); val li = here % T; val lj = here / T
+            if (f[here].toInt() and EXPOSED != 0) under.push(ck)
+            var edge = false
+            if (li > 0 && li < T - 1 && lj > 0 && lj < T - 1) for (d in 0 until 8) { // (all its neighbors in its own tile)
+                val nq = here + DJ[d] * T + DI[d]; val nf = f[nq].toInt()
+                if (nf and ROOM == 0) edge = true
+                else if (nf and SEEN == 0) { f[nq] = (nf or SEEN).toByte(); stack.push(cellKey(i + DI[d], j + DJ[d])) }
+            } else for (d in 0 until 8) {
+                val nt = r.tileAt(i + DI[d], j + DJ[d]); val nq = at(i + DI[d], j + DJ[d]); val nf = nt?.f?.get(nq)?.toInt() ?: 0
+                if (nf and ROOM == 0) edge = true
+                else if (nf and SEEN == 0) { nt!!.f[nq] = (nf or SEEN).toByte(); stack.push(cellKey(i + DI[d], j + DJ[d])) }
+            }
+            return edge
+        }
+
+        /** What the circle round cell [ck] touches: [open], [outside]. */
+        private fun touching(ck: Long) {
+            val i = (ck shr 32).toInt(); val j = (ck and 0xffffffffL).toInt()
+            for (k in nearI.indices) {
+                val v = r.tileAt(i + nearI[k], j + nearJ[k])?.f?.get(at(i + nearI[k], j + nearJ[k]))?.toInt()
+                if (v == null || v and SPARSE != 0) open = true else if (v and INSIDE == 0) { outside = true; return }
+            }
+        }
+    }
+
+    /** How far each cell of column [a] of tiles lies from one not bare up and down its own column, up to [reach] ([Tile.g]). */
+    private fun columns(r: Raster, a: Int, reach: Int) {
+        val run = IntArray(T)
+        for (b in 0 until r.ntj) { val t = r.tiles[b * r.nti + a]; val g = t?.g
+            if (g == null) run.fill(0) else for (j in 0 until T) { onward(t.f, j * T, run, reach); for (i in 0 until T) g[j * T + i] = run[i].toByte() } }
+        run.fill(0)
+        for (b in r.ntj - 1 downTo 0) { val t = r.tiles[b * r.nti + a]; val g = t?.g
+            if (g == null) run.fill(0) else for (j in T - 1 downTo 0) { onward(t.f, j * T, run, reach); for (i in 0 until T) g[j * T + i] = minOf(run[i], g[j * T + i].toInt()).toByte() } }
+    }
+    /** [run], how many cells in a row are bare up to the last row read, a row on: the one at [off] of a tile's flags [f]. */
+    private fun onward(f: ByteArray, off: Int, run: IntArray, reach: Int) {
+        // (a cell's first bit is [INSIDE], its second [COVERED]: 1 for a bare one, 0 for any other)
+        for (i in 0 until T) { val v = f[off + i].toInt(); run[i] = minOf(reach, run[i] + 1) * (v and (v shr 1).inv() and 1) }
+    }
+
+    /** Marks the cells of row [b] of tiles with [ROOM]: at each distance along the row a column's cells bare as far as [need] says. */
+    private fun rooms(r: Raster, b: Int, need: IntArray) {
+        val reach = need.size; val row = IntArray(r.nti * T + 2 * reach)
+        var a0 = 0
+        // each run of tiles with bare cells, read alone: nothing past its ends is bare
+        while (a0 < r.nti) {
+            if (r.tiles[b * r.nti + a0]?.g == null) { a0++; continue }
+            var a1 = a0; while (a1 + 1 < r.nti && r.tiles[b * r.nti + a1 + 1]?.g != null) a1++
+            val end = reach + (a1 - a0 + 1) * T
+            for (d in 0 until reach) row[end + d] = 0
+            for (j in 0 until T) {
+                for (a in a0..a1) { val g = r.tiles[b * r.nti + a]!!.g!!; val to = reach + (a - a0) * T; for (i in 0 until T) row[to + i] = g[j * T + i].toInt() }
+                for (a in a0..a1) roomy(row, reach + (a - a0) * T, need, r.tiles[b * r.nti + a]!!.f, j * T)
+            }
+            a0 = a1 + 1
+        }
+    }
+    /** [rooms], a tile's row: its columns' reach in [row] from [from], its flags in [f] from [off]. */
+    private fun roomy(row: IntArray, from: Int, need: IntArray, f: ByteArray, off: Int) {
+        cell@ for (i in 0 until T) {
+            val at = from + i
+            if (row[at] < need[0]) continue
+            for (d in 1 until need.size) if (row[at - d] < need[d] || row[at + d] < need[d]) continue@cell
+            f[off + i] = (f[off + i].toInt() or ROOM).toByte()
+        }
+    }
+
     private val DI = intArrayOf(1, -1, 0, 0, 1, 1, -1, -1)
     private val DJ = intArrayOf(0, 0, 1, -1, 1, -1, 1, -1)
 
-    /** The distance (cells, between centers) from cell (i, j) to the nearest cell not [inPiece], searched out to [limit]. */
-    internal inline fun nearestOut(i: Int, j: Int, limit: Int, inPiece: (Int, Int) -> Boolean): Double {
+    /**
+     * The distance (cells, between centers) from cell (i, j) to the nearest cell not [inPiece], searched out to [limit]; one whose
+     * square is [enough2] or less may be any such cell's, not the nearest's: the search ends there.
+     */
+    internal inline fun nearestOut(i: Int, j: Int, limit: Int, enough2: Long = 0L, inPiece: (Int, Int) -> Boolean): Double {
         var best2 = Long.MAX_VALUE
         var k = 1
         while (k <= limit) {
@@ -343,7 +420,7 @@ internal object HoleCheck {
                     di += step
                 }
             }
-            if (best2 != Long.MAX_VALUE && k.toLong() * k >= best2) break
+            if (best2 <= enough2 || best2 != Long.MAX_VALUE && k.toLong() * k >= best2) break
             k++
         }
         return if (best2 == Long.MAX_VALUE) (limit + 1).toDouble() else Math.sqrt(best2.toDouble())

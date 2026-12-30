@@ -907,16 +907,20 @@ object ModelCheck {
                 if (extra.isEmpty()) u[k] else plymeld.geom.Booleans.unionPositive(sections.flatMap { it[k].loops } + extra).let { if (clip == null) it else clip.invoke(cutZ[k], it) }
             }
         }
+        // the layers by the plane their cut lies on (the slicer's own grid): layers of one thickness each lie a cut apart, so the
+        // model over or under one is the next one's own cut, not cut again. None where the cuts are an open section's or a region's
+        private val atPlane = if (clip != null || cutRect != null) emptyMap() else cutZ.indices.associateBy { plymeld.geom.Units.mm(cutZ[it]) }
+        private fun layerCutAt(z: Double): Int? = atPlane[plymeld.geom.Units.mm(z)]
         /**
          * The layers' unions and wall outlines made now, on the calling thread, and with [over] the parts' cuts over every layer
-         * ([above]): before per-layer parallel work reads them. Cut a layer at a time, a mesh too large for the slicer to keep
+         * that is no layer's own ([above]): before per-layer parallel work reads them. Cut a layer at a time, a mesh too large for the slicer to keep
          * ready ([Slicer]) is made ready again on every thread at once, a copy of all its triangles each.
          */
         internal fun ready(over: Boolean = false) {
             wallUnions
             if (!over) return
             // low to high, as the slicer sweeps (layers of unlike thickness need not lie so)
-            val order = aboves.indices.sortedBy { overZ(it) }; val zs = DoubleArray(order.size) { overZ(order[it]) }
+            val order = aboves.indices.filter { layerCutAt(overZ(it)) == null }.sortedBy { overZ(it) }; val zs = DoubleArray(order.size) { overZ(order[it]) }
             val cuts = parts.map { Slicer.slice(it, zs) }
             for ((j, k) in order.withIndex()) aboves[k] = cuts.flatMap { it[j].loops }
         }
@@ -946,18 +950,19 @@ object ModelCheck {
         /** The model's cross-section under layer [k]: its cut one layer height below the layer's middle (the over-air rule), made when first asked for. */
         internal fun below(k: Int): List<Polygon> = belows[k] ?: run {
             val z = cutZ[k] - layerLines[k].h
+            layerCutAt(z)?.let { return loops(it) }
             val loops = parts.flatMap { p -> Slicer.slice(p, doubleArrayOf(z))[0].loops }.let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }
             (if (clip == null) loops else clip.invoke(z, loops)).also { belows[k] = it }
         }
         private fun overZ(k: Int) = cutZ[k] + layerLines[k].h
-        // each part's loops there, all made by [ready] (over), each let go once its layer is read ([release])
+        // each part's loops there where no layer is cut, all made by [ready] (over), each let go once its layer is read ([release])
         private val aboves = arrayOfNulls<List<Polygon>>(layerLines.size)
         /**
          * The model's cross-section over layer [k]: its cut one layer height above the layer's middle, whatever prints it (another
          * frame, or nothing). Over an open section's top ([cut]) the model is not read, its parts cut there: the layer's own ground,
          * for the model goes on.
          */
-        internal fun above(k: Int): List<Polygon> = if (cut != null && layerLines[k].z + layerLines[k].h / 2 > cut[4] + 1e-6) loops(k) else
+        internal fun above(k: Int): List<Polygon> = if (cut != null && layerLines[k].z + layerLines[k].h / 2 > cut[4] + 1e-6) loops(k) else layerCutAt(overZ(k))?.let { loops(it) } ?:
             (aboves[k] ?: parts.flatMap { p -> Slicer.slice(p, doubleArrayOf(overZ(k)))[0].loops }).let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }
         /** Whether this g-code has a layer at [layerZ]. */
         fun has(layerZ: Double): Boolean = byZ.containsKey(Math.round(layerZ * 1000))
