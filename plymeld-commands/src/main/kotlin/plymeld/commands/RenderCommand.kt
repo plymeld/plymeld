@@ -170,7 +170,7 @@ class RenderCommand : CliktCommand(name = "render") {
         for (r in src.models) if (models.none { it.fileName.toString() == r.name })
             echo("note: $name was made from '${r.name}', not ${models.joinToString { "'${it.fileName}'" }}: the outline and marks are of the model given", err = true)
         val stack = plymeld.config.ConfigStack(plymeld.config.ConfigFiles.bundled() + src.entries + src.plan)
-        val pr = Product(stack, models, null, null, false) { }
+        val pr = Product(stack, models, null, null, false, toPrint = false) { }
         val plan = pr.decide()
         val zBase = plan.parts.minOf { it.bounds()[2] }
         req.outline = plymeld.check.render.ModelOutline(plan.parts, zBase, "placed as plymeld placed it for $name", models.single().fileName.toString())

@@ -203,4 +203,42 @@ class WindowRunsTest : StringSpec({
             }
         }
     }
+
+    "a build plate the filament's first-layer settings are not for: the plan step is refused as the command line refuses it, and the plate tried for the run plans with the warning" {
+        val dir = Files.createTempDirectory("plymeld-window-other-plate")
+        val model = repo.resolve("test-models/holeblock.stl").toString()
+        val hw = dir.resolve("hw.toml")
+        fun write(plate: String) = Files.writeString(hw, listOf("[hardware.machine.m]", "model = \"qidi-q2\"", "build.x = \"250 mm\"", "build.y = \"250 mm\"", "build.z = \"250 mm\"",
+            "motion.travel.speed = \"300 mm/s\"", "motion.print.speed = \"300 mm/s\"", "motion.print.acceleration = \"5000 mm/s2\"",
+            "motion.travel.acceleration = \"= machine.motion.print.acceleration\"", "firmware.flavor = \"klipper\"", "firmware.arcs = \"false\"",
+            "firmware.exclude_object = \"false\"", "gcode.start = \"M83\"", "gcode.end = \"M104 S0\"",
+            "[hardware.tool.t1]", "machine = \"m\"", "index = \"1\"", "bore = \"0.4 mm\"", "layer.height.min = \"= tool.bore / 5\"", "layer.height.max = \"= tool.bore * 0.75\"",
+            "[hardware.filament.white]", "like = \"pla-generic\"", "bed.pei.temperature.first_layer = \"65 C\"",
+            "[hardware.machine.m.loadout]", "plate = \"$plate\"", "tool.t1.filament = \"white\"").joinToString("\n"))
+        Viewport3D().use { vp ->
+            val j = JobState(ViewerState(vp))
+            fun waited(what: (() -> Unit) -> Unit) { val done = java.util.concurrent.CountDownLatch(1); what { done.countDown() }; done.await() }
+            write("cool")
+            waited { j.open(listOf(hw.toString()), listOf(model), null, it) }
+            // the config and the model are read (the steps show them); the plan is refused in the command line's words
+            j.model.status shouldBe JobState.Status.DONE
+            j.plan.status shouldBe JobState.Status.FAILED
+            val said = j.plan.lines.joinToString("\n")
+            said shouldContain "filament 'white' has first-layer settings for build plate 'pei'"
+            said shouldContain "in the window, Try on that setting does the same"
+            val (st, lines) = cli(listOf("plan", "-cf", hw.toString(), "-m", model))
+            (st != 0) shouldBe true
+            lines.joinToString("\n") shouldContain said
+            // tried for the run: planned, the warning in the console
+            waited { j.tryValue("hardware.machine.m.loadout.plate", "cool", it) }
+            withClue(j.plan.lines.joinToString("\n")) { j.plan.status shouldBe JobState.Status.DONE }
+            j.console.any { it.startsWith("warning: filament 'white' has first-layer settings for build plate 'pei'") } shouldBe true
+            // control: the try dropped is refused again; the filament's own plate in the file is not
+            waited { j.dropTry("hardware.machine.m.loadout.plate", it) }
+            j.plan.status shouldBe JobState.Status.FAILED
+            write("pei")
+            waited { j.open(listOf(hw.toString()), listOf(model), null, it) }
+            withClue(j.plan.lines.joinToString("\n")) { j.plan.status shouldBe JobState.Status.DONE }
+        }
+    }
 })

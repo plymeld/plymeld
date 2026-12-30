@@ -1256,7 +1256,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 "front" to (along(cx, w, bx[0], bx[2]) to ob[1] - clear - d))
             val fits = sides.firstOrNull { (_, at) -> at.first >= bx[0] && at.first + w <= bx[2] && at.second >= bx[1] && at.second + d <= bx[3] }
                 ?: error("no room for the purge tower (%.1f x %.1f mm, its brim included) %.1f mm beside '%s' on the bed: set its place (plan.mechanism.purge.tower.x / .y) or a smaller gap (plan.mechanism.purge.tower.gap)"
-                    .format(java.util.Locale.ROOT, w / 1e3, d / 1e3, clear / 1e3, objectName))
+                    .format(java.util.Locale.ROOT, w / 1e3, d / 1e3, clear / 1e3, objectName) +
+                    (if (others.isEmpty()) "" else ", or lay the objects closer together (plan.objects.gap)"))
             build(fits.second.first - probe[0], fits.second.second - probe[1])
         }
         val f = t.footprint
@@ -2029,6 +2030,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             "method.quality.visibility.sample.reach", "method.quality.visibility.sample.cell", "method.quality.visibility.show_through",
             "method.quality.visibility.quadrant.front", "method.quality.visibility.quadrant.left", "method.quality.visibility.quadrant.right", "method.quality.visibility.quadrant.back",
             "plan.technique.scarf_seam.where", "plan.technique.scarf_seam.covered", "plan.technique.scarf_seam.length", "plan.technique.scarf_seam.start",
+            // the ramp's steps are the path's (its speed and flow the writer's): left out, a re-slice after changing .step reused the old steps
+            "plan.technique.scarf_seam.step",
             "plan.layer.infill.density", "plan.layer.infill.pattern", "plan.layer.infill.chord_tolerance", "plan.layer.top.pattern", "plan.layer.bottom.pattern",
             "plan.technique.flat.core.layers", "hardware.tool.layer.height.max",
             "plan.layer.infill.line.width", "plan.layer.solid.line.width",

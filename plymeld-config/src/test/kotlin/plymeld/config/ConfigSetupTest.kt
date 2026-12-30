@@ -54,9 +54,11 @@ class ConfigSetupTest : StringSpec({
         bed("pei", "abs-generic") shouldBe Triple(100, 100, emptyList())             // pei's ABS; the first layer as the rest
         bed("cool", "pla-generic") shouldBe Triple(35, 35, emptyList())              // cool's PLA
         bed("pei", "pla-generic", "hardware.plate.pei.bed.PLA.temperature.first_layer" to "70 C") shouldBe Triple(65, 70, emptyList())   // this config's PLA on pei is 65 C
-        // a filament's own for this plate wins, its first layer following it; control: its own for another plate does not apply
+        // a filament's own for this plate wins, its first layer following it; control: its own for another plate does not apply, and is warned of
         bed("pei", "pla-generic", "hardware.filament.pla-generic.bed.pei.temperature.print" to "70 C", "hardware.plate.pei.bed.PLA.temperature.first_layer" to "65 C") shouldBe Triple(70, 70, emptyList())
-        bed("pei", "pla-generic", "hardware.filament.pla-generic.bed.cool.temperature.print" to "40 C") shouldBe Triple(65, 65, emptyList())
+        bed("pei", "pla-generic", "hardware.filament.pla-generic.bed.cool.temperature.print" to "40 C").let { (print, first, warned) ->
+            print shouldBe 65; first shouldBe 65; warned.single() shouldContain "has first-layer settings for build plate 'cool'"; warned.single() shouldContain "not for 'pei'"
+        }
         // none: an error naming both places; the plate says it does not suit ABS
         shouldThrow<ConfigError> { bed("cool", "abs-generic") }.message!!.let {
             it shouldContain "hardware.plate.cool.bed.ABS.temperature.print"; it shouldContain "hardware.filament.abs-generic.bed.cool.temperature.print"; it shouldContain "does not suit ABS"

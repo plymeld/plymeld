@@ -2091,7 +2091,7 @@ narrowed ring keeps its arcs): a change to every variable-width wall's file, out
 
 **Consequences.** A path with a narrowed stretch is written as straight moves, not fitted to arcs (the writer fits only a
 path of one width); a run of whole rings that a narrowed ring joins is too, so the file grows. Line patterns leave the
-same wedge where their lines run nearly along a wall: not changed here (decision 127 fills it). The regression cases: unchanged (none lays this pattern). The catalog: a new model, an oval 24 by 14 mm
+same wedge where their lines run nearly along a wall: not changed here (decision 129 fills it). The regression cases: unchanged (none lays this pattern). The catalog: a new model, an oval 24 by 14 mm
 with its top in rings (its top layer read by the walls' measure on 0.02 mm cells: the whole oval on the walls' 5-micron
 cells ran the catalog out of memory); no other measure moves. Tests: RingTopTest (a quarter of the catalog's oval, its
 top layer by WallCoverage against the model's cut: 0.087 mm² uncovered, hairlines where beads meet, the widest 0.020 mm,
@@ -5226,7 +5226,7 @@ layer costs a reference a tile, not a byte a cell (decision 42).
 surfaces in sight alone: internal solid carries the surface over it, and the rule reads nothing of what lies above.
 
 **Consequences.** Fills in plain lines left such ground too, where their lines run along a hole's or a curve's edge and in
-corners: decisions 126 and 127 fill it. Still not seen: a bare spot two inner lines wide or
+corners: decisions 126 and 129 fill it. Still not seen: a bare spot two inner lines wide or
 wider, which the rule takes for sparse infill's ground, whatever closes it in. Tests: HoleCheckTest (a stretch of one line of a top, internal
 solid, or a bridge left out, in the middle of a box and beside its walls, refused where it is; controls: the fill whole, and the same
 lines as sparse infill, pass); SurfacePocketTest (two tops' corners read from the file's lines and the mesh by the test's own
@@ -5252,12 +5252,77 @@ without them. Rounding or reshaping the infill region into the corner: every fil
 
 **Consequences.** On nine shapes (wedges of 20 to 60 degrees, lenses, a drop, a square, a disc) with their top in each of
 the four kinds of pattern, 277 layers with a hole to 107; on the catalog, 175 to 120, and 389 fewer travels, a tip's scraps
-now one line. What is left is what fills leave elsewhere (decision 127). Tests: SurfacePocketTest (a wedge in rings, its
+now one line. What is left is what fills leave elsewhere (decision 129). Tests: SurfacePocketTest (a wedge in rings, its
 corner read by the check and by the tests' own geometry; control: the lines in the corner left out, refused);
 SurfaceFillTest (a wedge's tip: the arcs kept are those whose ground is that wide; control: without the rule they are
 dropped).
 
-## 127. The ground a layer's solid fills leave bare gets a line where it is wider than the narrowest place a line is laid in (2026-12-29)
+## 127. A print is refused where its filament's first-layer settings are for other build plates than the one named (2026-12-29)
+
+**Context.** plymeld cannot see which build plate is on the printer. The machine's loadout names one
+(`hardware.machine.<key>.loadout.plate`), written whenever the file was, and the plate decides the first layer's bed
+temperature, and through the filament's window (decision 5) its height and speed. A filament with first-layer settings for
+one plate and none for the plate named printed on the plate's general values, with one warning among a slice's many lines.
+The two together say that the loadout may be out of date, and the wrong bed temperature may leave the print loose or bond it
+hard enough to damage the plate.
+
+**Decision.** Where a filament that prints on the bed has first-layer settings for some plates and none for the one named,
+the print is refused before anything is decided (FirstLayerPlates).
+
+- First-layer settings are what the filament holds per plate: `first_layer.window.<plate>` and `bed.<plate>.*`, its own or
+  through `like`. Any of them for the plate named is enough. A filament with none for any plate says nothing about plates
+  and is not refused.
+- The plate given for the run is a statement, and turns the refusal into the warning: a value on the command line (`-cv`),
+  the window's Try, which is one, and a calibration plate's `--plate`. A value's source tells it from a config file's: a file, whichever
+  it is, says what the loadout was when it was written. A g-code's recorded settings keep their sources, so `slice --from` a job
+  that stated its plate states it too.
+- Every part's filament is judged. With the object's pose locked, a part that starts above the first layer is known to miss
+  the bed and its filament is passed; with the pose to decide, any part may come to stand on the bed. The filament the config names
+  for support is judged where support is locked on, or, after the plan, where the search chose support that stands on the bed.
+- The calibration plates read the same values and refuse alike, but for the first-layer plate: it is how a filament gets
+  settings for a new build plate. `plymeld render`, which works a job out again to read a file already made, does not refuse.
+
+**Rejected.** A louder warning: a slice that goes ahead is printed. A switch that allows any plate: left on in a file, it is
+the warning again. Counting a plate named in a config file given with `-cf` as stated: nothing tells it from the loadout's own
+file. Judging windows alone: a bed temperature set for one plate is as much a setting for that plate.
+
+**Consequences.** A filament measured on one plate needs one more word, or a first-layer plate, to print on another. A filament
+that will turn out not to touch the bed may be refused while the pose is undecided. OtherPlateTest holds the refusal, its words, the
+statement and its control in a file, and the filaments judged; WindowRunsTest the window's.
+
+## 128. Objects are arranged at least 5 mm apart by default (2026-12-29)
+
+Amends 103 on when a plan file carries the gap.
+
+**Context.** With `plan.objects.gap` unset, objects were laid out one outer-wall width apart, about half a millimeter. That
+keeps their walls from fusing and leaves no room to get a finger or a scraper between two pieces, so taking one off pushes on
+the next.
+
+**Decision.** `plan.objects.gap` has a bundled value, 5 mm: room to take one piece off without touching the next. The number is
+plymeld's choice, not a measurement. The gap laid is the larger of it and one outer-wall width, as for any gap set; 0 gives that
+width alone. It is a gap between objects: neighbors' brims may still merge.
+
+- One at a time, the head's reach still applies. The purge tower keeps its own gap (`plan.mechanism.purge.tower.gap`), and
+  calibration plates their own spacing.
+- Where the objects do not fit at the setting's gap but do one wall line apart, the refusal says so and names the setting; it
+  does not offer lowering it where that would not help.
+- A plan file always writes the gap: it is a value like any other now.
+- A plan of several objects that records no gap, in a plan file or in a g-code, was made with none set and laid its objects one
+  wall line apart. It is read as a gap of 0 (Migrations.unrecordedGap), unless something other than plymeld's bundled files
+  sets one, so it slices as it did. Neither file needs a new format number, and the migration table is for settings renamed
+  or removed: what is missing here is a value, so it is read by a rule of its own beside the table. A re-plan decides the
+  layout again, at the gap in force.
+
+**Rejected.** A new setting beside `plan.objects.gap`: two names for one length. Closing the gap by itself when the
+objects do not fit: the pieces would come out hard to take apart with nothing asked. Widening the gap by the brims: a gap a
+user sets would no longer be the one laid, and merged brims hold small pieces together on the bed. Refusing older plans of
+several objects as laid out elsewhere (103): nothing about the plan or the job changed.
+
+**Consequences.** Fewer pieces fit on a bed by default, and a plate that just fitted is refused until the gap is lowered. Travels
+between objects are longer. One object prints as before. ObjectsGapTest holds the default, 0, brims, the refusal and its
+control, and what a change of the gap re-runs; PlanLayoutTest a plan and a g-code that record no gap.
+
+## 129. The ground a layer's solid fills leave bare gets a line where it is wider than the narrowest place a line is laid in (2026-12-29)
 
 **Context.** A solid fill's lines keep their own width and spacing, so they leave the ground that does not come out even.
 The hole rule (decision 122) finds it on layers of every kind of model: the triangle in a corner the lines cross (0.21 to

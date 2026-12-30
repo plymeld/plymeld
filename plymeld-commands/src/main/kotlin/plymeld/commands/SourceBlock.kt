@@ -180,7 +180,7 @@ internal object SourceBlock {
 
     /** A source ("/dir/file.toml:12", "bundled 00_defaults.toml:40") without its directory; a command-line value's as it is. */
     private fun fileName(source: String): String =
-        if (source.startsWith("command line")) source.replace("\n", " ") else source.substringAfterLast('/').substringAfterLast('\\')
+        if (source.startsWith(plymeld.config.ConfigFiles.COMMAND_LINE)) source.replace("\n", " ") else source.substringAfterLast('/').substringAfterLast('\\')
 
     private fun sha256(bytes: ByteArray): String = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }

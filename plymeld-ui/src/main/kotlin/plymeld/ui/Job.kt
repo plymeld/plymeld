@@ -217,7 +217,7 @@ class JobState(val viewer: ViewerState) {
 
     /**
      * A model added to the plate (dropped on the stage while a model is open, or "Add a model…"): the job read again
-     * with it, and the plate arranged again by the planner, which lays the objects out in rows with the configured gap,
+     * with it, and the plate arranged again by the planner, which lays the objects out in rows with the configured gap (plan.objects.gap),
      * the whole arrangement centered on the bed (`Arrange.rows`; a placement kept as given stays as it is). When no
      * arrangement fits the bed the planner refuses ("objects do not fit on the bed"), the plate goes back to what it
      * was, and the console says why. The same file twice is refused: objects are keyed by their file, and copies of one

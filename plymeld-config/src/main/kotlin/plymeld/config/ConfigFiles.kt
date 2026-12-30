@@ -31,7 +31,12 @@ object ConfigFiles {
      */
     class Entry(val path: List<String>, val value: Any, val source: String, val keep: Boolean = false) {
         val key: String get() = pathText(path)
+        /** Set for this run (`-cv`; recorded so in a g-code, for `slice --from`), not in a file. */
+        val thisRun: Boolean get() = source.startsWith(COMMAND_LINE)
     }
+
+    /** How the source of a value given on the command line starts. */
+    const val COMMAND_LINE = "command line"
 
     /** A value written as "!x" is kept: the mark stripped, [Entry.keep] set. Only a whole quoted value can carry it. */
     private fun marked(v: Any): Pair<Any, Boolean> = if (v is String && v.startsWith("!")) v.substring(1) to true else v to false
@@ -136,7 +141,7 @@ object ConfigFiles {
      * One `--config-value PATH=VALUE`. PATH is a TOML dotted key (quote segments that need it); VALUE is the text itself, as a
      * file's quoted value would hold it (so `0.2 mm`, `2`, `true` and `!0.2 mm` need no quotes; quotes given are taken off).
      */
-    fun value(arg: String, source: String = "command line --config-value"): Entry {
+    fun value(arg: String, source: String = "$COMMAND_LINE --config-value"): Entry {
         val eq = arg.indexOf('=')
         require(eq > 0) { "--config-value wants PATH=VALUE, got '$arg'" }
         val path = arg.substring(0, eq).trim(); var text = arg.substring(eq + 1).trim()
