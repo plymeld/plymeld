@@ -806,8 +806,10 @@ object CurvedCheck {
      * layers leave to it), and along their outline every [WALL_ALONG_MM] where the model's side is steep (the outline moves
      * under [WALL_STEEP_MM] over the step: a top's contour is a top's, laid as one), a wall of the island's layer whose real
      * thickness there spans that height and whose middle there lies on that cut (a layer is cut at its middle), within half the
-     * wall's own width (at least half a line) and [WALL_SLACK_MM]. More than [WALL_MISS_MM] of outline unwalled
-     * on a cut is a problem.
+     * wall's own width (at least half a line) and [WALL_SLACK_MM]; a wave bead is one, as to ModelCheck: over air the beads
+     * carry the edge. Where the layer's middle just past the side lies in the model, the side is not the layer's edge (the
+     * foot of a face standing on a ledge the layer runs down onto): the layer goes on through it, and no wall is asked for.
+     * More than [WALL_MISS_MM] of outline unwalled on a cut is a problem.
      */
     private fun islandWalls(parts: List<TriangleSoup>, zBase: Double, islands: List<plymeld.core.decide.CurvedIsland>, startG: DoubleArray,
                             frameL: List<Int>, byLayer: Map<Int, List<Line>>, curved: (Int) -> Boolean, lz: (Int) -> Double,
@@ -819,7 +821,7 @@ object CurvedCheck {
             if (layers.isEmpty()) continue
             // each layer's walls by width: a wall's edge, half its own width out from its middle, reaches the outline (a lip as wide as
             // two lines takes one wall that wide)
-            val walls = layers.associateWith { k -> byLayer[k].orEmpty().filter { "wall" in it.feature.lowercase() }.groupBy { Math.round(it.w * 100) }
+            val walls = layers.associateWith { k -> byLayer[k].orEmpty().filter { "wall" in it.feature.lowercase() || it.feature in ModelCheck.WALLS }.groupBy { Math.round(it.w * 100) }
                 .map { (_, ls) -> maxOf(LINE_HALF_MM, ls.maxOf { it.w } / 2) to ModelCheck.Grid(ls.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) }) } }
             val zTopG = soup.bounds()[2] - zBase + isl.topMm
             val zs = generateSequence(startG[f] + WALL_STEP_MM / 2) { it + WALL_STEP_MM }.takeWhile { it < zTopG }.toList()
@@ -833,6 +835,9 @@ object CurvedCheck {
             }
             val cuts = cut(DoubleArray(zs.size) { zs[it] + zBase })
             val above = cut(DoubleArray(zs.size) { zs[it] + zBase + WALL_STEP_MM / 2 })
+            // the model at a height, to a hundredth: read only beside a side with no wall
+            val at100 = HashMap<Long, ModelCheck.Grid>()
+            fun holds(x: Double, y: Double, z: Double) = at100.getOrPut(Math.round(z * 100)) { ModelCheck.Grid.ofLoops(cut(doubleArrayOf(Math.round(z * 100) / 100.0 + zBase))[0]) }.inside(x, y)
             for ((j, z) in zs.withIndex()) {
                 val held = isl.islandPart(cuts[j])
                 if (held.isEmpty()) continue
@@ -854,6 +859,9 @@ object CurvedCheck {
                         // Benchy's hull below its deck's top, which the flat layers missed too where their middles fell)
                         if (Math.abs(u(k, px, py, mid(k)) - z) > WALL_STEP_MM / 2 + 1e-9) continue
                         if (walls.getValue(k).any { (half, g) -> g.nearest(px, py, 2.0) <= half + WALL_SLACK_MM }) continue
+                        // just past the side (an outer loop runs counter-clockwise, a hole clockwise: outward is to the right)
+                        val qx = px + (by - ay) / len * WALL_SLACK_MM; val qy = py - (bx - ax) / len * WALL_SLACK_MM
+                        if (holds(qx, qy, u(k, qx, qy, mid(k)))) continue
                         missMm += len / n
                         if (at == null) { at = doubleArrayOf(px, py); layerAt = k }
                     }

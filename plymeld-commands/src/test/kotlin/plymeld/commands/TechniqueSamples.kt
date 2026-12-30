@@ -187,6 +187,16 @@ object TechniqueSamples {
         ZipOutputStream(Files.newOutputStream(path)).use { z -> z.putNextEntry(ZipEntry("3D/3dmodel.model")); z.write(sb.toString().toByteArray()); z.closeEntry() }
     }
 
+    /** A strip rising from a pillar 6 mm high to one 12 mm high, 40 mm apart, level on both and narrower than they are (LiftedBridgeTest's ramp). */
+    fun ramp(path: Path) = threeMf(path, "ramp", listOf(
+        "supports" to box(-28.0, -5.0, 0.0, -20.0, 5.0, 6.0) + box(20.0, -5.0, 0.0, 28.0, 5.0, 12.0),
+        "strip" to strip(listOf(-28.0 to 6.0, -20.0 to 6.0, 20.0 to 12.0, 28.0 to 12.0))))
+    /**
+     * The head's outline as LiftedBridgeTest has it for that ramp: the nozzle 70 mm from the head's -X side, 20 mm from its
+     * +X side, so the head clears the tall pillar while the nozzle is low at the strip's other end.
+     */
+    const val RAMP_HEAD = "[hardware.tool.t1]\nhead.nozzle.x = \"70 mm\"\nhead.nozzle.y = \"40 mm\"\nhead.size.x = \"90 mm\"\nhead.size.y = \"75 mm\"\n"
+
     /** A fresh directory holding the machine ([HARDWARE]) and the samples' locks ([PLAN]). */
     fun dir(): Path = Files.createTempDirectory("plymeld-sample").also { d ->
         Files.writeString(d.resolve("hw.toml"), HARDWARE); Files.writeString(d.resolve("plan.toml"), PLAN)
