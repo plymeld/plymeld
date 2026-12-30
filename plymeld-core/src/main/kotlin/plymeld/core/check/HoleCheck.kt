@@ -21,7 +21,7 @@ import plymeld.geom.Polygon
  * and by what lies over it:
  *  - under the open air (a circle of it whole outside the model a layer higher), it is a hole however wide it is, sparse
  *    infill beside it or not: the top of the model is laid solid ([widest]'s exposed);
- *  - elsewhere it is a hole when it is closed in by walls and solid fills' lines: its circles touch no sparse infill line
+ *  - wherever it lies, partly under the open air too, it is a hole when it is closed in by walls and solid fills' lines: its circles touch no sparse infill line
  *    (the gaps a sparse infill leaves, and the corners between it and the walls, are by design; a solid fill leaves none),
  *    and not the edge of the ground read (what lies deeper is sparse infill's), and it is narrower than the walls hand to
  *    infill (two inner lines): at least as wide, it is the infill region's (a stretch of it no line of a sparse infill
@@ -36,8 +36,9 @@ internal object HoleCheck {
     /** The widest place left bare without being a hole (mm), where the walls lay a line in ground at least [floorMm] wide: that and the reading's own cell a side. */
     fun limitMm(floorMm: Double): Double = floorMm + 2 * CELL_MM
     /**
-     * The circle moved through the bare ground (mm) to tell its spots apart: a cell over [floorMm], so that no rounding to the
-     * grid takes it through a crack narrower than that. As wide as [limitMm], it was held up in a passage 0.25 mm wide, and
+     * The circle moved through the bare ground (mm) to tell its spots apart: a cell over [floorMm]. The grid reads a passage by
+     * the cells whose middles lie in it, so the circle goes through every passage as wide as it, through none two cells narrower,
+     * and between the two as the passage lies on the grid. As wide as [limitMm], it was held up in a passage 0.25 mm wide, and
      * the gap past it, open to a sparse infill's line, read as a hole.
      */
     fun circleMm(floorMm: Double): Double = floorMm + CELL_MM
@@ -261,6 +262,22 @@ internal object HoleCheck {
         // what a circle round a cell with one beside it that has no room touches: as far as its own edge, and a cell on
         val touch = Math.sqrt(half2) + 1.5; val ring = touch.toInt()
         val most = if (infillMinMm == Double.MAX_VALUE) Int.MAX_VALUE else Math.ceil(infillMinMm / (2 * c)).toInt()
+        /**
+         * Takes [hole] for the widest where it is: as wide as the farthest its cells lie from one not bare, searched no further than
+         * the walls hand to infill (that wide it is infill's, unless [air]).
+         */
+        fun judge(hole: LongStack, air: Boolean) {
+            var far = 0.0; var fx = 0; var fy = 0; var orMore = false
+            for (k in 0 until hole.size) {
+                val i = (hole[k] shr 32).toInt(); val j = (hole[k] and 0xffffffffL).toInt()
+                val d = nearestOut(i, j, most) { pi, pj -> val t = r.tileAt(pi, pj); t != null && bare(t.f[at(pi, pj)].toInt()) }
+                if (d > far) { far = d; fx = i; fy = j }
+                if (d > most) { orMore = true; break }
+            }
+            val width = 2 * minOf(far, most.toDouble()) * c
+            if (!air && width >= infillMinMm || width <= (best?.widthMm ?: 0.0)) return
+            best = Hole(width, (fx + 0.5) * c, (fy + 0.5) * c, 0.0, orMore = orMore); bestCells = hole.copy()
+        }
         for (b in 0 until r.ntj) for (a in 0 until r.nti) {
             val tile = r.tiles[b * r.nti + a] ?: continue
             if (tile.g == null) continue
@@ -291,19 +308,10 @@ internal object HoleCheck {
                     }
                 }
                 if (outside) continue
-                val hole = if (under.size > 0) under else if (open) continue else cells
-                // its width: the farthest its cells lie from one not bare (searched no further than the walls hand to infill)
-                var far = 0.0; var fx = 0; var fy = 0; var orMore = false
-                for (k in 0 until hole.size) {
-                    val ck = hole[k]
-                    val i = (ck shr 32).toInt(); val j = (ck and 0xffffffffL).toInt()
-                    val d = nearestOut(i, j, most) { pi, pj -> val t = r.tileAt(pi, pj); t != null && bare(t.f[at(pi, pj)].toInt()) }
-                    if (d > far) { far = d; fx = i; fy = j }
-                    if (d > most) { orMore = true; break }
-                }
-                val width = 2 * minOf(far, most.toDouble()) * c
-                if (under.size == 0 && width >= infillMinMm) continue
-                if (best == null || width > best.widthMm) { best = Hole(width, (fx + 0.5) * c, (fy + 0.5) * c, 0.0, orMore = orMore); bestCells = hole.copy() }
+                // what of it lies under the open air, however it is bounded; and all of it, where it is closed in: a closed hole the
+                // layer above covers in part is as wide as it is, not as its uncovered part
+                if (under.size > 0) judge(under, true)
+                if (!open && cells.size > under.size) judge(cells, false)
             }
         }
         // the widest one's ground: what its circles cover

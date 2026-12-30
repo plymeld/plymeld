@@ -1,5 +1,6 @@
 package plymeld.check
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
@@ -28,7 +29,9 @@ import java.util.Locale
  *    and with no retraction before the line, the rest reads narrower by that share, and the ground beside it as a hole;
  *  - what bounds a hole and what lies over it: three neighboring lines of the model's top left out over a patch (wider than two
  *    inner lines), a narrow hole joined to a wide bare area by a crack, a hole on one island while another on the layer has
- *    wave beads, and a pocket beside a top that touches one sparse line, each refused where it is, each with its control.
+ *    wave beads, and a pocket beside a top that touches one sparse line, each refused where it is, each with its control;
+ *  - a closed hole the layer above covers in part, refused wherever that layer's edge crosses it; a gap just under and
+ *    just over the limit, and a passage a hair under and as wide as the circle that tells spots apart, at several places on the grid.
  */
 class HoleCheckTest : StringSpec({
     val model = listOf(testBox(100f, 100f, 0f, 110f, 110f, 0.4f))
@@ -180,6 +183,34 @@ class HoleCheckTest : StringSpec({
         section(0.4).shouldBeEmpty()
         section(1.4).size shouldBe 1
     }
+    "a hole closed in by a fill's lines is as wide as it is, however much of it the layer above covers; control: not left out, nothing is found" {
+        // one line left out, 0.35 mm of ground bare between its neighbors; the layer above's edge moved across it, 12.5 um a step
+        val solid = "Internal solid infill"; val y = from + 9 * pitch
+        fun print(hole: Boolean) = rows { k -> if (hole && k == 9) listOf(Stretch(from, 104.0, solid), Stretch(105.0, to, solid)) else listOf(Stretch(from, to, solid)) }
+        val holed = print(true); val whole = print(false)
+        fun over(edge: Double) = listOf(testBox(100f, 100f, 0f, 110f, 110f, 0.4f), testBox(100f, 100f, 0.4f, 110f, edge.toFloat(), 0.8f))
+        val said = (-32..32).map { k -> val e = y + 0.0125 * k; judged(holed, topsLaid = true, parts = over(e)).also { h -> withClue("the layer above to y ${f(e)}") { h.size shouldBe 1 } }.single() }
+        println("a closed hole, the layer above's edge across it: widths " + said.map { Regex("walls ([0-9.]+) mm").find(it)!!.groupValues[1] }.toSortedSet())
+        for (k in listOf(-32, 0, 32)) judged(whole, topsLaid = true, parts = over(y + 0.0125 * k)).shouldBeEmpty()
+    }
+    "ground bare between two lines is a hole from the limit on, wherever it lies on the check's grid: 0.03 mm under it passes, 0.03 mm over it is refused" {
+        // two lines of the fill as far apart as leaves the gap between them, a line down its middle but for a millimeter
+        val solid = "Internal solid infill"; val limit = 0.17 + 2 * 0.025; val bead = 0.44
+        val perMm = 0.033                                                                // the plastic of a bead this wide (0.2 mm layers)
+        fun gap(wide: Double, off: Double): List<String> {
+            val lo = from + 9 * pitch + off; val hi = lo + bead + wide
+            fun y(k: Int) = if (k <= 9) lo - (9 - k) * pitch else hi + (k - 10) * pitch
+            val ks = (0..18).filter { y(it) in from - 0.01..to + 0.01 }
+            val fill = ks.joinToString("") { k -> path(solid, listOf(doubleArrayOf(from, y(k)), doubleArrayOf(to, y(k))), perMm = perMm) } +
+                listOf(from to 104.0, 105.0 to to).joinToString("") { (a, b) -> path(solid, listOf(doubleArrayOf(a, (lo + hi) / 2), doubleArrayOf(b, (lo + hi) / 2)), perMm = perMm) }
+            val whole = file(fill = solid)
+            return judged(whole.substring(0, whole.indexOf("G1 X${f(from)} Y${f(from)} F18000\n; FEATURE: $solid")) + fill + "G1 E-0.8 F2400\nG1 Z2 F600\nG1 X150 Y150 F6000\nM104 S0\n", topsLaid = false)
+        }
+        for (off in listOf(0.0, 0.004, 0.009, 0.0125, 0.017, 0.022)) withClue("offset $off mm") {
+            gap(limit - 0.03, off).shouldBeEmpty()
+            gap(limit + 0.03, off).size shouldBe 1
+        }
+    }
     "a hole joined by a crack to a wide bare area is a hole of its own; control: the hole filled, the crack and the wide area left" {
         val solid = "Internal solid infill"
         // lines 8 to 10 left out from x 106 to 107.5 (1.15 mm across); between it and the hole line 9 runs thinner, 0.05 mm short of its neighbors on each side
@@ -193,6 +224,24 @@ class HoleCheckTest : StringSpec({
         val at = Regex("at ([0-9.]+), ([0-9.]+)\\)").find(h.single())!!.groupValues
         (at[1].toDouble() in 104.0..105.0 && Math.abs(at[2].toDouble() - (from + 9 * pitch)) <= 0.1) shouldBe true
         judged(print(false), topsLaid = false).shouldBeEmpty()
+    }
+    "a passage two grid cells narrower than the circle that tells spots apart keeps a hole and a wide bare area two; one as wide as it makes them one, wherever it lies on the grid" {
+        val solid = "Internal solid infill"; val circle = 0.17 + 0.025; val h = 0.2; val gap = 2 * pitch - 0.44; val over = 0.04
+        // lines 8 to 10 left out from x 106 to 107.5, line 9 from 104 on: between them a passage, a strip laid along either side of it, over the line there by a little
+        val text = rows { k -> when (k) {
+            8, 10 -> listOf(Stretch(from, 106.0, solid), Stretch(107.5, to, solid))
+            9 -> listOf(Stretch(from, 104.0, solid), Stretch(107.5, to, solid))
+            else -> listOf(Stretch(from, to, solid)) } }
+        fun strip(y: Double, wide: Double) = path(solid, listOf(doubleArrayOf(105.0, y), doubleArrayOf(106.0, y)), perMm = h * (wide - h * (1 - Math.PI / 4)) / (Math.PI * 1.75 * 1.75 / 4))
+            .replace("LINE_WIDTH: 0.44", "LINE_WIDTH: ${f(wide)}")                       // (a path is read as wide as it says, its moves by their share of its plastic)
+        fun passage(wide: Double, up: Double): List<String> {
+            val lo = from + 8 * pitch + 0.22; val hi = from + 10 * pitch - 0.22; val rest = gap - wide - up
+            return judged(text.replace("G1 E-0.8 F2400\nG1 Z2 F600", strip(lo + (up - over) / 2, up + over) + strip(hi - (rest - over) / 2, rest + over) + "G1 E-0.8 F2400\nG1 Z2 F600"), topsLaid = false)
+        }
+        for (up in listOf(0.03, 0.037, 0.0425, 0.05, 0.055, 0.0625)) withClue("the passage $up mm up") {
+            passage(circle - 0.05, up).size shouldBe 1
+            passage(circle, up).shouldBeEmpty()
+        }
     }
     "a hole on one island is refused where another island of the layer is laid as wave beads; controls: no hole, and the hole on the island with the wave beads" {
         val two = listOf(testBox(100f, 100f, 0f, 110f, 110f, 0.4f), testBox(120f, 100f, 0f, 130f, 110f, 0.4f))
