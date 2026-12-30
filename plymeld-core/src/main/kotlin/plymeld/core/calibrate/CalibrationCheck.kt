@@ -1285,7 +1285,8 @@ object CalibrationCheck {
      * the waves: such a line fills ground the fill's own lines leave (FillGaps), so it lies in a gap. Read from where the
      * lines lie, each a bead of the width its own plastic gives:
      *  - no such move is wider (but as narrow as the narrowest line laid) than the room between its neighbors where it lies, each neighbor overlapped by no more than two
-     *    lines side by side overlap;
+     *    lines side by side overlap; but the one move a path steps by from its own line into such ground, narrower than its own
+     *    line: it lies where the path's lines end, reaching into the walls as they do (plan.layer.infill.wall_overlap);
      *  - a path laid at another width for most of its length lies in ground no wider than the widest line, when every such path
      *    is taken away: lines of another width side by side are a fill of that width, not lines in its gaps;
      *  - a path declared at another width than its fill's lays that somewhere.
@@ -1322,7 +1323,9 @@ object CalibrationCheck {
             val w = wantOf(r.cell)!!; val at = r.segs.indices.filter { other(r.segs[it]) }
             fun say(g: Seg, what: String) = bad("$zs '${r.cell}': a line ${fmt(bead(g), 3)} mm wide by its plastic at ${fmt((g.x0 + g.x1) / 2, 2)}, ${fmt((g.y0 + g.y1) / 2, 2)}, not ${fmt(w, 3)} (the job's), $what")
             if (at.isEmpty()) { if (Math.abs(r.segs[0].wd - w) > 5e-4) bad("$zs '${r.cell}': declared ${fmt(r.segs[0].wd, 3)} mm wide, not ${fmt(w, 3)} (the job's), and laid at that nowhere"); continue }
-            at.firstOrNull { bead(r.segs[it]) > maxOf(job.minBeadUm / 1000.0, room(r, it, emptySet()) + 2 * flank) + tol }?.let { say(r.segs[it], "in no gap as wide: ${fmt(room(r, it, emptySet()), 3)} mm between the lines beside it") }
+            // the step between the path's own line and the ground it runs on into: one side of it a move at the job's width, the other not
+            fun step(k: Int) = bead(r.segs[k]) < w && r.segs.getOrNull(k - 1)?.let { a -> r.segs.getOrNull(k + 1)?.let { b -> other(a) != other(b) } } == true
+            at.firstOrNull { !step(it) && bead(r.segs[it]) > maxOf(job.minBeadUm / 1000.0, room(r, it, emptySet()) + 2 * flank) + tol }?.let { say(r.segs[it], "in no gap as wide: ${fmt(room(r, it, emptySet()), 3)} mm between the lines beside it") }
             if (r in gaps) at.firstOrNull { room(r, it, gaps) > widest + tol }?.let { say(r.segs[it], "in no gap of the fill's: ${fmt(room(r, it, gaps), 3)} mm between lines of the job's widths") }
         }
         val own = runs.filter { it !in gaps }.flatMapTo(HashSet()) { it.segs }

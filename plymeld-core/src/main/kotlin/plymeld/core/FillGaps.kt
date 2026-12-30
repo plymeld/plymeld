@@ -40,7 +40,9 @@ internal object FillGaps {
      * what is supported.
      * Where a path of that fill ends beside the spot, the path runs on into it: no start of its own. A line as long as the
      * shortest piece laid ([Planner.shortestPieceUm]) is a line of its fill, laid in its place in the fill's sweep, but a
-     * bridge's: a bridge is no sweep. Nothing is laid in the areas [omitted], another plan's ground.
+     * bridge's: a bridge is no sweep. Over air a bridge's gap line is held by the lines beside it alone, so it is laid after
+     * them ([ToolPath.sequence]): a path it runs on from is laid toward it, 0, and one of its own after all of those, in the
+     * order found. Nothing is laid in the areas [omitted], another plan's ground.
      */
     fun lay(paths: MutableList<ToolPath>, fills: List<Fill>, sparse: List<Polygon>, core: List<Polygon>, outline: List<Polygon>, s: SliceSettings, heightUm: Long, first: Boolean,
             omitted: List<Polygon> = emptyList()) {
@@ -79,18 +81,21 @@ internal object FillGaps {
         val (atInfill, own) = if (infill.isEmpty() && lines.isEmpty()) emptyList<List<Polygon>>() to spotsLeft else spotsLeft.partition { touches(it, infill) }
         // a spot that forks is wider than one line down it in places: what the first lines leave is read again, and so on
         // until no spot is left, or none smaller than before
-        var rest = own.flatten() + (if (atInfill.isEmpty()) emptyList() else pockets(paths, atInfill.flatten(), ground, wide, core, omitted, innerW, keep, tol, ::touches))
+        var rest = own.flatten(); var beside = atInfill.flatten()
         var before = Double.MAX_VALUE
         while (true) {
-            val spots = opened(rest, keep / 2)
-            val left = spots.sumOf { it.signedAreaMm2() }
+            // (which spots beside a sparse infill are holes: read again every round, for a line laid by one of them bounds what
+            // it leaves of the ground beside it)
+            val holes = if (beside.isEmpty()) emptyList() else pockets(paths, beside, ground, wide, core, omitted, innerW, keep, tol, ::touches)
+            val spots = opened(rest + holes, keep / 2)
+            val left = rest.sumOf { it.signedAreaMm2() } + beside.sumOf { it.signedAreaMm2() }
             if (spots.isEmpty() || left >= before) return
             before = left
-            val more = Walls.BeadCut(spots, tol, Int.MAX_VALUE)
+            val more = Walls.BeadCut(rest, tol, Int.MAX_VALUE); val moreBeside = Walls.BeadCut(beside, tol, Int.MAX_VALUE)
             // the spots a line beside them swells over, and those lines, each taken off once below, as all its swells leave it
             val pieces = Polygons.group(spots); val swelled = HashSet<Int>(); val swollen = LinkedHashSet<Int>()
             // each line and the spot it lies in; the spots with a line long enough for a start of its own
-            val found = down(spots, rest, outline, s.minBeadUm, s.minFeatureUm, s.maxBeadFor(innerW), s.minLengthFactor, s.transitionLengthUm, tol, s.infillWallOverlap).map { l0 ->
+            val found = down(spots, rest + holes, outline, s.minBeadUm, s.minFeatureUm, s.maxBeadFor(innerW), s.minLengthFactor, s.transitionLengthUm, tol, s.infillWallOverlap).map { l0 ->
                 val l = Walls.simplified(l0, s.resolutionUm); val m = l.xy.size / 4 * 2
                 l to pieces.indices.minBy { q -> val (o, hs) = pieces[q]; if (holds(o, hs, l.xy[m], l.xy[m + 1])) 0.0 else away(listOf(o) + hs, l.xy[m], l.xy[m + 1]) } }
             fun long(l: CenterLine) = Planner.polylineLength(l.xy) >= Planner.shortestPieceUm(l.maxWidthUm)
@@ -113,12 +118,13 @@ internal object FillGaps {
                     paths.add(if (beside != null && run(beside.xy, 0) * run(l.xy, 0) + run(beside.xy, 1) * run(l.xy, 1) < 0) p.reversed() else p)
                 } else if ((f.feature !in BRIDGES && long) || !runOn(paths, f.feature, l, heightUm, keep, groups)) {
                     if (swells()) { swelled += at; continue }
-                    paths.add(ToolPath(f.feature, l.xy, false, laidWidth(l.widths, false), heightUm, widths = l.widths))
+                    val turn = if (f.feature != Feature.BRIDGE) -1 else 1 + (paths.maxOfOrNull { if (it.feature == Feature.BRIDGE) it.sequence.coerceAtLeast(0) else 0 } ?: 0)
+                    paths.add(ToolPath(f.feature, l.xy, false, laidWidth(l.widths, false), heightUm, widths = l.widths, sequence = turn))
                 }
-                more.chain(l.xy.size / 2, false, { l.xy[2 * it] }, { l.xy[2 * it + 1] }) { k -> (l.widths[k] + l.widths[k + 1]) / 4 }
+                for (c in listOf(more, moreBeside)) c.chain(l.xy.size / 2, false, { l.xy[2 * it] }, { l.xy[2 * it + 1] }) { k -> (l.widths[k] + l.widths[k + 1]) / 4 }
             }
-            for (i in swollen) more.path(paths[i])
-            rest = more.rest()
+            for (i in swollen) { more.path(paths[i]); moreBeside.path(paths[i]) }
+            rest = opened(more.rest(), keep / 2); beside = opened(moreBeside.rest(), keep / 2)
         }
     }
 
@@ -308,13 +314,14 @@ internal object FillGaps {
      * The open path of [feature] whose end lies beside an end of [l], run on into it; false where none does. Beside it: what
      * their beads leave between them is narrower than [keepUm] (no line is laid there), the run between them over the
      * fills' ground ([ground]), not a wall. A fill laid as a sweep keeps to it: only where the spot lies no further into the
-     * path's sweep than that end, or the spot would be laid before the path's own lines behind it.
+     * path's sweep than that end, or the spot would be laid before the path's own lines behind it. A bridge's path over air is
+     * laid toward the line it runs on into, so once it has one it runs on from that end only.
      */
     private fun runOn(paths: MutableList<ToolPath>, feature: Feature, l: CenterLine, heightUm: Long, keepUm: Long, ground: List<Pair<Polygon, List<Polygon>>>): Boolean {
         val n = l.xy.size / 2
         var best = -1; var bestD = Double.MAX_VALUE; var fromEnd = true; var lineTurned = false
         for ((i, p) in paths.withIndex()) {
-            if (p.feature != feature || p.closed || p.heightUm != heightUm || p.raiseUm != 0L || p.afterLayer != null || p.sequence >= 0 || !p.climbFrom.isNaN()) continue
+            if (p.feature != feature || p.closed || p.heightUm != heightUm || p.raiseUm != 0L || p.afterLayer != null || p.sequence > (if (feature == Feature.BRIDGE) 0 else -1) || !p.climbFrom.isNaN()) continue
             val m = p.xy.size / 2
             // the sweep runs across the path's longest line
             var ux = 0.0; var uy = 0.0; var longest = 0.0
@@ -325,7 +332,7 @@ internal object FillGaps {
                 val far = across(p.xy[2 * (m - 1 - a)], p.xy[2 * (m - 1 - a) + 1]); if (far == 0.0) return 0.0
                 return (0 until n).maxOf { across(l.xy[2 * it], l.xy[2 * it + 1]) * Math.signum(far) }
             }
-            for (end in listOf(true, false)) for (turned in listOf(false, true)) {
+            for (end in if (p.sequence < 0) listOf(true, false) else listOf(true)) for (turned in listOf(false, true)) {
                 val a = if (end) m - 1 else 0; val b = if (turned) n - 1 else 0
                 if (feature !in BRIDGES && into(a) > keepUm / 2.0) continue
                 val d = Math.hypot((p.xy[2 * a] - l.xy[2 * b]).toDouble(), (p.xy[2 * a + 1] - l.xy[2 * b + 1]).toDouble())
@@ -340,7 +347,7 @@ internal object FillGaps {
         // the path as laid, turned where its start is the end beside the spot, then the spot's line from its nearer end
         for (k in 0 until m) { val j = if (fromEnd) k else m - 1 - k; xy[2 * k] = p.xy[2 * j]; xy[2 * k + 1] = p.xy[2 * j + 1]; ws[k] = p.widths?.get(j) ?: p.widthUm }
         for (k in 0 until n) { val j = if (lineTurned) n - 1 - k else k; xy[2 * (m + k)] = l.xy[2 * j]; xy[2 * (m + k) + 1] = l.xy[2 * j + 1]; ws[m + k] = l.widths[j] }
-        paths[best] = ToolPath(feature, xy, false, laidWidth(ws, false), heightUm, widths = ws)
+        paths[best] = ToolPath(feature, xy, false, laidWidth(ws, false), heightUm, widths = ws, sequence = if (feature == Feature.BRIDGE) 0 else -1)
         return true
     }
 }

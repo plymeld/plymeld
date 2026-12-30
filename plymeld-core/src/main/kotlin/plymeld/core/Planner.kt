@@ -52,7 +52,8 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
                 * rings in order (ordered for travel, half of a top's circle arcs would be reversed and the rings laid in
                 * bands of opposite direction and order, two visibly different kinds of arc on one top). A wave overhang's joined
                 * fronts ([WavePaths]): each path after those it leans on. A wave overhang's cover ([WaveCover]): each line from
-                * its supported end, beside the one before it.
+                * its supported end, beside the one before it. A bridge's gap line over air ([FillGaps]), held by the lines beside
+                * it: a path that runs on into one, and one of its own, after the bridge's other paths.
                 */
                val sequence: Int = -1,
                /**
@@ -1987,7 +1988,15 @@ object Planner {
                 // island to reach its nearest path.
                 for (f in inIsland.drop(2)) when (f) {
                     Feature.BRIDGE, Feature.INTERNAL_BRIDGE, Feature.SPARSE -> {}
-                    Feature.SOLID -> { emit(mine.filter { it.feature == Feature.SOLID }); emit(mine.filter { it.feature in MIXED_FILLS }) }
+                    // (a bridge's gap lines after the lines that hold them, each path as turned: FillGaps)
+                    Feature.SOLID -> {
+                        emit(mine.filter { it.feature == Feature.SOLID }); emit(mine.filter { it.feature in MIXED_FILLS && it.sequence < 0 })
+                        val held = mine.filterTo(ArrayList()) { it.feature in MIXED_FILLS && it.sequence >= 0 }
+                        while (held.isNotEmpty()) {
+                            val next = held.minWith(compareBy({ it.sequence }, { Math.hypot((it.xy[0] - lastX).toDouble(), (it.xy[1] - lastY).toDouble()) }))
+                            held.remove(next); emit(listOf(next))
+                        }
+                    }
                     else -> emit(mine.filter { it.feature == f })
                 }
             }
