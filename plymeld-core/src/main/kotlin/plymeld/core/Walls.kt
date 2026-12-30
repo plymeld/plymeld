@@ -330,20 +330,30 @@ object Walls {
             }
             val thin0 = if (leftLaid.isEmpty()) leftLaid else if (thick.isEmpty()) leftLaid else Booleans.difference(leftLaid, thick)
             // corner slivers: cutting the infill region out of what is left leaves a sliver in every
-            // corner of it, and each became a short center line. Only what is
-            // more than one line from the infill region is a thin area of its own; the slivers stay
-            // unfilled, as classic walls leave them (infill anchors reach into them). Not at the model's surface: there the
-            // sliver is the outline's, in an acute corner the outer loop is cut short of, and no infill reaches it (a part's
-            // corner 0.4 mm wide at its base, beside another part's tip, left its face bare along 0.5 mm).
-            val thin = if (thin0.isEmpty() || thick.isEmpty()) thin0
-                else Booleans.difference(thin0, Booleans.intersection(Offset.offset(thick, innerWidthUm, Offset.Join.ROUND), Offset.offset(outline, -innerWidthUm, Offset.Join.MITER)))
+            // corner of it, and each became a short center line. Within a line of the infill region a sliver is a thin area
+            // only where it is wider somewhere than the narrowest place a line is laid in ([keepWider], the rule a short line
+            // is kept by): in a corner sharper than the infill region's own the region ends flat, and no fill of it reaches
+            // the ground between that end and the line down the tip, a pocket on a solid layer. The narrower ones stay
+            // unfilled. At the model's surface every sliver is a thin area: there it is the outline's, in an acute corner the
+            // outer loop is cut short of, and no infill reaches it (a part's corner 0.4 mm wide at its base, beside another
+            // part's tip, left its face bare along 0.5 mm).
+            val keepWider = minFeatureUm + 2 * toleranceUm
+            val thin = if (thin0.isEmpty() || thick.isEmpty()) thin0 else {
+                val beside = Booleans.intersection(Offset.offset(thick, innerWidthUm, Offset.Join.ROUND), Offset.offset(outline, -innerWidthUm, Offset.Join.MITER))
+                val slivers = Booleans.intersection(thin0, beside)
+                val spots = if (slivers.isEmpty()) slivers else Offset.offset(slivers, -keepWider / 2, Offset.Join.ROUND)
+                if (spots.isEmpty()) Booleans.difference(thin0, beside) else {
+                    val narrow = plymeld.geom.Polygons.group(slivers).filter { (o, hs) -> spots.none { p -> inIsland(o, hs, p.x(0), p.y(0)) } }
+                        .flatMap { (o, hs) -> listOf(o) + hs }
+                    if (narrow.isEmpty()) thin0 else Booleans.difference(thin0, narrow)
+                }
+            }
             // between walls, a thin area gets a line where the narrowest line overlaps the walls beside it by no more than an
             // interior line may: the infill's overlap with the walls ([endOverlap], plan.layer.infill.wall_overlap) of its
             // width a side, or at least its own rounded flanks (the bead model's overlap of two touching beads,
             // h (1 - pi / 4)). The flanks alone (0.02 to 0.03 mm a side) left a leftover 0.29 mm wide between two inner walls
             // empty along 9 mm, where the narrowest line (0.36 mm) reached 0.035 mm into each
             val interiorOverlap = maxOf(innerWidthUm - si, Math.round(endOverlap * minBeadUm))
-            val keepWider = minFeatureUm + 2 * toleranceUm
             val center = if (thin.isEmpty()) emptyList() else centerLines(thin, minBeadUm, minFeatureUm, maxBeadUm, minLengthFactor, transitionUm, outline,
                 interiorMinUm = minBeadUm - 2 * interiorOverlap, keepWiderUm = keepWider, endOverlap = endOverlap, surface = surface,
                 pieceCache = pieceLines, wideAt = wideBeside(thin, bareBeside, keepWider, toleranceUm, sample))

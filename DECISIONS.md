@@ -5231,3 +5231,28 @@ wider, which the rule takes for sparse infill's ground, whatever closes it in. T
 solid, or a bridge left out, in the middle of a box and beside its walls, refused where it is; controls: the fill whole, and the same
 lines as sparse infill, pass); SurfacePocketTest (two tops' corners read from the file's lines and the mesh by the test's own
 geometry, the check's width the same to two cells). Both were seen to fail with the rule as it was.
+
+## 126. The line down a sharp corner runs on to the infill region, and a short ring arc is kept, where the ground is wider than the narrowest place a line is laid in (2026-12-29)
+
+**Context.** The hole rule reads the ground beside solid fills (decision 122), and in sharp corners it found two pockets.
+The walls cut the infill region out of what their loops leave by an opening of a line's width, so in a corner sharper than
+the region's own the region ends flat, and the slivers within a line of it were left empty, taken to be in reach of the
+infill's line ends. No line of a solid fill reaches past the region's flat end: between it and the walls' line down the
+tip a pocket 0.35 to 0.54 mm wide stayed bare on every solid layer of a wedge of 20 to 60 degrees. And a round-ring
+surface dropped every arc shorter than two line widths, which in a corner's tip leaves the ground past the last ring bare.
+
+**Decision.** Both keep what decision 31 keeps between walls: a sliver beside the infill region is a thin area, given the
+line down its middle, where it is somewhere wider than the narrowest place a line is laid in
+(`plan.layer.walls.feature.min` and the slicing tolerance a side); an arc of `concentric-inside-out` shorter than two line
+widths is laid where the ground it lies on past the ring inside it is somewhere that wide. Narrower, both are left out as
+before. No setting is added.
+
+**Rejected.** Keeping every sliver and every arc: dots a few hundredths of a millimeter long where nothing is left bare
+without them. Rounding or reshaping the infill region into the corner: every fill's edge moves, on every layer.
+
+**Consequences.** On nine shapes (wedges of 20 to 60 degrees, lenses, a drop, a square, a disc) with their top in each of
+the four kinds of pattern, 277 layers with a hole to 107; on the catalog, 175 to 120, and 389 fewer travels, a tip's scraps
+now one line. What is left is what fills leave elsewhere (decision 127). Tests: SurfacePocketTest (a wedge in rings, its
+corner read by the check and by the tests' own geometry; control: the lines in the corner left out, refused);
+SurfaceFillTest (a wedge's tip: the arcs kept are those whose ground is that wide; control: without the rule they are
+dropped).

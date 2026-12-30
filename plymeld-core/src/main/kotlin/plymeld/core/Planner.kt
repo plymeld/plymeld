@@ -1493,7 +1493,7 @@ object Planner {
                         val ru = reachUm(width, h, s.infillWallOverlap)
                         val reach = Offset.offset(region, ru - s.resolutionUm).let { g -> if (beside == null || g.isEmpty()) g else
                             Booleans.difference(g, beside(s.resolutionUm - ru)) }
-                        for (pc in SurfaceFill.joined(SurfaceFill.circles(clipped(), spacing, 2 * width, width, reach, s.infillWallOverlap, s.resolutionUm), 2 * spacing, width)) {
+                        for (pc in SurfaceFill.joined(SurfaceFill.circles(clipped(), spacing, 2 * width, width, reach, s.infillWallOverlap, s.resolutionUm, s.minFeatureUm + 2 * s.resolutionUm), 2 * spacing, width)) {
                             // a whole circle laid as an open path round to its start
                             val xy = if (pc.closed) pc.xy + longArrayOf(pc.xy[0], pc.xy[1]) else pc.xy
                             val ws = pc.widths?.let { if (pc.closed) it + it[0] else it }

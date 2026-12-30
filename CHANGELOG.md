@@ -266,6 +266,9 @@ section the release's version and date.
 
 ### Fixed
 
+- A sharp corner no longer has a pocket between the line down its tip and the solid fill: the walls' line runs on to where
+  the fill begins, wherever a line fits between them. A top or bottom in round rings (`concentric-inside-out`) keeps a
+  short arc in a corner's tip where leaving it out would leave a hole.
 - The pre-print check, and `plymeld render --mark-bare`, find ground left bare beside a surface's or another solid fill's
   lines. The rule for a hole inside the walls passed over any spot such a line bordered, as if it were a sparse infill's
   gap, and read only as deep into the model as its walls lie: where a top's lines did not reach into a corner, the check

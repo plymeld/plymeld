@@ -171,6 +171,30 @@ class SurfaceFillTest : StringSpec({
         }
     }
 
+    "circles in a corner's tip: an arc shorter than two line widths is laid where the ground without it is wider than the narrowest place a line is laid in; controls: without the rule, or none that wide, it is left out" {
+        val w = 500L; val s = 450L; val floor = 176L
+        val wedge = listOf(Polygon(longArrayOf(-6_000, 0, 4_000, -4_000, 4_000, 4_000)))
+        val clipped = plymeld.geom.Offset.offset(wedge, -200); val reach = plymeld.geom.Offset.offset(wedge, 50)
+        fun laid(keep: Long) = SurfaceFill.circles(clipped, s, 2 * w, w, reach, 0.25, 12, keep)
+        fun um(p: SurfaceFill.Piece) = (1 until p.xy.size / 2).sumOf { Math.hypot((p.xy[2 * it] - p.xy[2 * it - 2]).toDouble(), (p.xy[2 * it + 1] - p.xy[2 * it - 1]).toDouble()) }
+        fun key(p: SurfaceFill.Piece) = p.xy.toList()
+        val without = laid(0).map { key(it) }
+        val short = laid(floor).filter { key(it) !in without }
+        println("a wedge's tip: ${short.size} short arcs laid, ${short.map { um(it).toInt() }} um long")
+        // every other arc as it was
+        (laid(floor).map { key(it) }.filter { it in without }) shouldBe without
+        (short.isNotEmpty()) shouldBe true
+        short.all { um(it) < 2 * w } shouldBe true
+        // each lies on ground that wide: a disc as wide as the floor fits in the reach past the bead of the ring inside it
+        // (read at every point of the arc, at each distance from the middle its bead covers)
+        for (p in short) (0 until p.xy.size / 2).any { k ->
+            val r = Math.hypot(p.xy[2 * k] + 1_000.0, p.xy[2 * k + 1].toDouble())
+            (0..50).any { q -> val rho = r - s + w / 2.0 + floor / 2.0 + q * 10; val x = -1_000 + (p.xy[2 * k] + 1_000) / r * rho; val y = p.xy[2 * k + 1] / r * rho
+                rho <= r + w / 2.0 && (0 until 24).all { a -> plymeld.geom.Polygons.contains(reach[0], Math.round(x + 86 * Math.cos(a * Math.PI / 12)), Math.round(y + 86 * Math.sin(a * Math.PI / 12))) } }
+        } shouldBe true
+        laid(5_000).map { key(it) } shouldBe without
+    }
+
     "a circle that touches the region's side at one of its own points stays in the region; control: a region a little wider" {
         // a rectangle whose half width is a circle's radius: that circle touches both sides in their middles, and leaves over
         // the top and the bottom. What it lays inside: two arcs of 2 asin(half height / radius)
