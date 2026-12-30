@@ -15,9 +15,10 @@ import plymeld.geom.Polygon
  *
  * A spot is where a circle as wide as the narrowest place a line is laid in fits clear of every bead, and every place such a
  * circle can be moved to without crossing one ([circleMm]): ground joined to it only by a crack no line would be laid in is
- * another spot, so a hole beside a wide area is judged on its own. It is a hole only where it is wider than [limitMm]. A spot whose circles touch what lies outside the cross-section is none: it is the
- * outline's (the bare-outline rule's, a first layer's drawn-in edge, a sharp tip past the outer loop's turn). Each other spot
- * is judged by what bounds its circles and by what lies over it:
+ * another spot, so a hole beside a wide area is judged on its own. It is a hole only where it is wider than [limitMm]. A
+ * spot whose circles touch what lies outside the cross-section is none: it is the outline's (the bare-outline rule's, a
+ * first layer's drawn-in edge, a sharp tip past the outer loop's turn). Each other spot is judged by what bounds its circles
+ * and by what lies over it:
  *  - under the open air (a circle of it whole outside the model a layer higher), it is a hole however wide it is, sparse
  *    infill beside it or not: the top of the model is laid solid ([widest]'s exposed);
  *  - elsewhere it is a hole when it is closed in by walls and solid fills' lines: its circles touch no sparse infill line
@@ -223,8 +224,12 @@ internal object HoleCheck {
                 }
             }
             for (k in b * r.nti until (b + 1) * r.nti) { val tile = r.tiles[k] ?: continue
-                if (tile.f.all { it.toInt() and (INSIDE or COVERED or SPARSE) == INSIDE or COVERED }) r.tiles[k] = FULL
-                else if (tile.f.any { bare(it.toInt()) }) tile.g = ByteArray(T * T) }
+                // what every cell has, what any has, and whether any is bare, in one pass over them all (no early way out: a
+                // plain loop the compiler reads many cells of at a time)
+                var every = -1; var some = 0; var open = 0
+                for (v in tile.f) { val f = v.toInt(); every = every and f; some = some or f; open = open or (f and (f shr 1).inv()) }
+                if (every and (INSIDE or COVERED) == INSIDE or COVERED && some and SPARSE == 0) r.tiles[k] = FULL
+                else if (open and INSIDE != 0) tile.g = ByteArray(T * T) }
         }
         // the bare cells with room round them: no cell that is not bare as near as half the width to be left (between the
         // cells' middles). First how far each lies from one up and down its column, then along the rows, the nearest of those

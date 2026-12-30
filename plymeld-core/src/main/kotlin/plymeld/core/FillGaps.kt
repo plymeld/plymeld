@@ -69,7 +69,9 @@ internal object FillGaps {
         fun split(p: List<Polygon>) = if (p.isEmpty()) emptyList() else Polygons.group(p).map { (o, hs) -> listOf(o) + hs }
         fun touches(spot: List<Polygon>, region: List<Polygon>): Boolean {
             val near = Offset.offset(spot, tol, Offset.Join.ROUND)
-            return (region.isNotEmpty() && Booleans.intersection(near, region).isNotEmpty()) || lines.isNotEmpty() && run {
+            // (the region round the spot, not the whole layer's)
+            val beside = if (near.isEmpty() || region.isEmpty()) emptyList() else Walls.clipToBox(region, near.map { it.bounds() }.reduce { a, q -> longArrayOf(minOf(a[0], q[0]), minOf(a[1], q[1]), maxOf(a[2], q[2]), maxOf(a[3], q[3])) })
+            return (beside.isNotEmpty() && Booleans.intersection(near, beside).isNotEmpty()) || lines.isNotEmpty() && run {
                 val c = Walls.BeadCut(near, tol, Int.MAX_VALUE); for (p in lines) c.path(p)
                 c.rest().sumOf { it.signedAreaMm2() } < near.sumOf { it.signedAreaMm2() } }
         }
@@ -85,7 +87,8 @@ internal object FillGaps {
             if (spots.isEmpty() || left >= before) return
             before = left
             val more = Walls.BeadCut(spots, tol, Int.MAX_VALUE)
-            val pieces = Polygons.group(spots); val swelled = HashSet<Int>()
+            // the spots a line beside them swells over, and those lines, each taken off once below, as all its swells leave it
+            val pieces = Polygons.group(spots); val swelled = HashSet<Int>(); val swollen = LinkedHashSet<Int>()
             // each line and the spot it lies in; the spots with a line long enough for a start of its own
             val found = down(spots, rest, outline, s.minBeadUm, s.minFeatureUm, s.maxBeadFor(innerW), s.minLengthFactor, s.transitionLengthUm, tol, s.infillWallOverlap).map { l0 ->
                 val l = Walls.simplified(l0, s.resolutionUm); val m = l.xy.size / 4 * 2
@@ -101,7 +104,7 @@ internal object FillGaps {
                 // too short for a start of its own: the line beside the spot swells over it, and what that leaves is read again
                 // (beside a longer line of the same spot: what that one leaves of it)
                 if (at in swelled || !long && f.feature != Feature.TOP && at in lined) continue
-                fun swells() = !long && f.feature != Feature.TOP && swell(paths, pieces[at].first, pieces[at].second, heightUm, keep, tol, s.maxBeadFor(innerW), more)
+                fun swells() = !long && f.feature != Feature.TOP && swell(paths, pieces[at].first, pieces[at].second, heightUm, keep, tol, s.maxBeadFor(innerW)).let { if (it >= 0) swollen += it; it >= 0 }
                 if (f.feature == Feature.COVER && swells()) { swelled += at; continue }
                 if (f.feature == Feature.COVER) {
                     val cover = paths.filter { it.feature == Feature.COVER }
@@ -114,6 +117,7 @@ internal object FillGaps {
                 }
                 more.chain(l.xy.size / 2, false, { l.xy[2 * it] }, { l.xy[2 * it + 1] }) { k -> (l.widths[k] + l.widths[k + 1]) / 4 }
             }
+            for (i in swollen) more.path(paths[i])
             rest = more.rest()
         }
     }
@@ -234,14 +238,14 @@ internal object FillGaps {
         if (p.isEmpty()) p else Offset.offset(p, -r, Offset.Join.ROUND).let { if (it.isEmpty()) it else Offset.offset(it, r, Offset.Join.ROUND) }
 
     /**
-     * The hidden line beside a spot swells over it: false where none lies beside it, or none may be laid wider ([mostUm]: the
+     * The hidden line beside a spot swells over it: its place in [paths], or -1 where none lies beside it, or none may be laid wider ([mostUm]: the
      * widest line). Beside it: what lies between the line's bead and the spot's widest circle is no wider than [keepUm] (no line
      * is laid there). It is laid wider out to the circle's far side and out by half of that, so its own far side lies where it
      * did and it takes the circle whole (as much of it as the widest line does), tapering back to its own width either way along
      * it over as much of it as gives the swell the spot's own plastic, no further than the spot lies beside it. A fill's line
-     * before an inner wall. What it lays is taken off [left].
+     * before an inner wall.
      */
-    private fun swell(paths: MutableList<ToolPath>, o: Polygon, hs: List<Polygon>, heightUm: Long, keepUm: Long, tol: Long, mostUm: Long, left: Walls.BeadCut): Boolean {
+    private fun swell(paths: MutableList<ToolPath>, o: Polygon, hs: List<Polygon>, heightUm: Long, keepUm: Long, tol: Long, mostUm: Long): Int {
         val (at, r) = widest(o, hs, tol)
         for (features in listOf(HIDDEN, setOf(Feature.INNER_WALL))) {
             var best = -1; var bestD = Double.MAX_VALUE; var bestS = 0.0; var qx = 0.0; var qy = 0.0; var qw = 0.0
@@ -292,10 +296,9 @@ internal object FillGaps {
             val ws = LongArray(all.size) { all[it][2] }
             paths[best] = ToolPath(p.feature, LongArray(2 * all.size) { all[it / 2][it % 2] }, p.closed, laidWidth(ws, p.closed), heightUm, retractBefore = p.retractBefore, widths = ws,
                 waveFill = p.waveFill, sequence = p.sequence, speck = p.speck, hopOnly = p.hopOnly, wall = p.wall)
-            left.path(paths[best])
-            return true
+            return best
         }
-        return false
+        return -1
     }
 
     /** The fills whose lines nothing shows of from above. */

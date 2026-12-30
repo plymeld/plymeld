@@ -167,7 +167,7 @@ object ModelCheck {
         val tol = tolUm / 1000.0
         if (imagesDir != null) System.setProperty("java.awt.headless", "true")
         // every layer on its own, in parallel; the problems in layer order (the model's cuts made first, here: Parallel)
-        sf.ready()
+        sf.ready(over = topsLaid)
         // each layer's problems and its laid-twice reading, returned by its own task (nothing shared between the tasks)
         val per = plymeld.core.Parallel.map(layers.size, progress.Counter("model check", layers.size)) { k ->
             val lo = layerProblems(sf, k, tol, imagesDir, zaa, featureMinMm, if (k == 0) firstLayerInsetMm else 0.0, fuzzMm, infillMinMm, slicingTolMm, endOverlap, topsLaid)
@@ -901,8 +901,19 @@ object ModelCheck {
                 if (extra.isEmpty()) u[k] else plymeld.geom.Booleans.unionPositive(sections.flatMap { it[k].loops } + extra).let { if (clip == null) it else clip.invoke(cutZ[k], it) }
             }
         }
-        /** The layers' unions and wall outlines made now, on the calling thread: before per-layer parallel work reads them. */
-        internal fun ready() { wallUnions }
+        /**
+         * The layers' unions and wall outlines made now, on the calling thread, and with [over] the parts' cuts over every layer
+         * ([above]): before per-layer parallel work reads them. Cut a layer at a time, a mesh too large for the slicer to keep
+         * ready ([Slicer]) is made ready again on every thread at once, a copy of all its triangles each.
+         */
+        internal fun ready(over: Boolean = false) {
+            wallUnions
+            if (!over) return
+            // low to high, as the slicer sweeps (layers of unlike thickness need not lie so)
+            val order = aboves.indices.sortedBy { overZ(it) }; val zs = DoubleArray(order.size) { overZ(order[it]) }
+            val cuts = parts.map { Slicer.slice(it, zs) }
+            for ((j, k) in order.withIndex()) aboves[k] = cuts.flatMap { it[j].loops }
+        }
         /** The outline a layer's walls must cover: its cut at the middle, and with Z anti-aliasing where it reaches out over a slope. */
         internal fun wallLoops(k: Int): List<Polygon> = wallUnions[k]
         private val grids = arrayOfNulls<Grid>(layerLines.size)
@@ -913,12 +924,12 @@ object ModelCheck {
         private val partGrids = Array(sections.size) { arrayOfNulls<Grid>(layerLines.size) }
         internal fun partGrid(p: Int, k: Int): Grid = partGrids[p][k] ?: gridOf(sections[p][k].loops).also { partGrids[p][k] = it }
         /**
-         * Layer [k]'s grids and its cut below let go, once its rules have read it ([checkAll]): made again if asked for
+         * Layer [k]'s grids and its cuts below and above let go, once its rules have read it ([checkAll]): made again if asked for
          * (the travel rule after a plate's model check), so a check holds only the layers it is reading, not every one.
          */
-        internal fun release(k: Int) { grids[k] = null; for (g in partGrids) g[k] = null; belows[k] = null }
-        /** How many of the layers' grids and cuts below are held now (the outline's, each part's, the cut below; [release]). */
-        internal fun held(): Int = grids.count { it != null } + partGrids.sumOf { g -> g.count { it != null } } + belows.count { it != null }
+        internal fun release(k: Int) { grids[k] = null; for (g in partGrids) g[k] = null; belows[k] = null; aboves[k] = null }
+        /** How many of the layers' grids and cuts are held now (the outline's, each part's, the cuts below and above; [release]). */
+        internal fun held(): Int = grids.count { it != null } + partGrids.sumOf { g -> g.count { it != null } } + belows.count { it != null } + aboves.count { it != null }
         private fun gridOf(loops: List<Polygon>) = Grid.ofLoops(loops)
         /** A layer this g-code does not have counts every point as on the surface (the stricter reading). */
         fun at(x: Double, y: Double, layerZ: Double, h: Double): Boolean {
@@ -932,9 +943,12 @@ object ModelCheck {
             val loops = parts.flatMap { p -> Slicer.slice(p, doubleArrayOf(z))[0].loops }.let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }
             (if (clip == null) loops else clip.invoke(z, loops)).also { belows[k] = it }
         }
+        private fun overZ(k: Int) = cutZ[k] + layerLines[k].h
+        // each part's loops there, all made by [ready] (over), each let go once its layer is read ([release])
+        private val aboves = arrayOfNulls<List<Polygon>>(layerLines.size)
         /** The model's cross-section over layer [k]: its cut one layer height above the layer's middle, whatever prints it (another frame, or nothing: an open section's cut). */
         internal fun above(k: Int): List<Polygon> =
-            parts.flatMap { p -> Slicer.slice(p, doubleArrayOf(cutZ[k] + layerLines[k].h))[0].loops }.let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }
+            (aboves[k] ?: parts.flatMap { p -> Slicer.slice(p, doubleArrayOf(overZ(k)))[0].loops }).let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }
         /** Whether this g-code has a layer at [layerZ]. */
         fun has(layerZ: Double): Boolean = byZ.containsKey(Math.round(layerZ * 1000))
         // each layer's support lines as a grid, made when first asked for and kept (support lines are few): a bridge line's

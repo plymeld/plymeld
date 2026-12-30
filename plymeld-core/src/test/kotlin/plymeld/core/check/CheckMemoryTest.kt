@@ -107,6 +107,25 @@ class CheckMemoryTest : StringSpec({
         sf.at(0.3, 5.0, sf.layerLines[0].z, sf.layerLines[0].h) shouldBe true
         sf.held() shouldBe 1
     }
+
+    "the model over every layer, cut in one pass, is what a cut a layer at a time gives, a thin layer over a thick one too, and is let go once read; control: the cuts differ between layers" {
+        // a wide box and a narrower one on it; a 0.05 mm layer over a 0.3 mm one, so the cut over the first lies below the second's
+        val parts = listOf(box(0f, 0f, 0f, 10f, 10f, 1.2f), box(2f, 2f, 1.2f, 8f, 8f, 3f))
+        val thick = listOf(0.2, 0.2, 0.2, 0.2, 0.3, 0.05, 0.2)
+        var z = 0.0
+        val text = "M83\n" + thick.joinToString("") { h -> z += h
+            "; CHANGE_LAYER\n; Z_HEIGHT: ${f(z)}\n; LAYER_HEIGHT: ${f(h)}\nG1 Z${f(z)} F600\n; FEATURE: Outer wall\n; LINE_WIDTH: 0.4\nG1 X3 Y3 F6000\nG1 X7 Y3 E0.2\n" }
+        val sf = ModelCheck.Surface(parts, 0.0, text)
+        fun cuts() = sf.layerLines.indices.map { k -> sf.above(k).map { it.xy.toList() } }
+        val over = sf.layerLines.map { it.z + it.h / 2 }
+        over.zipWithNext().any { (a, b) -> b < a } shouldBe true
+        val one = cuts(); sf.held() shouldBe 0
+        sf.ready(over = true); sf.held() shouldBe thick.size
+        cuts() shouldBe one
+        one.toSet().size shouldBe 2
+        for (k in thick.indices) sf.release(k)
+        sf.held() shouldBe 0
+    }
 }) {
     companion object {
         /**
