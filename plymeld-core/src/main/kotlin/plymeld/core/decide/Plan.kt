@@ -706,7 +706,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 val s = plymeld.model.SliceSettings.of(st, plymeld.model.Context(k, record = false))
                 val source = o.objects.getOrNull(k)?.lockedSpots.orEmpty().associate { it.key to it.source }
                 error("'${objects[k].first}': " + bare.refused.joinToString("; ") { "region '${it.id}' (${source[it.id]}) locks support on" + (if (it.needed) " where it is needed, and faces in it need it" else "") + ", but no support can be laid in it (${it.region.words})" } +
-                    ". Support stands under a downward face where its column is clear of the model's side by plan.support.gap.side (%s mm), lies at least plan.support.gap.top under the face, and is wide enough for a support line (plan.support.line.width, %s mm)"
+                    ". Support stands under a downward face where its column is clear of the model's side by plan.support.gap.side (%s mm), lies at least plan.support.gap.top under the face and, over the model, plan.support.gap.bottom above it, and is wide enough for a support line (plan.support.line.width, %s mm)"
                         .format(Locale.ROOT, Control.fmt(plymeld.core.Planner.supportSideGapUm(s) / 1000.0), Control.fmt(s.supportWidthUm / 1000.0)) +
                     (if (s.supportOnPlateOnly) ", straight up from the bed (plan.support.from_bed_only = true)" else "") +
                     ": nowhere in the region at these layers. Make the region larger, make the side gap smaller, or remove the region's support rule")

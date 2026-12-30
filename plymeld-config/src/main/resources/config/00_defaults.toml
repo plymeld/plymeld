@@ -220,9 +220,10 @@ line.width = "= tool.bore"
 angle = "0 deg"
 from_bed_only = "false"
 # the gap on top of support: one layer, but never less than this (a thinner gap fuses the support to the model);
-# gap.top.value set = exactly that. The gap under support standing on the model: one layer unless
-# gap.bottom is set
+# gap.top.value set = exactly that, in whole layers. The gap under support standing on the model follows the same rule for
+# the same reason, its least the top's unless set: gap.bottom.min, gap.bottom.value
 gap.top.min = "0.2 mm"
+gap.bottom.min = "= plan.support.gap.top.min"
 # `speed` and `interface.speed` are NOT set here: unset, the body prints at the machine's print speed and the
 # interface at the bridge speed (an interface line spans the gaps between the body's lines under it)
 

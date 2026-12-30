@@ -2037,7 +2037,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             "plan.layer.infill.line.width", "plan.layer.solid.line.width",
             "plan.layer.top.line.width", "plan.layer.infill.narrow.cells", "plan.layer.infill.narrow.fill", "plan.layer.infill.angle", "plan.layer.infill.wall_overlap", "plan.layer.infill.anchor_length.max",
             "hardware.tool.bore",
-            "plan.support.enabled", "hardware.filament.overhang.share", "plan.support.gap.side", "plan.support.gap.top.value", "plan.support.gap.top.min", "plan.support.gap.bottom", "plan.support.column.width",
+            "plan.support.enabled", "hardware.filament.overhang.share", "plan.support.gap.side", "plan.support.gap.top.value", "plan.support.gap.top.min", "plan.support.gap.bottom.value", "plan.support.gap.bottom.min", "plan.support.column.width",
             "plan.support.interface.top_layers", "plan.support.interface.bottom_layers", "plan.support.spacing",
             "plan.support.interface.spacing", "plan.support.from_bed_only", "plan.support.line.width", "plan.support.angle",
             "plan.technique.fuzzy_skin.where", "plan.technique.fuzzy_skin.thickness", "plan.technique.fuzzy_skin.point_distance", "plan.technique.fuzzy_skin.first_layer", "plan.technique.fuzzy_skin.mode", "plan.technique.fuzzy_skin.noise",

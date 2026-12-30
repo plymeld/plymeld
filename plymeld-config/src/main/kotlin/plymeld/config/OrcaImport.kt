@@ -178,7 +178,7 @@ object OrcaImport {
         }
         intent("plan.support.gap.side", "support_object_xy_distance", ::num)
         intent("plan.support.gap.top.value", "support_top_z_distance", ::num)
-        intent("plan.support.gap.bottom", "support_bottom_z_distance", ::num)
+        intent("plan.support.gap.bottom.value", "support_bottom_z_distance", ::num)
         intent("plan.support.interface.top_layers", "support_interface_top_layers", ::num)
         intent("plan.support.interface.bottom_layers", "support_interface_bottom_layers", ::num)
         intent("plan.support.spacing", "support_base_pattern_spacing", ::num)
