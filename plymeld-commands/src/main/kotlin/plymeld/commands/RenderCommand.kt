@@ -189,7 +189,7 @@ class RenderCommand : CliktCommand(name = "render") {
                 featureMinMm = (s.minFeatureUm + 2 * s.resolutionUm) / 1000.0, firstLayerInsetMm = s.elephantFootUm / 1000.0,
                 fuzzMm = if (s.fuzzySkin == "none") 0.0 else s.fuzzyThicknessUm / 1000.0, infillMinMm = 2 * s.innerWallWidthUm / 1000.0,
                 slicingTolMm = s.resolutionUm / 1000.0, endOverlap = s.infillWallOverlap,
-                coastMm = each.maxOf { it.coastMm ?: 0.0 }, returnMm = each.maxOf { it.returnDistanceMm ?: 0.0 })
+                coastMm = each.maxOf { it.coastMm ?: 0.0 }, returnMm = each.maxOf { it.returnDistanceMm ?: 0.0 }, topsLaid = s.topLayers > 0)
         }
     }
 

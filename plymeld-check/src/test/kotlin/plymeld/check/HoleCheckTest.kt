@@ -24,8 +24,11 @@ import java.util.Locale
  *    retraction after it, is laid by the pressure left in the nozzle, no hole; controls: with no coasting set, with less
  *    set than the stretch, and with no retraction after it, a hole;
  *  - a restore spread over a line's start (hardware.filament.retract.return.distance): the line's first 2 mm laid with three
- *    times the plastic; the rest of it is as wide as before, no hole; control: with no such distance set, the rest reads
- *    narrower by that share, and the ground beside it as a hole.
+ *    times the plastic after a retraction; the rest of it is as wide as before, no hole; controls: with no such distance set,
+ *    and with no retraction before the line, the rest reads narrower by that share, and the ground beside it as a hole;
+ *  - what bounds a hole and what lies over it: three neighboring lines of the model's top left out over a patch (wider than two
+ *    inner lines), a narrow hole joined to a wide bare area by a crack, a hole on one island while another on the layer has
+ *    wave beads, and a pocket beside a top that touches one sparse line, each refused where it is, each with its control.
  */
 class HoleCheckTest : StringSpec({
     val model = listOf(testBox(100f, 100f, 0f, 110f, 110f, 0.4f))
@@ -33,12 +36,12 @@ class HoleCheckTest : StringSpec({
     fun f(v: Double) = String.format(Locale.ROOT, "%.3f", v)
 
     /** A loop [inset] in from the box's edge, its points [pts] (x, y pairs), laid with E per mm. */
-    fun path(feature: String, pts: List<DoubleArray>, gapFrom: Double = Double.NaN, gapTo: Double = Double.NaN): String {
+    fun path(feature: String, pts: List<DoubleArray>, gapFrom: Double = Double.NaN, gapTo: Double = Double.NaN, perMm: Double = 0.033): String {
         val sb = StringBuilder("G1 X${f(pts[0][0])} Y${f(pts[0][1])} F18000\n; FEATURE: $feature\n; LINE_WIDTH: 0.44\nG1 F3000\n")
         for (k in 1 until pts.size) {
             val (x0, y0) = pts[k - 1][0] to pts[k - 1][1]; val (x1, y1) = pts[k][0] to pts[k][1]
             val skip = !gapFrom.isNaN() && y0 < 101.0 && y1 < 101.0 && minOf(x0, x1) >= gapFrom - 1e-9 && maxOf(x0, x1) <= gapTo + 1e-9
-            sb.append(if (skip) "G1 X${f(x1)} Y${f(y1)}\n" else "G1 X${f(x1)} Y${f(y1)} E${f(0.033 * Math.hypot(x1 - x0, y1 - y0))}\n")
+            sb.append(if (skip) "G1 X${f(x1)} Y${f(y1)}\n" else "G1 X${f(x1)} Y${f(y1)} E${f(perMm * Math.hypot(x1 - x0, y1 - y0))}\n")
         }
         return sb.toString()
     }
@@ -86,7 +89,8 @@ class HoleCheckTest : StringSpec({
     fun file(gap: Boolean = false, jitter: Double = 0.0, fill: String? = null, fillGapY: Double = Double.NaN) = "$start\nG1 X5 Y5 Z0.3 F6000\nG1 X50 Y5 E5\n" +
         layer(0.2, false, jitter) + layer(0.4, gap, jitter, fill, fillGapY) +
         "G1 E-0.8 F2400\nG1 Z2 F600\nG1 X150 Y150 F6000\nM104 S0\n"
-    fun check(text: String, fuzz: Double = 0.0) = ModelCheck.check(text, model, 0.0, featureMinMm = 0.17, fuzzMm = fuzz)
+    /** Read as a print whose top is not laid solid (its last layer sparse infill, or a fill standing for a layer within the model). */
+    fun check(text: String, fuzz: Double = 0.0) = ModelCheck.check(text, model, 0.0, featureMinMm = 0.17, fuzzMm = fuzz, topsLaid = false)
     fun holes(pr: List<String>) = pr.filter { it.contains("a hole inside the walls") }
 
     "three loops and sparse infill pass the hole rule" {
@@ -113,16 +117,23 @@ class HoleCheckTest : StringSpec({
         with(coasted, 0.5).size shouldBe 1
         with(ended(""), 1.0).size shouldBe 1
     }
-    "a restore spread over each line's start leaves no hole beside the rest of it; control: with no distance set, one is read" {
+    "a restore spread over each line's start leaves no hole beside the rest of it; controls, one read: no distance set, no retraction before the line, all of it returned standing still" {
         val whole = file(fill = "Top surface")
         val text = Regex("G1 X108\\.580 (Y[0-9.]+) E([0-9.]+)\n").replace(whole) { m ->
             val perMm = m.groupValues[2].toDouble() / 7.16
             "G1 X103.420 ${m.groupValues[1]} E${f(2 * perMm * 3)}\nG1 X108.580 ${m.groupValues[1]} E${f(5.16 * perMm)}\n" }
         (text == whole) shouldBe false
-        fun with(returnMm: Double) = holes(ModelCheck.check(text, model, 0.0, surface = ModelCheck.Surface(model, 0.0, text, returnMm = returnMm), featureMinMm = 0.1))
-        println("a restore over each line's start: with its distance ${with(2.0)}; without ${with(0.0)}")
+        // each such line after a travel with the filament drawn back; [before]: what is pushed back standing still
+        val travels = Regex("(G1 X101\\.420 Y[0-9.]+ F18000\n)(; FEATURE: Top surface\n)")
+        (travels.findAll(text).count() > 10) shouldBe true
+        fun after(before: String) = travels.replace(text) { m -> "G1 E-0.8 F2400\n${m.groupValues[1]}$before${m.groupValues[2]}" }
+        fun with(returnMm: Double, text: String = after("")) = holes(ModelCheck.check(text, model, 0.0, surface = ModelCheck.Surface(model, 0.0, text, returnMm = returnMm), featureMinMm = 0.1))
+        println("a restore over each line's start: with its distance ${with(2.0)}; without ${with(0.0)}; not drawn back ${with(2.0, text)}")
         with(2.0).shouldBeEmpty()
+        with(2.0, after("G1 E0.3 F2400\n")).shouldBeEmpty()          // part of it standing still, the rest over the line
         with(0.0).size shouldBe 1
+        with(2.0, text).size shouldBe 1
+        with(2.0, after("G1 E0.8 F2400\n")).size shouldBe 1
     }
     "a stretch of a solid fill's line left out is a hole, in the middle of the box and beside the walls; controls: whole, and as sparse infill, no hole" {
         for (fill in listOf("Top surface", "Internal solid infill", "Bridge")) for (y in listOf(105.0, 101.42)) {
@@ -136,6 +147,61 @@ class HoleCheckTest : StringSpec({
             (at[1].toDouble() in 104.0..105.0 && Math.abs(at[2].toDouble() - y) <= 0.3) shouldBe true
         }
         check(file(fill = "Sparse infill", fillGapY = 105.0)).shouldBeEmpty()
+    }
+    /** One stretch of a fill's line: from x [x0] to [x1], its feature, and its filament per mm. */
+    class Stretch(val x0: Double, val x1: Double, val feature: String, val perMm: Double = 0.033)
+    val from = 101.42; val to = 108.58; val pitch = 7.16 / 18
+    /** The box's file, its last layer filled with lines side by side along X inside the three loops, line k (0..18, at y 101.42 + k [pitch]) as [row] lays it. */
+    fun rows(row: (Int) -> List<Stretch>): String {
+        val fill = (0..18).joinToString("") { k -> row(k).joinToString("") { s -> path(s.feature, listOf(doubleArrayOf(s.x0, from + k * pitch), doubleArrayOf(s.x1, from + k * pitch)), perMm = s.perMm) } }
+        return file(fill = "Top surface").let { whole -> whole.substring(0, whole.indexOf("G1 X${f(from)} Y${f(from)} F18000\n; FEATURE: Top surface")) } + fill + "G1 E-0.8 F2400\nG1 Z2 F600\nG1 X150 Y150 F6000\nM104 S0\n"
+    }
+    /** What the walls hand to infill at the narrowest: two inner lines of 0.44 mm. */
+    val infillMin = 0.88
+    fun judged(text: String, topsLaid: Boolean, parts: List<plymeld.mesh.TriangleSoup> = model) = holes(ModelCheck.check(text, parts, 0.0, featureMinMm = 0.17, infillMinMm = infillMin, topsLaid = topsLaid))
+
+    "three neighboring lines of a top left out over a patch, wider than the walls hand to infill, are a hole; controls: whole, and no top laid solid" {
+        val top = Stretch(from, to, "Top surface")
+        val cut = rows { k -> if (k in 8..10) listOf(Stretch(from, 104.0, "Top surface"), Stretch(106.0, to, "Top surface")) else listOf(top) }
+        val h = judged(cut, topsLaid = true)
+        println("three lines of a top left out: $h")
+        ("0.90 mm wide or more" in h.single()) shouldBe true
+        judged(rows { listOf(top) }, topsLaid = true).shouldBeEmpty()
+        judged(cut, topsLaid = false).shouldBeEmpty()                                    // an infill region no line crosses on this layer
+        // under more of the model it is not told from such a region either (HoleCheck)
+        judged(cut, topsLaid = true, parts = listOf(testBox(100f, 100f, 0f, 110f, 110f, 0.6f))).shouldBeEmpty()
+    }
+    "a hole joined by a crack to a wide bare area is a hole of its own; control: the hole filled, the crack and the wide area left" {
+        val solid = "Internal solid infill"
+        // lines 8 to 10 left out from x 106 to 107.5 (1.15 mm across); between it and the hole line 9 runs thinner, 0.05 mm short of its neighbors on each side
+        val thin = 0.0177
+        fun print(hole: Boolean) = rows { k -> when (k) {
+            8, 10 -> listOf(Stretch(from, 106.0, solid), Stretch(107.5, to, solid))
+            9 -> (if (hole) listOf(Stretch(from, 104.0, solid)) else listOf(Stretch(from, 105.0, solid))) + Stretch(105.0, 106.0, solid, thin) + Stretch(107.5, to, solid)
+            else -> listOf(Stretch(from, to, solid)) } }
+        val h = judged(print(true), topsLaid = false)
+        println("a hole and a crack to a wide area: $h")
+        val at = Regex("at ([0-9.]+), ([0-9.]+)\\)").find(h.single())!!.groupValues
+        (at[1].toDouble() in 104.0..105.0 && Math.abs(at[2].toDouble() - (from + 9 * pitch)) <= 0.1) shouldBe true
+        judged(print(false), topsLaid = false).shouldBeEmpty()
+    }
+    "a hole on one island is refused where another island of the layer is laid as wave beads; controls: no hole, and the hole on the island with the wave beads" {
+        val two = listOf(testBox(100f, 100f, 0f, 110f, 110f, 0.4f), testBox(120f, 100f, 0f, 130f, 110f, 0.4f))
+        fun wave(x0: Double) = path("Wave overhang", listOf(doubleArrayOf(x0, 105.0), doubleArrayOf(x0 + 2.0, 105.0)))
+        fun with(text: String, x0: Double) = text.replace("G1 E-0.8 F2400\nG1 Z2 F600", wave(x0) + "G1 E-0.8 F2400\nG1 Z2 F600")
+        val holed = file(fill = "Internal solid infill", fillGapY = 105.0)
+        judged(with(holed, 124.0), topsLaid = false, parts = two).size shouldBe 1
+        judged(with(file(fill = "Internal solid infill"), 124.0), topsLaid = false, parts = two).shouldBeEmpty()
+        judged(with(holed, 106.0), topsLaid = false, parts = two).shouldBeEmpty()
+    }
+    "a pocket in a top that touches a sparse infill's line is a hole; controls: whole, and no top laid solid" {
+        fun print(hole: Boolean) = rows { k -> if (k != 9) listOf(Stretch(from, to, "Top surface"))
+            else listOf(Stretch(from, if (hole) 104.0 else 105.0, "Top surface"), Stretch(105.0, 106.0, "Sparse infill"), Stretch(106.0, to, "Top surface")) }
+        val h = judged(print(true), topsLaid = true)
+        println("a pocket touching a sparse line: $h")
+        h.size shouldBe 1
+        judged(print(false), topsLaid = true).shouldBeEmpty()
+        judged(print(true), topsLaid = false).shouldBeEmpty()
     }
     "fuzzy skin's gaps pass with its thickness given; control: refused without it" {
         val text = file(jitter = 0.3)
