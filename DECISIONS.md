@@ -5236,3 +5236,34 @@ file. Judging windows alone: a bed temperature set for one plate is as much a se
 **Consequences.** A filament measured on one plate needs one more word, or a first-layer plate, to print on another. A filament
 that will turn out not to touch the bed may be refused while the pose is undecided. OtherPlateTest holds the refusal, its words, the
 statement and its control in a file, and the filaments judged; WindowRunsTest the window's.
+## 128. Objects are arranged at least 5 mm apart by default (2026-12-29)
+
+Amends 103 on when a plan file carries the gap.
+
+**Context.** With `plan.objects.gap` unset, objects were laid out one outer-wall width apart, about half a millimeter. That
+keeps their walls from fusing and leaves no room to get a finger or a scraper between two pieces, so taking one off pushes on
+the next.
+
+**Decision.** `plan.objects.gap` has a bundled value, 5 mm: room to take one piece off without touching the next. The number is
+plymeld's choice, not a measurement. The gap laid is the larger of it and one outer-wall width, as for any gap set; 0 gives that
+width alone. It is a gap between objects: neighbors' brims may still merge.
+
+- One at a time, the head's reach still applies. The purge tower keeps its own gap (`plan.mechanism.purge.tower.gap`), and
+  calibration plates their own spacing.
+- Where the objects do not fit at the setting's gap but do one wall line apart, the refusal says so and names the setting; it
+  does not offer lowering it where that would not help.
+- A plan file always writes the gap: it is a value like any other now.
+- A plan of several objects that records no gap, in a plan file or in a g-code, was made with none set and laid its objects one
+  wall line apart. It is read as a gap of 0 (Migrations.unrecordedGap), unless something other than plymeld's bundled files
+  sets one, so it slices as it did. Neither file needs a new format number, and the migration table is for settings renamed
+  or removed: what is missing here is a value, so it is read by a rule of its own beside the table. A re-plan decides the
+  layout again, at the gap in force.
+
+**Rejected.** A new setting beside `plan.objects.gap`: two names for one length. Closing the gap by itself when the
+objects do not fit: the pieces would come out hard to take apart with nothing asked. Widening the gap by the brims: a gap a
+user sets would no longer be the one laid, and merged brims hold small pieces together on the bed. Refusing older plans of
+several objects as laid out elsewhere (103): nothing about the plan or the job changed.
+
+**Consequences.** Fewer pieces fit on a bed by default, and a plate that just fitted is refused until the gap is lowered. Travels
+between objects are longer. One object prints as before. ObjectsGapTest holds the default, 0, brims, the refusal and its
+control, and what a change of the gap re-runs; PlanLayoutTest a plan and a g-code that record no gap.

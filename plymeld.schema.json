@@ -3755,7 +3755,7 @@
               ]
             },
             "gap": {
-              "description": "the least distance between objects laid out on the bed (between the boxes round them), when plymeld arranges them; unset = one outer wall width, so neighbors' walls cannot fuse; never less than that, and one at a time the head's reach still applies — a length (mm); or a formula (= ...)",
+              "description": "the least distance between objects laid out on the bed (between the boxes round them), when plymeld arranges them: room for fingers or a tool to take one piece off without touching the next (bundled 5 mm: plymeld's choice, not a measurement). Never less than one outer wall width, so neighbors' walls cannot fuse (their brims may merge); 0 = that width, the closest layout. One at a time the head's reach still applies. Where the objects do not fit on the bed, lower it — a length (mm); or a formula (= ...)",
               "type": [
                 "string",
                 "number"

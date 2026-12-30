@@ -135,4 +135,19 @@ class MigrationsTest : StringSpec({
             for (p in new) (Schema.find(p.split('.').map { if (it == "<key>") "k" else it }) != null) shouldBe true
         }
     }
+
+    "a plan of several objects that records no gap is read with 0; controls: one object, a gap set by anyone but plymeld, and no plan file keep what is in force" {
+        fun at(key: String, value: String, source: String) = ConfigFiles.Entry(key.split('.'), value, source)
+        fun gap(vararg es: ConfigFiles.Entry) = ConfigStack(ConfigFiles.bundled() + es.toList()).entry(listOf("plan", "objects", "gap"))!!.value
+        val print = at("plan.source_fingerprint.model.a", "x", "p.toml:9")
+        val a = at("plan.object.a.pose.label", "as given", "p.toml:3"); val b = at("plan.object.b.pose.label", "as given", "p.toml:5")
+        gap(print, a, b) shouldBe "0 mm"
+        gap(print, a) shouldBe "5 mm"
+        gap(a, b) shouldBe "5 mm"
+        gap(print, a, b, at("plan.objects.gap", "8 mm", "p.toml:2")) shouldBe "8 mm"
+        gap(at("plan.objects.gap", "3 mm", "my.toml:2"), print, a, b) shouldBe "3 mm"
+        // a stack built from another's entries reads the same, once
+        val again = ConfigStack(ConfigStack(ConfigFiles.bundled() + listOf(print, a, b)).all)
+        again.all.count { Migrations.isUnrecordedGap(it) } shouldBe 1
+    }
 })

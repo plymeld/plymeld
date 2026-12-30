@@ -89,9 +89,17 @@ plymeld plan -m bracket.stl -o bracket.plan.toml
 a decision there with `plymeld edit` (`--keep` keeps it when plymeld plans the rest again), then slice with the file
 among your config files. `plymeld slice --explain` prints how each object's techniques were chosen.
 
-The file also records the plate's layout: where each object was laid out (`plan.object.<key>.position`), and the gap
-between objects and their order one at a time, where your config sets them. The slice lays the plate out again from the
+Several objects are laid out in rows with at least `plan.objects.gap` between them, 5 mm unless you set it: room to take
+one piece off the bed without touching the next. The gap is between the objects, not their brims, which merge where they
+meet. When the objects do not fit on the bed at that gap but would closer, the refusal says so: lower it, for example
+`-cv "plan.objects.gap=0 mm"`, which lays them one outer wall line apart. A placement kept as the model gives it (`plan.placement = "as-given"`)
+is left as it is.
+
+The plan file also records the plate's layout: where each object was laid out (`plan.object.<key>.position`), the gap
+between objects, and their order one at a time where your config sets it. The slice lays the plate out again from the
 file and refuses a layout that puts an object anywhere else, saying where it lands and what the layout is worked out from.
+A plan file or a g-code of several objects that records no gap, from a plymeld that laid them one outer wall line apart by
+default, is laid out so again, unless your config sets a gap.
 The file records the planned inserts too (`plan.object.<key>.insert.<key>`): a slice given an insert the plan was not made
 with, or one changed since, is refused.
 

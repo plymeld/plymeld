@@ -1256,7 +1256,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 "front" to (along(cx, w, bx[0], bx[2]) to ob[1] - clear - d))
             val fits = sides.firstOrNull { (_, at) -> at.first >= bx[0] && at.first + w <= bx[2] && at.second >= bx[1] && at.second + d <= bx[3] }
                 ?: error("no room for the purge tower (%.1f x %.1f mm, its brim included) %.1f mm beside '%s' on the bed: set its place (plan.mechanism.purge.tower.x / .y) or a smaller gap (plan.mechanism.purge.tower.gap)"
-                    .format(java.util.Locale.ROOT, w / 1e3, d / 1e3, clear / 1e3, objectName))
+                    .format(java.util.Locale.ROOT, w / 1e3, d / 1e3, clear / 1e3, objectName) +
+                    (if (others.isEmpty()) "" else ", or lay the objects closer together (plan.objects.gap)"))
             build(fits.second.first - probe[0], fits.second.second - probe[1])
         }
         val f = t.footprint

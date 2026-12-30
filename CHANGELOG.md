@@ -159,6 +159,11 @@ section the release's version and date.
   `plan.technique.scarf_seam.speed` and `.flow`, in steps no longer than `.step`. Both were laid at the outer walls'
   speed, whatever those settings said, so the plate graded another scarf than a slice prints. The plate's check, page, and
   conditions say the speed, flow, and step. Slices are unchanged.
+- Objects plymeld arranges on the bed lie at least 5 mm apart, where they lay one outer wall line apart: room for fingers
+  or a tool to take one piece off without touching the next. The gap is `plan.objects.gap`, which now has a bundled value;
+  `0 mm` lays them one wall line apart as before, and a gap you set stands as it did. Objects that fit on the bed only
+  closer than the gap are refused with a message that says so and names the setting. `plymeld plan -o` always writes the
+  gap; a plan file or a g-code of several objects that records none is laid out one wall line apart, as it was.
 - Planning and slicing large, detailed models is faster: the geometry under the walls, regions, bridges, and support does
   much less work for the same result. The g-code of a given plan is unchanged.
 - The same job gives the same plan on any machine, however busy. The search for a plan stopped after 120 s of wall-clock
