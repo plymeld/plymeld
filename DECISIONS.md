@@ -5580,3 +5580,25 @@ sizes, three spacings, and both kinds of middle; in written files at two layer h
 middle twice at one place, and the check finds nothing; controls: a ring gone round twice, by geometry and by the check;
 both seen to fail on the code before), DoubledCheckTest (a ring of two turns and a loop's start laid again are found; one
 turn, joined rings, a spiral, a line out and back, and a scarf seam are not).
+
+## 135. The narrow island's time is read once the virtual machine has stopped compiling, as the least of many readings in turn (2026-12-31)
+
+Amends 55, which left NarrowIslandTimeTest's way of reading as it was. The limit stands: the beads and their self-check
+take at most 2.5 times the ordinary walls again.
+
+**Context.** The test read every island laid by its beads, then every island answered by the cache, after a set number of
+islands to warm up, and compared the medians. The virtual machine compiles in the background: with four processors, some
+of them busy, it is still compiling after several hundred islands. Until it is done the ratio reads 3.1 to 3.5, and the
+islands read first carried that alone; compiled, the same code reads 2.6 to 2.9 whatever the number of processors.
+
+**Decision.** Islands are laid until the virtual machine reports next to no compiling for two stretches of thirty islands.
+Then the two calls take turns, and the least time of each is compared: a disturbance only adds to a time. The control, two
+islands laid where one is, is read in the same rounds and must break the limit.
+
+**Rejected.** Counting the work in place of timing it: a method too large for the virtual machine to compile does the same
+work interpreted, which a count does not see and the test is there to find. More islands to warm up, a set number: enough
+for a busy machine with two processors is over a thousand, for one with eighteen two hundred. Taking turns and the least
+of a hundred without waiting for the compiler: 3.0 to 3.4 with two processors. A higher limit.
+
+**Consequences.** The test takes longer, on a busy machine 11 to 15 s with eighteen processors and 23 to 30 s with four.
+With the beads' code kept from being compiled the ratio reads 15, and the test fails.
