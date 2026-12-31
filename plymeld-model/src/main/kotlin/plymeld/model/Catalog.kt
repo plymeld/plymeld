@@ -304,9 +304,9 @@ object Catalog {
         s("plan.layer.bottom.thickness", INTENT, LENGTH, "solid shell thickness over a bottom surface (the number of layers follows from the layer heights)")
         s("plan.layer.infill.density", INTENT, FRACTION, "sparse infill density")
         s("plan.layer.infill.pattern", INTENT, CHOICE, "sparse infill pattern")
-        s("plan.layer.top.pattern", INTENT, CHOICE, "top surface pattern: line patterns (monotonic or rectilinear, one pattern: lines laid in one monotonic sweep, as every solid fill of lines is, internal solid too), concentric-outside-in, concentric-inside-out, or archimedeanchords",
+        s("plan.layer.top.pattern", INTENT, CHOICE, "top surface pattern: line patterns (monotonic or rectilinear, one pattern: lines laid in one monotonic sweep, as every solid fill of lines is, internal solid too), concentric-outside-in, concentric-inside-out (its arcs, where a full circle does not fit, laid back and forth, one stretch of the surface before the next), or archimedeanchords",
             "monotonic", "files from slicers without the key; the line pattern plymeld always used")
-        s("plan.layer.bottom.pattern", INTENT, CHOICE, "bottom surface pattern: line patterns (monotonic or rectilinear, one pattern: lines laid in one monotonic sweep, as every solid fill of lines is, internal solid too), concentric-outside-in, concentric-inside-out, or archimedeanchords",
+        s("plan.layer.bottom.pattern", INTENT, CHOICE, "bottom surface pattern: line patterns (monotonic or rectilinear, one pattern: lines laid in one monotonic sweep, as every solid fill of lines is, internal solid too), concentric-outside-in, concentric-inside-out (its arcs, where a full circle does not fit, laid back and forth, one stretch of the surface before the next), or archimedeanchords",
             "monotonic", "files from slicers without the key; the line pattern plymeld always used")
         s("plan.layer.infill.area.min", INTENT, Kind.AREA, "a sparse infill piece smaller than this is printed as internal solid infill instead",
             0.0, "files from slicers without the key: off, as plymeld always printed them")

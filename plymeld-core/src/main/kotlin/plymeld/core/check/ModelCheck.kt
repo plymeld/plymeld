@@ -24,9 +24,9 @@ import java.util.Locale
  *  - hole: a spot of the cross-section no line covers, closed in by walls and solid fills (not the outline's, not a sparse infill's gap),
  *    wider than that narrowest place for a line and narrower than the walls hand to infill ([HoleCheck]): a hole inside the
  *    walls. On a layer laid with wave beads, not judged;
- *  - laid twice: a spot where two runs' lines lie over each other further than the planner overlaps lines on purpose
+ *  - laid twice: a spot where two runs' lines, or one run's a whole turn later, lie over each other further than the planner overlaps lines on purpose
  *    (neighboring beads' flanks, the slicing tolerance, a line end's reach into the walls, fuzzy skin), wider than that
- *    narrowest place for a line ([DoubledCheck]); ironing, wave beads, one run over itself and two sparse infill lines
+ *    narrowest place for a line ([DoubledCheck]); ironing, wave beads, a run folded back over itself and two sparse infill lines
  *    crossing are not judged. Measured on every layer and reported ([checkAll]'s Result); a problem only when
  *    [DoubledCheck.REFUSES] (its own words say why it is off and when it turns on);
  *  - Z anti-aliasing (a [ZaaRule]): a layer's outline also takes in its cut at the thinnest lowered line (ZaaRule.minMm) above its bottom
@@ -105,6 +105,8 @@ object ModelCheck {
         val sparse: Boolean get() = feature == "Sparse infill"
         var bead: Double = w
         var t: Double = Double.NaN
+        /** A scarf seam's ramp or the pass laid over it, the two read as one line ([scarfJoined]). */
+        var scarf: Boolean = false
     }
     /** The features that fill an area (infill, surfaces, bridges, ironing), as against the walls. */
     private val INFILL = setOf("Sparse infill", "Internal solid infill", "Solid infill", "Top surface", "Bottom surface", "Bridge", "Internal Bridge",
@@ -1185,6 +1187,7 @@ object ModelCheck {
             val mx = (a.x0 + a.x1) / 2; val my = (a.y0 + a.y1) / 2
             val j = near.firstOrNull { j -> low[j] != low[i] && path[j].first.let { b -> b.wall && b.run == a.run && segDist(b, mx, my) <= t } } ?: continue
             r[i] = path[i].second + path[j].second
+            a.scarf = true
         }
         return r
     }

@@ -155,6 +155,15 @@ section the release's version and date.
 
 ### Changed
 
+- A top or bottom in round rings (`concentric-inside-out`) lays its arcs, where a full circle does not fit, back and forth:
+  each arc starts beside where the last one stopped, and one stretch of the surface (an oval's end, one side of a hole) is
+  finished before the nearest next one. Before, every arc ran the same way round, ring by ring, so each stretch's arcs all
+  stopped in one corner, where blobs and strings may collect, and the head crossed the surface between one arc and the
+  next. The step from arc to arc retracts nothing where it is at most three line spacings long and crosses no wall; where
+  the edge runs nearly along the rings it is longer, a travel like any other. A flat oval 24 by 14 mm prints with 17
+  retractions and 0.18 m of travel where it took 53 and 0.68 m. The arcs themselves, whole rings (a round surface), and
+  the other patterns are as before. Rings are laid from the middle out within a stretch, no longer over the
+  whole surface at once, and neighboring arcs run opposite ways, which may catch the light differently.
 - Support keeps its gaps from every part of the model near it. Under a sloped, rounded, or stepped underside a strip of
   support's roof reached half a line under the lower part of the face beside it, and there it had a layer or two less than
   `plan.support.gap.top` over it; and an interface line ran half a line nearer to a wall than `plan.support.gap.side`. Both
@@ -312,6 +321,12 @@ section the release's version and date.
 
 ### Fixed
 
+- A top or bottom in round rings (`concentric-inside-out`) no longer has a ring here and there laid twice, one path going
+  round two full turns with twice the plastic, a raised ring. It took an area whose middle lies half way between two
+  microns, so whether a model had one, and at which rings, hung on its size to the micron.
+- The pre-print check's `laid twice:` line counts a path that goes round again over itself without stopping, as it counts
+  two paths over each other. A line folded back over itself, a loop's end on its start, and a scarf seam still do not
+  count.
 - Solid layers no longer have small holes where a fill's lines do not come out even: in a corner the lines cross, beside
   a curved edge they run nearly along, in a strip between two solid areas, in the middle of a small round one, past the
   end of a wall's line, or where two lobes of a part meet at a narrow notch over another filament's part. Each spot wide
