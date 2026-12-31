@@ -35,14 +35,15 @@ object SupportStandingCheck {
      * support's lines); [sideGapMm], the gap support keeps from the model's side (plan.support.gap.side, unset: a support
      * line); [bottomGapMm], the gap under support standing on the model (plymeld.core.Supports.Gap.bottom, its keptUm);
      * [topGapMm], the gap over support, which the support-clearance rule reads with the other two ([SupportClearanceCheck];
-     * Supports.Gap.top; 0: none kept).
+     * Supports.Gap.top; 0: none kept); [waveThickMm], how thick a wave overhang's bead is, which hangs under its own layer
+     * (plymeld.core.Beyond.waveThickUm; asked only of a file with waves over support; 0: as thick as its layer).
      */
-    class Reach(val stepMm: Double, val bridgeMm: Double, val sideGapMm: Double, val bottomGapMm: Double, val topGapMm: Double = 0.0) {
+    class Reach(val stepMm: Double, val bridgeMm: Double, val sideGapMm: Double, val bottomGapMm: Double, val topGapMm: Double = 0.0, val waveThickMm: () -> Double = { 0.0 }) {
         companion object {
             /** The reach [s]'s values give, as the planner reads them. */
             fun of(s: SliceSettings) = Reach(s.overhang.stepMm, s.supportBaseSpacingUm / 1000.0, (s.supportXyUm ?: s.supportWidthUm) / 1000.0,
                 plymeld.core.Supports.Gap.bottom(s).keptUm(s.layerHeightUm) / 1000.0,
-                plymeld.core.Supports.Gap.top(s).keptUm(s.layerHeightUm) / 1000.0)
+                plymeld.core.Supports.Gap.top(s).keptUm(s.layerHeightUm) / 1000.0) { plymeld.core.Beyond.waveThickUm(s) / 1000.0 }
         }
     }
 

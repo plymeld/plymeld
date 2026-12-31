@@ -16,7 +16,7 @@ import java.util.Locale
  *   clustered by shared vertices, each cluster an XY box within a height range ([Coordination.Volume.Region]).
  * - [LockedSpot] is a region the user locks support on (`plan.object.<key>.region.<key>.support = "always"`): a requirement,
  *   never weighed away; every downward face inside it is supported, whether or not it needs support, and a plan under
- *   which no line of support can be laid in it is refused (plymeld.core.IncrementalSlicer.bareLockedSpots).
+ *   which no line of support can be laid in it is refused (plymeld.core.IncrementalSlicer.supportReading).
  *   With support = "where_needed" ([LockedSpot.needed]) it is a requirement alike, for the faces in it too steep to hold
  *   themselves up alone, by the limit the survey and the generator read (plymeld.model.Overhang, the narrowest column); where
  *   it holds none, nothing is laid in it and the plan says so ([SupportPlan.Spot.notNeeded]).
@@ -149,6 +149,33 @@ class SupportPlan(val spots: List<Spot>) {
 
     override fun equals(other: Any?) = other is SupportPlan && spots == other.spots
     override fun hashCode() = spots.hashCode()
+}
+
+/**
+ * The room (mm) support standing on the model needs between it and the face over it, at the settings' layers: the gap under
+ * it ([bottomMm]), one layer of body, the interface under the face ([interfaceMm]), and the gap over it ([topMm]). In less
+ * there is no body to lay the interface on, and none is laid (plymeld.core.Supports.generated).
+ */
+class SupportRoom(val bottomMm: Double, val layerMm: Double, val interfaceMm: Double, val topMm: Double) {
+    val mm: Double get() = bottomMm + layerMm + interfaceMm + topMm
+
+    companion object {
+        fun of(s: plymeld.model.SliceSettings): SupportRoom { val h = s.layerHeightUm
+            return SupportRoom(Supports.Gap.bottom(s).layers(h) * h / 1000.0, h / 1000.0, s.supportInterfaceTop * h / 1000.0, Supports.Gap.top(s).layers(h) * h / 1000.0) }
+
+        /** Why [faces] get no support, and what lays them [then] ("instead", or "without the rule"); empty where no face is known. */
+        fun words(faces: List<plymeld.core.IncrementalSlicer.BareFace>, need: SupportRoom, then: String): String {
+            if (faces.isEmpty()) return ""
+            val low = faces.filter { it.why == Supports.Why.LOW }
+            val why = if (low.isEmpty()) "nothing under its %.1f mm² of faces is wide enough and clear of the model's side".format(Locale.ROOT, faces.sumOf { it.areaMm2 })
+                else low.joinToString(", ") { "the face at z %.2f mm (%.1f mm²) lies ".format(Locale.ROOT, it.region.fromMm, it.areaMm2) + (it.roomMm?.let { r -> "%.2f mm over the model".format(Locale.ROOT, r) } ?: "low over the model") } +
+                    ", and support there needs %.2f mm: %.2f under it, one layer of body (%.2f), %.2f of interface, and %.2f over it".format(Locale.ROOT, need.mm, need.bottomMm, need.layerMm, need.interfaceMm, need.topMm)
+            val waves = faces.filter { it.waves }.sumOf { it.areaMm2 }; val rest = faces.filter { !it.waves }.sumOf { it.areaMm2 }
+            val instead = listOfNotNull(if (waves > 0) "wave overhangs lay %.1f mm²".format(Locale.ROOT, waves) else null,
+                if (rest > 0) "%.1f mm² is laid over the air as the object's own walls and lines, with nothing under it".format(Locale.ROOT, rest) else null).joinToString(", ")
+            return ": $why; $then, $instead"
+        }
+    }
 }
 
 /**

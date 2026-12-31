@@ -397,7 +397,7 @@ class SliceSettings private constructor(r: (String) -> Any, opt: (String) -> Any
     val supportTopZUm: Long? by setting { (opt("plan.support.gap.top.value") as Number?)?.let { Math.round(it.toDouble() * 1000) } }
     /** The least gap on top of support when gap.top.value is unset (Supports.Gap: one layer, at least this). */
     val supportTopZMinUm by setting { um("plan.support.gap.top.min") }
-    /** How far support standing on the model stays above it (Supports.Gap, Supports.clearAboveModel); 0 = laid onto it. */
+    /** How far support standing on the model stays above it (Supports.Gap, Supports.generated); 0 = laid onto it. */
     val supportBottomZUm: Long? by setting { (opt("plan.support.gap.bottom.value") as Number?)?.let { Math.round(it.toDouble() * 1000) } }
     /** The least gap under support standing on the model when gap.bottom.value is unset (Supports.Gap: one layer, at least this). */
     val supportBottomZMinUm by setting { um("plan.support.gap.bottom.min") }

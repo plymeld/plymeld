@@ -688,28 +688,42 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                         d.alternatives, d.standIns, d.overridden)
                 }
             }
-            // a locked spot is a requirement: where the layers and the pose chosen leave no room for a line of support under its
-            // faces, the plan says so here, not the pre-print check once the object is sliced; and where a region of support =
-            // "where_needed" holds no face that needs it, that nothing is laid there
+            // support read on the layers and the pose chosen, before anything is sliced for the print (supportReading): a locked
+            // spot, a region's or a plan file's, is a requirement, so where no line of support can be laid under its faces the plan is refused here, not by the
+            // pre-print check once the object is sliced; a region of support = "where_needed" that holds no face needing it, a
+            // spot chosen here no support can stand in, and a face too low over the model for a body under its roof get none, and the
+            // plan says so and what the face is laid as instead
             val techniques = techniques3.mapIndexed { k, d ->
-                if (d.value.support?.locked.isNullOrEmpty()) return@mapIndexed d
                 val st = withLayerHeights(setup, objects.indices.map { if (it == k) d.value.layerHeightMm else null }, "decided: the plan's flat layer height")
-                val bare = plymeld.core.IncrementalSlicer(posed[k].second, "plan", objects[k].first, k, d.value).bareLockedSpots(st)
-                if (bare.refused.isEmpty()) return@mapIndexed if (d.value.support.locked.none { it.needed }) d else {
-                    val none = bare.notNeeded.map { it.id }.toSet()
-                    val read = d.value.withSupport(SupportPlan(d.value.support.spots.map { it.needing(none = it.locked && it.id in none) }))
-                    if (none.isEmpty()) return@mapIndexed Decision(d.step, read, d.why, d.facts, d.alternatives, d.standIns, d.overridden)
-                    val words = "no face in " + bare.notNeeded.joinToString { "region '${it.id}'" } + " needs support, so none is laid there"
-                    Decision(d.step, read, "${d.why}; $words",
-                        d.facts + "$words (support = \"where_needed\"): ${neededLimit(k)}", d.alternatives, d.standIns, d.overridden)
-                }
                 val s = plymeld.model.SliceSettings.of(st, plymeld.model.Context(k, record = false))
-                val source = o.objects.getOrNull(k)?.lockedSpots.orEmpty().associate { it.key to it.source }
-                error("'${objects[k].first}': " + bare.refused.joinToString("; ") { "region '${it.id}' (${source[it.id]}) locks support on" + (if (it.needed) " where it is needed, and faces in it need it" else "") + ", but no support can be laid in it (${it.region.words})" } +
-                    ". Support stands under a downward face where its column is clear of the model's side by plan.support.gap.side (%s mm), lies at least plan.support.gap.top under the face and, over the model, plan.support.gap.bottom above it, and is wide enough for a support line (plan.support.line.width, %s mm)"
-                        .format(Locale.ROOT, Control.fmt(plymeld.core.Planner.supportSideGapUm(s) / 1000.0), Control.fmt(s.supportWidthUm / 1000.0)) +
-                    (if (s.supportOnPlateOnly) ", straight up from the bed (plan.support.from_bed_only = true)" else "") +
-                    ": nowhere in the region at these layers. Make the region larger, make the side gap smaller, or remove the region's support rule")
+                if (!(s.enableSupport ?: (d.value.support?.any == true))) return@mapIndexed d
+                val read = plymeld.core.IncrementalSlicer(posed[k].second, "plan", objects[k].first, k, d.value).supportReading(st)
+                val need = SupportRoom.of(s)
+                // the spots a plan file gives are its locks; one that holds no face wanting support is left as given
+                val given = o.objects.getOrNull(k)?.supportSpots != null
+                val refused = read.refused + if (given) read.dropped.filter { read.facesOf(it).isNotEmpty() } else emptyList()
+                val gone = if (given) emptyList() else read.dropped
+                if (refused.isNotEmpty()) {
+                    val source = o.objects.getOrNull(k)?.lockedSpots.orEmpty().associate { it.key to it.source }
+                    val low = refused.flatMap(read::facesOf).any { it.why == plymeld.core.Supports.Why.LOW }
+                    error("'${objects[k].first}': " + refused.joinToString("; ") { (if (it.locked) "region '${it.id}' (${source[it.id]})" else "the plan's support spot '${it.id}' (plan.object.<key>.support.spot)") + " locks support on" + (if (it.needed) " where it is needed, and faces in it need it" else "") + ", but no support can be laid in it (${it.region.words})" +
+                            SupportRoom.words(read.facesOf(it), need, "without the rule") } +
+                        ". Support stands under a downward face where its column is clear of the model's side by plan.support.gap.side (%s mm), lies at least plan.support.gap.top under the face and, over the model, plan.support.gap.bottom above it, and is wide enough for a support line (plan.support.line.width, %s mm)"
+                            .format(Locale.ROOT, Control.fmt(plymeld.core.Planner.supportSideGapUm(s) / 1000.0), Control.fmt(s.supportWidthUm / 1000.0)) +
+                        (if (s.supportOnPlateOnly) ", straight up from the bed (plan.support.from_bed_only = true)" else "") +
+                        ": nowhere in the region at these layers. " + (if (low) "Lay thinner layers or fewer interface layers (plan.support.interface.top_layers), " else "Make the region larger, make the side gap smaller, ") + "or remove " + (if (refused.any { it.locked }) "the region's support rule" else "the spot"))
+                }
+                val none = read.notNeeded.map { it.id }.toSet()
+                // what a chosen spot leaves is not the plan's support any more: the slice lays none there, and the check wants none
+                val kept = d.value.support?.spots.orEmpty().filter { sp -> gone.none { it === sp } }.map { it.needing(none = it.locked && it.id in none) }
+                val notNeeded = if (none.isEmpty()) null else "no face in " + read.notNeeded.joinToString { "region '${it.id}'" } + " needs support, so none is laid there"
+                val dropped = gone.map { "no support can stand under ${it.id} (${it.region.words}), so none is laid there" + SupportRoom.words(read.facesOf(it), need, "instead") }
+                val low = read.bare.filter { f -> f.why == plymeld.core.Supports.Why.LOW && gone.none { f.of(it.region) } }
+                val faces = if (low.isEmpty()) null else "${low.size} face(s) too low over the model for support get none" + SupportRoom.words(low, need, "instead")
+                val said = listOfNotNull(notNeeded) + dropped + listOfNotNull(faces)
+                if (said.isEmpty() && d.value.support?.locked.orEmpty().none { it.needed }) return@mapIndexed d
+                Decision(d.step, if (d.value.support == null) d.value else d.value.withSupport(SupportPlan(kept)), (listOf(d.why) + said).joinToString("; "),
+                    d.facts + listOfNotNull(notNeeded?.let { "$it (support = \"where_needed\"): ${neededLimit(k)}" }) + dropped + listOfNotNull(faces), d.alternatives, d.standIns, d.overridden)
             }
             // each object keeps its own techniques and layers in either order (a height shared over the plate is
             // gone): printed together, the Job merges them by height in each object's own order

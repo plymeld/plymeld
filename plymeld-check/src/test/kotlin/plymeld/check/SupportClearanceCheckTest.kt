@@ -29,7 +29,14 @@ import java.util.Locale
  *
  * The check, on hand-written lines 0.4 mm wide beside, under, and over a wall's: found where they are closer than the
  * gaps, with how much and the nearest; controls: at the gaps nothing is said; with a gap of 0 that side is not judged; the
- * outline's own allowance (the slicing tolerance) is no finding. Reported, not refused.
+ * outline's own allowance (the slicing tolerance) is no finding. Reported, not refused. A wave bead is read as thick as it
+ * is, hanging under its layer over support and beside it; controls: as thick as its layer, and hanging clear. A line widest
+ * over moves shorter than 0.05 mm is as wide there as the file says and no wider elsewhere; control: its plastic given
+ * throughout, it is that wide throughout.
+ *
+ * Beyond the outlines ([Supports.Params.beyond]): what the model lays there is kept off like the outline; control: without it.
+ * A face with no room for a body between the gaps gets nothing and is told as such; controls: a layer more room, and the
+ * bottom gap 0.
  */
 class SupportClearanceCheckTest : StringSpec({
     fun u(v: Double) = Math.round(v * 1000)
@@ -63,7 +70,7 @@ class SupportClearanceCheckTest : StringSpec({
         for (s in stacks) withClue(s.name) {
             val p = Supports.Params(overhangStepUm = 200, xyGapUm = side, topGapUm = gap, interfaceTopLayers = 2, interfaceBottomLayers = 1,
                 onPlateOnly = false, lineWidthUm = w, minWidthUm = 2 * w, grid = Supports.Grid(0.0, 2400), bottomGapUm = gap)
-            val gen = Supports.clearAboveModel(Supports.generate(s.model, s.h, p, s.tops), s.model, s.tops, p)
+            val gen = Supports.generate(s.model, s.h, p, s.tops)
             val got = gen.indices.map { j -> near(s, j, gen[j].let { it.walls + it.interfaceTop + it.interfaceBottom }.let { if (it.isEmpty()) it else Booleans.unionPositive(it) }) }
             for (i in 0..2) got.sumOf { it[i] } shouldBe (0.0 plusOrMinus 1e-3)
             // the roof is there, and stands
@@ -102,6 +109,43 @@ class SupportClearanceCheckTest : StringSpec({
         Supports.Gap(null, 0).keptUm(200) shouldBe 1L
     }
 
+    "support keeps its gaps from what the model lays outside its outline, over it and beside it; control: not told of it" {
+        // a post with a level slab over it, and a line 0.4 mm wide hanging three layers down from the slab's underside
+        val h = LongArray(60) { 80 }; val tops = LongArray(60) { (it + 1) * 80L }
+        val model = List(60) { j -> if (j < 50) listOf(sq(-3.0, -3.0, 3.0, 3.0)) else listOf(sq(-10.0, -10.0, 10.0, 10.0)) }
+        val hung = listOf(sq(6.0, -8.0, 6.4, 8.0))
+        fun gen(beyond: Map<Int, List<Polygon>>) = Supports.generate(model, h, Supports.Params(overhangStepUm = 200, xyGapUm = side, topGapUm = gap, interfaceTopLayers = 2, interfaceBottomLayers = 1,
+            onPlateOnly = false, lineWidthUm = w, minWidthUm = 2 * w, grid = Supports.Grid(0.0, 2400), bottomGapUm = gap, beyond = beyond), tops)
+        fun tooNear(g: List<plymeld.core.LayerSupport>) = g.indices.sumOf { j -> val beads = SupportStanding.laid(g[j], w)
+            if (beads.isEmpty()) 0.0 else (47..49).sumOf { m -> when {
+                m == j -> area(Booleans.intersection(beads, Offset.offset(hung, side - 2)))
+                m > j && tops[m - 1] - tops[j] < gap -> area(Booleans.intersection(beads, hung))
+                else -> 0.0 } } }
+        val clear = gen((47..49).associateWith { hung })
+        tooNear(clear) shouldBe (0.0 plusOrMinus 1e-3)
+        clear.sumOf { area(it.interfaceTop) } shouldBeGreaterThan 100.0
+        tooNear(gen(emptyMap())) shouldBeGreaterThan 1.0
+    }
+
+    "a face too low over the model for a body between the gaps gets no support, and is told; controls: a layer more room, a gap of 0, and a bore too narrow" {
+        // a 20 mm block to 2 mm, a post, and a 12 mm slab [empty] layers over the block, at 0.08 mm: the gaps are three layers each, the interface two
+        fun model(empty: Int) = List(25 + empty + 20) { j -> listOf(if (j < 25) sq(-10.0, -10.0, 10.0, 10.0) else if (j < 25 + empty) sq(-3.0, -3.0, 3.0, 3.0) else sq(-6.0, -6.0, 6.0, 6.0)) }
+        fun gen(m: List<List<Polygon>>, bottom: Long = gap) = Supports.generated(m, LongArray(m.size) { 80 }, Supports.Params(overhangStepUm = 200, xyGapUm = side, topGapUm = gap, interfaceTopLayers = 2,
+            interfaceBottomLayers = 1, onPlateOnly = false, lineWidthUm = w, minWidthUm = 2 * w, grid = Supports.Grid(0.0, 2400), bottomGapUm = bottom), LongArray(m.size) { (it + 1) * 80L })
+        fun laid(g: Supports.Generated) = g.layers.sumOf { area(it.walls + it.base + it.interfaceTop + it.interfaceBottom) }
+        for (empty in listOf(7, 8)) withClue("$empty layers over the block") {
+            val g = gen(model(empty))
+            laid(g) shouldBe 0.0
+            g.bare.single().let { it.why shouldBe Supports.Why.LOW; it.pieces.keys shouldBe setOf(25 + empty); it.areaMm2 shouldBeGreaterThan 50.0 }
+            g.faces.sumOf { area(it) } shouldBe 0.0
+        }
+        gen(model(9)).let { laid(it) shouldBeGreaterThan 100.0; it.bare.shouldBeEmpty(); area(it.faces[34]) shouldBeGreaterThan 50.0 }
+        gen(model(8), bottom = 0).let { laid(it) shouldBeGreaterThan 100.0; it.bare.shouldBeEmpty() }
+        // a bore 1.1 mm across up into a block: 0.3 mm between the side gaps, less than a line
+        val bore = List(60) { j -> listOf(sq(-6.0, -6.0, 6.0, 6.0)) + if (j < 40) listOf(Polygon(longArrayOf(-550, -550, -550, 550, 550, 550, 550, -550))) else emptyList() }
+        gen(bore).let { laid(it) shouldBe 0.0; it.bare.single().why shouldBe Supports.Why.NARROW }
+    }
+
     // the check, on hand-written lines
     val post = testBox(100f, 100f, 0f, 104f, 104f, 2f)
     val reach = SupportStandingCheck.Reach(stepMm = 0.14, bridgeMm = 2.0, sideGapMm = 0.4, bottomGapMm = 0.2, topGapMm = 0.2)
@@ -128,6 +172,40 @@ class SupportClearanceCheckTest : StringSpec({
         said(check(over(2, 102.4))).shouldBeEmpty()
         said(check(over(2), SupportStandingCheck.Reach(0.14, 2.0, 0.4, 0.2, 0.0))).shouldBeEmpty()
         check(over(2), null).clearance.shouldBeNull()
+    }
+
+    "a wave bead over support is read as thick as it is, hanging under its layer; controls: as thick as its layer, and clear of support" {
+        val waves = SupportStandingCheck.Reach(0.14, 2.0, 0.4, 0.2, 0.2) { 0.45 }
+        fun waved(empty: Int, x: Double) = file(layer(0.08, line("Support interface", 102.0)), layer(0.08 * (empty + 2), line("Wave overhang", x)))
+        // four empty layers by the layers, 0.40 mm up; its underside 0.45 mm under its top hangs into support's layer
+        check(waved(3, 102.0), waves).clearance.shouldNotBeNull().over.let { it.shortMm shouldBe (2.0 plusOrMinus 1e-6); it.nearestMm shouldBe (0.0 plusOrMinus 1e-6) }
+        said(check(waved(3, 102.0))).shouldBeEmpty()
+        // beside it: 0.6 mm middle to middle, less half of each bead (0.2 and 0.225)
+        check(waved(3, 102.6), waves).clearance.shouldNotBeNull().beside.let { it.shortMm shouldBe (2.0 plusOrMinus 1e-6); it.nearestMm shouldBe (0.175 plusOrMinus 1e-3) }
+        said(check(waved(3, 102.6))).shouldBeEmpty()
+        // its underside 0.03 mm over support, and 0.27 mm: over it alone, then neither
+        check(waved(5, 102.0), waves).clearance.shouldNotBeNull().over.nearestMm shouldBe (0.03 plusOrMinus 1e-6)
+        said(check(waved(5, 102.6), waves)).shouldBeEmpty()
+        said(check(waved(8, 102.0), waves)).shouldBeEmpty()
+    }
+
+    "a line widest over moves shorter than 0.05 mm is that wide there alone; control: that plastic throughout" {
+        // a wall 0.8 mm wide over 0.2 mm of 0.02 mm moves, a third as wide as that before and after, two empty layers over support beside it
+        val e = { wide: Double -> 0.08 * (wide - 0.08 * (1 - Math.PI / 4)) / 2.405 }
+        fun wall(x: Double, thin: Double): String = buildString {
+            append("G1 E-0.8 F2400\nG1 X${f(x)} Y101 F18000\nG1 E0.8 F2400\n; FEATURE: Outer wall\n; LINE_WIDTH: 0.8\nG1 F3000\n")
+            fun to(y: Double, len: Double, w: Double) = append("G1 X${f(x)} Y${f(y)} E${String.format(Locale.ROOT, "%.6f", e(w) * len)}\n")
+            to(101.9, 0.9, thin)
+            for (i in 1..10) to(101.9 + 0.02 * i, 0.02, 0.8)
+            to(103.0, 0.9, thin)
+        }
+        // support's bead ends 0.25 mm from the wall's middle: under the wide stretch, clear of the thin one
+        fun near(thin: Double) = check(file(layer(0.08, line("Support interface", 102.45)), layer(0.24, wall(102.0, thin))))
+            .clearance.shouldNotBeNull().over.shortMm
+        // the wide stretch, 0.2 mm, and its round ends, 0.31 mm more each way at 0.25 mm from its middle: 0.82 mm, read in
+        // pieces 0.1 mm long
+        near(0.3) shouldBe (0.82 plusOrMinus 0.2)
+        near(0.8) shouldBe (2.0 plusOrMinus 0.05)
     }
 
     "support beside the model nearer than the side gap, edge to edge, is found; controls: at the gap, and within the slicing tolerance of it" {

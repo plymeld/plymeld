@@ -14,6 +14,9 @@ import java.util.Locale
  *  - under: none lies under it on a layer whose top is less than the bottom gap under support's bottom
  *    ([SupportStandingCheck.Reach.bottomGapMm]).
  *
+ * A wave overhang's bead is round, as wide as it is thick, laid in the air: read as such ([SupportStandingCheck.Reach.waveThickMm]),
+ * it hangs under its own layer, over support's bead by as much less, or, where it reaches down into support's layer, beside it.
+ *
  * A gap set to 0 (support laid touching) is not judged. A layer read in warped space (a curved layer, a lifted bridge's
  * frame) is not judged, as by the support-standing rule.
  *
@@ -56,6 +59,7 @@ object SupportClearanceCheck {
         /** The first layer, by height, whose top is at least [z]. */
         fun from(z: Double): Int { var a = 0; var b = zs.size; while (a < b) { val m = (a + b) ushr 1; if (zs[m] < z) a = m + 1 else b = m }; return a }
         val thickest = layers.maxOf { it.h }
+        val wave = if (layers.any { l -> l.segs.any { it.wave } }) r.waveThickMm() else 0.0
         val per = plymeld.core.Parallel.map(layers.size) { k ->
             val l = layers[k]
             if (l.support.isEmpty()) return@map null
@@ -63,19 +67,25 @@ object SupportClearanceCheck {
             val box = doubleArrayOf(l.support.minOf { minOf(it.x0, it.x1) }, l.support.minOf { minOf(it.y0, it.y1) }, l.support.maxOf { maxOf(it.x0, it.x1) }, l.support.maxOf { maxOf(it.y0, it.y1) })
             val halfMost = l.support.maxOf { it.w } / 2
             /** The model's lines on layer [m] that may come within [reach] of this layer's support, as a grid, and their half widths. */
-            fun model(m: Int, reach: Double): Pair<ModelCheck.Grid, DoubleArray>? {
+            fun model(m: Int, reach: Double, waves: Boolean = false): Pair<ModelCheck.Grid, DoubleArray>? {
                 val g = reach + halfMost
-                val near = layers[m].segs.filter { s -> val q = g + s.bead / 2
+                fun wide(s: ModelCheck.Seg) = if (s.wave) maxOf(s.bead, wave) else s.bead
+                val near = layers[m].segs.filter { s -> val q = g + wide(s) / 2
+                    (!waves || s.wave) &&
                     maxOf(s.x0, s.x1) >= box[0] - q && minOf(s.x0, s.x1) <= box[2] + q && maxOf(s.y0, s.y1) >= box[1] - q && minOf(s.y0, s.y1) <= box[3] + q }
-                return if (near.isEmpty()) null else ModelCheck.Grid(near.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) }) to DoubleArray(near.size) { near[it].bead / 2 }
+                return if (near.isEmpty()) null else ModelCheck.Grid(near.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) }) to DoubleArray(near.size) { wide(near[it]) / 2 }
             }
             // each layer of the model near enough to matter: which side of support it is on, and its distance (mm)
             class Near(val side: Int, val mm: Double, val lines: Pair<ModelCheck.Grid, DoubleArray>)
             val nears = ArrayList<Near>()
             // (up to a layer whose bottom may still lie within the gap: a thick layer's top is as much higher)
-            for (q in from(bottom - r.bottomGapMm - 1e-6) until from(l.z + r.topGapMm + thickest + 1e-6)) {
+            for (q in from(bottom - r.bottomGapMm - 1e-6) until from(l.z + r.topGapMm + maxOf(thickest, wave) + 1e-6)) {
                 val m = byZ[q]; val o = layers[m]
                 val up = o.z - o.h - l.z; val down = bottom - o.z
+                // a wave bead on a layer over support's: from its own underside, and beside support where that lies lower than its top
+                if (up >= -1e-6 && wave > o.h) { val hangs = o.z - wave - l.z
+                    if (hangs < r.topGapMm - ROUND_MM) model(m, 0.0, waves = true)?.let { nears += Near(OVER, maxOf(0.0, hangs), it) }
+                    if (hangs < -ROUND_MM && r.sideGapMm > tol) model(m, r.sideGapMm, waves = true)?.let { nears += Near(BESIDE, Double.NaN, it) } }
                 if (up >= -1e-6 && up < r.topGapMm - ROUND_MM) model(m, 0.0)?.let { nears += Near(OVER, maxOf(0.0, up), it) }
                 else if (down >= -1e-6 && down < r.bottomGapMm - ROUND_MM) model(m, 0.0)?.let { nears += Near(UNDER, maxOf(0.0, down), it) }
                 else if (Math.abs(o.z - l.z) < 1e-6 && r.sideGapMm > tol) model(m, r.sideGapMm)?.let { nears += Near(BESIDE, Double.NaN, it) }

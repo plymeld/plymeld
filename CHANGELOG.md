@@ -164,8 +164,17 @@ section the release's version and date.
   "follow"`) it is never thinner than the least. Support under level undersides changes only at its edges beside the
   model; under slopes its roof is a little smaller there (2 to 6 % on small sloped, rounded, and stepped shapes), and the
   parts of a face a line can no longer hold right at the gap are held a layer or more lower.
+  The model is read as it is laid: a line in a place thinner than itself, and a wave overhang's beads, which are round and hang
+  under their own layer, count where they reach. No wave overhang is laid over a face that support holds up, also where the
+  object has several parts.
+- A face gets support only where a body can stand under some of its interface. Over the model that takes room for the gap under it, one
+  layer of body, the interface, and the gap over it (0.72 mm at 0.08 mm layers, bundled values); a face lower than that got its
+  interface alone, laid in the air. A region of `support = "always"` or `"where_needed"` in which nothing can stand is refused by
+  the plan with the room there is, the room support needs, and what lays the face without the rule; elsewhere the face gets
+  no support, and the plan says so and what lays it instead.
 - The pre-print check warns of support laid closer to the model than its gaps: how much of it, over, beside, or under the
-  model, and the nearest place, one line per object.
+  model, and the nearest place, one line per object. It reads a line of varying width as wide as it is at each place, also where it is
+  widest over very short moves alone.
 - Support standing on the model keeps the same gap under it as on top: one layer, but never less than
   `plan.support.gap.bottom.min` (new; 0.2 mm bundled, as `plan.support.gap.top.min`, and following it unless set). It was
   one layer whatever the layer height, so at thin layers support was laid as close as 0.08 mm over the model's surface,

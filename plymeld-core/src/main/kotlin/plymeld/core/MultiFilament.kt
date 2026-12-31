@@ -170,11 +170,14 @@ object MultiFilament {
         val whole = Planner.Whole(union, wholeW, List(n) { i -> mids.flatMap { it.r[i].sparse } },
             List(n) { i -> mids.filter { it.r[i].sparse.isNotEmpty() }.flatMap { Planner.sparseFamilies(it.st, i, layerTopsUm[i], hs[i], center = center) }
                 .distinctBy { Triple(it.angleDeg, it.spacingUm, it.offsetUm) } })
+        // the object's support, made once: what it holds up is no wave overhang's in any part, and it keeps clear of every part's lines
+        // (by the settings of the part it is laid with)
+        val objectSupport = timed("support") { mids.firstOrNull { it.u == objectSpool }?.let { m -> Planner.objectSupport(m.st, supportSpots, whole.asPrinted, layerTopsUm, Planner.coverAt(covers, standsOn, layerTopsUm), walled) } }
         val support = MutableList<List<ToolPath>>(n) { emptyList() }
         val supportInterface = MutableList<List<ToolPath>>(n) { emptyList() }
         val plans = mids.map { m ->
             var layers = timed("paths") { Planner.paths(m.st, m.areas, m.w, m.r, layerTopsUm, whole, objectWide = m.u == objectSpool, support = supportSpots, covers = covers, standsOn = standsOn, progress = progress, omit = omit,
-                otherParts = { i -> otherParts(splits[i], m.u) }) }
+                otherParts = { i -> otherParts(splits[i], m.u) }, objectSupport = objectSupport) }
             if (m.u == objectSpool) layers = layers.mapIndexed { i, l ->
                 // supports leave the object-wide unit: the filament that prints them is chosen per layer
                 support[i] = l.paths.filter { it.feature == Feature.SUPPORT }

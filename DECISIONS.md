@@ -5067,7 +5067,7 @@ pre-print check found the empty spot, after the whole slice.
   side gap (a ledge narrower than the gap over a straight wall), or what is clear is too narrow for a line of support or
   stands on nothing that holds it. The plan then refuses, naming the region, the gap, and the line width: the spot's
   support is generated and its lines laid out on the plan's own layers, by the code the slice lays them by
-  (`IncrementalSlicer.bareLockedSpots`). It depends on the pose and the layer heights, so it is read once those are chosen,
+  (`IncrementalSlicer.supportReading`). It depends on the pose and the layer heights, so it is read once those are chosen,
   before the object order is weighed and before anything is written.
 - An `"always"` and a `"never"` region hold the same faces where their boxes share volume, or where they share only a
   height and a level face looking down over air lies on it. A side shared in x or y, or a height with no such face on it, is no
@@ -5542,3 +5542,52 @@ layers it does not get past the side gap and half a line gets no support (outsid
 decided it. SupportClearanceTest reads the distances from the written g-code on a slope, a bowl, stairs, and support standing on a slope, at
 0.08 mm layers and at heights following the surface, and as controls with smaller gaps set; SupportClearanceCheckTest holds
 the generator's areas to the rule on stacks of outlines, with the roof as it was as the control, and the check to lines written by hand.
+
+## 132. Support keeps its gaps from the model as laid, and none is laid without a body under its roof (2026-12-30)
+
+Amends 131 on what the gaps are kept from, and 107, 118, and 130 on when a face gets no support.
+
+**Context.** Decision 131 keeps the gaps from the model's outlines. Two kinds of the model's lines lie outside them. A place
+thinner than the narrowest line is laid as one line of that width, its bead past the outline on both sides. A wave
+overhang's beads are laid in the air with nothing to squash them, so they are round, about as thick as they are wide
+(0.45 mm for the bundled section of 0.16 mm²): at 0.08 mm layers they hang more than four layers under their own. And
+waves were laid over faces support holds up, and beside them, wherever the part of the object laid was not the one the
+support is laid with.
+
+A second case: support standing on the model needs room for the gap under it, a layer of body, its interface, and the gap over
+it: 0.72 mm at 0.08 mm layers. A roof was held to stand where the model lay within the overhang step under it, and the
+bottom gap was cut out afterward, so a face lying lower than that got its interface alone, two layers of lines laid in the
+air.
+
+**Decision.**
+
+- What the model lays outside its outlines counts as the model (`Beyond`, `Supports.Params.beyond`): lines wider than their
+  place, of every part, and the wave beads, on their own layer and each one they hang into. Support is made from the outlines, and
+  where it comes too near one of these it is made again clear of them, until it comes near none.
+- A face support holds up is support's: the generator says which faces it holds (`Supports.Generated`), and no wave
+  overhang is laid over them, in any part of the object. Before, the layers' areas were compared.
+- The bottom gap is cut before a roof is judged to stand, and across a gap a roof does not stand on the model: only on
+  body, on the bed, or, with a bottom gap of 0, on the model it touches. A face none of whose roof stands gets none, as before.
+- The plan reads this on its own layers before the slice (`IncrementalSlicer.supportReading`), for every spot and not the locked
+  ones alone. A locked region in which nothing can be laid is refused, as one too narrow for a column is, with the room the
+  face has, the room support needs, and what lays the face without the rule; so is a spot a plan file locks. A spot the search chose is dropped, and with
+  `plan.support.enabled = true` the face is left out; the plan says so, why, and what lays the face instead: wave overhangs
+  where they reach it, else its own walls and lines over the air.
+- The pre-print check reads a wave bead as thick as it is, and takes a line's widest place from stretches of consecutive
+  moves 0.05 mm long together, not from single moves that long: a line widest over shorter moves alone was read too wide
+  everywhere else.
+
+**Rejected.** The interface laid on the model across the gap, with no body: its lines have nothing under them. The gaps made
+smaller where the room is short: the support fuses to the face, the surface under it, or both; the gaps are settings, to be lowered by who
+wants that. A locked region with no room laid as nothing, with a note: a requirement that is not met is refused, as decision
+118 does for one no column fits in. Reading every wide line and wave bead before the first support is made: most
+objects have none near support, and finding out costs a look at the lines beside it.
+
+**Consequences.** The plan's reading takes the outlines and the waves, not the walls, which are not made yet: a line wider than its place
+can still take support from a spot the plan counted, and the check after the slice then refuses the file, naming the spot.
+Reading chosen spots too costs the plan one slice of the object's outlines and one pass of the support generator.
+Still open: a face held anywhere is laid whole, so a strip of it too narrow for a body, off to the side of the rest and lower (the underside of a
+fin 0.2 mm thin under a supported slab), keeps its interface with nothing under it; the pre-print check reports it as resting
+on nothing.
+SupportAsLaidTest slices a fin thinner than a line, a waved face beside a supported one, an object in two parts, and a face
+a few layers over a surface; SupportClearanceCheckTest holds the generator and the check to each by hand.

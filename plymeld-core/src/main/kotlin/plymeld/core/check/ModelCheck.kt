@@ -1058,15 +1058,26 @@ object ModelCheck {
             if (path.isEmpty()) return
             // a scarf seam's ramp and the pass laid over it at the loop's end are one line ([scarfJoined])
             scarfJoined(path, z)?.let { r -> for (i in path.indices) path[i] = path[i].first to r[i] }
-            // the widest from segments long enough that the file's rounding of E does not set it
-            fun long(ps: List<Pair<Seg, Double>>) = ps.filter { (s, _) -> Math.hypot(s.x1 - s.x0, s.y1 - s.y0) >= 0.05 }.takeIf { it.isNotEmpty() }
+            // the widest, from stretches long enough that the file's rounding of E does not set it: from each segment on, as many
+            // as reach 0.05 mm (a path widest over a run of shorter segments alone is widest there, not at its widest long one),
+            // each stretch as the segments' plastic, length, and thickness times length ([t], by the segment's place in the path)
+            fun long(ps: List<Pair<Seg, Double>>, t: (Seg) -> Double): List<DoubleArray>? {
+                val len = DoubleArray(ps.size) { ps[it].first.let { s -> Math.hypot(s.x1 - s.x0, s.y1 - s.y0) } }
+                val out = ArrayList<DoubleArray>(); var b = 0; var l = 0.0
+                for (a in ps.indices) {
+                    while (b < ps.size && l < 0.05) l += len[b++]
+                    if (l < 0.05) break
+                    out += DoubleArray(3).also { o -> for (i in a until b) { o[0] += ps[i].second * len[i]; o[1] += len[i]; o[2] += t(ps[i].first) * len[i] } }
+                    l = if (b == a + 1) 0.0 else l - len[a]
+                }
+                return out.takeIf { it.isNotEmpty() }
+            }
             var along = pathSince
             val past = if (returnMm <= 0) path else path.filter { (s, _) -> val at = along; along += Math.hypot(s.x1 - s.x0, s.y1 - s.y0); at >= returnMm - 0.002 }
-            val long = long(past) ?: long(path) ?: path
             val ts = if (thickness == null || z.isNaN()) null else DoubleArray(path.size) { i -> val s = path[i].first
                 thickness.at(z, (s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2).let { t -> if (t.isNaN() || t <= 0) h else t } }
             if (ts == null) {
-                val top = long.maxOf { it.second }
+                val top = (long(past) { h } ?: long(path) { h })?.maxOf { it[0] / it[1] } ?: path.maxOf { it.second }
                 val flank = h * (1 - Math.PI / 4)
                 for ((s, rate) in path) { s.t = h; if (top > 0) s.bead = flank + (s.w - flank) * minOf(1.0, rate / top) }
             } else {
@@ -1075,10 +1086,11 @@ object ModelCheck {
                 // (on one thickness throughout, the reading above). A thinner stretch lays less plastic per mm at the same
                 // width: read on the layer's stated height, a curved island's walls 0.44 mm wide read 0.32 mm where the layer
                 // is two thirds as thick as where it is thickest
-                val from = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Seg, Boolean>()).also { f -> for (p in long) f += p.first }
+                val at = java.util.IdentityHashMap<Seg, Double>().also { m -> for ((i, p) in path.withIndex()) m[p.first] = ts[i] }
+                val w0 = path[0].first.w
                 var c = Double.MAX_VALUE
-                for ((i, p) in path.withIndex()) { val (s, rate) = p
-                    if (rate > 0 && s in from) c = minOf(c, (s.w - ts[i] * (1 - Math.PI / 4)) * ts[i] / rate) }
+                for (o in long(past) { at[it]!! } ?: long(path) { at[it]!! } ?: path.mapIndexed { i, p -> doubleArrayOf(p.second, 1.0, ts[i]) }) { val rate = o[0] / o[1]; val t = o[2] / o[1]
+                    if (rate > 0) c = minOf(c, (w0 - t * (1 - Math.PI / 4)) * t / rate) }
                 if (c < Double.MAX_VALUE) for ((i, p) in path.withIndex()) { val (s, rate) = p; val t = ts[i]
                     s.bead = minOf(s.w, c * rate / t + t * (1 - Math.PI / 4)) }
                 for ((i, p) in path.withIndex()) p.first.t = ts[i]

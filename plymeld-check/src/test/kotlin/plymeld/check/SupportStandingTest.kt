@@ -108,8 +108,7 @@ class SupportStandingTest : StringSpec({
         val t = tops(n, h)
         val p = Supports.Params(overhangStepUm = step, xyGapUm = 400, topGapUm = 200, interfaceTopLayers = 2, interfaceBottomLayers = 0,
             onPlateOnly = false, lineWidthUm = 400, minWidthUm = 800, grid = Supports.Grid(0.0, 2000 + 400), bottomGapUm = 1)
-        val gen = Supports.generate(model, LongArray(n) { h }, p, t)
-        return Triple(Supports.clearAboveModel(gen, model, t, p), p, t)
+        return Triple(Supports.generate(model, LongArray(n) { h }, p, t), p, t)
     }
     /** [rightUnder]: whether a line has room under each layer's strip right at the top gap; false: only a layer lower. */
     fun measure(name: String, model: List<List<Polygon>>, h: Long, rightUnder: Boolean = true) {
