@@ -111,7 +111,7 @@ object SupportStanding {
      * area (within [CONTACT_UM]) in two places whose nearest points lie at least as far apart as the piece reaches along
      * the line through them, and no further than [spanUm].
      */
-    private fun bridged(unheld: List<Polygon>, held: List<Polygon>, spanUm: Long): List<Polygon> {
+    internal fun bridged(unheld: List<Polygon>, held: List<Polygon>, spanUm: Long): List<Polygon> {
         val out = ArrayList<Polygon>()
         for ((o, hs) in Polygons.group(unheld)) {
             val piece = listOf(o) + hs

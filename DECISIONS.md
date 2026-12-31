@@ -4430,7 +4430,7 @@ most of it about as many. Under the 10 x 10 mm wing 10 mm up below, laid at thos
 where the air column against its air unit read 25 (3.26), and the plastic against the air unit 7.3 (2.12). A decision
 weighing support is weighed with that support term, which can change whether support is taken, the pose, or the layer
 height chosen. What the estimate leaves out: the gap kept beside the model (the body less the model grown by the side
-gap), the first layer's wider lines, the lines' links along the body's edge, the speck filter, a face no body can stand under, and a column standing on the model (counted to the bed).
+gap), the first layer's wider lines, the lines' links along the body's edge, the speck filter, a face no body can stand under, and a column standing on the model (counted to the bed; amended by 134).
 SupportPlasticTest (plymeld-commands) slices a T (two 10 x 10 mm undersides 10 mm up), a ramp (an underside rising 15
 degrees from the bed to 4.6 mm), and a shelf (a 10 x 10 mm underside 16 mm up) with support on, and holds the estimate
 within 15 % of the support and interface plastic the g-code lays (the filament's E, its diameter and flow set by the
@@ -5519,7 +5519,7 @@ nearest whole layers, 0 laying support onto the model. The gap's layers are left
 - A locked spot the gaps leave no room in is refused by the plan as before; the refusal names the gap under support too.
 
 The search's estimate of support's plastic does not read this gap: it counts every column down to the bed (decision 108),
-where support has none.
+where support has none. Amended by 134: it counts down to the model's surface, less this gap.
 
 **Rejected.** One least for both gaps, in a single setting: the two surfaces are not always wanted alike (the surface
 support stands on faces up and is often in sight; the face it holds up is where its roof must hold), every other value of
@@ -5652,6 +5652,7 @@ air.
   overhang is laid over them, in any part of the object. Before, the layers' areas were compared.
 - The bottom gap is cut before a roof is judged to stand, and across a gap a roof does not stand on the model: only on
   body, on the bed, or, with a bottom gap of 0, on the model it touches. A face none of whose roof stands gets none, as before.
+  Amended by 134: on body that itself stands, and with at least half of the roof standing.
 - The plan reads this on its own layers before the slice (`IncrementalSlicer.supportReading`), for every spot and not the locked
   ones alone. A locked region in which nothing can be laid is refused, as one too narrow for a column is, with the room the
   face has, the room support needs, and what lays the face without the rule; so is a spot a plan file locks. A spot the search chose is dropped, and with
@@ -5674,6 +5675,75 @@ can still take support from a spot the plan counted, and the check after the sli
 Reading chosen spots too costs the plan one slice of the object's outlines and one pass of the support generator.
 Still open: a face held anywhere is laid whole, so a strip of it too narrow for a body, off to the side of the rest and lower (the underside of a
 fin 0.2 mm thin under a supported slab), keeps its interface with nothing under it; the pre-print check reports it as resting
-on nothing.
+on nothing. Amended by 134: it is taken away.
 SupportAsLaidTest slices a fin thinner than a line, a waved face beside a supported one, an object in two parts, and a face
 a few layers over a surface; SupportClearanceCheckTest holds the generator and the check to each by hand.
+
+## 134. Interface stands on a body that stands; support that cannot is not laid, and its plastic is counted from what it stands on (2026-12-31)
+
+Amends 133 on when a face gets no support, 107 on what holds a roof up, and 108 and 130 on where the estimate of a column ends.
+
+**Context.** A face's roof was laid whole where any piece of it reached any body laid below, or interface that did, a step out at
+a time. Nothing asked whether that body stood itself, or how much of the roof it held. Beside and over a slope the side gap
+cuts the column to a wedge: a line of body fits here and there, a fraction of a millimeter long, starting in the air. From
+one such scrap each layer's strip of interface was held by the strip beside it, and the whole face got its interface: a leaning
+sheet two layers thick with nothing under it. The rule is as old as the roof (107); keeping support clear by the whole line
+(132), which cuts the column and not what the cut leaves without a foot, made it befall faces whose support had stood,
+nearer to the model than the gaps. A cantilever's support is a requirement of the search's own, so such a face was
+"required" and got the sheet.
+
+The estimate of support's plastic counted every column down to the bed. Under a face high above the bed and close
+over the model it read several times the column there is.
+
+And a written plan named a spot, in an object of several parts, for the smallest part whose box held the middle of the spot's top.
+A part that reaches round another has such a box and no surface there.
+
+**Decision.**
+
+- A body holds a roof up only where it stands, read bottom up (`Supports.Feet`): on the bed, within the overhang step of a body that
+  stands on the layer below, or with its foot on the model: the middle of its lowest line within the side gap and the step of
+  the model across the bottom gap. By a slope that is as near as the side gap lets a foot come; by a wall steeper than
+  that a body beginning in the air, where the room first takes a line, stands on nothing.
+- A roof stands within the step of such a body, and straight up from there through the interface's layers. Interface does not hold
+  interface a step out.
+- A face is laid where a body stands under some of its roof and at least half of the roof, by area, stands (`Supports.MOST`,
+  plymeld's choice: most of what is laid is held): on such a body, or straight over the model across the bottom gap, as the body's
+  own foot is. The second is the near side of a face leaning out from a wall: too low for a body there, one further
+  out. A face with no body under any of it still gets none (133). One that is not laid is left bare, whole, as
+  before. The plan says which: too low, or a body under less than half of it.
+- What of a kept face's support still rests on nothing is taken away, with what lies on it, read from the bed up
+  (`Supports.floating`): each layer's part further than the step from what is held below and from the model across the gap, but
+  for a line of body with its foot there and a bridge no longer than the body's spacing. The faces are then judged again on what is left,
+  against their whole roof, until nothing is taken away.
+- A requirement of the search's own yields where no support can stand: the plan drops the spot and says that nothing but support
+  can lay the face, why none stands, and what lays it instead. A region's or a plan file's is the user's, and is refused.
+- The estimate counts a face's column down to the model's surface under it, by rays from the face (its center, and for a face over 1 mm²
+  three places more), less the gap under support; to the bed where there is none (`SupportPlastic.Columns`). A face no
+  body can stand under is still counted as if one could: counted as nothing, support there would look free to the search.
+- A spot is named for the part with the largest area facing down in its box, seen from below, less what another part covers.
+  The box stays the spot's identity: a plan file with an older name lays the same support, and planning again writes the
+  new one. No migration: nothing reads the name.
+
+**Rejected.** Any piece that stands, with scraps of body shorter than a line left out: a scrap a line long holds up no more.
+Half of the roof on body alone: a fin leaning out 55 degrees over a plate, its foot 3 mm under
+its top, then lost its support at 0.2 mm layers, though all of it lay on a body or on the plate across the gap.
+Laying the part of the roof that stands whatever its share: a face held along one strip droops beside it, and the
+strip's edge scars it for little. Taking away what floats and never judging the face again: the scraps would stay. The area reading's
+reach from the model's side (`SupportStanding`, each bead's whole width within the side gap and the step) in taking away: it holds
+lines up beside an upright wall, and takes away the feet of columns on a slope past 69 degrees. The whole roof standing: the edge beside a wall seldom does. The check's own reading (each line's two edges near the
+model or held support) in the generator: it reads every column that stands on a slope steeper than about 25 degrees as standing on nothing. The search asking
+the generator for every spot it weighs: a support generation per candidate plan in every pose.
+
+**Consequences.** Faces close over a slope lose support that hung in the air, and so does the part of a face's support that
+hangs beside the rest (133's open point: a strip too narrow for a body, off to the side and lower). The plan still chooses the pose and the spots before
+it reads whether support stands there, so a pose may be chosen for a spot that is then dropped; the plan says so. The estimate
+is lower for support over the model, which can change a choice of pose or support; it is an upper bound where the room beside
+the model is short of a line. A mesh whose faces needing support are many casts a ray for each, once a pose.
+Still open: the pre-print check reports support standing on a slope steeper than about 25 degrees as resting on nothing, all of it, since the side
+gap keeps its foot further from the slope than the check's reach.
+Tests: SupportClearanceCheckTest (a valley beside a rising face at two widths, bare; wider, or its hill flatter, laid and standing; a wall
+leaning back 9 degrees, bare, and 21, laid; the same walls beside an open column, whose support runs on over nothing beside
+the first and not beside the second; a fin leaning out 55 degrees over a plate, laid), SupportBodyTest (an undercut under a fifth of
+a ledge's roof), SupportAsLaidTest (a side stepping out 0.6 mm and leaning out close over a slope: chosen, with the switch on, and locked;
+control: further from it), SupportPlasticTest (a T on a block within 15 % of its g-code; control: the same T as high over the bed is
+not), SupportSpotNameTest. Those that leave a face or part of one bare, and the name's, are seen to fail on the rule before.

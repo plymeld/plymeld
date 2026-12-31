@@ -131,9 +131,11 @@ class SupportPlan(val spots: List<Spot>) {
                /** A locked spot of support = "where_needed" ([LockedSpot.needed]). */
                val needed: Boolean = false,
                /** A [needed] spot no face of which needs support at the plan's layers: nothing is laid in it (by the search's measure, then read on the chosen plan's own layers; not part of its identity). */
-               val notNeeded: Boolean = false) {
+               val notNeeded: Boolean = false,
+               /** A chosen spot the search supports whatever the weights: nothing but support can lay it (a cantilever; not part of its identity). The search's own rule, which yields where no support can stand. */
+               val required: Boolean = false) {
         /** This spot, found to hold no face that needs support ([none]), or to hold some. */
-        fun needing(none: Boolean) = Spot(id, region, locked, order, standsOn, columnMm, standsOnMm, why, needed, notNeeded = needed && none)
+        fun needing(none: Boolean) = Spot(id, region, locked, order, standsOn, columnMm, standsOnMm, why, needed, notNeeded = needed && none, required = required)
         override fun equals(other: Any?) = other is Spot && region == other.region && locked == other.locked && order == other.order && needed == other.needed
         override fun hashCode() = region.hashCode() * 31 + order.hashCode()
     }
@@ -166,10 +168,11 @@ class SupportRoom(val bottomMm: Double, val layerMm: Double, val interfaceMm: Do
         /** Why [faces] get no support, and what lays them [then] ("instead", or "without the rule"); empty where no face is known. */
         fun words(faces: List<plymeld.core.IncrementalSlicer.BareFace>, need: SupportRoom, then: String): String {
             if (faces.isEmpty()) return ""
-            val low = faces.filter { it.why == Supports.Why.LOW }
-            val why = if (low.isEmpty()) "nothing under its %.1f mm² of faces is wide enough and clear of the model's side".format(Locale.ROOT, faces.sumOf { it.areaMm2 })
-                else low.joinToString(", ") { "the face at z %.2f mm (%.1f mm²) lies ".format(Locale.ROOT, it.region.fromMm, it.areaMm2) + (it.roomMm?.let { r -> "%.2f mm over the model".format(Locale.ROOT, r) } ?: "low over the model") } +
-                    ", and support there needs %.2f mm: %.2f under it, one layer of body (%.2f), %.2f of interface, and %.2f over it".format(Locale.ROOT, need.mm, need.bottomMm, need.layerMm, need.interfaceMm, need.topMm)
+            val low = faces.filter { it.why == Supports.Why.LOW }; val part = faces.filter { it.why == Supports.Why.PART }
+            val why = listOfNotNull(if (part.isEmpty()) null else "clear of the model, a body stands under less than half of " + part.joinToString(", ") { "the face at z %.2f mm (%.1f mm²)".format(Locale.ROOT, it.region.fromMm, it.areaMm2) } + ", and the rest of its support would rest on nothing",
+                if (low.isNotEmpty() || part.isNotEmpty()) null else "nothing under its %.1f mm² of faces is wide enough and clear of the model's side".format(Locale.ROOT, faces.sumOf { it.areaMm2 }),
+                if (low.isEmpty()) null else low.joinToString(", ") { "the face at z %.2f mm (%.1f mm²) lies ".format(Locale.ROOT, it.region.fromMm, it.areaMm2) + (it.roomMm?.let { r -> "%.2f mm over the model".format(Locale.ROOT, r) } ?: "low over the model") } +
+                    ", and support there needs %.2f mm: %.2f under it, one layer of body (%.2f), %.2f of interface, and %.2f over it".format(Locale.ROOT, need.mm, need.bottomMm, need.layerMm, need.interfaceMm, need.topMm)).joinToString("; ")
             val waves = faces.filter { it.waves }.sumOf { it.areaMm2 }; val rest = faces.filter { !it.waves }.sumOf { it.areaMm2 }
             val instead = listOfNotNull(if (waves > 0) "wave overhangs lay %.1f mm²".format(Locale.ROOT, waves) else null,
                 if (rest > 0) "%.1f mm² is laid over the air as the object's own walls and lines, with nothing under it".format(Locale.ROOT, rest) else null).joinToString(", ")
@@ -219,9 +222,9 @@ class OverhangRegion(val index: Int, val region: Coordination.Volume.Region, val
  * Support's plastic under a set of a posed model's downward faces (mm³): the search's estimate of what the generator lays
  * under them (plymeld.core.Supports.generate), at the pitches, gaps and interface layers it lays support by
  * (plymeld.core.Supports.Laying: one definition, read by the planner too). The body goes straight down from each face to the
- * bed, so the support under the set is:
+ * bed or to the model's surface under it, whichever comes first ([Columns]), so the support under the set is:
  *
- * - each face's column (from its center down to the bed), seen from above (its area x how squarely it faces down), laid as
+ * - each face's column (from its center down to what it stands on, less the gap under support over the model), seen from above (its area x how squarely it faces down), laid as
  *   the column is ([Supports.Laying.columnMm3]: the top gap, the interface, the bottom interface, the body's lines between);
  * - the body's loop around the support on every layer the body is laid ([Supports.Laying.loopMm3]), over the body's side: the
  *   edges of the set no other face of the set shares (the set's outline seen from below), each its length seen from above
@@ -230,9 +233,10 @@ class OverhangRegion(val index: Int, val region: Coordination.Volume.Region, val
  * - less the interface along that contour, its lines kept half a line from it ([Supports.Laying.contourMm3]).
  *
  * What it leaves out: the gap kept beside the model (the body less the model grown by plan.support.gap.side), the first
- * layer's wider lines, the lines' links along the body's edge, the speck filter (Supports.dropSpecks), a face no body can
- * stand under (a narrow hole's ceiling), and a column standing on the model (every column is counted to the bed: an upper
- * bound there). Without [Supports.Laying] (no settings), the air column under the faces, an upper bound.
+ * layer's wider lines, the lines' links along the body's edge, the speck filter (Supports.dropSpecks), and a face no body can
+ * stand under (a narrow hole's ceiling, a face close over the model): it is counted as if a body could, so that a spot support
+ * cannot stand in never looks cheaper than one it can.
+ * Without [Supports.Laying] (no settings), the air column under the faces down to the bed, an upper bound.
  */
 object SupportPlastic {
     /**
@@ -245,14 +249,22 @@ object SupportPlastic {
 
     /**
      * The plastic under [faces] (triangle indices of the posed model [p], whose bottom is at [zMin]): each face's area
-     * over air ([area]), at the layer height ([layerMm]) of the layer at its height (absolute z), laid by [laying].
+     * over air ([area]), at the layer height ([layerMm]) of the layer at its height (absolute z), laid by [laying], its
+     * column down to what [columns] says it stands on.
      */
-    fun mm3(p: TriangleSoup, zMin: Double, faces: IntArray, area: (Int) -> Double, layerMm: (Double) -> Double, laying: Supports.Laying?): Double {
+    fun mm3(p: TriangleSoup, zMin: Double, faces: IntArray, area: (Int) -> Double, layerMm: (Double) -> Double, laying: Supports.Laying?, columns: Columns = Columns(p, zMin)): Double {
         val c = p.coords
         var sum = 0.0
         fun zc(o: Int) = (c[o + 2].toDouble() + c[o + 5] + c[o + 8]) / 3.0
         if (laying == null) { for (i in faces) sum += area(i) * (zc(9 * i) - zMin); return sum }
         val h = DoubleArray(faces.size)
+        val of = arrayOfNulls<FloatArray>(faces.size)
+        /** The mean over the columns of face [j] of what [read] makes of one, its face [dz] over the face's center. */
+        fun mean(j: Int, z: Double, dz: Double, read: (Double) -> Double): Double {
+            val under = of[j]!!; var s = 0.0
+            for (b in under) s += read((z + dz).let { if (b.isNaN()) it - zMin else laying.overModelMm(it - b, h[j]) })
+            return s / under.size
+        }
         for ((j, i) in faces.withIndex()) {
             val o = 9 * i
             val ux = (c[o + 3] - c[o]).toDouble(); val uy = (c[o + 4] - c[o + 1]).toDouble(); val uz = (c[o + 5] - c[o + 2]).toDouble()
@@ -261,12 +273,11 @@ object SupportPlastic {
             val len = Math.sqrt(nx * nx + ny * ny + nz * nz)
             if (len == 0.0) continue
             val down = maxOf(0.0, -nz / len)
-            val a = area(i); val z = zc(o); h[j] = layerMm(z)
-            sum += laying.columnMm3(a * down, z - zMin, h[j])
+            val a = area(i); val z = zc(o); h[j] = layerMm(z); of[j] = columns.under(i)
+            sum += mean(j, z, 0.0) { laying.columnMm3(a * down, it, h[j]) }
             // the face's contours, summed over the heights: its area x the sine of its tilt; the interface's edge and the body's
             val lateral = a * Math.sqrt(maxOf(0.0, 1 - down * down))
-            sum -= laying.contourMm3(a * down, lateral, z - zMin, h[j])
-            if (laying.Column(z - zMin, h[j]).bodyMm > 0) sum += laying.loopMm3(lateral, h[j])
+            if (lateral > 0) sum += mean(j, z, 0.0) { (if (laying.Column(it, h[j]).bodyMm > 0) laying.loopMm3(lateral, h[j]) else 0.0) - laying.contourMm3(a * down, lateral, it, h[j]) }
         }
         // the set's outline from below: each edge (its two corners, positions within a micron) used by one face of the set only
         val vid = HashMap<Long, Int>()
@@ -286,10 +297,45 @@ object SupportPlastic {
             if (uses.getValue(edges[3 * j + e]) != 1) continue
             val o0 = 9 * i + 3 * e; val o1 = 9 * i + 3 * ((e + 1) % 3)
             val lengthMm = Math.hypot((c[o1] - c[o0]).toDouble(), (c[o1 + 1] - c[o0 + 1]).toDouble())
-            val bodyMm = laying.Column((c[o0 + 2].toDouble() + c[o1 + 2]) / 2 - zMin, h[j]).bodyMm
-            if (lengthMm > 0 && bodyMm > 0) sum += laying.loopMm3(lengthMm * bodyMm, h[j])
+            if (lengthMm <= 0 || of[j] == null) continue
+            val bodyMm = mean(j, zc(9 * i), (c[o0 + 2].toDouble() + c[o1 + 2]) / 2 - zc(9 * i)) { laying.Column(it, h[j]).bodyMm }
+            if (bodyMm > 0) sum += laying.loopMm3(lengthMm * bodyMm, h[j])
         }
         return sum
+    }
+
+    /**
+     * What the columns under the faces of a posed model [p] (its bottom at [zMin]) stand on ([under]): read by rays straight
+     * down ([Overhangs.standsOn]), a face once, whatever plans ask.
+     */
+    class Columns(private val p: TriangleSoup, private val zMin: Double) {
+        private val known = java.util.concurrent.ConcurrentHashMap<Int, FloatArray>()
+
+        /**
+         * The height (absolute z) of the model's surface under face [i], at its center, and for a face larger than [SAMPLE_MM2]
+         * half way from there to each corner too; NaN: the bed. Where something lies against the face its column is no
+         * column: those places are left out, unless all of them are.
+         */
+        fun under(i: Int): FloatArray = known.getOrPut(i) {
+            val c = p.coords; val o = 9 * i
+            val mx = (c[o].toDouble() + c[o + 3] + c[o + 6]) / 3; val my = (c[o + 1].toDouble() + c[o + 4] + c[o + 7]) / 3; val mz = (c[o + 2].toDouble() + c[o + 5] + c[o + 8]) / 3
+            val seen = Math.abs((c[o + 3] - c[o]).toDouble() * (c[o + 7] - c[o + 1]) - (c[o + 4] - c[o + 1]).toDouble() * (c[o + 6] - c[o])) / 2
+            val all = FloatArray(if (seen > SAMPLE_MM2) 4 else 1) { q ->
+                val x = if (q == 0) mx else (mx + c[o + 3 * (q - 1)]) / 2; val y = if (q == 0) my else (my + c[o + 3 * (q - 1) + 1]) / 2
+                val z = if (q == 0) mz else (mz + c[o + 3 * (q - 1) + 2]) / 2
+                // (the column under this place, from the face's center: what it stands on as much lower as the face is there)
+                Overhangs.standsOn(p, x, y, z)?.let { if (z - it < AGAINST_MM) Float.NEGATIVE_INFINITY else (it + mz - z).toFloat() } ?: Float.NaN
+            }
+            val open = all.filter { it != Float.NEGATIVE_INFINITY }
+            if (open.isEmpty()) floatArrayOf((mz - AGAINST_MM).toFloat()) else open.toFloatArray()
+        }
+
+        private companion object {
+            /** A face seen from above no larger than this (mm²) is read at its center alone: a sampling step, as Cavities reads how much of a face is covered. plymeld's choice. */
+            const val SAMPLE_MM2 = 1.0
+            /** Nearer under a face than this (mm) a surface lies against it (Cavities' probe distance): a geometric tolerance. */
+            const val AGAINST_MM = 0.01
+        }
     }
 }
 

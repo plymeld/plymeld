@@ -3,8 +3,10 @@ package plymeld.check
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.doubles.shouldBeGreaterThan
+import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -41,7 +43,10 @@ import java.util.Locale
  * A line of the model over the outer half of a roof's edge line alone is noticed (Beyond.near), and the roof made again
  * clear of it; controls: before that it lies over it, and a line past the bead's edge changes nothing.
  * A face with no room for a body between the gaps gets nothing and is told as such; controls: a layer more room, and the
- * bottom gap 0.
+ * bottom gap 0. So does one a body stands under less than half of, and one whose body starts in the air beside a steep wall;
+ * controls: more room, and a gentler wall. A face with a body under its outer part and the model across the gap under the rest is
+ * laid whole; control: none of it high enough for a body. Support that runs on over nothing beside a column that stands is
+ * taken away; control: beside a wall its foot can stand by, it stays.
  */
 class SupportClearanceCheckTest : StringSpec({
     fun u(v: Double) = Math.round(v * 1000)
@@ -171,6 +176,73 @@ class SupportClearanceCheckTest : StringSpec({
         // a bore 1.1 mm across up into a block: 0.3 mm between the side gaps, less than a line
         val bore = List(60) { j -> listOf(sq(-6.0, -6.0, 6.0, 6.0)) + if (j < 40) listOf(Polygon(longArrayOf(-550, -550, -550, 550, 550, 550, 550, -550))) else emptyList() }
         gen(bore).let { laid(it) shouldBe 0.0; it.bare.single().why shouldBe Supports.Why.NARROW }
+    }
+
+    "a face close over a slope, with room for scraps of body alone, gets no support; controls: a wider valley's, and a face whose body stands on such a slope" {
+        // a hill whose top falls 0.08 mm in [a] mm to the right, bowed 0.1 mm in at the middle, and beside it a face rising 0.08 mm in 0.15 mm
+        // to the left, [apart] mm from the hill where it starts: the valley between them narrows only slowly upward
+        val n = 90; val tops = LongArray(n) { (it + 1) * 80L }
+        fun gen(a: Double, apart: Double): Pair<List<List<Polygon>>, Supports.Generated> {
+            val model = List(n) { j -> val e = 10 - a * (j - 30); val face = 10 + apart - 0.15 * (j - 30).coerceIn(0, 22)
+                Booleans.unionPositive(listOf(sq(maxOf(face, e), 0.0, 20.0, 5.0), Polygon(longArrayOf(0, 0, u(e), 0, u(e - 0.1), 2500, u(e), 5000, 0, 5000)))) }
+            return model to Supports.generated(model, LongArray(n) { 80 }, Supports.Params(overhangStepUm = 140, xyGapUm = side, topGapUm = 195, interfaceTopLayers = 2, interfaceBottomLayers = 1,
+                onPlateOnly = false, lineWidthUm = w, grid = Supports.Grid(0.0, 2400), bottomGapUm = 195), tops)
+        }
+        fun loops(g: Supports.Generated) = g.layers.count { it.walls.isNotEmpty() }
+        for (apart in listOf(1.4, 1.5)) withClue("$apart mm apart") {
+            val (_, g) = gen(0.13, apart)
+            g.layers.sumOf { area(it.walls + it.base + it.interfaceTop + it.interfaceBottom) } shouldBe 0.0
+            g.bare.single().let { it.why shouldBe Supports.Why.PART; it.areaMm2 shouldBeGreaterThan 0.5 }
+        }
+        for ((a, apart) in listOf(0.13 to 1.7, 0.08 to 3.0)) withClue("$apart mm apart, the hill's top falling 0.08 mm in $a") {
+            val (model, g) = gen(a, apart)
+            g.bare.shouldBeEmpty(); (loops(g) > 10) shouldBe true
+            SupportStanding.interfaceUnheldShare(g.layers, SupportStanding.read(g.layers, model, tops, SupportStanding.Params(140, side, w, 2000, 195))) shouldBeLessThan 0.2
+        }
+    }
+
+    "a face leaning out over a plate is laid whole, its interface near the wall straight over the plate across the gap; control: a face low over the plate everywhere, none" {
+        // a fin leaning out 0.29 mm a layer of 0.2 mm (55 degrees) over a plate 1 mm thick: near the wall the face is too low for a
+        // body, and further out a body stands on the plate; the control's fin is four layers tall
+        fun gen(tall: Int): Supports.Generated { val n = 5 + tall
+            val m = List(n) { j -> listOf(if (j < 5) sq(-10.0, -10.0, 10.0, 10.0) else sq(0.0, -2.5, 3.0 + (0.2 * j - 0.9) * Math.tan(Math.toRadians(55.0)), 2.5)) }
+            return Supports.generated(m, LongArray(n) { 200 }, Supports.Params(overhangStepUm = 200, xyGapUm = side, topGapUm = 200, interfaceTopLayers = 3, interfaceBottomLayers = 1,
+                onPlateOnly = false, lineWidthUm = w, grid = Supports.Grid(0.0, 2400), bottomGapUm = 200), LongArray(n) { (it + 1) * 200L }) }
+        gen(15).let { g -> g.bare.shouldBeEmpty(); area(g.layers[6].interfaceTop) shouldBeGreaterThan 2.0; g.layers[6].walls.shouldNotBeEmpty() }
+        gen(4).let { g -> g.layers.sumOf { area(it.walls + it.interfaceTop) } shouldBe 0.0; g.bare.size shouldBe 1 }
+    }
+
+    "a body that starts in the air beside a wall holds nothing; control: beside a slope a foot can stand by" {
+        // a wall leaning back [back] mm a layer, 0.4 mm lines, and a level shelf from the wall's top out to 1.5 mm past where
+        // the valley's floor would be: the room beside the wall takes a line only from some way up
+        val n = 120; val tops = LongArray(n) { (it + 1) * 80L }
+        fun gen(back: Double) = List(n) { j -> val wall = sq(0.0, 0.0, 10 - back * (minOf(j, 100) - 20).coerceAtLeast(0), 6.0)
+            Booleans.unionPositive(if (j < 20) listOf(sq(0.0, 0.0, 20.0, 6.0)) else if (j < 100) listOf(wall) else listOf(sq(0.0, 0.0, 10.0, 6.0))) }.let { model ->
+            Supports.generated(model, LongArray(n) { 80 }, Supports.Params(overhangStepUm = 140, xyGapUm = side, topGapUm = 195, interfaceTopLayers = 2, interfaceBottomLayers = 1,
+                onPlateOnly = false, lineWidthUm = w, grid = Supports.Grid(0.0, 2400), bottomGapUm = 195), tops) }
+        // 0.0125 mm a layer, 81 degrees from level: 1 mm of room at the top, the first line 5 mm up; 0.03 mm a layer: 69 degrees
+        gen(0.0125).let { g -> g.layers.sumOf { area(it.walls + it.interfaceTop) } shouldBe 0.0; g.bare.single().why shouldBe Supports.Why.NARROW }
+        gen(0.03).let { g -> g.bare.shouldBeEmpty(); g.layers.sumOf { area(it.interfaceTop) } shouldBeGreaterThan 5.0 }
+    }
+
+    "support that hangs from a column that stands is taken away with what lies on it; control: beside a gentler wall it stands" {
+        // the shelf again, over the same wall from y 0 to 6 alone, and over open floor from there to y 20: beside the wall the
+        // support's lines, begun in the air, run on from the column over the floor (which reaches a step further along the wall each layer)
+        val n = 120; val tops = LongArray(n) { (it + 1) * 80L }
+        fun gen(back: Double) = List(n) { j -> val wall = sq(0.0, 0.0, 10 - back * (minOf(j, 100) - 20).coerceAtLeast(0), 6.0)
+            Booleans.unionPositive(if (j < 20) listOf(sq(0.0, 0.0, 20.0, 20.0)) else if (j < 100) listOf(wall, sq(0.0, 6.0, 3.0, 20.0)) else listOf(sq(0.0, 0.0, 10.0, 20.0))) }.let { model ->
+            model to Supports.generated(model, LongArray(n) { 80 }, Supports.Params(overhangStepUm = 140, xyGapUm = side, topGapUm = 195, interfaceTopLayers = 2, interfaceBottomLayers = 1,
+                onPlateOnly = false, lineWidthUm = w, grid = Supports.Grid(0.0, 2400), bottomGapUm = 195), tops) }
+        fun unheld(g: Pair<List<List<Polygon>>, Supports.Generated>) =
+            SupportStanding.read(g.second.layers, g.first, tops, SupportStanding.Params(140, side + w / 2, w, 2000, 195)).sumOf { area(it.unheld) }
+        fun beside(g: Supports.Generated) = g.layers.sumOf { l -> area(Booleans.intersection(Booleans.unionPositive(SupportStanding.laid(l, w)), listOf(sq(8.0, 0.0, 10.5, 3.0)))) }
+        val steep = gen(0.0125); val gentle = gen(0.03)
+        println("SupportClearanceCheckTest hanging: beside the steep wall %.2f mm2, on nothing %.3f; beside the gentle one %.2f, %.3f".format(Locale.ROOT, beside(steep.second), unheld(steep), beside(gentle.second), unheld(gentle)))
+        steep.second.bare.shouldBeEmpty(); area(steep.second.layers[95].interfaceTop) shouldBeGreaterThan 50.0
+        beside(steep.second) shouldBe 0.0
+        unheld(steep) shouldBeLessThan 0.05
+        beside(gentle.second) shouldBeGreaterThan 5.0
+        unheld(gentle) shouldBeLessThan 0.05
     }
 
     // the check, on hand-written lines

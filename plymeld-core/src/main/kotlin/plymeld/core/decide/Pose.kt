@@ -659,7 +659,8 @@ object PoseDecision {
             }
         }
         // support's plastic under plan k's faces [faces] (SupportPlastic), each face at plan k's layer height there
-        fun plastic(k: Int, faces: IntArray): Double = SupportPlastic.mm3(p, zMin, faces, supArea::getValue, { z -> layerAt(k, z) }, f?.supportLaying)
+        val columns = SupportPlastic.Columns(p, zMin)
+        fun plastic(k: Int, faces: IntArray): Double = SupportPlastic.mm3(p, zMin, faces, supArea::getValue, { z -> layerAt(k, z) }, f?.supportLaying, columns)
         fun facesOf(k: Int, vararg cats: Byte): IntArray = supFaces.indices.filter { supCats[it][k] in cats }.map { supFaces[it] }.toIntArray()
         // every face needing support; with the switch on, those outside the blocked regions and the locked spots' faces;
         // decided per spot, those the plan's spots hold and the locked spots' faces
@@ -1562,7 +1563,7 @@ object PoseDecision {
                     val p = Coordination.Proposal("$id, ${order.id}" + (if (under.isEmpty()) "" else " ($under)"), PrintTechnique.SUPPORT, null, Coordination.Volume.Under(region, standsOn),
                         reason + "; ${order.words}" + (if (order == Coordination.Order.FIRST) "" else blocked?.let { ": $it" } ?: ""), by, rank = area, locked = locked, requirement = requirement, order = order)
                     co.proposals += p
-                    co.spotOf[p] = SupportPlan.Spot(if (locked) id.removePrefix("locked spot '").removeSuffix("'") else id, region, locked, order, standsOn, columnMm, standsOnMm, why, needed)
+                    co.spotOf[p] = SupportPlan.Spot(if (locked) id.removePrefix("locked spot '").removeSuffix("'") else id, region, locked, order, standsOn, columnMm, standsOnMm, why, needed, required = !locked && requirement != null)
                     co.supportStats[p] = doubleArrayOf(area, vol, if (order == Coordination.Order.FIRST) saving ?: 0.0 else 0.0, base, sev, waveTimeS)
                     out += Coordination.Use(p, p.volume)
                 }

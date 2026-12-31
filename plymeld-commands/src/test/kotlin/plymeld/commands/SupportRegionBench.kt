@@ -47,6 +47,10 @@ class SupportRegionBench(name: String) {
     fun turned(sides: Int, vararg profile: Pair<Double, Double>): String =
         solid(profile.toList(), sides) { r -> (0 until sides).map { i -> val a = 2 * Math.PI * i / sides; r * Math.cos(a) to r * Math.sin(a) } }
 
+    /** A prism of the x z outline [xz] (counter-clockwise, all of it in sight of its first corner), from y [y0] to [y1]. */
+    fun sideways(xz: List<Pair<Double, Double>>, y0: Double, y1: Double): List<DoubleArray> =
+        TechniqueSamples.prism(xz, y0, y1).map { t -> TechniqueSamples.tri(doubleArrayOf(t[0], t[2], t[1]), doubleArrayOf(t[6], t[8], t[7]), doubleArrayOf(t[3], t[5], t[4])) }
+
     private fun solid(profile: List<Pair<Double, Double>>, sides: Int, at: (Double) -> List<Pair<Double, Double>>): String {
         val faces = ArrayList<List<DoubleArray>>()
         fun ring(z: Double, h: Double) = at(h).map { (x, y) -> doubleArrayOf(x, y, z) }

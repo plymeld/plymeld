@@ -40,7 +40,8 @@ private fun areaMm2(set: List<Polygon>) = if (set.isEmpty()) 0.0 else Booleans.u
  *    layer, no step-wide slits), and SupportStanding reads none of its interface unheld; control: the strips beyond the
  *    step alone leave out area the roof covers.
  *  - A ledge out from a straight wall gets a body from the bed; control: the wall without the ledge gets none. Over an
- *    undercut, the ledge's roof stands on the undercut's top.
+ *    undercut, the ledge's roof stands on the undercut's top; control: an undercut under less than half of the roof holds
+ *    none of it.
  *  - Each body line lies on a body line of the layer below (the lines the planner lays: on one phase, at the support's
  *    pitch); control: one layer's lines shifted half the pitch are found.
  *  - A face sloping along the lines faster than the step (the roof taking the body's edge a layer at a time): on every
@@ -179,8 +180,8 @@ class SupportBodyTest : StringSpec({
         SupportStanding.interfaceUnheldShare(s, reading) shouldBeLessThan 1e-3
     }
 
-    "a ledge from a straight wall gets a body from the bed; over an undercut its roof stands on the undercut's top; control: no ledge, no support" {
-        // a ledge 1.2 x 2 mm out from a wall, from layer 30 to 34; the wall is undercut to 20.4 up to layer 26, 19.8 above
+    "a ledge from a straight wall gets a body from the bed; over an undercut its roof stands on the undercut's top; controls: no ledge, and an undercut under a fifth of the roof, no support" {
+        // a ledge 1.2 x 2 mm out from a wall, from layer 30 to 34; the wall is undercut to 20.8 up to layer 26, 19.8 above
         val nub = sq(19.8, 9.0, 21.0, 11.0)
         fun model(low: Double, withNub: Boolean) = List(fn) { j ->
             val wall = sq(0.0, 0.0, if (j <= 26) low else 19.8, 20.0)
@@ -189,11 +190,13 @@ class SupportBodyTest : StringSpec({
         val under = listOf(sq(20.2, 7.0, 24.0, 13.0))
         fun body(gen: List<LayerSupport>) = gen.subList(0, 27).sumOf { l -> if (l.walls.isEmpty()) 0.0 else areaMm2(Booleans.intersection(laid(l), under)) }
         body(fineGen(model(19.8, true))) shouldBeGreaterThan 1.0
-        val undercut = model(20.4, true)
+        val undercut = model(20.8, true)
         val s = fineGen(undercut)
         areaMm2(s[28].interfaceTop) shouldBeGreaterThan 0.2
         freeRoofs(s, undercut).filter { it < 30 } shouldBe emptyList()
         fineGen(model(19.8, false)).all { all(it).isEmpty() } shouldBe true
+        // the roof from 20.43 to 21, over an undercut to 20.4 and the step past it: most of it on nothing
+        fineGen(model(20.4, true)).all { all(it).isEmpty() } shouldBe true
     }
 
     "each body line lies on a body line of the layer below; control: one layer's lines half a pitch off are found" {

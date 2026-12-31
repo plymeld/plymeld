@@ -1687,7 +1687,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     /**
      * What the plan's support comes to on its own layers ([supportReading]): the locked spots [refused], whose faces want
      * support where none can be laid; the [notNeeded], regions of support = "where_needed" no face of which needs it; the
-     * chosen spots [dropped], in which none can be laid; and every face left [bare] for lying too low over the model, with
+     * chosen spots [dropped], in which none can be laid; and every face left [bare] for lying too low over the model, or for a body under less than half of it, with
      * each refused or dropped spot's faces, whatever the reason ([facesOf]).
      */
     class SupportReading(val refused: List<plymeld.core.decide.SupportPlan.Spot>, val notNeeded: List<plymeld.core.decide.SupportPlan.Spot>,
@@ -1741,7 +1741,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
                 f.pieces.any { (i, ps) -> Planner.waveArea(st, outlines, topsN, covered, gen.faces[i], i).let { it.isNotEmpty() && plymeld.geom.Booleans.intersection(it, ps).isNotEmpty() } }, hs[k] / 1000.0)
         }
         val out = SupportReading(without.filter { it.locked }, spots.filterIndexed { k, _ -> idle[k] }, without.filter { !it.locked }, faces)
-        return SupportReading(out.refused, out.notNeeded, out.dropped, faces.filter { f -> f.why == Supports.Why.LOW || without.any { f.of(it.region) } })
+        return SupportReading(out.refused, out.notNeeded, out.dropped, faces.filter { f -> f.why != Supports.Why.NARROW || without.any { f.of(it.region) } })
     }
 
     fun planned(setup: Setup): List<LayerPlanOut> {

@@ -25,6 +25,8 @@ import java.nio.file.Files
  *    without the rule, by a region or a plan file's spot; with the switch on, or chosen by the search, nothing laid and the
  *    plan says so; under waves, those.
  *    Control: at 0.72 mm it is supported each way, on a body, and nothing of the kind is said.
+ *  - A side leaning out close over a slope, with room between them for scraps of body alone: no support, chosen (and
+ *    required, a cantilever), with the switch on, or locked (refused); control: further from the slope it is supported.
  */
 class SupportAsLaidTest : StringSpec({
     val b = SupportRegionBench("support-as-laid")
@@ -104,7 +106,7 @@ class SupportAsLaidTest : StringSpec({
             val chosen = b.slice("chosen.gcode", "ledge.stl", "search.toml", "weigh.toml")
             println(chosen.lines().filter { "support" in it }.joinToString("\n") { it.take(900) })
             chosen shouldContain "no support can stand under overhang #1"
-            chosen shouldContain "so none is laid there: the face at z"
+            chosen shouldContain "so none is laid there, though nothing but support can lay it (it was required, by the search's own rule, which yields where no support stands): the face at z"
             b.beads("chosen.gcode").filter { it.support }.shouldBeEmpty()
 
             // the same spot locked by a plan file is refused, by its name
@@ -118,6 +120,37 @@ class SupportAsLaidTest : StringSpec({
             b.beads("waved.gcode").filter { it.support }.shouldBeEmpty()
             waves("waved.gcode").shouldNotBeEmpty()
         }
+    }
+
+    /**
+     * A hill falling 0.08 mm in 0.13 mm to the right, and beside it a block whose side steps out 0.6 mm toward it at z 2.4 and leans out by 0.15 mm in 0.08 mm from there to
+     * 4.16, [apart] mm from the hill at z 2.4: between them a valley narrowing slowly upward.
+     */
+    fun valley(apart: Double) = b.put("valley.stl", stl(b.sideways(listOf(-2.0 to 0.0, 13.9 to 0.0, 2.2 to 7.2, -2.0 to 7.2), 0.0, 5.0) +
+        b.sideways(listOf(20.0 to 7.2, 6.7 + apart to 7.2, 6.7 + apart to 4.16, 10 + apart to 2.4, 10.6 + apart to 2.4, 10.6 + apart to 0.0, 20.0 to 0.0), 0.0, 5.0)))
+    // a step the leaning side is past
+    b.put("step.toml", "[hardware.filament.pla-generic]\noverhang.share = \"30%\"\n")
+    b.put("valley_r.toml", b.region("lean", "7 -1 2.3 mm", "12 6 4.3 mm", "always", "valley.stl"))
+    val part = "a body stands under less than half of the face at z "
+
+    "a face close over a slope, with room for scraps of body alone, gets no support, one required among them; control: a wider valley" {
+        valley(1.4)
+        val chosen = b.slice("lean.gcode", "valley.stl", "search.toml", "weigh.toml", "step.toml")
+        println(chosen.lines().filter { "support" in it }.joinToString("\n") { it.take(900) })
+        chosen shouldContain "it was required, by the search's own rule, which yields where no support stands"
+        chosen shouldContain part
+        chosen shouldContain "is laid over the air as the object's own walls and lines, with nothing under it"
+        b.beads("lean.gcode").filter { it.support }.shouldBeEmpty()
+        b.slice("lean_on.gcode", "valley.stl", "m.toml", "on.toml", "step.toml").let { it shouldContain "1 face(s) support could stand under less than half of get none: "; it shouldContain part }
+        b.beads("lean_on.gcode").filter { it.support }.shouldBeEmpty()
+        shouldThrow<IllegalStateException> { b.slice("lean_locked.gcode", "valley.stl", "m.toml", "valley_r.toml", "step.toml") }.message!!.let {
+            println(it.take(900)); it shouldContain "region 'lean'"; it shouldContain part; it shouldContain "under less than half of the face at these layers" }
+
+        valley(2.4)
+        b.slice("wide.gcode", "valley.stl", "search.toml", "weigh.toml", "step.toml") shouldNotContain "no support can stand"
+        for (n in listOf("Support", "Support interface")) b.beads("wide.gcode").filter { it.feature == n }.shouldNotBeEmpty()
+        b.slice("wide_locked.gcode", "valley.stl", "m.toml", "valley_r.toml", "step.toml")
+        b.beads("wide_locked.gcode").filter { it.support }.shouldNotBeEmpty()
     }
 
     "control: with room for one layer of body the same faces are supported, each way" {

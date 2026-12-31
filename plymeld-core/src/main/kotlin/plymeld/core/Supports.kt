@@ -159,7 +159,9 @@ object Supports {
         /** No line of support can be laid under it, or none that anything holds up: its column is nowhere clear of the model's side, or narrower than a line. */
         NARROW,
         /** It lies too low over the model: between the gap under it and the gap over what is below there is room for interface at most, no body to lay it on. */
-        LOW }
+        LOW,
+        /** Less than half of its roof stands, though a body does under some of it: the rest of its column has no room for a body beside the model, and nothing under it. */
+        PART }
 
     /** A face support was wanted under and is not laid under ([generated]): its [pieces] by layer, and [why]. */
     class Bare(val pieces: Map<Int, List<Polygon>>, val why: Why) {
@@ -227,7 +229,9 @@ object Supports {
      */
     class Laying(val lineWidthUm: Long, val bodySpacingUm: Long, val interfaceSpacingUm: Long?, val interfaceTopLayers: Int, val interfaceBottomLayers: Int,
                  /** The gap on top of support ([Gap.top]). */
-                 val topGap: Gap) {
+                 val topGap: Gap,
+                 /** The gap under support standing on the model ([Gap.bottom]); 0: laid onto it. */
+                 val bottomGap: Gap = Gap(0, 0)) {
         /** The body's line pitch (µm): the spacing between its lines and one line. */
         val bodyPitchUm: Long get() = bodySpacingUm + lineWidthUm
 
@@ -239,6 +243,9 @@ object Supports {
 
         /** The layers between support's top and the object at layers [hUm] thick ([Gap.layers]). */
         fun topGapLayers(hUm: Long): Int = topGap.layers(hUm)
+
+        /** How much of a column [heightMm] tall between a face and the model's surface under it is left to support over the gap under it, at layers [layerMm] thick. */
+        fun overModelMm(heightMm: Double, layerMm: Double): Double = maxOf(0.0, heightMm - bottomGap.layers(um(layerMm)) * layerMm)
 
         /** One line's plastic per mm (mm²) at layers [layerMm] thick: the writer's bead, h (w - h (1 - pi/4)) (Walls.spacing x h). */
         private fun beadMm2(layerMm: Double): Double = layerMm * Walls.spacing(lineWidthUm, um(layerMm)) / 1000.0
@@ -298,7 +305,7 @@ object Supports {
 
         companion object {
             fun of(s: plymeld.model.SliceSettings) = Laying(s.supportWidthUm, s.supportBaseSpacingUm, s.supportInterfaceSpacingUm, s.supportInterfaceTop,
-                s.supportInterfaceBottom, Gap.top(s))
+                s.supportInterfaceBottom, Gap.top(s), Gap.bottom(s))
         }
     }
 
@@ -511,14 +518,19 @@ object Supports {
      *  - [Params.onPlateOnly]: support read from the bed up, kept only over what is kept on the layer below: what stands
      *    on the model (or in its side gap) goes, with everything over it.
      *  - Support standing on the model keeps the bottom gap over it ([clearAboveModel]).
-     *  - A face's roof is laid whole or not at all ([Faces]): bottom up, a roof piece stands where it reaches within the
-     *    step of what the layer below lays ([holds]: the body where its loop is laid, the interface that stands, and, with
-     *    no gap kept over it, the model; on the first layer every piece stands, on the bed). Across the bottom gap a roof
-     *    piece does not stand on the model: its lines are laid as over a body, and with none under them they would be
-     *    dropped through the gap. A face one of whose pieces stands is laid whole; a face none of whose pieces stands (no
-     *    body can be put under it: a narrow hole's ceiling, everything under it within the side gap of the model; a face
-     *    so low over the model that the gaps and the interface fill the room) gets no roof, and the body under it goes
-     *    with it: it is left bare, and why is told ([Bare]).
+     *  - A face's roof is laid whole or not at all ([Faces]): bottom up, a roof stands where a body does under it: within
+     *    the step ([holds]) of the body on the layer below that stands itself, all the way down ([Feet]), or of the model where no
+     *    gap is kept over it, and straight up from there through the interface's layers (interface does not step out from
+     *    interface: under a slope each layer's strip would lean on the strip beside it, up from one scrap of body, a sheet
+     *    two layers thick over nothing). On the first layer all of it stands, on the bed. Across
+     *    the bottom gap a roof does not hold a face up from the model by itself: its lines are laid as over a body. A face is
+     *    laid whole where a body stands under some of its roof and at least half of it stands ([MOST]), what lies straight over the model across the gap,
+     *    beside the body's foot, counted with it (a face leaning out from a wall, low over the model near it). Where less
+     *    does (no body can be put under it: a narrow hole's ceiling, everything under it within the side gap of the model; a
+     *    face so low over the model that the gaps and the interface fill the room; a face close over a slope, with room for a
+     *    scrap of body here and there and for interface alone elsewhere) it gets no roof, and the body under it goes
+     *    with it: it is left bare, and why is told ([Bare]). Of the support of the faces kept, what still rests on nothing is
+     *    taken away with what lies on it ([floating]), and the faces are judged again, until nothing is.
      *
      *  - A locked spot's faces, or a [Regions.needed] box's overhang, whose roof would lie within the side gap of the model under them (a steep underside) get it
      *    lower, where their column first clears the gap ([lateRoofs]).
@@ -559,48 +571,111 @@ object Supports {
         }
         // the faces they meet are joined as they are read ([Faces.of]): one layer after another
         val pieces = Array<MutableList<RoofPiece>>(n) { j -> roofs[j].first.mapTo(ArrayList()) { RoofPiece(it, Booleans.difference(it, clear.middles(j)), faces.of(it, clear.over(j), roofs[j].second)) } }
-        val low = HashSet<Int>()
+        val low = HashSet<Int>(); val part = HashSet<Int>()
+        // what hung over nothing where it was laid, by layer ([floating]): taken away
+        val away = Array<List<Polygon>>(n) { emptyList() }
         while (true) {
-            val laid = lay(pieces, outlines, tops, p, clear)
-            // bottom up, which roof pieces stand on what the layer below lays, counting only the pieces that do; a face is
-            // laid whole where one of its pieces stands
-            val held = BooleanArray(faces.size)
-            var below: List<Polygon> = emptyList()
+            val laid = lay(pieces, outlines, tops, p, clear).let { ls -> if (away.all { it.isEmpty() }) ls else ls.mapIndexed { j, l -> without(l, away[j], clear.widthUm(j)) } }
+            val feet = Feet(laid, clear, p)
+            // bottom up, how much of each roof piece stands on what the layer below lays, counting only what stands itself, or
+            // straight over the model across the gap; a face is laid whole where a body stands under it and most of its roof does
+            val stood = DoubleArray(faces.size); val whole = DoubleArray(faces.size); val bodied = BooleanArray(faces.size)
+            var body: List<Polygon> = emptyList(); var roof: List<Polygon> = emptyList(); var foot: List<Polygon> = emptyList()
             for (j in 0 until n) {
-                val standing = ArrayList<Polygon>()
+                val standing = ArrayList<Polygon>(); val footed = ArrayList<Polygon>()
+                val bodyBelow = body; val roofBelow = roof; val footBelow = foot
+                // within the step of the body, and straight up on the interface
+                val onBelow by lazy { (holds(bodyBelow, p.overhangStepUm) + roofBelow).let { if (it.isEmpty()) it else Booleans.unionPositive(it) } }
                 if (pieces[j].isNotEmpty()) {
-                    val reach = if (j == 0) null else holds(if (p.bottomGapUm > 0) below else below + outlines[j - 1], p.overhangStepUm)
+                    val reach = if (j == 0) null else if (p.bottomGapUm > 0) onBelow else (onBelow + holds(outlines[j - 1], p.overhangStepUm)).let { if (it.isEmpty()) it else Booleans.unionPositive(it) }
                     val near = if (p.bottomGapUm > 0) nearUnder(j, 0, clear, p) else emptyList()
                     val onModel by lazy { holds(clear.standsOn(j), p.overhangStepUm) }
+                    // the roof laid straight over the model across the gap, and the interface straight over that
+                    val overModel by lazy { (clear.standsOn(j) + footBelow).let { if (it.isEmpty()) it else Booleans.unionPositive(it) } }
                     for (rp in pieces[j]) {
                         var here = if (p.onPlateOnly && rp.lines.isNotEmpty()) laid[j].all.let { if (it.isEmpty()) it else Booleans.intersection(rp.lines, it) } else rp.lines
                         if (here.isNotEmpty() && near.isNotEmpty()) here = Booleans.difference(here, near)
+                        val all = areaMm2(here)
+                        if (here.isNotEmpty() && away[j].isNotEmpty()) here = Booleans.difference(here, away[j])
                         fun on(under: List<Polygon>) = under.isNotEmpty() && Booleans.intersection(here, under).isNotEmpty()
-                        rp.stands = here.isNotEmpty() && (reach == null || on(reach))
+                        val up = if (here.isEmpty() || reach == null) here else if (reach.isEmpty()) reach else Booleans.intersection(here, reach)
+                        rp.stands = up.isNotEmpty()
                         // (with only the gap between it and the model: what keeps it from standing is that no body fits)
                         if (!rp.stands && rp.face >= 0 && p.bottomGapUm > 0 && !p.onPlateOnly && here.isNotEmpty() && on(onModel)) low += rp.face
-                        if (rp.stands) { standing.addAll(here); if (rp.face >= 0) held[faces.find(rp.face)] = true }
+                        standing.addAll(up)
+                        val rest = if (reach == null || p.bottomGapUm == 0L || p.onPlateOnly || here.isEmpty() || overModel.isEmpty()) emptyList() else
+                            Booleans.intersection(if (up.isEmpty()) here else Booleans.difference(here, up), overModel)
+                        footed.addAll(rest)
+                        if (rp.face >= 0) faces.find(rp.face).let { f -> stood[f] += areaMm2(up) + areaMm2(rest); whole[f] += all; if (rp.stands) bodied[f] = true }
                     }
                 }
-                // what this layer lays for the next one's roof: the body where its loop is laid, and the roof that stands
-                // (not the body laid as interface beside it: a body narrower than a line everywhere, in a narrow hole,
-                // would otherwise hold a roof up as interface layer after layer)
-                below = if (j + 1 < n && pieces[j + 1].isNotEmpty()) laid[j].support.let { ls ->
-                    SupportStanding.laid(LayerSupport(ls.base, standing, ls.interfaceBottom, ls.walls), clear.widthUm(j))
-                } else emptyList()
+                // the body laid as interface beside the roof stands on what stands below it alone, not on the bed or the model
+                // (a body narrower than a line everywhere, in a narrow hole, would otherwise hold a roof up as interface layer
+                // after layer)
+                if (laid[j].slivers.isNotEmpty() && onBelow.isNotEmpty()) Booleans.intersection(laid[j].slivers, laid[j].support.interfaceTop)
+                    .let { if (it.isNotEmpty()) standing.addAll(Booleans.intersection(it, onBelow)) }
+                // what holds the next layer's roof up: the body that stands, and the roof that does
+                body = feet.standing(j, standing); roof = standing; foot = footed
             }
+            val held = BooleanArray(faces.size) { bodied[it] && stood[it] >= MOST * whole[it] }
+            for (f in held.indices) if (bodied[f] && !held[f]) part += f
             fun keep(rp: RoofPiece) = if (rp.face >= 0) held[faces.find(rp.face)] else rp.stands
             if (pieces.all { ps -> ps.all(::keep) }) {
-                val isLow = low.mapTo(HashSet()) { faces.find(it) }
+                // what floats goes, and the faces are judged again on what is left of their support
+                // (each round takes away area not yet taken, so the rounds end)
+                val floats = floating(laid, away, p, clear).mapIndexed { j, fl -> if (fl.isEmpty() || away[j].isEmpty()) fl else Booleans.difference(fl, away[j]) }
+                if (floats.any { it.isNotEmpty() }) { for (j in 0 until n) if (floats[j].isNotEmpty()) away[j] = Booleans.unionPositive(away[j] + floats[j]); continue }
+                val isLow = low.mapTo(HashSet()) { faces.find(it) }; val isPart = part.mapTo(HashSet()) { faces.find(it) }
                 val on = List(n) { ArrayList<Polygon>() }
                 val off = java.util.TreeMap<Int, java.util.TreeMap<Int, ArrayList<Polygon>>>()
                 for (k in 0 until n) for ((i, piece) in faces.pieces(k).withIndex()) { val f = faces.find(faces.id(k, i))
                     if (held[f]) on[k].addAll(piece) else off.getOrPut(f) { java.util.TreeMap() }.getOrPut(k) { ArrayList() }.addAll(piece) }
-                return Generated(laid.map { it.support }, on, off.map { (f, ps) -> Bare(ps, if (f in isLow) Why.LOW else Why.NARROW) })
+                return Generated(laid.map { it.support }, on, off.map { (f, ps) -> Bare(ps, if (f in isPart) Why.PART else if (f in isLow) Why.LOW else Why.NARROW) })
             }
             // a face nothing holds up: its roof goes, and the body under it with it
             for (ps in pieces) ps.retainAll(::keep)
         }
+    }
+
+    /**
+     * What of the support [laid] rests on nothing, by layer, read from the bed up over what is found held: laid neither within the
+     * step of support held on the layer below (what lies on support that rests on nothing rests on nothing too) or of the
+     * model across the bottom gap, nor by a line of the body with its foot on the model ([Feet]: read by its middle), nor
+     * as a bridge no longer than the body's spacing ([SupportStanding.bridged]). Edges no wider than twice [EDGE_UM] are not told.
+     */
+    private fun floating(laid: List<Laid>, away: Array<List<Polygon>>, p: Params, clear: Clearance): List<List<Polygon>> {
+        val span = maxOf(0L, p.grid.pitchUm - p.lineWidthUm)
+        var below: List<Polygon> = emptyList()
+        return laid.indices.map { j ->
+            val ls = laid[j].support; val w = clear.widthUm(j)
+            // the interface beside the model with its lines' outer halves: there its area is cut to where their middles run ([Clearance.middles])
+            val itf = ls.interfaceTop + ls.interfaceBottom
+            val edge = if (itf.isEmpty() || clear.middles(j).isEmpty()) emptyList() else
+                Booleans.intersection(Booleans.intersection(Offset.offset(Booleans.unionPositive(itf), w / 2), clear.middles(j)), laid[j].all)
+                    .let { if (it.isEmpty() || away[j].isEmpty()) it else Booleans.difference(it, away[j]) }
+            val all = SupportStanding.laid(ls, w).let { if (edge.isEmpty()) it else Booleans.unionPositive(it + edge) }
+            if (j == 0 || all.isEmpty()) { below = all; return@map emptyList() }
+            val reach = ArrayList(holds(below, p.overhangStepUm))
+            val model = clear.standsOn(j)
+            if (model.isNotEmpty()) {
+                reach.addAll(holds(model, p.overhangStepUm))
+                val feet = Booleans.intersection(Booleans.unionPositive(ls.walls + ls.interfaceBottom + ls.base), holds(model, p.xyGapUm + p.overhangStepUm))
+                if (feet.isNotEmpty()) reach.addAll(Offset.offset(feet, w / 2, Offset.Join.ROUND))
+            }
+            var held = if (reach.isEmpty()) reach else Booleans.intersection(all, Booleans.unionPositive(reach))
+            var rest = if (held.isEmpty()) all else Booleans.difference(all, held)
+            if (rest.isNotEmpty() && held.isNotEmpty()) SupportStanding.bridged(rest, held, span).let { if (it.isNotEmpty()) { held = Booleans.unionPositive(held + it); rest = Booleans.difference(all, held) } }
+            below = held
+            if (rest.isEmpty()) rest else Offset.offset(rest, -EDGE_UM).let { if (it.isEmpty()) it else Offset.offset(it, EDGE_UM + CONTACT_UM) }
+        }
+    }
+
+    /** Layer support [l] less [away] ([floating]): no bead of its lines, [w] wide, reaches into it. */
+    private fun without(l: Laid, away: List<Polygon>, w: Long): Laid {
+        if (away.isEmpty()) return l
+        fun less(set: List<Polygon>, by: Long) = if (set.isEmpty()) set else Booleans.difference(set, if (by == 0L) away else Offset.offset(away, by))
+        val ls = l.support
+        return Laid(LayerSupport(less(ls.base, w), less(ls.interfaceTop, 0), less(ls.interfaceBottom, 0), less(ls.walls, w / 2)), less(l.slivers, 0), l.all)
     }
 
     /** The support [generated] lays, by layer. */
@@ -652,6 +727,57 @@ object Supports {
         }
         return if (out.all { it == null }) null else out
     }
+
+    /**
+     * Which of the body [laid] stands, read bottom up, a layer after another ([standing]): a piece of body holds a roof up
+     * only where it is held up itself, all the way down. On the first layer every piece stands, on the bed; above it, one
+     * that reaches within the step of a piece of body, or of a roof, that stands on the layer below; and one with its foot
+     * on the model: the middle of its loop within the side gap and the step of the model across the bottom gap
+     * ([Clearance.standsOn]), as near as the side gap lets a foot come to a slope. Beside a wall steeper than that a body
+     * that starts in the air, where the room beside the wall first takes a line, stands on nothing.
+     */
+    private class Feet(laid: List<Laid>, private val clear: Clearance, private val p: Params) {
+        private class Piece(val lines: List<Polygon>, val area: List<Polygon>, val reach: List<Polygon>)
+        private val bodies: List<List<Piece>> = Parallel.map(laid.size) { j ->
+            val ls = laid[j].support
+            val area = SupportStanding.laid(LayerSupport(ls.base, emptyList(), ls.interfaceBottom, ls.walls), clear.widthUm(j))
+            if (area.isEmpty()) emptyList() else {
+                val lines = Booleans.unionPositive(ls.walls + ls.interfaceBottom + ls.base)
+                Polygons.group(area).map { (o, hs) -> val a = listOf(o) + hs; Piece(Booleans.intersection(lines, a), a, holds(a, p.overhangStepUm)) }
+            }
+        }
+        /** By layer, the pieces of the layer below each piece reaches. */
+        private val over: List<List<List<Int>>> = Parallel.map(laid.size) { j -> if (j == 0) emptyList() else bodies[j].map { a ->
+            bodies[j - 1].indices.filter { i -> val r = bodies[j - 1][i].reach; !apart(a.area, r) && Booleans.intersection(a.area, r).isNotEmpty() } } }
+        private var stood = BooleanArray(0)
+
+        private fun apart(a: List<Polygon>, b: List<Polygon>): Boolean {
+            fun box(set: List<Polygon>) = set.map { it.bounds() }.let { bs -> longArrayOf(bs.minOf { it[0] }, bs.minOf { it[1] }, bs.maxOf { it[2] }, bs.maxOf { it[3] }) }
+            val q = box(a); val r = box(b)
+            return q[0] > r[2] || r[0] > q[2] || q[1] > r[3] || r[1] > q[3]
+        }
+
+        /** The body of layer [j] that stands, the layers asked in turn from the first; [roof]: the roof that stands on the layer below, for the next call. */
+        fun standing(j: Int, roof: List<Polygon>): List<Polygon> {
+            val foot by lazy { holds(clear.standsOn(j), p.xyGapUm + p.overhangStepUm) }
+            val onRoof by lazy { holds(roofBelow, p.overhangStepUm) }
+            val here = BooleanArray(bodies[j].size) { i -> val b = bodies[j][i]
+                j == 0 || over[j][i].any { stood[it] } || onRoof.isNotEmpty() && Booleans.intersection(b.area, onRoof).isNotEmpty() ||
+                    foot.isNotEmpty() && Booleans.intersection(b.lines, foot).isNotEmpty() }
+            stood = here; roofBelow = roof
+            return bodies[j].filterIndexed { i, _ -> here[i] }.flatMap { it.area }
+        }
+        private var roofBelow: List<Polygon> = emptyList()
+    }
+
+    /**
+     * The share of a face's roof, by area, that must stand for the face to be laid ([generated]), on a body or straight over the
+     * model across the gap: half, so that most of what is laid is held. A geometric reading, not a print value; plymeld's choice.
+     */
+    private const val MOST = 0.5
+    /** Half the width (µm) of an edge of support [floating] leaves, though nothing lies under it: a geometric tolerance, not a print value; plymeld's choice. */
+    private const val EDGE_UM = 10L
+    private fun areaMm2(set: List<Polygon>) = set.sumOf { it.signedAreaMm2() }
 
     /** A piece of a layer's roof, the part of it its interface lines run in ([lines]), the [face] its overhang belongs to ([Faces.of]), and whether it [stands] by itself. */
     private class RoofPiece(val piece: List<Polygon>, val lines: List<Polygon>, val face: Int) { var stands = false }

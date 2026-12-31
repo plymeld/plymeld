@@ -176,11 +176,20 @@ section the release's version and date.
   The model is read as it is laid: a line in a place thinner than itself, and a wave overhang's beads, which are round and hang
   under their own layer, count where they reach. No wave overhang is laid over a face that support holds up, also where the
   object has several parts.
-- A face gets support only where a body can stand under some of its interface. Over the model that takes room for the gap under it, one
+- A face gets support only where a body that itself stands on the bed or the model can hold it up, and most of its interface
+  lies on that body or right over the model. Over the model that takes room for the gap under it, one
   layer of body, the interface, and the gap over it (0.72 mm at 0.08 mm layers, bundled values); a face lower than that got its
-  interface alone, laid in the air. A region of `support = "always"` or `"where_needed"` in which nothing can stand is refused by
+  interface alone, laid in the air, and a face close over a slope got it wherever a scrap of body fitted somewhere under it.
+  What hangs in the air beside support that stands is left out too.
+  A cantilever the search supports whatever the weights is no exception. A region of `support = "always"` or `"where_needed"` in which nothing can stand is refused by
   the plan with the room there is, the room support needs, and what lays the face without the rule; elsewhere the face gets
   no support, and the plan says so and what lays it instead.
+- The search counts support standing on the model from the model's surface under it. It counted every column down to the bed, so
+  support a few millimeters over a part of the model was weighed, and shown (`support ~N mm³`), as several times the plastic
+  it is; a plan may now choose support, or a pose, it passed over for that.
+- A support spot in a written plan is named for the part most of it is the underside of. In an object of several parts it was
+  named for the smallest part whose box surrounded it, which may have no surface there. The name is for reading: a plan file
+  written before keeps its spots, and planning again names them anew.
 - The pre-print check warns of support laid closer to the model than its gaps: how much of it, over, beside, or under the
   model, and the nearest place, one line per object. It reads a line of varying width as wide as it is at each place, also where it is
   widest over very short moves alone, and no wider where a wide move meets a narrower one.
