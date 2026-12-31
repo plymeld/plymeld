@@ -12,16 +12,17 @@ import plymeld.geom.Offset
 import plymeld.geom.Polygon
 
 /**
- * A ring of a top in round rings (concentric-inside-out) is laid once: no piece of SurfaceFill.circles turns more than once
- * round its middle, and in a written file no ring's path meets itself again. A circle whose first and last points, worked
+ * A top in round rings (concentric-inside-out) lays no stretch over an earlier one: no piece of SurfaceFill.circles turns more
+ * than once round its middle, in the spirals its whole rings are laid as (SurfaceFill.spirals) no turn lies on the one before,
+ * and in a written file no path meets itself again. A circle whose first and last points, worked
  * out apart, rounded to two points a micron from each other read as an arc of almost no angle, and was run on over its own
  * whole length: one path of two turns at full flow, a raised ring. It takes a middle half way between two microns (a box an
  * odd number of microns wide), so every shape is read with its middle there and on a whole micron.
  *
  * The shapes: ovals, stadiums, and rounded rectangles, five sizes, each at three spacings (the lines of thicker and thinner
- * layers). Read by plain geometry: the angle a piece sweeps round the middle; in a file, how far apart a path's crossings
- * of a ray from the middle lie. Controls: a circle gone round twice reads two turns, and the file's own ring laid twice
- * reads crossings on each other.
+ * layers). Read by plain geometry: the angle a piece sweeps round the middle; how far apart a path's crossings of a ray from
+ * the middle lie, and by how much its beads lie over each other there. Controls: a circle gone round twice reads two turns
+ * and its whole width, and the file's own ring laid twice reads crossings on each other.
  */
 class RingTurnsTest : StringSpec({
     /** Shape [kind] (0 an oval, 1 a stadium, 2 a rounded rectangle), [a] by [b] mm from its middle to its sides, round (0, 0), mm. */
@@ -32,6 +33,8 @@ class RingTurnsTest : StringSpec({
             doubleArrayOf(Math.signum(Math.cos(t)) * (a - c) + c * Math.cos(t), Math.signum(Math.sin(t)) * (b - c) + c * Math.sin(t)) }
     }
     val names = listOf("oval", "stadium", "rounded rectangle")
+    /** As near the middle (um) a ray may meet a spiral's first chord twice: its start is a point there, rounded to microns. */
+    val MIDDLE = 40.0
     /** [half]: its right side (and its back) a micron further out, so its box's middle lies half way between two microns. */
     fun moved(p: List<DoubleArray>, half: Boolean) = p.map { q -> doubleArrayOf(q[0] + (if (half && q[0] > 0) 0.001 else 0.0), q[1] + (if (half && q[1] > 0) 0.001 else 0.0)) }
     /** The turns [xy] makes round ([cx], [cy]). */
@@ -62,6 +65,43 @@ class RingTurnsTest : StringSpec({
         (Math.abs(turns(round, false, 0.0, 0.0) - 2) < 1e-6) shouldBe true
     }
 
+    "laid as spirals, no turn lies on the one before past what the narrowing end may, on ovals, stadiums, and rounded rectangles, with and without a round hole; control: a ring gone round twice does by its whole width" {
+        /** The most two neighboring crossings of the path [xy], [ws] wide at its points, with rays from ([cx], [cy]) lie over each other; past a spiral's first chord. */
+        fun over(xy: List<Long>, ws: List<Long>, cx: Double, cy: Double): Double = (0 until 48).maxOf { i ->
+            val q = 2 * Math.PI * (i + 0.37) / 48; val ux = Math.cos(q); val uy = Math.sin(q); val at = ArrayList<Pair<Double, Double>>()
+            for (k in 0 until xy.size / 2 - 1) { val x0 = xy[2 * k] - cx; val y0 = xy[2 * k + 1] - cy; val x1 = xy[2 * k + 2] - cx; val y1 = xy[2 * k + 3] - cy
+                val c0 = ux * y0 - uy * x0; val c1 = ux * y1 - uy * x1; if ((c0 < 0) == (c1 < 0)) continue
+                val u = c0 / (c0 - c1); val r = ux * (x0 + (x1 - x0) * u) + uy * (y0 + (y1 - y0) * u); if (r > MIDDLE) at += r to ws[k] + (ws[k + 1] - ws[k]) * u }
+            at.sortedBy { it.first }.zipWithNext { (r0, w0), (r1, w1) -> (w0 + w1) / 2 - (r1 - r0) }.maxOrNull() ?: 0.0 }
+        var spirals = 0; var rings = 0; var steps = 0; var most = 0.0; val wrong = ArrayList<String>()
+        for (kind in 0..2) for ((a, b) in listOf(38.5 to 20.0, 12.0 to 7.0, 25.0 to 25.0, 30.0 to 11.0, 16.0 to 14.0)) for (s in listOf(397L, 420L, 450L)) for (half in listOf(false, true)) for (hole in listOf(0.0, 2.0, 2.15, 2.3)) {
+            fun um(p: List<DoubleArray>) = Polygon(p.flatMap { listOf(Math.round(it[0] * 1000), Math.round(it[1] * 1000)) }.toLongArray())
+            val region = um(moved(shape(kind, a, b), half)).let { o -> if (hole == 0.0) listOf(o) else plymeld.geom.Booleans.difference(listOf(o), listOf(um(Shapes.ellipse(0.0, 0.0, hole, hole, 120)))) }
+            val w = s + 20; val keep = 124L; val tol = 12L
+            val clipped = Offset.offset(region, -200); val bd = clipped[0].bounds(); val cx = (bd[0] + bd[2]) / 2.0; val cy = (bd[1] + bd[3]) / 2.0
+            // (a full line's side at the reach where its center is at the region's edge, less the tolerance, as the planner's)
+            val made = SurfaceFill.circles(clipped, s, 2 * w, w, Offset.offset(clipped, w / 2 - tol), 0.25, tol, keep)
+            val laid = SurfaceFill.spirals(made, clipped, s, 2 * s, w, 0.25, tol, keep)
+            // the pieces of a spiral as the one path they are laid as
+            var xy = ArrayList<Long>(); var ws = ArrayList<Long>(); val paths = ArrayList<Pair<List<Long>, List<Long>>>()
+            for (p in laid) { if (p.arc != null || !p.step) { if (xy.isNotEmpty()) paths += xy to ws; xy = ArrayList(); ws = ArrayList() }
+                if (p.arc == null && !p.closed) { xy += p.xy.toList(); ws += p.widths?.toList() ?: List(p.xy.size / 2) { w } } }
+            if (xy.isNotEmpty()) paths += xy to ws
+            if (made.count { it.closed } < 2) continue
+            spirals += paths.size; if (paths.isEmpty()) rings++
+            // a ring along an uneven wall keeps its place, a step from the spiral
+            for ((p, _) in paths) steps += (1 until p.size / 2).count { k -> val r0 = Math.hypot(p[2 * k - 2] - cx, p[2 * k - 1] - cy); val r1 = Math.hypot(p[2 * k] - cx, p[2 * k + 1] - cy)
+                maxOf(r0, r1) > 1.5 * s && Math.abs(r1 - r0) > maxOf(60.0, 0.5 * Math.hypot((p[2 * k] - p[2 * k - 2]).toDouble(), (p[2 * k + 1] - p[2 * k - 1]).toDouble())) }
+            // what neighbors share (20 um here), and no more than is read as laid twice: the floor, and the tolerance a side
+            for ((p, q) in paths) { val o = over(p, q, cx, cy); most = maxOf(most, o); if (o > 20 + keep + 2 * tol) wrong += "${names[kind]} ${2 * a} x ${2 * b} mm, hole $hole, spacing $s, middle $cx, $cy: %.0f um over the turn before".format(java.util.Locale.ROOT, o) }
+        }
+        println("$spirals spirals read, $rings shapes with none, $steps steps to a ring along an uneven wall; the most a turn lies over the one before: %.0f um".format(java.util.Locale.ROOT, most))
+        withClue(wrong.joinToString("\n")) { wrong.shouldBeEmpty() }
+        (spirals > 300 && rings == 0) shouldBe true
+        val round = List(2 * 145) { i -> val q = 2 * Math.PI * (i / 2) / 72; Math.round(5_000 * (if (i % 2 == 0) Math.cos(q) else Math.sin(q))) }
+        (over(round, List(145) { 420L }, 0.0, 0.0) > 419) shouldBe true
+    }
+
     "in the files, no ring's path meets itself again, and the check finds nothing laid twice; control: a ring laid twice does both" {
         class Seg(val x0: Double, val y0: Double, val x1: Double, val y1: Double)
         /** Per layer and top-surface path of [g]: its moves. */
@@ -75,13 +115,12 @@ class RingTurnsTest : StringSpec({
             return out
         }
         /**
-         * The closest two crossings of one path along a ray from the middle ([cx], [cy]), over rays on the side away from the
-         * rings' back, where the steps between joined rings lie.
+         * The closest two crossings of one path along a ray from the middle ([cx], [cy]), over rays all round.
          */
-        fun closest(paths: List<List<Seg>>, cx: Double, cy: Double): Double = paths.minOf { p -> (0 until 40).minOf { i ->
+        fun closest(paths: List<List<Seg>>, cx: Double, cy: Double): Double = paths.minOf { p -> (0 until 80).minOf { i ->
             val q = -Math.PI * (i + 0.37) / 40; val ux = Math.cos(q); val uy = Math.sin(q)
             val at = p.mapNotNull { s -> val c0 = ux * (s.y0 - cy) - uy * (s.x0 - cx); val c1 = ux * (s.y1 - cy) - uy * (s.x1 - cx)
-                if ((c0 < 0) == (c1 < 0)) null else { val u = c0 / (c0 - c1); (ux * (s.x0 + (s.x1 - s.x0) * u - cx) + uy * (s.y0 + (s.y1 - s.y0) * u - cy)).takeIf { it > 0 } } }.sorted()
+                if ((c0 < 0) == (c1 < 0)) null else { val u = c0 / (c0 - c1); (ux * (s.x0 + (s.x1 - s.x0) * u - cx) + uy * (s.y0 + (s.y1 - s.y0) * u - cy)).takeIf { it > MIDDLE / 1000 } } }.sorted()
             at.zipWithNext { r0, r1 -> r1 - r0 }.minOrNull() ?: Double.MAX_VALUE } }
         for (h in listOf(0.08, 0.2)) for (kind in 0..2) {
             val outline = moved(shape(kind, 25.0, 17.0), true).map { doubleArrayOf(it[0] + Models.CX, it[1] + Models.CY) }

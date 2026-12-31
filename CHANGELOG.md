@@ -155,14 +155,21 @@ section the release's version and date.
 
 ### Changed
 
+- A top or bottom in round rings (`concentric-inside-out`) lays its whole rings, side by side, as one spiral from the middle
+  (or a hole) out. Before, each ring closed on its own start and a short step led to the next, all of them at the back, so a
+  round top could show a faint straight line from its middle to its back edge. The surface's round edges stay round: the
+  spiral's last turn, and its first round a hole, narrows down to half a line. Where a wall runs round a surface so unevenly
+  that a ring beside it changes width, that ring keeps its place, one step from the spiral. With arc moves
+  (`hardware.machine.<key>.firmware.arcs`) a top whose rings were all written as arcs takes about twice the moves, a few
+  kilobytes a layer; one with a narrowed ring, which was written in short straight moves throughout, takes a fraction of them.
 - A top or bottom in round rings (`concentric-inside-out`) lays its arcs, where a full circle does not fit, back and forth:
   each arc starts beside where the last one stopped, and one stretch of the surface (an oval's end, one side of a hole) is
   finished before the nearest next one. Before, every arc ran the same way round, ring by ring, so each stretch's arcs all
   stopped in one corner, where blobs and strings may collect, and the head crossed the surface between one arc and the
   next. The step from arc to arc retracts nothing where it is at most three line spacings long and crosses no wall; where
   the edge runs nearly along the rings it is longer, a travel like any other. A flat oval 24 by 14 mm prints with 17
-  retractions and 0.18 m of travel where it took 53 and 0.68 m. The arcs themselves, whole rings (a round surface), and
-  the other patterns are as before. Rings are laid from the middle out within a stretch, no longer over the
+  retractions and 0.18 m of travel where it took 53 and 0.68 m. The arcs themselves and the other patterns are as
+  before. Rings are laid from the middle out within a stretch, no longer over the
   whole surface at once, and neighboring arcs run opposite ways, which may catch the light differently.
 - Support standing on the model keeps the same gap under it as on top: one layer, but never less than
   `plan.support.gap.bottom.min` (new; 0.2 mm bundled, as `plan.support.gap.top.min`, and following it unless set). It was

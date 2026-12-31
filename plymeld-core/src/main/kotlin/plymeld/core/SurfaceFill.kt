@@ -12,7 +12,8 @@ import plymeld.geom.Polygons
  *  - [concentric]: closed loops following the region's edge inward, one line spacing apart;
  *    [concentricCut] centers them on each piece's outer edge and cuts them at its holes.
  *  - [circles]: round rings around each piece's middle, arcs where they do not fit, each running on past its arc
- *    along a wall, narrowed to the ground left there; [backAndForth] orders the arcs.
+ *    along a wall, narrowed to the ground left there; [spirals] lays a run of whole rings as one spiral, and
+ *    [backAndForth] orders the arcs.
  *  - [archimedeanChords]: one Archimedean spiral (radius grows one spacing per turn) about the
  *    center of each connected piece's bounding box, drawn as straight chords and clipped to the
  *    region; what falls in holes is left out.
@@ -57,10 +58,11 @@ object SurfaceFill {
     /**
      * A ring or a piece of one: [xy] flat x y ... in µm; [closed] when the ring crosses no hole; [widths], the line's width
      * at each point (µm) where it narrows somewhere ([circles] beside a wall), null = the full width throughout; [arc], where
-     * on its circle an open piece of [circles] lies, null for every other piece; [step], whether the piece before it is the arc
-     * whose group it goes on ([backAndForth]), so the way to it is a step along the edge.
+     * on its circle an open piece of [circles] lies, [circle], which of them a whole one is, null for every other piece;
+     * [step], whether it goes on from the piece before it: from the arc whose group it goes on ([backAndForth]), a step along the
+     * edge, or within a spiral ([spirals]), from the very point that ends at.
      */
-    class Piece(val xy: LongArray, val closed: Boolean, val widths: LongArray? = null, val arc: Arc? = null, val step: Boolean = false) {
+    class Piece(val xy: LongArray, val closed: Boolean, val widths: LongArray? = null, val arc: Arc? = null, val step: Boolean = false, val circle: Circle? = null) {
         /** The same open piece run end to start, its widths with it. */
         fun reversed(): Piece {
             check(!closed) { "a whole ring keeps its direction" }
@@ -80,12 +82,64 @@ object SurfaceFill {
     }
 
     /**
+     * A whole circle of [circles]: the [ring]th from the middle ([cx], [cy]) of the region's [area]th connected piece. For the
+     * first and the last of a run side by side, [within] and [beyond]: the edge a spiral in place of the run ends at there
+     * ([spirals]), toward the middle and away from it.
+     */
+    class Circle(val area: Int, val ring: Int, val cx: Double, val cy: Double, val within: Edge? = null, val beyond: Edge? = null)
+
+    /**
+     * How far from the middle the plastic of a run of circles may go on one side, by the angle round it: [radii] (µm) as many
+     * equal steps apart, from the angle 0. [wall]: that is a full line's reach over the wall there, of which a narrower line
+     * keeps its own width's share; false: it is where the next line's bead begins. [takes]: the arcs of the circle next to the
+     * run, laid in the same band along the wall, are the spiral's too. No radii: the band's edge goes in and out too far for a
+     * spiral to end at it once.
+     */
+    class Edge(val radii: DoubleArray, val wall: Boolean = false, val takes: Boolean = false) {
+        val least get() = radii.min()
+        val most get() = radii.max()
+        fun at(angle: Double): Double {
+            if (radii.size == 1) return radii[0]
+            val u = (angle / (2 * Math.PI)).let { it - Math.floor(it) } * radii.size
+            val k = u.toInt() % radii.size
+            return radii[k] + (radii[(k + 1) % radii.size] - radii[k]) * (u - Math.floor(u))
+        }
+    }
+
+    /**
+     * The ground a spiral's line narrows in ([spirals]), beside a [wall] or another line. A line [widthUm] wide, or narrower
+     * beside a wall, keeps its own width's share of the end overlap ([overlap]) past the wall, so a line narrower by d takes
+     * [per] x d less ground.
+     */
+    private class Narrowing(private val widthUm: Long, spacing: Long, private val overlap: Double, tolUm: Long, keepWiderUm: Long, private val wall: Boolean) {
+        val per = if (wall) 1 - overlap else 1.0
+        private val half = MIN_SHARE * widthUm
+        /** The narrowest line the ground is for (µm) past which half a line is read as laid twice over the turn before. */
+        val twice = half - (keepWiderUm + 2 * tolUm) / per
+        /**
+         * The widest past which nothing need be laid: what is left between the turn before and the wall or line beyond, whose
+         * beads each take what two neighbors share (the wall known to the tolerance), is no hole wider than [keepWiderUm].
+         */
+        val hole = (keepWiderUm + 2.0 * (widthUm - spacing) - (if (wall) tolUm else 0L)) / per
+        /** The narrowest half a line is laid on still on even ground: it lacks no more of half a line than half a line's end overlap, or than closes a hole. */
+        val least = maxOf(twice, minOf((1 - overlap) * half, hole))
+        /** How far the edge may go in and out along the wall (µm) for half a line there to lie no further over the turn before than that. */
+        val uneven = maxOf(2.0 * tolUm, keepWiderUm + 2 * tolUm - (half - least) * per)
+        /** The line [room] (µm, from the turn before to the edge) holds, and the room a line [w] wide takes. */
+        fun line(room: Double) = widthUm - (widthUm - room) / per
+        fun room(w: Double) = widthUm - (widthUm - w) * per
+        /** How far short of the edge a line [w] wide ends. */
+        fun short(w: Double) = if (wall) overlap * (widthUm - w) else 0.0
+    }
+
+    /**
      * Rings in the order laid ([pieces]), each closed ring after the first started at its point nearest where the path
      * so far ended and joined onto it when that is at most [maxStepUm] away (the rings beside it: one spacing apart), so a
      * run of rings is ONE path, one start and one end, the steps between rings laid as they go: a radial line of starts
      * and stops (each ring's own start at the back) was the mark a concentric top left. A run of one ring stays a closed
      * loop ([Piece.closed]); an open piece (cut by a hole) and a ring further away start a path of their own. A run in
-     * which a ring narrows carries the widths, [widthUm] at the points of the rings that do not.
+     * which a ring narrows carries the widths, [widthUm] at the points of the rings that do not. For loops that are not
+     * round ("concentric-outside-in"), and the few circles [spirals] leaves.
      */
     fun joined(pieces: List<Piece>, maxStepUm: Long, widthUm: Long = 0L): List<Piece> {
         val out = ArrayList<Piece>()
@@ -115,11 +169,178 @@ object SurfaceFill {
     }
 
     /**
-     * [pieces] (of [circles], in the order made: ring after ring from the middle out, [joined] or not) with their arcs laid
-     * back and forth, one group finished before the next; every piece laid once, as made or end to start ([Piece.reversed]).
+     * [pieces] (of [circles] on [region], in the order made) with each run of whole circles side by side laid as one spiral,
+     * [spacing] further out each turn: no ring is closed on its own start, and there is no step from ring to ring, which laid
+     * at the line's full flow over ground the rings cover already, every one of them at the back, drew a line from the middle
+     * to the edge.
      *
-     * A whole ring, or a run of them joined, keeps its place and its direction: the arcs made before it are laid before it,
-     * those after it after it. Between two of them (and within one connected piece of the region), two arcs on successive
+     * The run keeps the round edges its first and last circle have; where a wall runs round them nearer than a circle more,
+     * the edge is as far as a line may lie there ([Circle.beyond]), and what lay between, a band left bare as too narrow for
+     * half a line or a row of dabs where it is about that wide, is the spiral's. The spiral's line is its bead's cross-section
+     * between the edges: past the circle it reaches last, the ground between the turn before and that edge narrows from a line
+     * to nothing over one turn, and the line narrows with it, its middle in the middle of the ground (along a wall, a narrower
+     * line reaches its own width's share over it, as in [circles]), down to half a line ([MIN_SHARE], as a circle beside a
+     * wall). At half a line it goes on, reaching over the turn before by what the ground lacks, while that is no more than half
+     * a line's end overlap ([overlap]), or, where that would leave ground wider than [keepWiderUm] (a hole), until it is no
+     * wider, but never as far over that turn as is read as plastic laid twice (that width, the tolerance a side; what a very
+     * wide line leaves so is [FillGaps]'). It ends there, at the back where the edge is round, as rings start there; where a
+     * wall goes in and out, at the first place too narrow with no hole past it, and no ground half a line wide. What is left
+     * past it narrows to nothing between two beads. Round a hole the spiral starts the same way, mirrored. From the middle it starts at the middle itself, at full
+     * width: its first turn, from nothing to a spacing out, lies on as much ground as it has plastic for, and no point there is
+     * further than half a spacing from the line.
+     *
+     * The least run is two circles: between the first and the last lies the one turn the spiral has at full width, and one
+     * circle has none (a loop, closed). A first or last circle narrowed along a wall ([Piece.widths]) is part of the spiral as
+     * a full one is, where the wall runs round it evenly enough to end the spiral so; one narrowed unevenly is laid as it is,
+     * one step from the spiral; and a run with another circle narrowed, or whose spiral would leave [region] between two
+     * circles, is laid as rings ([joined], [maxStepUm]).
+     *
+     * A spiral is up to three pieces, each going on from the point the last ended at ([Piece.step]): the full line, one width
+     * throughout (so the writer may fit arcs to it), and the narrowing ones before and after it.
+     */
+    fun spirals(pieces: List<Piece>, region: List<Polygon>, spacing: Long, maxStepUm: Long, widthUm: Long, overlap: Double, tolUm: Long, keepWiderUm: Long): List<Piece> {
+        val out = ArrayList<Piece>()
+        val areas by lazy(LazyThreadSafetyMode.NONE) { Polygons.group(region) }
+        var i = 0
+        while (i < pieces.size) {
+            val c = pieces[i].circle
+            var j = i + 1
+            if (c != null) while (j < pieces.size && pieces[j].circle.let { it != null && it.area == c.area && it.ring == c.ring + j - i }) j++
+            val run = pieces.subList(i, j); val from = i
+            i = j
+            if (c == null || run.size < 2) { out += run; continue }
+            val on = areas[c.area].let { (o, hs) -> listOf(o) + hs }
+            fun laid(rings: List<Piece>, own: Boolean = false): List<Piece>? = if (rings.size < 2 || (1 until rings.size - 1).any { rings[it].widths != null }) null
+                else Spiral(rings, spacing, widthUm, tolUm, own) { wall -> Narrowing(widthUm, spacing, overlap, tolUm, keepWiderUm, wall) }.pieces(on)
+            // the whole run; up to its own circles' edges, the arcs beside it staying; without a last circle, a first, or both,
+            // narrowed too unevenly; as rings
+            fun without(first: Boolean, last: Boolean): List<Piece>? {
+                if ((first && run.first().widths == null) || (last && run.last().widths == null)) return null
+                val mid = laid(run.subList(if (first) 1 else 0, run.size - (if (last) 1 else 0)), own = true) ?: return null
+                val sp = ArrayList(mid)
+                if (first) { val at = mid[0].xy
+                    sp[0] = Piece(mid[0].xy, false, mid[0].widths, step = true)
+                    sp.add(0, stepped(run.first(), at[0], at[1], widthUm, before = false)) }
+                if (last) { val at = mid.last().xy; sp += stepped(run.last(), at[at.size - 2], at[at.size - 1], widthUm, before = true) }
+                return sp
+            }
+            val whole = laid(run)
+            if (whole != null) {
+                // the arcs next to the run that are the spiral's: made just before it and just after
+                if (c.within?.takes == true) for (q in from - 1 downTo 0) { val a = pieces[q].arc ?: break; if (a.area != c.area || a.ring != c.ring - 1) break; out.removeAt(out.size - 1) }
+                if (run.last().circle!!.let { it.beyond?.takes == true }) while (i < pieces.size && pieces[i].arc.let { it != null && it.area == c.area && it.ring == c.ring + run.size }) i++
+            }
+            out += whole ?: laid(run, own = true) ?: without(first = false, last = true) ?: without(first = true, last = false) ?: without(first = true, last = true) ?: joined(run, maxStepUm, widthUm)
+        }
+        return out
+    }
+
+    /** The closed [ring] laid round from its point nearest ([x], [y]) to it again, with the step from there ([before]) or to there. */
+    private fun stepped(ring: Piece, x: Long, y: Long, widthUm: Long, before: Boolean): Piece {
+        val n = ring.xy.size / 2
+        val s = (0 until n).minBy { Math.hypot((ring.xy[2 * it] - x).toDouble(), (ring.xy[2 * it + 1] - y).toDouble()) }
+        val ws = ring.widths ?: LongArray(n) { widthUm }
+        val at = longArrayOf(x, y); val xy = LongArray(2 * n + 2) { ring.xy[(2 * s + it) % (2 * n)] }; val w = LongArray(n + 1) { ws[(s + it) % n] }
+        return if (before) Piece(at + xy, false, longArrayOf(w[0]) + w, step = true) else Piece(xy + at, false, w + w[0])
+    }
+
+    /** The spiral in place of the circles [rings] (one connected piece's, side by side, from the middle out; [spirals]). */
+    private class Spiral(rings: List<Piece>, private val spacing: Long, widthUm: Long, private val tolUm: Long,
+                         /** The arcs beside the run stay: it ends at its own circles' beads there. */ own: Boolean, narrowing: (Boolean) -> Narrowing) {
+        private val first = rings.first().circle!!; private val last = rings.last().circle!!
+        private val w = widthUm.toDouble(); private val half = MIN_SHARE * w
+        private val rFirst = spacing * (first.ring + 0.5); private val rLast = spacing * (last.ring + 0.5)
+        /**
+         * The run's edges: where its plastic starts (null: at the middle) and ends. An edge round to the slicing tolerance is
+         * taken as round, at its nearest to the run.
+         */
+        private val inner = if (first.ring == 0 && rings.first().widths == null) null else edge(first.within?.takeIf { !own || !it.takes }, rFirst - w / 2) { it.most }
+        private val outer = edge(last.beyond?.takeIf { !own || !it.takes }, rLast + w / 2) { it.least }
+        private fun edge(e: Edge?, own: Double, nearest: (Edge) -> Double) = when { e == null -> Edge(doubleArrayOf(own)); e.radii.isEmpty() -> e
+            e.most - e.least <= tolUm -> Edge(doubleArrayOf(nearest(e)), e.wall); else -> e }
+        private val atInner = narrowing(inner?.wall == true); private val atOuter = narrowing(outer.wall)
+
+        /** How far past an edge the full line's middle lies where the ground is just wide enough yet. */
+        private val pastInner = w / 2 - atInner.room(atInner.least); private val pastOuter = w / 2 - atOuter.room(atOuter.least)
+        /** How far out it lies at the back in the last turn there: the spiral's end, where its edge is round. */
+        private val back = if (outer.radii.isEmpty()) 0.0 else outer.at(Math.PI / 2) + pastOuter
+        private fun angle(r: Double) = Math.PI / 2 + 2 * Math.PI * (r - back) / spacing
+        /** The line the ground holds at [r] against the run's inner edge, and its outer one: the full line's width or more where that does not narrow it. */
+        private fun byInner(r: Double) = if (inner == null) w else atInner.line(r + w / 2 - inner.at(angle(r)))
+        private fun byOuter(r: Double) = atOuter.line(outer.at(angle(r)) - (r - w / 2))
+
+        /** The spiral's pieces, or null where an edge goes in and out too far, or it would leave [region] between two circles. */
+        fun pieces(region: List<Polygon>): List<Piece>? {
+            if (inner?.radii?.isEmpty() == true || outer.radii.isEmpty()) return null
+            // the full line lies between, its bead's sides on the two edges at its ends
+            val from = if (inner == null) 0.0 else inner.most + w / 2; val to = outer.least - w / 2
+            if (to <= from) return null
+            val full = walk(from, to, ::chordStep)
+            // (the circles lie in the region: the spiral between them does too, but where it has a gap no circle meets)
+            val path = ArrayList<Double>(2 * full.size)
+            for (r in full) { val a = angle(r); val on = r.coerceIn(if (inner == null) 0.0 else rFirst, rLast); path += first.cx + on * Math.cos(a); path += first.cy + on * Math.sin(a) }
+            clip(path, region, 0).let { c -> if (c.size != 1 || c[0].size != path.size) return null }
+            // where it narrows, the width changes by no more than twice the tolerance from point to point (a move is laid at its
+            // ends' mean); along an edge that is not round, points a quarter of a line apart, as a circle beside a wall has
+            fun fine(e: Edge) = { r: Double -> minOf(chordStep(r), 2 * Math.PI * 2 * maxOf(1L, tolUm) / spacing, if (e.radii.size == 1) 1.0 else maxOf(1.0, w / 4) / maxOf(r, 1.0)) }
+            val out = ArrayList<Piece>(3)
+            if (inner != null) {
+                val rs = walk(inner.least - pastInner, from, fine(inner)); val n = reach(rs.size, atInner) { byInner(rs[rs.size - 1 - it]) } ?: return null
+                if (n > 1) out += line(rs.copyOfRange(rs.size - n, rs.size), true, false)
+            }
+            out += line(full, false, out.isNotEmpty())
+            val rs = walk(to, outer.most + pastOuter, fine(outer)); val n = reach(rs.size, atOuter) { byOuter(rs[it]) } ?: return null
+            if (n > 1) out += line(rs.copyOf(n), true, true)
+            return out
+        }
+
+        /**
+         * How many of [n] points, on from the full line, the narrowing line goes over, the ground at each for a line [at] wide:
+         * to the first too narrow for half a line, or, where a wall goes in and out, on past it to the last one that left bare
+         * is a hole. Null: it would lie too far over the turn before on the way there, or the ground is half a line wide
+         * again past the first (a circle beside the wall takes it up again there, and lays nothing between).
+         */
+        private inline fun reach(n: Int, by: Narrowing, at: (Int) -> Double): Int? {
+            var end = 0; var dip = false; var low = Double.MAX_VALUE; var lowest = Double.MAX_VALUE; var left = 0.0
+            for (k in 0 until n) { val g = at(k)
+                low = minOf(low, g)
+                if (g < by.least - 1e-6) dip = true
+                if (dip) left = maxOf(left, g)
+                if (!dip || g > by.hole + 1e-6) { end = k + 1; lowest = low } }
+            return if (lowest < by.twice - 1e-6 || left > half) null else end
+        }
+
+        /** The radii [from] to [to] of the spiral's points, each [turn] (radians) on from the last, both ends among them. */
+        private fun walk(from: Double, to: Double, turn: (Double) -> Double): DoubleArray {
+            val rs = ArrayList<Double>(); var r = from
+            while (r < to) { rs += r; r += spacing * turn(r) / (2 * Math.PI) }
+            rs += to
+            return rs.toDoubleArray()
+        }
+        /** The line through the radii [rs], as wide as the ground between the run's edges there, half a line at the least, against the edge that narrows it. */
+        private fun line(rs: DoubleArray, narrows: Boolean, step: Boolean): Piece {
+            val xy = LongArray(2 * rs.size); val ws = LongArray(rs.size)
+            for ((k, r) in rs.withIndex()) {
+                val a = angle(r); val i = byInner(r); val o = byOuter(r)
+                val lay = if (narrows) minOf(i, o).coerceIn(half, w) else w
+                val mid = if (lay >= w) r else if (o <= i) outer.at(a) - atOuter.short(lay) - lay / 2 else inner!!.at(a) + atInner.short(lay) + lay / 2
+                xy[2 * k] = Math.round(first.cx + mid * Math.cos(a)); xy[2 * k + 1] = Math.round(first.cy + mid * Math.sin(a)); ws[k] = Math.round(lay)
+            }
+            // (narrowing, no more points than the slicing tolerance needs, as the walls' center lines; its two ends stay)
+            return if (narrows) Walls.simplified(CenterLine(xy, ws), tolUm).let { Piece(it.xy, false, it.widths, step = step) } else Piece(xy, false, step = step)
+        }
+    }
+
+    /** The turn (radians) between two points of a spiral at radius [r] whose chord strays at most [CHORD_TOL_UM] from it (large near the center). */
+    private fun chordStep(r: Double) = if (r < CHORD_TOL_UM) 0.5 else minOf(0.5, 2 * Math.sqrt(2 * CHORD_TOL_UM / r))
+
+    /**
+     * [pieces] (of [circles], in the order made: ring after ring from the middle out, a run of whole ones a spiral ([spirals])
+     * or not) with their arcs laid back and forth, one group finished before the next; every piece laid once, as made or end to
+     * start ([Piece.reversed]).
+     *
+     * A whole ring, or a spiral in place of a run of them, keeps its place and its direction: the arcs made before it are laid
+     * before it, those after it after it. Between two of them (and within one connected piece of the region), two arcs on successive
      * circles are neighbors where a ray from the middle meets both ([Arc.beside]). An arc goes on its inner neighbor's
      * group where each is the other's only neighbor there and both its ends lie within [maxHopUm] of that one's (its start
      * of its start, its end of its end: cut by the same edges, a step along each). So a group ends where the stretch splits (a
@@ -320,7 +541,7 @@ object SurfaceFill {
             val rMax = Math.hypot((b[2] - b[0]) / 2.0, (b[3] - b[1]) / 2.0)
             // this piece's reach: the plastic of its lines (another piece's lies elsewhere)
             val band = if (widthUm <= 0 || reach.isEmpty()) null else Booleans.intersection(reach, Offset.offset(piece, widthUm / 2 + 1)).takeIf { it.isNotEmpty() }?.let { Band(it, widthUm, overlap, tolUm) }
-            var k = 0
+            var k = 0; val areaFrom = out.size; val laidOn = HashSet<Int>()
             while (true) {
                 val r = spacing * (k + 0.5)
                 if (r - (if (band == null) 0 else widthUm / 2) > rMax) break
@@ -354,13 +575,35 @@ object SurfaceFill {
                     if (pc.closed) len += Math.hypot((a[0] - a[a.size - 2]).toDouble(), (a[1] - a[a.size - 1]).toDouble())
                     if (len >= minLenUm || (band != null && keepWiderUm > 0 && !pc.closed && band.widerPast(cx, cy, r, spacing, a, keepWiderUm))) out += pc
                 }
-                // where on the circle each arc lies ([backAndForth])
+                // where on the circle each arc lies ([backAndForth]), and which circle a whole one is ([spirals])
                 for (q in ringFrom until out.size) if (!out[q].closed) {
                     val a = out[q].xy
                     val from = Math.atan2(a[1] - cy, a[0] - cx)
                     out[q] = Piece(a, false, out[q].widths, Arc(area, k, from, swept(a, cx, cy)))
-                }
+                } else out[q] = Piece(out[q].xy, true, out[q].widths, circle = Circle(area, k, cx, cy))
+                if (out.size > ringFrom) laidOn += k
                 k++
+            }
+            // the edges a spiral in place of a run of whole circles ends at ([spirals]): of the first and the last of each run
+            if (band != null) {
+                val uneven = Narrowing(widthUm, spacing, overlap, tolUm, keepWiderUm, wall = true).uneven
+                val at = (areaFrom until out.size).filter { out[it].circle != null }; val whole = at.map { out[it].circle!!.ring }.toSet()
+                /** The edge on [side] (1: away from the middle, -1: toward it) of the whole circle [p]; null: the circle's own bead's. */
+                fun edge(p: Piece, side: Int): Edge? {
+                    val k = p.circle!!.ring; val next = k + side
+                    if (next in whole || next < 0 && p.widths == null) return null
+                    val on = if (p.widths != null) k else next
+                    val r = spacing * (on + 0.5); val near = r - side * widthUm / 2.0
+                    val room = band.room(cx, cy, r, side)
+                    val even = room.max() - room.min() <= uneven
+                    return when {
+                        even -> Edge(DoubleArray(room.size) { near + side * room[it] }, wall = true, takes = on == next && next in laidOn)
+                        p.widths != null -> Edge(DoubleArray(0))
+                        next in laidOn -> null
+                        else -> Edge(doubleArrayOf(near + side * room.min()), wall = true)
+                    }
+                }
+                for (q in at) { val c = out[q].circle!!; out[q] = Piece(out[q].xy, true, out[q].widths, circle = Circle(area, c.ring, cx, cy, edge(out[q], -1), edge(out[q], 1))) }
             }
         }
         return out
@@ -623,6 +866,20 @@ object SurfaceFill {
             return out
         }
 
+        /**
+         * How much of the circle of radius [r] about ([cx], [cy])'s bead lies within the reach (µm across it, from its side beside
+         * the ring next to it; [side] 1: that ring lies nearer the middle, -1: further out), a quarter of a line apart round it
+         * from the angle 0.
+         */
+        fun room(cx: Double, cy: Double, r: Double, side: Int): DoubleArray {
+            val near = r - side * widthUm / 2.0; val far = r + side * widthUm / 2.0
+            val m = maxOf(8, Math.ceil(2 * Math.PI * r / maxOf(1.0, widthUm / 4.0)).toInt())
+            return DoubleArray(m) { j ->
+                val c = Math.cos(2 * Math.PI * j / m); val s = Math.sin(2 * Math.PI * j / m)
+                if (!inside(cx + near * c, cy + near * s)) 0.0 else widthUm * (edges.crossings(cx + near * c, cy + near * s, cx + far * c, cy + far * s).firstOrNull() ?: 1.0)
+            }
+        }
+
         /** The sample at angle [a] of the circle of radius [r], [inside]: whether the circle's point there lies inside the reach. */
         private fun at(cx: Double, cy: Double, r: Double, a: Double, inside: Boolean): Sample {
             val h = widthUm / 2.0
@@ -674,7 +931,7 @@ object SurfaceFill {
                 val r = a * th
                 pts.add(cx + r * Math.cos(th)); pts.add(cy + r * Math.sin(th))
                 // angle step so the chord's sagitta stays within the tolerance (large near the center)
-                th += if (r < CHORD_TOL_UM) 0.5 else minOf(0.5, 2 * Math.sqrt(2 * CHORD_TOL_UM / r))
+                th += chordStep(r)
             }
             out += clip(pts, piece, minLenUm)
         }

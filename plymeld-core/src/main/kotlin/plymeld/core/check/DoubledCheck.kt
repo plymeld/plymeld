@@ -168,7 +168,8 @@ object DoubledCheck {
             var at = 0.0; var q = 0
             for (k in k0..e) {
                 val len = Math.hypot(bx[k] - ax[k], by[k] - ay[k]); val run = segs[k].run + 1; val f = code[k].toInt()
-                fun part(from: Double, to: Double, id: Int) { if (rad[k] > 0 && to > from) lines.add(ax[k] + (bx[k] - ax[k]) * from / len, ay[k] + (by[k] - ay[k]) * from / len,
+                // (the stretches meet within rounding: one no longer than that is none, and laid would read as a dot of the run on its own lap)
+                fun part(from: Double, to: Double, id: Int) { if (rad[k] > 0 && to - from > 1e-9) lines.add(ax[k] + (bx[k] - ax[k]) * from / len, ay[k] + (by[k] - ay[k]) * from / len,
                     ax[k] + (bx[k] - ax[k]) * to / len, ay[k] + (by[k] - ay[k]) * to / len, rad[k], id, f) }
                 if (rad[k] <= 0) continue
                 if (laps.isEmpty()) { lines.add(ax[k], ay[k], bx[k], by[k], rad[k], run, f); continue }
