@@ -25,8 +25,8 @@ class SupportBottomGapTest : StringSpec({
     val tops = LongArray(n) { (it + 1) * h }
     val block = sq(-10.0, -10.0, 10.0, 10.0)
     val model = List(n) { j -> if (j < 40) listOf(block) else if (j < 80) listOf(sq(-2.0, -2.0, 2.0, 2.0)) else listOf(sq(-15.0, -15.0, 15.0, 15.0)) }
-    val p = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapLayers = 1, interfaceTopLayers = 2, interfaceBottomLayers = 2,
-        onPlateOnly = false, lineWidthUm = 420, grid = Supports.Grid(0.0, 2000 + 420))
+    val p = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapUm = h, interfaceTopLayers = 2, interfaceBottomLayers = 2,
+        onPlateOnly = false, lineWidthUm = 420, grid = Supports.Grid(0.0, 2000 + 420), bottomGapUm = 600)
     fun all(ls: LayerSupport) = ls.base + ls.interfaceTop + ls.interfaceBottom + ls.walls
     fun over(set: List<Polygon>) = if (set.isEmpty()) 0.0 else area(Booleans.intersection(Booleans.unionPositive(set), listOf(block)))
     fun beside(set: List<Polygon>) = if (set.isEmpty()) 0.0 else area(Booleans.difference(Booleans.unionPositive(set), listOf(block)))
@@ -90,7 +90,7 @@ class SupportBottomGapTest : StringSpec({
 
     "the generator: the same clearance over the block; control: the body rests on it without the gap" {
         val gen = Supports.generate(model, LongArray(n) { h }, p)
-        val gap = Supports.clearAboveModel(gen, model, tops, 600, interfaceBottom = 2)
+        val gap = Supports.clearAboveModel(gen, model, tops, p)
         val restsOn = (40..60).sumOf { over(all(gen[it])) }
         println("support over the block, layers 40-60: without %.0f mm2, with %.0f mm2 (layers 40-42 with: %.0f)".format(restsOn, (40..60).sumOf { over(all(gap[it])) }, (40..42).sumOf { over(all(gap[it])) }))
         (restsOn > 1.0) shouldBe true                                 // control: the body rests on the block

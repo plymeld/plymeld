@@ -41,14 +41,19 @@ class SupportRegionBench(name: String) {
     """.trimIndent()
 
     /** A square tower as ASCII STL, centered on x 0, y 0: its half width at each height of [profile], bottom up, joined straight. */
-    fun tower(vararg profile: Pair<Double, Double>): String {
+    fun tower(vararg profile: Pair<Double, Double>): String = solid(profile.toList(), 4) { h -> listOf(-h to -h, h to -h, h to h, -h to h) }
+
+    /** [tower]'s round fellow: its radius at each height of [profile], turned round in [sides] flats. */
+    fun turned(sides: Int, vararg profile: Pair<Double, Double>): String =
+        solid(profile.toList(), sides) { r -> (0 until sides).map { i -> val a = 2 * Math.PI * i / sides; r * Math.cos(a) to r * Math.sin(a) } }
+
+    private fun solid(profile: List<Pair<Double, Double>>, sides: Int, at: (Double) -> List<Pair<Double, Double>>): String {
         val faces = ArrayList<List<DoubleArray>>()
-        fun quad(a: DoubleArray, b: DoubleArray, c: DoubleArray, d: DoubleArray) { faces += listOf(a, b, c); faces += listOf(a, c, d) }
-        fun ring(z: Double, h: Double) = listOf(doubleArrayOf(-h, -h, z), doubleArrayOf(h, -h, z), doubleArrayOf(h, h, z), doubleArrayOf(-h, h, z))
-        for ((a, b) in profile.toList().zipWithNext()) { val lo = ring(a.first, a.second); val hi = ring(b.first, b.second)
-            for (i in 0 until 4) quad(lo[i], lo[(i + 1) % 4], hi[(i + 1) % 4], hi[i]) }
-        ring(profile.first().first, profile.first().second).let { quad(it[0], it[3], it[2], it[1]) }
-        ring(profile.last().first, profile.last().second).let { quad(it[0], it[1], it[2], it[3]) }
+        fun ring(z: Double, h: Double) = at(h).map { (x, y) -> doubleArrayOf(x, y, z) }
+        for ((a, b) in profile.zipWithNext()) { val lo = ring(a.first, a.second); val hi = ring(b.first, b.second)
+            for (i in 0 until sides) { val j = (i + 1) % sides; faces += listOf(lo[i], lo[j], hi[j]); faces += listOf(lo[i], hi[j], hi[i]) } }
+        ring(profile.first().first, profile.first().second).let { for (i in 1 until sides - 1) faces += listOf(it[0], it[i + 1], it[i]) }
+        ring(profile.last().first, profile.last().second).let { for (i in 1 until sides - 1) faces += listOf(it[0], it[i], it[i + 1]) }
         return buildString {
             append("solid t\n")
             for (f in faces) { append("facet normal 0 0 0\nouter loop\n"); for (v in f) append("vertex ${v[0]} ${v[1]} ${v[2]}\n"); append("endloop\nendfacet\n") }
@@ -68,6 +73,37 @@ class SupportRegionBench(name: String) {
     /** What `plymeld plan` prints: each decision, why, and its facts. */
     fun planWords(model: String, vararg cfs: String): String =
         PlanCommand().test(cfs.flatMap { listOf("-cf", p(it)) } + listOf("-m", p(model))).let { it.stderr + it.stdout }
+    /** A laid line of a slice: its feature, its ends (x and y from the bed's middle), its layer's top z and height, and its width, as the file states them (mm). */
+    class Bead(val feature: String, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val z: Double, val h: Double, val w: Double) {
+        val support get() = feature.startsWith("Support")
+        val length get() = Math.hypot(x1 - x0, y1 - y0)
+        /** How far (x, y) lies from the line's middle (mm). */
+        fun from(x: Double, y: Double): Double {
+            val dx = x1 - x0; val dy = y1 - y0; val l2 = dx * dx + dy * dy
+            val t = if (l2 == 0.0) 0.0 else (((x - x0) * dx + (y - y0) * dy) / l2).coerceIn(0.0, 1.0)
+            return Math.hypot(x - x0 - t * dx, y - y0 - t * dy)
+        }
+    }
+    /** Every support line and every line of the model a slice lays. */
+    fun beads(gcode: String): List<Bead> {
+        val notModel = setOf("", "Custom", "Prime line", "Skirt", "Brim", "Prime tower")
+        var x = Double.NaN; var y = Double.NaN; var z = 0.0; var h = 0.0; var w = 0.0; var feature = ""; val out = ArrayList<Bead>()
+        for (l in Files.readString(d.resolve(gcode)).lines()) {
+            when {
+                l.startsWith("; Z_HEIGHT: ") -> z = l.removePrefix("; Z_HEIGHT: ").toDouble()
+                l.startsWith("; FEATURE: ") -> feature = l.removePrefix("; FEATURE: ")
+                l.startsWith("; LAYER_HEIGHT: ") -> h = l.removePrefix("; LAYER_HEIGHT: ").toDouble()
+                l.startsWith("; LINE_WIDTH: ") -> w = l.removePrefix("; LINE_WIDTH: ").toDouble()
+                l.startsWith("G2 ") || l.startsWith("G3 ") -> error("an arc in $gcode: the bench's machine lays none")
+            }
+            if (!l.startsWith("G1 ")) continue
+            val v = l.substringBefore(';').trim().split(' ').drop(1).filter { it.length > 1 }.associate { it[0] to it.substring(1).toDouble() }
+            val nx = v['X'] ?: x; val ny = v['Y'] ?: y
+            if ((v['E'] ?: 0.0) > 0 && (nx != x || ny != y) && feature !in notModel) out += Bead(feature, x - 125, y - 125, nx - 125, ny - 125, z, h, w)
+            x = nx; y = ny
+        }
+        return out
+    }
     /** The middles of the support and interface lines of a slice: x and y from the bed's middle (where the model stands), and z. */
     fun support(gcode: String): List<DoubleArray> {
         var x = Double.NaN; var y = Double.NaN; var z = 0.0; var feature = ""; val out = ArrayList<DoubleArray>()

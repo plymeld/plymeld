@@ -199,7 +199,8 @@ class OverhangRegion(val index: Int, val region: Coordination.Volume.Region, val
  * - the body's loop around the support on every layer the body is laid ([Supports.Laying.loopMm3]), over the body's side: the
  *   edges of the set no other face of the set shares (the set's outline seen from below), each its length seen from above
  *   x the body's height under it; and where a sloped face meets the layer, the body's edge follows the face's contour, whose
- *   length summed over the heights is the face's area x the sine of its tilt (a level face has none).
+ *   length summed over the heights is the face's area x the sine of its tilt (a level face has none);
+ * - less the interface along that contour, its lines kept half a line from it ([Supports.Laying.contourMm3]).
  *
  * What it leaves out: the gap kept beside the model (the body less the model grown by plan.support.gap.side), the first
  * layer's wider lines, the lines' links along the body's edge, the speck filter (Supports.dropSpecks), a face no body can
@@ -235,8 +236,10 @@ object SupportPlastic {
             val down = maxOf(0.0, -nz / len)
             val a = area(i); val z = zc(o); h[j] = layerMm(z)
             sum += laying.columnMm3(a * down, z - zMin, h[j])
-            // the body's edge along the face's contours: over the heights, the face's area x the sine of its tilt
-            if (laying.Column(z - zMin, h[j]).bodyMm > 0) sum += laying.loopMm3(a * Math.sqrt(maxOf(0.0, 1 - down * down)), h[j])
+            // the face's contours, summed over the heights: its area x the sine of its tilt; the interface's edge and the body's
+            val lateral = a * Math.sqrt(maxOf(0.0, 1 - down * down))
+            sum -= laying.contourMm3(a * down, lateral, z - zMin, h[j])
+            if (laying.Column(z - zMin, h[j]).bodyMm > 0) sum += laying.loopMm3(lateral, h[j])
         }
         // the set's outline from below: each edge (its two corners, positions within a micron) used by one face of the set only
         val vid = HashMap<Long, Int>()

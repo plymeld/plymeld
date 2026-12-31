@@ -52,7 +52,7 @@ object PlateCheck {
               val slicingTolMm: Double = 0.0,
               /** How far its interior lines reach into the walls, a share of their width ([ModelCheck.check]'s endOverlap). */
               val endOverlap: Double = 0.0,
-              /** What its support lines may rest on ([ModelCheck.checkAll]'s supportReach); null: the support-standing rule not judged. */
+              /** What its support lines may rest on and how near the model they may lie ([ModelCheck.checkAll]'s supportReach); null: the support-standing and support-clearance rules not judged. */
               val supportReach: SupportStandingCheck.Reach? = null,
               /** How much of a path's end its filaments coast over ([ModelCheck.Surface]'s coastMm); 0 = none. */
               val coastMm: Double = 0.0,

@@ -155,6 +155,17 @@ section the release's version and date.
 
 ### Changed
 
+- Support keeps its gaps from every part of the model near it. Under a sloped, rounded, or stepped underside a strip of
+  support's roof reached half a line under the lower part of the face beside it, and there it had a layer or two less than
+  `plan.support.gap.top` over it; and an interface line ran half a line nearer to a wall than `plan.support.gap.side`. Both
+  gaps are now kept by the whole line, by the roof, the body, and support standing on the model alike: the top gap to
+  whatever part of the model lies over the line, the side gap from the line's edge to the model's side. The gap over
+  support is also counted on the layers as they are, so where layer heights vary (`plan.technique.flat.heights =
+  "follow"`) it is never thinner than the least. Support under level undersides changes only at its edges beside the
+  model; under slopes its roof is a little smaller there (2 to 6 % on small sloped, rounded, and stepped shapes), and the
+  parts of a face a line can no longer hold right at the gap are held a layer or more lower.
+- The pre-print check warns of support laid closer to the model than its gaps: how much of it, over, beside, or under the
+  model, and the nearest place, one line per object.
 - Support standing on the model keeps the same gap under it as on top: one layer, but never less than
   `plan.support.gap.bottom.min` (new; 0.2 mm bundled, as `plan.support.gap.top.min`, and following it unless set). It was
   one layer whatever the layer height, so at thin layers support was laid as close as 0.08 mm over the model's surface,

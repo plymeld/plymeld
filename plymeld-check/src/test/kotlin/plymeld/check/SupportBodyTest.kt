@@ -54,7 +54,7 @@ class SupportBodyTest : StringSpec({
     val n = 100                                         // 20 mm tall
     val heights = LongArray(n) { h }
     // 45° at 0.2 mm layers: each layer may step out one layer height
-    fun params(plateOnly: Boolean, lineUm: Long = 420) = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapLayers = 1, interfaceTopLayers = 2,
+    fun params(plateOnly: Boolean, lineUm: Long = 420) = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapUm = h, interfaceTopLayers = 2,
         interfaceBottomLayers = 0, onPlateOnly = plateOnly, lineWidthUm = lineUm, grid = Supports.Grid(0.0, 2000 + lineUm))
     fun all(ls: LayerSupport) = ls.walls + ls.base + ls.interfaceTop + ls.interfaceBottom
     /** What layer [ls] lays: its loops grown by half a line, its interfaces. */
@@ -149,28 +149,33 @@ class SupportBodyTest : StringSpec({
     val fh = 80L
     val fn = 60
     val fineTops = LongArray(fn) { (it + 1) * fh }
-    val fine = Supports.Params(overhangStepUm = 140, xyGapUm = 420, topGapLayers = 1, interfaceTopLayers = 2, interfaceBottomLayers = 2,
+    val fine = Supports.Params(overhangStepUm = 140, xyGapUm = 420, topGapUm = fh, interfaceTopLayers = 2, interfaceBottomLayers = 2,
         onPlateOnly = false, lineWidthUm = 420, minWidthUm = 840, grid = Supports.Grid(0.0, 2000 + 420))
-    fun fineGen(model: List<List<Polygon>>) = Supports.generate(model, LongArray(fn) { fh }, fine, fineTops)
+    fun fineGen(model: List<List<Polygon>>, p: Supports.Params = fine) = Supports.generate(model, LongArray(fn) { fh }, p, fineTops)
     // a face advancing 0.23 mm a layer from layer 20 to 39: strips beyond the step 0.09 mm wide
     fun edge(j: Int) = 20.0 + 0.23 * (j - 19).coerceIn(0, 20)
     val wide = List(fn) { j -> listOf(sq(0.0, 0.0, edge(j), 20.0)) }
 
     "a sloped face's roof is its downward area, one ribbon a layer, and stands; control: the strips beyond the step leave slits" {
-        val s = fineGen(wide)
-        val strips = Supports.overhangs(wide, fine, fineTops)
+        // a side gap of half a line, so that a slope this steep has room for a line under each layer's strip right at the top gap
+        val near = Supports.Params(overhangStepUm = 140, xyGapUm = 210, topGapUm = fh, interfaceTopLayers = 2, interfaceBottomLayers = 2,
+            onPlateOnly = false, lineWidthUm = 420, minWidthUm = 840, grid = Supports.Grid(0.0, 2000 + 420))
+        val s = fineGen(wide, near)
+        val strips = Supports.overhangs(wide, near, fineTops)
         var slits = 0.0
         for (j in 17..37) {
-            // the downward areas of the two layers over the gap layer, less the wall grown by the side gap
+            // the downward areas of the two layers over the gap layer, less where a line's middle may not run: within the side
+            // gap and half a line of the wall, and within half a line of the gap layer's
+            val off = Booleans.union(Offset.offset(wide[j], 420), Offset.offset(wide[j + 1], 210))
             val down = (j + 2..j + 3).map { Booleans.difference(wide[it], wide[it - 1]) }.flatten()
-            val roof = Booleans.difference(Booleans.unionPositive(down), Offset.offset(wide[j], 420))
+            val roof = Booleans.difference(Booleans.unionPositive(down), off)
             areaMm2(Booleans.intersection(s[j].interfaceTop, roof)) shouldBe (areaMm2(roof) plusOrMinus 0.01 * areaMm2(roof))
-            val stripsOnly = Booleans.difference(Booleans.unionPositive((j + 2..j + 3).flatMap { strips[it] }), Offset.offset(wide[j], 420))
+            val stripsOnly = Booleans.difference(Booleans.unionPositive((j + 2..j + 3).flatMap { strips[it] }), off)
             slits += areaMm2(roof) - areaMm2(stripsOnly)
         }
         // control: the strips alone cover less, by a step-wide slit each
         slits shouldBeGreaterThan 21 * 0.1 * 20.0
-        val reading = SupportStanding.read(s, wide, fineTops, SupportStanding.Params(140, 420, 420, 2000))
+        val reading = SupportStanding.read(s, wide, fineTops, SupportStanding.Params(140, 210, 420, 2000))
         SupportStanding.interfaceUnheldShare(s, reading) shouldBeLessThan 1e-3
     }
 

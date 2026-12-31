@@ -44,13 +44,17 @@ import java.util.Locale
  *    and interface line with nothing laid under it, read from the bed up (a line on unheld support is unheld), a short
  *    stretch held at both ends counting as a bridge; one line for the file, its total and the layer with the most.
  *    Reported ([Result.said]), not refused (a body narrowing across its lines lays its loop over a gap; the reading under-reads in places);
+ *  - support clearance (with the same, [SupportClearanceCheck]): the length of support and interface line closer to the
+ *    model's lines than support's gaps, beside it, over it, and under it; one line for the file. Reported ([Result.said]),
+ *    not refused (the file prints; its support is harder to take off);
  *  - tool (when the config's part tools are given): the model's lines printed by the tool (the T command in force) the
  *    config's loadout assigns the part whose own cross-section holds them; and on the object's outer surface, no line's
  *    bead covering a stretch of the outline that belongs to another tool's part alone (a filament showing outside its own
  *    part).
  *
  * Support, brim, purge tower, and the start template's lines are not the model's and are not judged as the model's; support
- * is read for what it holds up (the held-bridge rule) and for what it stands on (the support-standing rule).
+ * is read for what it holds up (the held-bridge rule), for what it stands on (the support-standing rule), and for how near
+ * the model it lies (the support-clearance rule).
  */
 object ModelCheck {
     private val TOOL = Regex("T\\d+")
@@ -151,18 +155,19 @@ object ModelCheck {
      * The check's outcome: its [problems] (the file is refused on any), and the laid-twice rule's measure over every layer
      * ([DoubledCheck.Summary]: reported, and among the problems only when [DoubledCheck.REFUSES]), and what it [said]
      * without refusing: the held-bridge rule's findings ([bridgeProblems]), reported until the planner lays no such line,
-     * and the support-standing rule's line ([SupportStandingCheck]), reported while the planner lays support on nothing.
+     * the support-standing rule's line ([SupportStandingCheck]), reported while the planner lays support on nothing, and the
+     * support-clearance rule's ([SupportClearanceCheck]).
      * [unlisted]: the problems found past the first maxProblems, counted but not listed (problems.size + unlisted is all
      * of them). [support]: the support-standing rule's reading ([SupportStandingCheck]), null when it was not asked for or
-     * the file lays no support.
+     * the file lays no support; [clearance]: the support-clearance rule's ([SupportClearanceCheck]), null as [support] is.
      */
     class Result(val problems: List<String>, val laidTwice: DoubledCheck.Summary, val said: List<String> = emptyList(), val unlisted: Int = 0,
-                 val support: SupportStandingCheck.Reading? = null)
+                 val support: SupportStandingCheck.Reading? = null, val clearance: SupportClearanceCheck.Reading? = null)
 
     /**
      * As [check], with the laid-twice rule's measure and the held-bridge rule's findings ([Result]); with [supportReach]
      * (what a support line may rest on: the filament's overhang step, the support's spacing and gaps), the support-standing
-     * rule's too ([SupportStandingCheck]; null: not judged).
+     * rule's too ([SupportStandingCheck]; null: not judged), and the support-clearance rule's, by the same gaps ([SupportClearanceCheck]).
      */
     fun checkAll(text: String, parts: List<TriangleSoup>, zBaseMm: Double, tolUm: Long = 100, maxProblems: Int = LISTED,
                  imagesDir: java.nio.file.Path? = null, surface: Surface? = null, partTools: List<Int>? = null, zaa: ZaaRule? = null,
@@ -199,9 +204,13 @@ object ModelCheck {
         val standing = supportReach?.let { SupportStandingCheck.read(sf, it) }
         val standingSaid = if (standing == null) null else SupportStandingCheck.said(standing, supportReach)
             ?.also { w -> if (imagesDir != null) SupportStandingCheck.picture(sf, standing, w, imagesDir) }
+        // the support-clearance rule: the model's lines lie off its outline by the slicing tolerance, and a fuzzy skin's by its own
+        val clearance = supportReach?.let { SupportClearanceCheck.read(sf, it, slicingTolMm + fuzzMm) }
+        val clearanceSaid = if (clearance == null) null else SupportClearanceCheck.said(clearance, supportReach)
+            ?.also { w -> if (imagesDir != null) SupportClearanceCheck.picture(sf, clearance, w, imagesDir) }
         return Result(all.take(maxProblems),
             DoubledCheck.Summary(per.indices.mapNotNull { k -> per[k].twice.takeIf { it.spots.isNotEmpty() || it.capped }?.let { DoubledCheck.Layer(layers[k].z, "", it) } }),
-            per.flatMap { it.said }.take(maxProblems) + listOfNotNull(standingSaid), unlisted = maxOf(0, all.size - maxProblems), support = standing)
+            per.flatMap { it.said }.take(maxProblems) + listOfNotNull(standingSaid, clearanceSaid), unlisted = maxOf(0, all.size - maxProblems), support = standing, clearance = clearance)
     }
 
     /**

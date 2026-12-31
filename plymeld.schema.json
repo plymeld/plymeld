@@ -5813,14 +5813,14 @@
                   "additionalProperties": false,
                   "properties": {
                     "value": {
-                      "description": "the gap between support's top and the object it holds up, rounded to whole layers; unset = one layer, at least gap.top.min — a length (mm); or a formula (= ...)",
+                      "description": "the gap between support's top and the object over it, every part of it and not only the face held up, rounded to whole layers; unset = one layer, at least gap.top.min; 0 = laid touching — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
                       ]
                     },
                     "min": {
-                      "description": "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm) — a length (mm); or a formula (= ...)",
+                      "description": "the least gap between support's top and the object over it when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm), counted on the layers there are where their heights vary — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -5849,7 +5849,7 @@
                   }
                 },
                 "side": {
-                  "description": "the gap beside the object, between support and the object's walls; unset = plymeld's rule, one support line — a length (mm); or a formula (= ...)",
+                  "description": "the gap beside the object, from the edge of a support line (body or interface) to the object's side on the same layer; unset = plymeld's rule, one support line — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -7815,14 +7815,14 @@
                   "additionalProperties": false,
                   "properties": {
                     "value": {
-                      "description": "the gap between support's top and the object it holds up, rounded to whole layers; unset = one layer, at least gap.top.min — a length (mm); or a formula (= ...)",
+                      "description": "the gap between support's top and the object over it, every part of it and not only the face held up, rounded to whole layers; unset = one layer, at least gap.top.min; 0 = laid touching — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
                       ]
                     },
                     "min": {
-                      "description": "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm) — a length (mm); or a formula (= ...)",
+                      "description": "the least gap between support's top and the object over it when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm), counted on the layers there are where their heights vary — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -7851,7 +7851,7 @@
                   }
                 },
                 "side": {
-                  "description": "the gap beside the object, between support and the object's walls; unset = plymeld's rule, one support line — a length (mm); or a formula (= ...)",
+                  "description": "the gap beside the object, from the edge of a support line (body or interface) to the object's side on the same layer; unset = plymeld's rule, one support line — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -10043,14 +10043,14 @@
                   "additionalProperties": false,
                   "properties": {
                     "value": {
-                      "description": "the gap between support's top and the object it holds up, rounded to whole layers; unset = one layer, at least gap.top.min — a length (mm); or a formula (= ...)",
+                      "description": "the gap between support's top and the object over it, every part of it and not only the face held up, rounded to whole layers; unset = one layer, at least gap.top.min; 0 = laid touching — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
                       ]
                     },
                     "min": {
-                      "description": "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm) — a length (mm); or a formula (= ...)",
+                      "description": "the least gap between support's top and the object over it when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm), counted on the layers there are where their heights vary — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -10079,7 +10079,7 @@
                   }
                 },
                 "side": {
-                  "description": "the gap beside the object, between support and the object's walls; unset = plymeld's rule, one support line — a length (mm); or a formula (= ...)",
+                  "description": "the gap beside the object, from the edge of a support line (body or interface) to the object's side on the same layer; unset = plymeld's rule, one support line — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"

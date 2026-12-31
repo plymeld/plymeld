@@ -425,8 +425,8 @@ object Catalog {
         s("plan.technique.bridge.tack.rise", INTENT, LENGTH, "how far along the line a tack rises back to the layer")
         s("plan.technique.bridge.tack.spacing", INTENT, LENGTH, "how far apart tacked lines lie across the bridge (its outermost lines first)")
         s("plan.support.enabled", INTENT, BOOL, "support: true = only where nothing else lays a face too steep to hold itself up (an overhang wave overhangs reach gets them instead), false = never, unset = decided per overhang")
-        s("plan.support.gap.side", INTENT, LENGTH, "horizontal gap between support and object; unset = plymeld's rule, one support line")
-        s("plan.support.gap.top.value", INTENT, LENGTH, "vertical gap between support top and object, rounded to whole layers; unset = one layer, at least gap.top.min")
+        s("plan.support.gap.side", INTENT, LENGTH, "horizontal gap from a support line's edge to the object's side; unset = plymeld's rule, one support line")
+        s("plan.support.gap.top.value", INTENT, LENGTH, "vertical gap between support's top and the object over it (every part of it), rounded to whole layers; unset = one layer, at least gap.top.min; 0 = laid touching")
         s("plan.support.gap.top.min", INTENT, LENGTH, "the least gap between support's top and the object when gap.top.value is unset (one layer, at least this)",
             0.2, "one layer with a minimum; 0.2 mm the top gap that held in another slicer's print where 0.1 mm fused")
         s("plan.support.gap.bottom.value", INTENT, LENGTH, "vertical gap between support standing on the model and the model's top under it, rounded to whole layers (the support's lowest interface.bottom_layers above it bottom interface); unset = one layer, at least gap.bottom.min; 0 = laid onto it")

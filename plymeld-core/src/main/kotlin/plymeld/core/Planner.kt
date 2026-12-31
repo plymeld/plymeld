@@ -457,8 +457,8 @@ object Planner {
             coverInners = whole.w.walls.map { it.inner }, topAt = shells?.top, bottomAt = shells?.bottom, topUnderParts = s.topUnderParts, selfCover = selfCover,
             topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey, cores = cores))
 
-    /** The layers between support's top and the object at the settings' layer height (Supports.Laying.topGapLayers). */
-    fun supportTopGapLayers(s: SliceSettings): Int = Supports.Laying.of(s).topGapLayers(s.layerHeightUm)
+    /** The gap kept over support (µm of empty layers, whatever their heights: Supports.Gap.top, Supports.Gap.keptUm). */
+    fun supportTopGapUm(s: SliceSettings): Long = Supports.Gap.top(s).keptUm(s.layerHeightUm)
 
     /**
      * What a layer is laid onto besides the layer below, by the layer: a planned insert's cover ([covers], boxes whose z0 is
@@ -480,23 +480,23 @@ object Planner {
     fun supportOf(s: SliceSettings, printed: List<List<Polygon>>, layerTopsUm: LongArray, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): List<LayerSupport> {
         val sp = supportParams(s, regions, covered)
         // support standing on the model kept off it by the gap under it (Supports.Gap.bottom); set to 0, laid onto it
-        val gapUm = Supports.Gap.bottom(s).heightUm(s.layerHeightUm)
         return Supports.generate(printed, heights(layerTopsUm), sp, layerTopsUm)
-            .let { gen -> if (gapUm > 0) Supports.clearAboveModel(gen, printed, layerTopsUm, gapUm, s.supportInterfaceBottom) else gen }
+            .let { gen -> if (sp.bottomGapUm > 0) Supports.clearAboveModel(gen, printed, layerTopsUm, sp) else gen }
     }
 
     /** What the generator reads support by ([supportOf]), from the settings. */
     fun supportParams(s: SliceSettings, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): Supports.Params =
         Supports.Params(
             // plymeld's rules: one support line clear of the object to the
-            // side, so a line of support never fuses to the wall it runs along (plan.support.gap.side when set); the gap
-            // under the object, Supports.Gap.top
+            // side, so a line of support never fuses to the wall it runs along (plan.support.gap.side when set); the gaps
+            // over support and under it (Supports.Gap); how they are kept, Supports.Clearance
             Math.round(s.overhang.stepMm * 1000), supportSideGapUm(s),
-            supportTopGapLayers(s),
+            supportTopGapUm(s),
             s.supportInterfaceTop, s.supportInterfaceBottom, s.supportOnPlateOnly, s.supportWidthUm, regions, covered,
             // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, two support lines (the narrowest
             // body whose loop closes with room inside it), is supported; plan.support.column.width when set
-            minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm, grid = Supports.Laying.of(s).grid(s.supportAngleDeg))
+            minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm, grid = Supports.Laying.of(s).grid(s.supportAngleDeg),
+            bottomGapUm = Supports.Gap.bottom(s).keptUm(s.layerHeightUm), firstLineWidthUm = s.firstLayerWidthUm)
 
     /** The gap kept between support and the model's side (µm): plan.support.gap.side, unset one support line. */
     fun supportSideGapUm(s: SliceSettings): Long = s.supportXyUm ?: s.supportWidthUm
@@ -654,7 +654,9 @@ object Planner {
             s.enableSupport == true -> if (support.locked.isEmpty() && support.blocked.isEmpty() && support.needed.isEmpty()) null else Supports.Regions(null, support.locked, support.blocked, support.needed)
             else -> support
         }
-        val supportTopGap = supportTopGapLayers(s)
+        val supportTopGap = supportTopGapUm(s)
+        /** The lowest layer whose support holds up what lies over air on layer [i]: across the support's top gap, or right below. */
+        fun heldFrom(i: Int) = maxOf(0, Supports.roofUnder(layerTopsUm, i, supportTopGap))
         // the body's lines (plan.support.angle, plan.support.spacing plus the line's width): laid by it below, and the body's
         // edge beside its roof kept on one of them (Supports.generate); read only where support is laid, so a job without
         // support does not list these settings as used
@@ -745,7 +747,7 @@ object Planner {
         fun wavesOn(i: Int) = s.waveOverhang && i > 0 && (s.undersideFromUm.let { it == null || layerTopsUm[i] > it + 1 }) &&
             (s.undersideToUm.let { it == null || layerTopsUm[i] - hs[i] < it - 1 }) && (bridgeAnchors.isEmpty() || i < bridgeAnchors.keys.min())
         /** The support that holds up what lies over air on layer [i]: in the support's top gap, or on the layer below. */
-        fun heldUnder(i: Int) = (maxOf(0, i - 1 - supportTopGap) until i).flatMap { j -> supports?.get(j)?.let { it.base + it.interfaceTop + it.walls }.orEmpty() }
+        fun heldUnder(i: Int) = (heldFrom(i) until i).flatMap { j -> supports?.get(j)?.let { it.base + it.interfaceTop + it.walls }.orEmpty() }
         // each layer's wave overhangs (a lifted bridge's waved first layer is laid by its own rules, below), read by the layer
         // itself and by the one over it, which covers them (WaveCover): null where it has none
         val wavedAt: List<Lazy<WavePaths.Laid?>> = List(n) { i -> lazy {
@@ -791,7 +793,7 @@ object Planner {
             supports?.get(i)?.let { sup -> kb.text("sup").polys(sup.base).polys(sup.interfaceTop).polys(sup.interfaceBottom).polys(sup.walls) } ?: kb.text("nosup")
             // and the support of the layers below that a wave overhang's area over air is held by (the support's top gap and the
             // layer below), which decides whether the area is the support's or the waves'
-            for (j in maxOf(0, i - 1 - supportTopGap) until i) supports?.get(j)?.let { sup -> kb.text("held$j").polys(sup.base).polys(sup.interfaceTop).polys(sup.walls) }
+            for (j in heldFrom(i) until i) supports?.get(j)?.let { sup -> kb.text("held$j").polys(sup.base).polys(sup.interfaceTop).polys(sup.walls) }
             coverAt[i]?.let { kb.text("cover").polys(it) }
             if (!waveCover) kb.text("no wave cover")
             // and what the layer below's wave overhangs are grown from, whose beads this layer covers

@@ -109,7 +109,7 @@ object Slicing {
      * against the setup with each part's tool, and ModelCheck with each part's tool, the hand-over widths, the walls' floor,
      * the first layer's inset, fuzzy skin, the narrowest infill area, the slicing tolerance and the line ends' reach into
      * the walls, and what a support line may rest on (SliceSession.check). Its problems, the laid-twice rule's measure
-     * `slice` reports, what it says without refusing, and the support-standing rule's reading.
+     * `slice` reports, what it says without refusing, and the support-standing and support-clearance rules' readings.
      */
     fun sliceCheck(w: Written): ModelCheck.Result {
         val s = SliceSettings.of(w.setup)
@@ -123,7 +123,7 @@ object Slicing {
                 fuzzMm = if (s.fuzzySkin == "none") 0.0 else s.fuzzyThicknessUm / 1000.0, infillMinMm = 2 * s.innerWallWidthUm / 1000.0,
                 slicingTolMm = s.resolutionUm / 1000.0, endOverlap = s.infillWallOverlap, supportReach = SupportStandingCheck.Reach.of(s), topsLaid = s.topLayers > 0)
         return ModelCheck.Result(GcodeCheck.check(w.g, Expectations.forSetup(w.setup, sf::at, tools.toSet(), tools.toSet())) + m.problems, m.laidTwice,
-            m.said, m.unlisted, m.support)
+            m.said, m.unlisted, m.support, m.clearance)
     }
 
     /** One model's wall reading: each read layer's measure (its part 0, tool 0) and the shift from the layer below. */

@@ -240,7 +240,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         fun returnOver(j: Int): Double = longest(j) { it.returnDistanceMm }
         // whether object j's top is laid solid (plan.layer.top.thickness), for the hole rule: ground left bare under the open air
         fun topsLaid(j: Int): Boolean = plymeld.model.SliceSettings.of(setup, plymeld.model.Context(j)).topLayers > 0
-        // what a support line may rest on (the support-standing rule): the object's overhang step, support spacing and gaps
+        // what a support line may rest on (the support-standing rule) and how near the model it may lie (the support-clearance rule): the object's overhang step, support spacing and gaps
         fun supportReach(j: Int) = plymeld.core.check.SupportStandingCheck.Reach.of(plymeld.model.SliceSettings.of(setup, plymeld.model.Context(j)))
         val plate = if (!several) null else {
             var at = 0
@@ -296,7 +296,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
                     surface = frameSurfaces!![i], partTools = fr.partIndex.map { partTools[it] }, zaa = if (fr.flat) zaa else null, progress = progress,
                     handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                     slicingTolMm = slicingTol(0), endOverlap = endOverlap(0), supportReach = supportReach(0), topsLaid = topsLaid(0)).let { r ->
-                        plymeld.core.check.ModelCheck.Result(r.problems.map { "${fr.name}: $it" }, r.laidTwice.at(fr.name), r.said.map { "${fr.name}: $it" }, r.unlisted, r.support) } }
+                        plymeld.core.check.ModelCheck.Result(r.problems.map { "${fr.name}: $it" }, r.laidTwice.at(fr.name), r.said.map { "${fr.name}: $it" }, r.unlisted, r.support, r.clearance) } }
             else listOf(plymeld.core.check.ModelCheck.checkAll(checkText, checkParts, zBase, imagesDir = Path.of("$output.check"), surface = surface, partTools = checkTools, zaa = zaa, progress = progress,
                 handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                 slicingTolMm = slicingTol(0), endOverlap = endOverlap(0), supportReach = supportReach(0), topsLaid = topsLaid(0)))
@@ -307,7 +307,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         val laidTwice = modelResults.fold(plate?.laidTwice ?: plymeld.core.check.DoubledCheck.Summary.NONE) { a, r -> a + r.laidTwice }
         plate?.let { echo("check: ${plan.layout.placed.size} objects, ${if (sequential) "one at a time: each object's run of layers" else "together: each object's lines, by the file's object markers,"} read against that object alone") }
         (plate?.curvedLayers ?: curved?.curvedLayers)?.takeIf { it > 0 }?.let { echo("check: $it curved layer(s) read in warped space (the check's own warp, from the model)") }
-        // the held-bridge and support-standing rules' findings (ModelCheck.Result.said): reported, not refused
+        // the held-bridge, support-standing, and support-clearance rules' findings (ModelCheck.Result.said): reported, not refused
         for (s in plate?.said.orEmpty() + modelResults.flatMap { it.said }) echo("warning: check: $s (reported, not refused; a picture of the layer in $output.check)")
         echo("laid twice: ${laidTwice.words()}" + (if (laidTwice.spots == 0 || plymeld.core.check.DoubledCheck.REFUSES) "" else
             " (the pre-print check's laid-twice rule, reported, not refused; a picture of each layer with one in $output.check)"))

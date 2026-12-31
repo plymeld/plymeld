@@ -5486,3 +5486,59 @@ layers, 0.2 mm at 0.2 mm, a set gap as set, the least following the top's; contr
 and fails the same bound), and that nothing is said to rest on nothing, on a level top and a sloped one. SupportStandingCheckTest:
 lines three layers of 0.08 mm over a top held, four and ten found, three found with a gap of one layer, a slope, and layers
 of unlike thickness. IncrementalTest: both settings run the paths again.
+
+## 131. Support keeps its gaps by the whole line, from every part of the model near it (2026-12-30)
+
+Amends 107 on where the roof lies, 118 on where a locked spot's roof starts, and 130 on how the gaps are counted.
+
+**Context.** A roof was laid under the area of the face it holds up, a top gap below it, less the model beside it grown by the
+side gap. The interface's lines run to the edge of that area, so their middles lay on it and half of each bead past it. Two
+things followed.
+
+- Under a face that steps out a layer at a time, the area ends right where the layers of the gap end: past the edge lies the
+  lower part of the same underside, a layer or more nearer. On small shapes at 0.08 mm layers (a slope, a round bowl,
+  and stairs 0.16 mm high; the gap 0.24 mm), 18, 24, and 14 % of the roof seen from above had 0.16, 0.16, and 0.08 mm of empty layers over
+  it.
+- Beside a wall, the interface passed it at the side gap less half a line: 0.2 mm where the gap is 0.4 mm. The body kept the
+  whole gap: its loop runs half a line inside its area.
+
+And the top gap was a number of layers worked out at the settings' layer height, so on layers of other heights it was as many
+layers of whatever thickness lay there: one of 0.16 mm for a least of 0.2 mm.
+
+**Decision.** One rule says how near support may lie to the model (`Supports.Clearance`), and the roof, the body, and the foot
+of support on the model all keep it, every line by its whole bead: beside it on its own layer the model is at least the side
+gap from its edge; over it, whichever part of the model that is, at least the top gap's empty layers; under it, at least the
+bottom gap's.
+
+- An area whose lines lie half a line inside it (the body, by its loop) is kept off the model by the gap; one whose lines run
+  to its edge (the interface) by half a line more. The interface's beads then reach the edge the body's do.
+- The gaps over and under are heights, read on the layers as they lie (`Gap.keptUm`): a roof starts on the highest layer whose
+  top is the gap under the face. Layers following a surface are fitted to its height and rounded, and come out a micrometer or
+  two under the thickness a gap was meant for; up to 5 µm short counts as the gap (`Gap.FIT_UM`, plymeld's choice, not a
+  measurement), or such a stack would leave a second layer out for it.
+- The first layer's lines are wider than support's others, and are kept off by their own width.
+- What is left too narrow for a line's middle is laid as body where a loop fits, or not at all; a face none of whose roof can
+  be laid, or stands, gets none, as before. In a locked spot the roof starts where a line of it is clear, not where its edge
+  touches the gap.
+- The search's estimate of support's plastic leaves out the half line along a sloped face's contours.
+
+The pre-print check reads the same from the file's lines alone (`SupportClearanceCheck`): the length of support with less than a
+gap over it, beside it, or under it, and the nearest place. It warns, one line per object, as the support-standing rule does:
+the file prints, and its support is only harder to take off.
+
+**Rejected.** The roof kept off the layers over it by the whole area of its beads, and the side gap left as it was: two
+measures of one gap, the wall beside a roof as fused as the face over it. A side gap half a line wider for everything: the
+body, which keeps the gap already, would move off the model for the interface's sake. Interface laid with a loop round it, as
+the body is: a loop along every strip of a slope, one or two lines wide, in place of short lines across it that come off
+easily. The side gap kept to the layers over support too, so no face lies diagonally near it: a slope's roof would lose the
+side gap's width on every layer, and most slopes their roof. Fewer empty layers where one layer nearly reaches the least (0.19
+of 0.2 mm): the least is a setting, to be lowered there.
+
+**Consequences.** On those shapes no roof is nearer than the gap and no line nearer than 0.4 mm to a wall. The roof seen from above
+is 2, 6, and 6 % smaller (344.7 of 351.1 mm², 75.4 of 80.0, 166.9 of 178.2), and where a layer steps out by less than a line, more of the face
+is held a layer or more lower than right at the gap: on the slope 54 % of the roof under the model has just the gap over it, where
+61 % had, and 30 % one layer more, where 9 % had. A face stepping out so little a layer that within the gap and the interface's
+layers it does not get past the side gap and half a line gets no support (outside a locked spot), where before the side gap alone
+decided it. SupportClearanceTest reads the distances from the written g-code on a slope, a bowl, stairs, and support standing on a slope, at
+0.08 mm layers and at heights following the surface, and as controls with smaller gaps set; SupportClearanceCheckTest holds
+the generator's areas to the rule on stacks of outlines, with the roof as it was as the control, and the check to lines written by hand.

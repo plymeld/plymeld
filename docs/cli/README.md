@@ -174,8 +174,8 @@ decide, `support = "where_needed"` supports, just as surely, only the faces in i
 own: `facing` is not read with it). A face is too steep where a layer steps out past the one below by more than the
 filament's `overhang.share` of the outer wall's line width; an overhang nowhere as wide as `plan.support.column.width` gets
 no support. `plymeld plan` states that limit, with where each value comes from, and says so when no face in the region
-needs support: none is laid there then. Under a steep face, support starts lower than `plan.support.gap.top`, where it is clear
-of the model's side by `plan.support.gap.side`. plymeld refuses any other value under a region, a region that lies outside
+needs support: none is laid there then. Under a steep face, support starts lower than `plan.support.gap.top`, where a line of it
+is clear of the model's side by `plan.support.gap.side`. plymeld refuses any other value under a region, a region that lies outside
 the object, an `"always"` or `"where_needed"` region with faces to support in which no line of support can be laid (the plan
 says so, before a slice), and either of them over the same faces as a `"never"` region. Where an `"always"` and a
 `"where_needed"` region overlap, `"always"` holds. Regions that only touch are both kept, unless a level face looking

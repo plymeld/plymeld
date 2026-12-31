@@ -980,11 +980,12 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
      * the setting: with [pinRest] (an object alone), pinned to the spool that lays it then; on a plate, left to the layer's
      * first filament as before (MultiFilament.plateSteps), which the pairs' spools joining a layer's order may change.
      */
-    private fun withSupportFilaments(r: MultiFilament.Result, pinRest: Boolean): MultiFilament.Result {
+    private fun withSupportFilaments(r: MultiFilament.Result, tops: LongArray, pinRest: Boolean): MultiFilament.Result {
         val a = supportAssign() ?: return r
         val st = setup!!
         val own = st.objects[objectId].spool
-        val split = SupportFilaments.split(r.support, r.supportInterface, r.filaments.map { it.spool to it.areas }, Planner.supportTopGapLayers(s!!), a,
+        val topGapUm = Planner.supportTopGapUm(s!!)
+        val split = SupportFilaments.split(r.support, r.supportInterface, r.filaments.map { it.spool to it.areas }, { Supports.overRoof(tops, it, topGapUm) }, a,
             own, st.spools.map { it.id })
         if (!pinRest) return MultiFilament.Result(r.filaments, r.overlapUm2PerLayer, r.whole, r.timingMs, split.support, split.iface, split.by)
         // the spool that lays each layer's support without the setting: the slot's, else the first on the layer in the order
@@ -1073,7 +1074,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         if (isMultiFilament(setup)) {
             val (r0, tops) = plannedFilaments(setup)
             require(islands.isEmpty()) { "'$objectName' has a curved island and is laid per part: on a plate of several objects that is not written yet; slice it on its own" }
-            val r = withSupportFilaments(r0, pinRest = false)
+            val r = withSupportFilaments(r0, tops, pinRest = false)
             val (sup, itf) = supportSpools()
             return MultiFilament.Laid(obj.name, r.filaments, r.support, r.supportInterface, sup, itf, zaaTop(s!!), r.supportBy) to tops
         }
@@ -1089,7 +1090,7 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     private fun multiProgram(setup: Setup): PrintProgram {
         val (rPlanned, flatTops) = plannedFilaments(setup)
         // support laid in the filaments the object names for it, column by column (plan.support.filament)
-        val rFlat = withSupportFilaments(rPlanned, pinRest = true)
+        val rFlat = withSupportFilaments(rPlanned, flatTops, pinRest = true)
         // curved islands: their layers among the flat ones by height, each a layer of the list with every filament's lines in it
         val withOwn = if (islands.isEmpty()) null else islandsAmong(rFlat, flatTops)
         val r = withOwn?.first ?: rFlat
