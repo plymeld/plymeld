@@ -37,7 +37,8 @@ import kotlin.math.sin
  * Z up: a round wall laid flat). A [Window] zooms on the region that differs. Colors ([Coloring]): by feature (the
  * colors of [GcodeRender]), print order, part fan, nozzle temperature, declared line height, plastic per mm, alternate
  * layers, or the tool laying each line. A panel may carry the model's surface as thin black lines over its moves
- * (Panel.lines: the test's model cut by the view's plane, say). Extrusion only: travels are left out.
+ * (Panel.lines: the test's model cut by the view's plane, say). Extrusion only: travels are left out, but where a test
+ * draws them as such lines and says so ([render]'s linesAre).
  *
  * How the pictures look (sizes, colors, the gradient, strokes drawn [TOP_FILL] of their width and beads [SIDE_FILL] of
  * their height so neighbors read apart, both said under each picture's title) is plymeld's choice, none of
@@ -262,10 +263,11 @@ object TechniqueRender {
      * the side and unrolled views; [along] is the side view's direction (radians from +X: what runs across the picture);
      * [center] is the axis (x, y) the unrolled view turns round, and [facing] the angle (radians, from +X) it puts in the
      * middle (the cut is opposite); [window] the region drawn (else all the panels' moves); [lineShare] the share of its
-     * width a path is drawn from above. Returns the image's size.
+     * width a path is drawn from above; [linesAre] what the panels' thin black lines are, for the legend. Returns the image's size.
      */
     fun render(title: String, view: View, panels: List<Panel>, out: Path, zScale: Double = 1.0, along: Double = 0.0,
-               center: Pair<Double, Double>? = null, facing: Double = 0.0, window: Window? = null, lineShare: Double = TOP_FILL): Pair<Int, Int> {
+               center: Pair<Double, Double>? = null, facing: Double = 0.0, window: Window? = null, lineShare: Double = TOP_FILL,
+               linesAre: String = "the model's surface"): Pair<Int, Int> {
         require(panels.isNotEmpty()) { "no panels" }
         require(view != View.UNROLLED || center != null) { "the unrolled view needs its axis" }
         val side = view != View.TOP
@@ -380,7 +382,7 @@ object TechniqueRender {
                 bead.moveTo(sx(ua), sy(za)); bead.lineTo(sx(ub), sy(zb)); bead.lineTo(sx(ub), sy(zb - h)); bead.lineTo(sx(ua), sy(za - h)); bead.closePath()
                 g.fill(bead)
             }
-            // the model's surface over the moves
+            // the model's surface (or what [linesAre] says) over the moves
             g.color = Color.BLACK; g.stroke = BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
             for (s in p.lines) g.draw(Line2D.Double(sx(u(s[0], s[1])), sy(v(s[1], s[2])), sx(u(s[3], s[4])), sy(v(s[4], s[5]))))
             g.stroke = BasicStroke(2f); g.font = Font(Font.SANS_SERIF, Font.BOLD, 12)
@@ -427,7 +429,7 @@ object TechniqueRender {
             }
         }
         if (panels.any { it.lines.isNotEmpty() }) {
-            val s = "the model's surface"
+            val s = linesAre
             g.color = Color.BLACK; g.fillRect(lx, ly + 5, 12, 2); g.drawString(s, lx + 16, ly + 11)
             lx += 30 + g.fontMetrics.stringWidth(s)
         }

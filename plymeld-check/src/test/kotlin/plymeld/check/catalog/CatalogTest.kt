@@ -20,7 +20,7 @@ import plymeld.check.catalog.Catalog.Row
  * only as its entry names (a finding not yet fixed); the outer wall of the models of straight sides and true arcs: no
  * move shorter than the slicing tolerance and no kink; and the outer wall of the models of narrow islands laid by their
  * beads: no zigzag (a kink where the line goes on the way it came, not a tip's run-in nor a square end's corner); and every
- * model's solid fills: no line laid against its fill's sweep.
+ * model's solid fills: no line laid against its fill's sweep; and on every model no plastic laid twice.
  *
  * Controls: a setting changed on one model moves its measures and the comparison reports them; a baseline with a value
  * altered, a line missing and a stray line is reported for each. Determinism: every unit measured side by side on the
@@ -94,6 +94,16 @@ class CatalogTest : StringSpec({
             println("the catalog's baseline: ${now.size} measures" + (if (diff.empty) ", all as recorded" else "\n" + diff.report()))
             withClue(diff.report()) { diff.empty shouldBe true }
         }
+    }
+
+    /*
+     * No model has plastic laid twice, two paths over each other or one over itself a whole turn later (a top or a bottom
+     * whose ring turns twice): held here, not by the baseline alone, which a refresh rewrites.
+     */
+    "no plastic is laid twice on any model, by two paths or by one going round again" {
+        val wrong = units.mapNotNull { (e, row) -> val v = run().getValue(e.name to row.name).values
+            if (v.getValue("laid_twice.spots") == "0" && "laid_twice.capped_layers" !in v) null else "${e.name} / ${row.name}: ${v.filterKeys { it.startsWith("laid_twice.") }}" }
+        withClue(wrong.joinToString("\n")) { wrong.shouldBeEmpty() }
     }
 
     /*

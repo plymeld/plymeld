@@ -23,7 +23,7 @@ enum class Feature(val label: String) {
 /** One extrusion path: polyline in grid units (closed = loop), with its bead geometry. */
 class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val widthUm: Long, val heightUm: Long, val overhangShare: IntArray? = null,
                /** Filament mm per mm of path, when not the bead model (ironing). */ val ePerMmOverride: Double? = null,
-               /** Retract (and lift) for the travel INTO this path; false when that travel stays hidden inside the part, or inside its island crossing no wall ([Planner.keepInIsland]), over plastic the layer lays ([Planner.overPlastic]). */ val retractBefore: Boolean = true,
+               /** Retract (and lift) for the travel INTO this path; false when that travel stays hidden inside the part, or inside its island crossing no wall ([Planner.keepInIsland]), or is a round ring's arc's step along the edge ([Planner.ringSteps]), over plastic the layer lays ([Planner.overPlastic]). */ val retractBefore: Boolean = true,
                /** Line width at each vertex (variable-width walls, lines in gaps: FillGaps); null = [widthUm] throughout ([widthUm] is then the widest: a point's, or a gap line's widest move). */ val widths: LongArray? = null,
                /** A closed outer wall printed with a scarf seam this long (µm; [Scarf]); 0 = none. */ val scarfUm: Long = 0,
                /** The scarf ramp's starting thickness, a share of the layer. */ val scarfStart: Double = 0.0,
@@ -47,10 +47,11 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
                /** [retractBefore] was cleared by [Planner.keepInIsland] (a wall-run travel inside its island: plan.mechanism.motion.no_retract_in_island), not by the infill rules: what the retraction decision may restore. */
                val islandHidden: Boolean = false,
                /**
-                * Laid in this order among its feature's paths on the layer, each as generated, never reversed; -1 = ordered for
-                * travel. A ring pattern's rings (concentric-inside-out, concentric-outside-in): every ring in one direction, the
-                * rings in order (ordered for travel, half of a top's circle arcs would be reversed and the rings laid in
-                * bands of opposite direction and order, two visibly different kinds of arc on one top). A wave overhang's joined
+                * Laid in this order among its feature's paths on the layer, each as given, never reversed; -1 = ordered for
+                * travel. A ring pattern's rings (concentric-inside-out, concentric-outside-in): the whole rings in order, in one
+                * direction, and concentric-inside-out's arcs in groups, each from the middle out, back and forth
+                * ([SurfaceFill.backAndForth]; ordered for travel alone, an arc could go down before the one inside it). A wave
+                * overhang's joined
                 * fronts ([WavePaths]): each path after those it leans on. A wave overhang's cover ([WaveCover]): each line from
                 * its supported end, beside the one before it. A bridge's gap line over air ([FillGaps]), held by the lines beside
                 * it: a path that runs on into one, and one of its own, after the bridge's other paths.
@@ -214,7 +215,8 @@ object Planner {
      * The longest connector joining two infill lines along the region's boundary, in line spacings
      * (the rule top and bottom surfaces had): between ADJACENT lines the
      * walk is spacing / sin(angle between boundary and lines), so 3 joins them along boundaries down
-     * to asin(1/3) = 19.5 deg from the lines; flatter boundaries' walks would run along the wall.
+     * to asin(1/3) = 19.5 deg from the lines; flatter boundaries' walks would run along the wall. Also the longest step from
+     * one arc of a surface in round rings to the next without a retraction ([ringSteps]).
      */
     const val ANCHOR_SPACINGS = 3
     /** A curved top whose lines' heights differ by no more than this (mm, rounding) is flat: swept one way as any top. */
@@ -1484,8 +1486,8 @@ object Planner {
                     .let { g -> if (beside == null || g.isEmpty()) g else Booleans.difference(g, beside(contactInset(width, h) - Math.round(s.infillWallOverlap * width))) } }
                 when (pattern) {
                     in SurfaceFill.LINE_PATTERNS -> hatch(region, feature, width, spacing, angles, beside = beside)
-                    // the ring patterns are laid as generated, ring after ring in one direction ([ToolPath.sequence])
-                    // the rings joined into one path where they lie side by side (SurfaceFill.joined: one start, not one per ring);
+                    // the ring patterns are laid in the order given here ([ToolPath.sequence]): whole rings one after another in one
+                    // direction, the rings joined into one path where they lie side by side (SurfaceFill.joined: one start, not one per ring);
                     // the first starts at the back
                     "concentric-outside-in" -> for (pc in SurfaceFill.joined(SurfaceFill.concentricCut(grown(), spacing, shortestPieceUm(width))
                             .map { if (it.closed) SurfaceFill.Piece(seamAtBack(Polygon(it.xy)).xy, true) else it }, 2 * spacing))
@@ -1496,16 +1498,20 @@ object Planner {
                     // region's edge (reachUm; beside a fill that owns the edge, up to that fill's plastic less this line's reach),
                     // less the slicing tolerance (the wall is known no closer: run along it at its reach, the line read as laid
                     // over the wall in specks a few microns wide all along); a whole circle joins the circles beside it, as the
-                    // outside-in rings do
+                    // outside-in rings do. The arcs are laid back and forth, one stretch of the surface finished before the next
+                    // (SurfaceFill.backAndForth), a step from arc to arc no longer than a hatch's link from line to line. That step
+                    // is a travel without a retraction, as a link has none ([ringSteps]), not a link: where the arcs run on narrowed
+                    // along the edge, a link beside it would lie over them
                     "concentric-inside-out" -> {
                         val ru = reachUm(width, h, s.infillWallOverlap)
                         val reach = Offset.offset(region, ru - s.resolutionUm).let { g -> if (beside == null || g.isEmpty()) g else
                             Booleans.difference(g, beside(s.resolutionUm - ru)) }
-                        for (pc in SurfaceFill.joined(SurfaceFill.circles(clipped(), spacing, shortestPieceUm(width), width, reach, s.infillWallOverlap, s.resolutionUm, s.minFeatureUm + 2 * s.resolutionUm), 2 * spacing, width)) {
+                        for (pc in SurfaceFill.backAndForth(SurfaceFill.joined(
+                            SurfaceFill.circles(clipped(), spacing, shortestPieceUm(width), width, reach, s.infillWallOverlap, s.resolutionUm, s.minFeatureUm + 2 * s.resolutionUm), 2 * spacing, width), ANCHOR_SPACINGS * spacing)) {
                             // a whole circle laid as an open path round to its start
                             val xy = if (pc.closed) pc.xy + longArrayOf(pc.xy[0], pc.xy[1]) else pc.xy
                             val ws = pc.widths?.let { if (pc.closed) it + it[0] else it }
-                            paths.add(ToolPath(feature, xy, false, width, h, widths = ws, sequence = ringSeq++))
+                            paths.add(ToolPath(feature, xy, false, width, h, retractBefore = !pc.step, widths = ws, sequence = ringSeq++))
                         }
                     }
                     else -> error("${feature.label} pattern '$pattern' is not implemented yet (line patterns, concentric-outside-in, concentric-inside-out, archimedeanchords)")
@@ -2050,6 +2056,7 @@ object Planner {
                 }
             }
             if (!first) { if (s.noRetractInIsland != false) keepInIsland(ordered, effOutlines[i]) else keepInIsland(ordered, effOutlines[i]) { it.speck } }
+            ringSteps(ordered, effOutlines[i])
             // every travel those rules leave unretracted lies over plastic this layer lays: the hidden core is not laid on the
             // layers of its group before its last, so a travel over it there is over open air (DECISIONS 93)
             overPlastic(ordered, open)
@@ -2090,7 +2097,7 @@ object Planner {
 
     /**
      * Every travel of [ordered] (one layer's paths in print order) that the rules leave unretracted (the interior's hidden
-     * travels, the seam step, [keepInIsland]'s, and a speck's hop) assumes the nozzle stays over plastic: what it oozes lands
+     * travels, the seam step, a round ring's arcs' steps ([ringSteps]), [keepInIsland]'s, and a speck's hop) assumes the nozzle stays over plastic: what it oozes lands
      * on a line of this layer or is covered by one. Where it crosses [open], a region this layer lays nothing in (the hidden
      * core on the layers of its group before its last), it would draw a string over the open air between the layers' lines,
      * so it retracts as any travel ([ToolPath.retracted]). Over open air means any part of the straight travel, from
@@ -2108,6 +2115,29 @@ object Planner {
             val a = ordered[k - 1]
             val ends = listOf(Scarf.endOf(a), if (a.closed) longArrayOf(a.xy[0], a.xy[1]) else longArrayOf(a.xy[a.xy.size - 2], a.xy[a.xy.size - 1]))
             if (ends.any { e -> crosses(e[0], e[1], b.xy[0], b.xy[1]) }) ordered[k] = b.retracted()
+        }
+    }
+
+    /**
+     * The step from one arc of a surface in round rings to the next of its group (SurfaceFill.backAndForth) is planned without a
+     * retraction: where a surface laid in lines runs its link along the edge from line to line, an arc's step goes the same way
+     * laying nothing. It keeps that only where a link would be laid and nothing is crossed: no longer than [ANCHOR_SPACINGS]
+     * of the arcs' spacings (the arc before it may be left out of the layer; an arc laid wider over a bare spot beside it,
+     * [FillGaps], is as wide as that spot takes, not as its ring: the narrower of the two is read), inside its island
+     * ([outline]), and over none of the layer's walls ([Islands.clear]); elsewhere it is a travel like any other
+     * ([ToolPath.retracted]). It crosses no bare spot a line would fit: those are filled before the layer is ordered, by
+     * lines laid after the rings.
+     */
+    fun ringSteps(ordered: MutableList<ToolPath>, outline: List<Polygon>) {
+        val steps = ordered.indices.filter { val p = ordered[it]; !p.retractBefore && p.sequence >= 0 && (p.feature == Feature.TOP || p.feature == Feature.BOTTOM) }
+        if (steps.isEmpty()) return
+        val isl = Islands(outline, ordered)
+        for (k in steps) {
+            val b = ordered[k]
+            val a = ordered.getOrNull(k - 1)
+            val x = a?.xy?.let { it[it.size - 2] } ?: 0L; val y = a?.xy?.let { it[it.size - 1] } ?: 0L
+            if (a == null || a.feature != b.feature || Math.hypot((b.xy[0] - x).toDouble(), (b.xy[1] - y).toDouble()) > ANCHOR_SPACINGS * Walls.spacing(minOf(a.widthUm, b.widthUm), b.heightUm) ||
+                !isl.clear(x, y, b.xy[0], b.xy[1]) { true }) ordered[k] = b.retracted()
         }
     }
 

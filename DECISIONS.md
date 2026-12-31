@@ -1389,11 +1389,12 @@ overlaps the planner makes on purpose, each from the settings: half the rounded 
 (t (1 - pi/4), on the line's own thickness), the slicing tolerance a side, fuzzy skin's thickness for a wall line, and
 `plan.layer.infill.wall_overlap` of its width off each end of an open run (a line end's reach into the walls). Not read:
 ironing (laid over a top on purpose), wave beads (the over-air rule's), one run over itself (a scarf's ramps, a tip's
-run-in, a loop's end over its start), and two sparse infill lines (a grid's families cross). A spot laid twice wider than
-the narrowest place a line is laid in (the hole rule's floor) and two cells counts, with its layer, place, area and
-the two kinds of line (reported, not refused: decision 48). The layer is read in windows of 256 x 256 cells, one at a
-time; only the doubled cells are kept, at most 100,000 a layer (62.5 mm², far past a spot that counts; at a million the
-curved Benchy's check ran out of a 512 MB test heap); a layer with more is read that far and said to be cut short.
+run-in, a loop's end over its start) but where it goes round again (decision 131), and two sparse infill lines (a grid's
+families cross). A spot laid twice wider than the narrowest place a line is laid in (the hole rule's floor) and two
+cells counts, with its layer, place, area and the two kinds of line (reported, not refused: decision 48). The layer is
+read in windows of 256 x 256 cells, one at a time; only the doubled cells are kept, at most 100,000 a layer (62.5 mm²,
+far past a spot that counts; at a million the curved Benchy's check ran out of a 512 MB test heap); a layer with more is
+read that far and said to be cut short.
 
 **Rejected.** Narrowing an interior line's sides by its reach into the walls too: a whole interior line laid over another
 then read narrower than the floor (the control on a hand-written print passed). Judging every overlap however thin: a
@@ -5248,6 +5249,55 @@ the grid); SurfacePocketTest (two tops' corners read from
 the file's lines and the mesh by the test's own geometry, the check's width the same to two cells). Both were seen to
 fail with the rule as it was.
 
+## 125. A round-ring surface's arcs are laid back and forth, one stretch of the surface finished before the next (2026-12-29)
+
+**Context.** A surface in round rings (`concentric-inside-out`) is whole circles in the middle and arcs where a circle does
+not fit. The arcs were laid ring by ring, each counter-clockwise. On an elongated surface most of it is arcs, in a group at
+each end: every arc of an end stopped in the same corner, leaving its blob and string there, and consecutive arcs lay at
+opposite ends, so before each one the head retracted, lifted, and crossed the surface.
+
+**Decision.**
+
+- Two arcs on successive circles are neighbors where a ray from the middle meets both. An arc goes on its inner
+  neighbor's group where each is the other's only neighbor there and its start and its end each lie within three line
+  spacings of that one's: cut by the same edges, a step along each. A group so ends where a hole or a notch splits a
+  stretch, where two stretches merge past one, where an end jumps to another edge, and where the edge runs so nearly
+  along the circles that the next arc ends further along it.
+- A group is laid from the middle out, each arc from the end beside where the last one stopped, and finished before
+  another is started. The next group is the nearest from there, by either end of its first arc, of those whose first
+  arc's inner neighbors are all laid: no arc goes down before the one right inside it. Of two as near, the one made
+  first. Where nothing of the surface is laid yet, the innermost arc, counter-clockwise.
+- Whole rings keep their place, their one direction, and their joining into one path. A surface that is all whole rings
+  is laid exactly as before. Separate pieces of a surface are laid one after another, as before.
+- "Inside out" holds for whole rings and within each group, not for the whole surface by radius; the setting's
+  description says so. The pattern keeps its name.
+- The step from arc to arc is the hop a surface in lines links from line to line with a bead along the edge, three
+  spacings long at most (`Planner.ANCHOR_SPACINGS`), with no stop between. An arc's step takes that limit and makes no
+  retraction, but lays nothing: a travel, checked to stay inside its island and to cross no wall, and retracted where it
+  does. Longer steps are travels like any other: they retract over the filament's `retract.travel.min`.
+- The lines in the ground the rings leave bare (decision 129) are laid after them, so they part no arc from the next, and no
+  step crosses a spot left bare. An arc laid wider over such a spot keeps its ring's three spacings, not its widest move's.
+- One rule for every surface the pattern lays: tops and bottoms, the first layer's too.
+
+**Rejected.** A bead for the step, as lines have: the arcs run on past their ends along the wall, narrowed to the ground left
+there (decision 64), so the ground a link would take is laid already (on a 60 by 40 mm oval all 24 steps ended at a
+narrowed end), and a link would lay plastic twice along the edge and tie the rings into a zigzag there. Ordering the arcs
+for travel alone, as other fills are: an arc may go down before the one inside it. Keeping every arc one way round and only
+grouping them: the stops stay in one corner, and each arc needs a travel back along its length. Retracting every step longer than
+`retract.travel.min`: a stop and a restart for a hop of little over a millimeter, where lines have none. A limit of its own for
+the step: a second number for the same hop.
+
+**Consequences.** Neighboring arcs run opposite ways, as a surface in lines does; under a raking light the two directions
+may read as faint bands. The stops are halved between the two corners of an end, not gone. The
+steps lay some millimeters of unretracted travel beside the edge, which the string measure counts as across a top. On an
+oval of 3 to 2 the edge never leans more than 23 degrees to the circles, so near its sides and its tips the steps are
+longer than three spacings and still retract. The loops of `concentric-outside-in` cut at holes are cut by other code and
+keep their order; ironing is laid in lines. Tests: RingOrderTest (an oval, a rectangle with rounded ends, an oval with a
+hole, a circle: every arc laid once, stops by corner, travel, retractions, no arc before the one inside it; control, the
+same pieces in the order made; the g-code of a whole oval; the pre-print check on each; plates with a hole near their
+edges, whose steps cross no bare ground, with the lines in it laid after the rings). Sample toolpath:
+docs/renders/technique_round_rings.png.
+
 ## 126. The line down a sharp corner runs on to the infill region, and a short ring arc is kept, where the ground is wider than the narrowest place a line is laid in (2026-12-29)
 
 **Context.** The hole rule reads the ground beside solid fills (decision 122), and in sharp corners it found two pockets.
@@ -5486,3 +5536,36 @@ layers, 0.2 mm at 0.2 mm, a set gap as set, the least following the top's; contr
 and fails the same bound), and that nothing is said to rest on nothing, on a level top and a sloped one. SupportStandingCheckTest:
 lines three layers of 0.08 mm over a top held, four and ten found, three found with a gap of one layer, a slope, and layers
 of unlike thickness. IncrementalTest: both settings run the paths again.
+
+## 131. A ring is laid once, and a path that goes round again over itself counts as laid twice (2026-12-30)
+
+**Context.** On a top in round rings (concentric-inside-out) some whole rings were written as one path of two full turns
+at full flow: twice the plastic, a raised ring. A circle's first point and its last were worked out apart, a whole turn
+from each other, and where the area's middle lies half way between two microns the two may round to points a micron apart.
+The ring then read as an arc, not as whole; and the step that runs an arc on beside a wall (decision 64) read how far
+round it goes off its two ends, which all but meet: almost nothing. So it ran the arc on round the whole circle, over
+itself. The pre-print check passed it: decision 47's rule compared the beads of two paths, never a path's own.
+
+**Decision.** A circle ends at its first point itself. How far round an arc goes is walked along it, point by point.
+
+The check reads a path over itself where it has turned a whole turn since (within an eighth) and runs the same way again
+(nearer along the earlier stretch than across it): from where it comes to lie on that stretch it is read as a path of its
+own, by decision 47's allowances and floor. Short of a whole turn a path lies over itself by design: its round ends, the
+inside of its turns, a tip's run-in out and back, a center line folding back. A closed ring's end meets its start past the
+end of the stretch it meets, not beside it, and is not found; rings joined into one path and a spiral's turns lie beside
+each other. A scarf seam's ramp and the pass laid over it are one line, as every other rule reads them (`ModelCheck`).
+
+**Rejected.** Reading every overlap of a path with itself: on the regression cases eight times as many spots on the
+Benchy and twenty times on the test plate, the ones added being folds and turns. Counting a path's turns round its
+middle in the check: rings joined into one path turn dozens of times, each beside the last. Reading a quarter less than
+a whole turn as going round again: the step from one ring or loop to the next, and the last corner of a small loop, lie
+across the path's start.
+
+**Consequences.** A ring of two turns took a middle half way between two microns; ovals, stadiums, and rounded rectangles
+of every size read had some. A loop with its first stretch laid again at its end, at full flow, is found, which passed
+before. The catalog reads nothing laid twice, before and after, and CatalogTest holds that itself, a refreshed baseline or
+not; the regression cases read the same spots. Tests: RingTurnsTest (no ring of more than a turn over three shapes, five
+sizes, three spacings, and both kinds of middle; in written files at two layer heights, no path crosses a ray from the
+middle twice at one place, and the check finds nothing; controls: a ring gone round twice, by geometry and by the check;
+both seen to fail on the code before), DoubledCheckTest (a ring of two turns and a loop's start laid again are found; one
+turn, joined rings, a spiral, a line out and back, and a scarf seam are not).
