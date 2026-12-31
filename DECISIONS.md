@@ -5427,6 +5427,17 @@ line lies is ground like the rest. Nothing is laid in ground another plan lays (
 decision 64 for line patterns. Decision 99 stands: a scrap of internal solid is left out, and the hole it would leave is
 filled as above. No setting is added.
 
+Ground joined to a sparse line's only through a pinch is judged apart from it, as the check judges it, moving a circle
+through the ground: a spot is a hole to every circle wider than the pinch and no wider than the spot. Where the two
+differ little, few circles tell them apart. They are tried about as close to each other as the offsets round (0.006 mm),
+on lines whose round ends are drawn as true. A cell of the check's grid (0.025 mm) apart, a spot 0.016 mm wider than its
+pinch falls between two of them, is taken for the sparse infill's gap, and is refused by the check. Such spots lie past
+the end of the short loop laid in a narrow strip of sparse ground, as the infill several layers share
+(`plan.technique.flat.core.layers`) leaves along a sloping side. What is left is a spot within 0.006 mm of its pinch,
+which the check may still read apart by its grid's rounding: 1 of 60 000 random corners. On the regression cases these
+spots take 0.2 mm more filament and one more retraction on the Benchy, whose two inner loops of one layer are laid in
+the other order, and hardly any on the test plate; planning takes no longer that could be measured.
+
 In or beside the cover over a wave overhang a gap's line is the cover's: laid after the cover's own lines, held by them
 beside it, before any wall, and run the way the nearest of them runs, out from what is supported. A bridge's gap line
 over air is held by the lines beside it alone, so it too is laid after them: a path of the bridge that runs on into one
