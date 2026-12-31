@@ -1264,7 +1264,8 @@ object PoseDecision {
      * round, each finalist, and the as-given pose's best. A spot in which none stands is taken out of every candidate at
      * those layers, and a face left bare in another is not held: both droop, or are the waves' where they reach them, and
      * the candidates are ranked again, until those have only support that stands. A candidate that never leads keeps the
-     * score it would have if its support stood: reading each would generate support for every one.
+     * score it would have if its support stood: reading each would generate support for every one. A locked spot's faces, a
+     * region's or a plan file's, are read the same way, also where the pose and the plan are locked and nothing is scored.
      */
     fun decideWithTechnique(parts: List<TriangleSoup>, f: PoseFacts, techniques: List<Pair<PrintTechnique, String?>>, override: Pose? = null,
                            overrideTechnique: PrintTechnique? = null, deadlineNanos: Long? = null,
@@ -1424,9 +1425,13 @@ object PoseDecision {
         fun lockedWithSupport(plan: TechniquePlan): Pair<TechniquePlan, Measure?> {
             val b = override!!.apply(soup).bounds()
             val base = baseSupport(override, b) ?: return plan to null
-            val m = measureAll(soup, override, f.overhang, null, Cavities.manifoldShells(soup).takeIf { ids -> ids.toSet().size > 1 }?.let { Cavities.coveredShare(soup, it) }, f,
-                withSections = false, plansFor = { _, _ -> listOf(plan.withSupport(base)) }, partTriangles = parts.map { it.count }.toIntArray()).single()
-            refuseUnsupportable(override, m)
+            val covered = Cavities.manifoldShells(soup).takeIf { ids -> ids.toSet().size > 1 }?.let { Cavities.coveredShare(soup, it) }
+            fun measured(bare: List<plymeld.core.IncrementalSlicer.BareFace>) = measureAll(soup, override, f.overhang, null, covered, f,
+                withSections = false, plansFor = { _, _ -> listOf(plan.withSupport(base)) }, partTriangles = parts.map { it.count }.toIntArray(), bareOf = { bare }).single()
+            val whole = measured(emptyList())
+            refuseUnsupportable(override, whole)
+            // a locked spot holds what the generator's lines hold, as a chosen one does ([asLaid]), not all its faces
+            val m = stands?.invoke(override, plan.withSupport(base))?.bare.orEmpty().let { if (it.isEmpty()) whole else measured(it) }
             val stats = m.lockedStats.orEmpty().associateBy { it.spot.key }
             val spots = base.spots.map { s -> stats[s.id]?.let { st -> SupportPlan.Spot(s.id, st.region, true, s.order, st.standsOn, st.columnMm, st.standsOnMm,
                 s.why.ifEmpty { "nothing searched (the pose and the plan are locked): the safe order" }, s.needed).needing(none = st.areaMm2 <= 0) } ?: s }
@@ -1747,11 +1752,15 @@ object PoseDecision {
             }
             return m.plan.layerHeightMm ?: f.layerHeightMm ?: f.firstLayerMm ?: 0.0
         }
-        // what the generator says of the chosen support, by pose and layers
+        // whether support is read as laid: wherever the plan's spots say where it goes, chosen by the search or locked (the switch on or off, no spot does)
+        val readsLaid = stands != null && f.supportEnabled == null
+        // a plan file's own spots, which stay the plan's though nothing stands in one: such a plan is refused, by the plan's last reading
+        val given = f.supportSpotsLocked.orEmpty().map { it.region }.toSet()
+        // what the generator says of the plan's support, by pose and layers
         val standing = HashMap<Pair<Pose, TechniquePlan>, Standing>()
         fun standingOf(p: Pose, plan: TechniquePlan): Standing? = if (standing.isEmpty()) null else standing[p to plan.withSupport(null)]
         /** Whether candidate [m] in [p] has support nobody has read as laid ([Standing]): it is said as proposed, never as standing. */
-        fun unread(p: Pose, m: Measure): Boolean = stands != null && f.supportSearched && m.plan.support?.laid.orEmpty().let { ss -> ss.isNotEmpty() && !ss.all { it.region in standingOf(p, m.plan)?.read.orEmpty() } }
+        fun unread(p: Pose, m: Measure): Boolean = readsLaid && m.plan.support?.laid.orEmpty().let { ss -> ss.isNotEmpty() && !ss.all { it.region in standingOf(p, m.plan)?.read.orEmpty() } }
         fun label(p: Pose, m: Measure) = (if (several) "${p.label} · ${m.plan.named(read = !unread(p, m))}" else p.label) + surfaceTechniqueWords(m)
         fun bareIn(p: Pose): (TechniquePlan) -> List<plymeld.core.IncrementalSlicer.BareFace> = { plan -> standingOf(p, plan)?.bare.orEmpty() }
         fun cantilever(p: Pose, m: Measure): String? {
@@ -1970,7 +1979,7 @@ object PoseDecision {
         fun measuredAsLaid(p: Pose, layers: TechniquePlan, st: Standing) {
             val ms = detailed.getValue(p)
             val old = ms.filter { it.plan.support?.any == true && it.plan.withSupport(null) == layers }
-            fun asLaid(plan: TechniquePlan) = plan.withSupport(plan.support!!.spots.filter { it.locked || it.region !in st.gone }.let { if (it.isEmpty()) null else SupportPlan(it) })
+            fun asLaid(plan: TechniquePlan) = plan.withSupport(plan.support!!.spots.filter { it.locked || it.region in given || it.region !in st.gone }.let { if (it.isEmpty()) null else SupportPlan(it) })
             ms.removeAll { x -> old.any { it === x } }
             scored.removeAll { (q, x) -> q === p && old.any { it === x } }
             coordinated[p]?.let { co -> for (plan in old.map { it.plan }.distinct()) for (c in co.combos.remove(plan).orEmpty()) {
@@ -1987,7 +1996,7 @@ object PoseDecision {
         /** Whether candidate [m] in [p] is measured with only support that stands; where not, it now is ([measuredAsLaid]), and the ranking is out of date. */
         fun asLaid(p: Pose, m: Measure): Boolean {
             val spots = m.plan.support?.laid.orEmpty()
-            if (stands == null || !f.supportSearched || spots.isEmpty()) return true
+            if (stands == null || !readsLaid || spots.isEmpty()) return true
             val layers = m.plan.withSupport(null)
             val st = standing.getOrPut(p to layers) { Standing() }
             if (spots.all { it.region in st.read }) return true
@@ -1995,7 +2004,7 @@ object PoseDecision {
             standingRead++
             st.read += spots.map { it.region }
             val bare = r.bare.filter { b -> st.bare.none { it.region == b.region } }
-            for (s in r.dropped) st.gone[s.region] = Dropped(s, r.facesOf(s))
+            for (s in r.dropped) if (s.region !in given) st.gone[s.region] = Dropped(s, r.facesOf(s))
             st.bare += bare
             if (r.dropped.isEmpty() && bare.isEmpty()) return true
             measuredAsLaid(p, layers, st)

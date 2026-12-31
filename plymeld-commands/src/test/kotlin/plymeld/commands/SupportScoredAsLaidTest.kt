@@ -24,6 +24,7 @@ import plymeld.core.decide.TechniqueExplain
  *    and the same area not, the two making up the face, and the g-code lays support. The wider the valley, the more is held.
  *    Read from the g-code's own beads by the test, the share held is the share said, to 0.015 of the face, in part as whole;
  *    control: without the upper layers' lines the beads hold less.
+ *    A locked spot, a plan file's or a region's, is read the same way, the pose and the plan locked with it or searched.
  *  - What lays such a face is the planner's own reading, in the plan and in the slice of its file alike: with wave overhangs
  *    on, none of it where each layer steps out by less than they are grown over, part of it where one step is wide enough;
  *    the g-code holds wave lines over that much. Control: with waves off they are not named.
@@ -129,6 +130,16 @@ class SupportScoredAsLaidTest : StringSpec({
             (of(c, Metric.SUPPORT_INTERFACE) > 0) shouldBe true
             b.plan("part.toml", "valley.stl", *base)
             b.text("part.toml").let { file -> held.find(file)!!.groupValues.drop(3) shouldBe listOf(up, all); part.find(file)!!.groupValues.drop(1) shouldBe said }
+            // locked, the spot holds the same: with the pose and the plan (the plan's own file, nothing searched), and alone, the layers and the
+            // pose searched; a region's too, on whatever layers its search chose: what the generator's own reading of that plan says is held
+            fun locked(vararg cfs: String) = decide(*base, *cfs).explains.single().decision.support!!.how
+            locked("part.toml") shouldContain "$up mm² of the $all mm² needing support is held up"
+            b.put("spot.toml", (listOf("[plan.object.\"valley.stl\"]") + b.text("part.toml").lines().filter { it.startsWith("support.spot.") }).joinToString("\n"))
+            locked("spot.toml") shouldContain "locked by the plan's 1 spot(s): $up mm² of the $all mm² needing support is held up"
+            b.put("region.toml", b.region("lean", "7 -1 2.3 mm", "13 6 4.3 mm", "where_needed", "valley.stl"))
+            decide(*base, "region.toml").let { q -> val (its, face) = part.find(why(q))!!.destructured
+                println("SupportScoredAsLaidTest region $apart: $its of $face mm²"); (its.toDouble() < face.toDouble() - 1) shouldBe true
+                q.explains.single().decision.support!!.how shouldContain "1 locked; $its mm² of the $face mm² needing support is held up" }
             part.find(b.slice("part.gcode", "valley.stl", *base, "part.toml"))!!.groupValues.drop(1) shouldBe said
             b.beads("part.gcode").filter { it.support }.shouldNotBeEmpty()
             // and by the g-code's own beads: what is said is read from the interface's lines, not its area. Measured, as a share of

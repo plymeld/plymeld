@@ -183,7 +183,8 @@ section the release's version and date.
   under it. What hangs in the air beside support that stands is left out too. A strip of interface narrower than its lines lie apart
   gets one line along its middle; it could fall between two lines and get none. So a face may be held up in part: the plan says how much
   of it, by the lines laid (`support holds up 5.6 mm² of the 21.7 mm² of the face at z 2.40 mm`), why the rest is not, and what lays that instead, and the
-  search scores the rest as laid over the air. The plan's summary (`support under N spot(s)`) counts only what is held, and a
+  search scores the rest as laid over the air. A spot locked by a plan file or a region is counted the same way; its faces were
+  counted as held whole. The area in the support decision and the one in the plan's sentence are read with the object in the same place on the bed; they could differ. The plan's summary (`support under N spot(s)`) counts only what is held, and a
   candidate whose support the search did not check to stand is listed with it as proposed. The mark support leaves on the model under
   it is weighed as no larger than the face it holds; it was the whole of the model under the face's box.
   A cantilever the search supports whatever the weights is no exception. A region of `support = "always"` or `"where_needed"` in which nothing can stand is refused by

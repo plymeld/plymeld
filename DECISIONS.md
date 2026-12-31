@@ -5742,7 +5742,8 @@ A part that reaches round another has such a box and no surface there.
 - A strip of roof the interface's lines miss gets one line through its middle. The lines lie at the pitch's places on the plate, so
   whether a strip narrower than the pitch had one depended on where the object stands. The area is where a line's middle may run, so
   one fits along any strip of it. No number is added: it is laid only where it is at least as long as a line is wide, and not within the
-  pitch of another line. A sliver too short for that keeps none.
+  pitch of another line. A sliver too short for that keeps none. It is drawn in the roof as it is left once all that does not stand is
+  taken away, so it stands by the rule every line of the roof does: its middle within the step of what holds it.
 - The strip of a face along a wall, which the side gap keeps support from, is not support's to hold: it spans from the wall to
   the nearest line of the roof beside it, no further than twice the gap, and is not counted against the face. With no roof beside it, it is.
 - A spot the search chose and nothing is laid in always says why (`IncrementalSlicer.supportReading`): no room, too low, held up in
@@ -5759,6 +5760,12 @@ A part that reaches round another has such a box and no surface there.
   their droop counts as it does without support (or as wave overhangs leave it, where they reach the region whole), and the candidates are ranked
   again, until those that could decide hold up only what stands. So the summary, the written plan, and the score say the same. The
   support of any other candidate is named as proposed, not checked to stand, wherever it is listed.
+- A locked spot's faces, a region's or a plan file's, are read the same way, not counted whole: with the pose and the plan locked too,
+  where nothing is searched, and where the search weighs layers or poses round them. The spot stays the user's: one nothing stands in is refused.
+- The search and the plan's last reading read an object's support in the same place: where the object lies when it is alone on the plate, its own
+  place where that is kept, else the middle of the bed. The interface's lines lie at the pitch's places on the plate, so the same face read
+  in two places was said to be held by two areas. Among several objects one lies elsewhere, and what its lines reach there may differ
+  a little from what the plan says.
 - Each of the chosen plan's spots none stands in is said once, with why and what lays its faces instead. Another candidate's is
   named in the search's one line on what it read, as a candidate's not chosen.
 - One area: what is said of a spot none stands in, in the plan, its sentence, and the warning for support switched off, is the area
@@ -5820,11 +5827,11 @@ Tests: SupportClearanceCheckTest (a valley beside a rising face at four widths, 
 its neighbor, and no roof without a line; control: strips that do, laid by hand, are found; wider, or its hill flatter, held whole; the strip in a wall's side gap not counted;
 a wall leaning back 9 degrees, bare, and 21, laid; the same walls beside an open column, whose support runs on over nothing beside
 the first and not beside the second; a fin leaning out 55 degrees over a plate, held but for its lowest strip; a strip between two of the interface's lines, by hand, given one; controls: too
-short, beside a line, and two nearer than the pitch; a shelf's edge past the last line's reach), SupportBodyTest (an
+short, beside a line, and two nearer than the pitch; the same strip under a shelf, given its line over a body from the floor and none where the body would begin in the air; a shelf's edge past the last line's reach), SupportBodyTest (an
 undercut under a part of a ledge's roof), SupportTechniqueTest (each reason a spot gets nothing; a candidate that never led,
 found out and chosen; control: where its support stands it stays behind; the mark under a face half its box and a face half held), SupportAsLaidTest (a side stepping out 0.6 mm and leaning out
 close over a slope, too close for a body, and held in part: chosen, with the switch on, and locked;
 control: further from it), SupportScoredAsLaidTest (the same side: the summary, the plan file, the score, and the slice agree on what is held
-and what is not, and what lays it, and the g-code's own beads hold the share said, to 0.015 of the face: 0.258 said and 0.255 laid, 0.770 and 0.765; controls: further from it, and with waves off),
+and what is not, and what lays it, and the g-code's own beads hold the share said, to 0.015 of the face: 0.258 said and 0.255 laid, 0.770 and 0.765; the same said of the spot locked, by the plan's file, alone, and by a region, whose area in the decision is the one the plan's sentence says; controls: further from it, and with waves off),
 SupportClearanceTest (a file sliced with smaller gaps, checked by the config's: the warning as the slice prints it), SupportPlasticTest (a T on a block within 15 % of its g-code;
 control: the same T as high over the bed is not), SupportSpotNameTest.

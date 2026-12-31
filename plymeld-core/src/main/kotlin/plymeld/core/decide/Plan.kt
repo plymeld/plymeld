@@ -456,6 +456,15 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                     catch (e: IllegalArgumentException) { error("'${ob.first}': ${e.message}") }
                 if (c != null) error("'${ob.first}': $c")
             }
+            // the pose locked as given: the objects stay where the file has them
+            val keep = o.pose != null && o.pose.label == "as given"
+            /**
+             * [posed], one object, where the plate has it if it is alone there (its place kept, or the middle of the bed): support is
+             * read there by the search and by the plan's last reading alike, since its lines lie at fixed places on the plate, and
+             * how much of a face's edge the last of them reaches goes by where the object stands. Among several objects it lies
+             * elsewhere, which is decided later: what is held there may differ a little.
+             */
+            fun alone(posed: List<TriangleSoup>, kept: Boolean): List<TriangleSoup> = if (kept) posed else Arrange.rows(listOf("" to posed), 0.0, pf)?.single()?.parts ?: posed
             val chosen = objects.mapIndexed { k, (name, parts) ->
                 val ohk = overhang(k)
                 val sd = supportDensity(setup, k)
@@ -542,9 +551,9 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 fun slicerOf(pose: Pose, plan: TechniquePlan): Pair<plymeld.core.IncrementalSlicer, Setup> {
                     val posedParts = parts.map(pose::apply); val bs = posedParts.map { it.bounds() }
                     val bounds = doubleArrayOf(bs.minOf { it[0] }, bs.minOf { it[1] }, bs.minOf { it[2] }, bs.maxOf { it[3] }, bs.maxOf { it[4] }, bs.maxOf { it[5] })
-                    // (with the inserts and the regions support is kept off, which take it away)
+                    // (with the inserts and the regions support is kept off, which take it away; placed by the pose, from the object's corner)
                     val dressed = plan.withInserts(pfk.inserts.map { it.posed(pose, bounds) }).withRegions(pfk.blocked.map { it.posed(pose, bounds) })
-                    return plymeld.core.IncrementalSlicer(posedParts, "plan", name, k, dressed) to
+                    return plymeld.core.IncrementalSlicer(alone(posedParts, keep && pose.label == "as given"), "plan", name, k, dressed) to
                         withLayerHeights(setup, objects.indices.map { if (it == k) plan.layerHeightMm else null }, "decided: the plan's flat layer height")
                 }
                 val tSearch = System.nanoTime()
@@ -715,7 +724,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 val on = s.enableSupport ?: (d.value.support?.any == true)
                 if (!on && before.isEmpty()) return@mapIndexed d
                 val read = if (!on) plymeld.core.IncrementalSlicer.SupportReading(emptyList(), emptyList(), emptyList(), emptyList())
-                    else plymeld.core.IncrementalSlicer(posed[k].second, "plan", objects[k].first, k, d.value).supportReading(st)
+                    else plymeld.core.IncrementalSlicer(alone(posed[k].second, keep), "plan", objects[k].first, k, d.value).supportReading(st)
                 val need = SupportRoom.of(s)
                 // the spots a plan file gives are its locks; one that holds no face wanting support is left as given
                 val given = o.objects.getOrNull(k)?.supportSpots != null
@@ -763,7 +772,6 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 each("plan.technique.flat.layer.height").min(), each("hardware.filament.retract.z_hop").max(), brimReach, wallW)
             // every tool the plate prints with: each object's own spool and its parts' spools (multi-color)
             val tools = setup.objects.flatMap { ob -> listOf(ob.spool) + ob.parts.map { it.spool } }.map { setup.spool(it).tool }.toSet()
-            val keep = o.pose != null && o.pose.label == "as given"
             // a layout whose g-code plymeld refuses to generate yet (e.g. an unimplemented support type)
             // has no prediction: the decision records why and falls back to its travel stand-in
             // each layout is predicted at its own objects' decided layer heights and infill directions (the settings' are only

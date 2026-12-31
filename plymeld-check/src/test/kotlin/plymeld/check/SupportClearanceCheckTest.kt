@@ -58,7 +58,8 @@ import java.util.Locale
  * taken away, and the face over it told; controls: beside a wall its foot can stand by, it stays (the outer 0.15 mm of its first
  * line's bead over air, as the reading by whole areas counts it), and a column of body hung in the air by hand is found.
  * A strip of roof between two of the interface's lines gets a line of its own; controls: the lines alone miss it, and one shorter than
- * a line is wide, one beside a line, and the second of two nearer than the pitch get none. No roof is reported without a line in
+ * a line is wide, one beside a line, and the second of two nearer than the pitch get none. It gets it only where the roof stands: over a
+ * body from the floor; control: the same strip over a body that would begin in the air gets none. No roof is reported without a line in
  * it, and what of a face lies past the last line's reach is not said to be held; control: a line nearer the edge.
  */
 class SupportClearanceCheckTest : StringSpec({
@@ -253,6 +254,31 @@ class SupportClearanceCheckTest : StringSpec({
         xs(listOf(sq(0.1, 1.0, 0.18, 2.0), sq(0.23, 2.5, 0.31, 4.0))).size shouldBe 2
         // a strip that steps across a line: that line where it runs, and one of its own beyond its end
         xs(Booleans.unionPositive(listOf(sq(0.1, 1.0, 0.3, 3.0), sq(0.1, 3.0, 0.5, 4.0)))).sortedBy { it.first } shouldBe listOf(200L to 2000L, 400L to 1000L)
+    }
+
+    "a strip of roof the interface's lines miss gets its line only where the roof stands: over a body from the floor one, over a body begun in the air none" {
+        // a level shelf 0.93 mm out from its wall's top, the room for a line's middle under it from x 9.6 to 9.93, between the
+        // interface's lines at 9.575 and 9.958: beside an upright wall the body goes down to the floor; the same wall leaning
+        // out below by 1 mm (81 degrees from level) leaves no room for a line there, so the body would begin in the air
+        val n = 120; val tops = LongArray(n) { (it + 1) * 80L }
+        fun gen(lean: Double) = Supports.generated(List(n) { j -> val wall = 9.0 + lean * (100 - minOf(j, 100)) / 80.0
+            if (j < 20) listOf(sq(0.0, 0.0, 20.0, 6.0)) else if (j < 100) listOf(sq(0.0, 0.0, wall, 6.0)) else listOf(sq(0.0, 0.0, 9.93, 6.0)) }, LongArray(n) { 80 },
+            Supports.Params(overhangStepUm = 140, xyGapUm = side, topGapUm = 195, interfaceTopLayers = 2, interfaceBottomLayers = 1,
+                onPlateOnly = false, lineWidthUm = w, grid = Supports.Grid(0.0, 2400), bottomGapUm = 195), tops)
+        val pitch = Supports.Laying.interfacePitchUm(null, w, 80)
+        val on = gen(0.0); val roofs = on.layers.withIndex().filter { it.value.interfaceTop.isNotEmpty() }
+        roofs.map { it.index } shouldBe listOf(95, 96)
+        for ((j, l) in roofs) withClue("layer $j") {
+            Hatch.lines(l.interfaceTop, 90.0, pitch).size shouldBe 0
+            val line = Supports.interfaceLines(l.interfaceTop, 90.0, pitch, w).first
+            line.size shouldBe 4
+            (line[0] in 9_750..9_780) shouldBe true
+        }
+        // the body under it, on the floor: its loop round the same strip
+        on.layers[94].walls.shouldNotBeEmpty(); on.bare.shouldBeEmpty()
+        val air = gen(1.0)
+        air.layers.sumOf { area(it.interfaceTop) + area(it.walls) } shouldBe 0.0
+        air.bare.single().why shouldBe Supports.Why.NARROW
     }
 
     "a face past the reach of the roof's last line is not said to be held there; control: with that line nearer the edge all of it is" {
