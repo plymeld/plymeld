@@ -565,7 +565,7 @@ object Planner {
             // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, two support lines (the narrowest
             // body whose loop closes with room inside it), is supported; plan.support.column.width when set
             minWidthUm = minWidthUm, grid = Supports.Laying.of(s).grid(s.supportAngleDeg),
-            bottomGapUm = Supports.Gap.bottom(s).keptUm(s.layerHeightUm), firstLineWidthUm = s.firstLayerWidthUm, beyond = beyond)
+            bottomGapUm = Supports.Gap.bottom(s).keptUm(s.layerHeightUm), firstLineWidthUm = s.firstLayerWidthUm, beyond = beyond, interfaceSpacingUm = s.supportInterfaceSpacingUm)
 
     /** The gap kept between support and the model's side (µm): plan.support.gap.side, unset one support line. */
     fun supportSideGapUm(s: SliceSettings): Long = s.supportXyUm ?: s.supportWidthUm
@@ -594,9 +594,9 @@ object Planner {
         // interface: a solid layer for the object to rest on, lines at bead contact like any solid
         // fill, across the body's; plan.support.interface.spacing when set
         val itfPitch = laying.interfacePitchUm(w, h)
-        val across = { r: List<Polygon> -> Hatch.indexed(r, grid.angleDeg + 90, itfPitch) }
-        lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, itfPitch, across)
-        lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, itfPitch, across)
+        // (the roof's with one more line in each strip those miss: what the generator reads it to hold)
+        lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, itfPitch) { r -> Supports.interfaceLines(r, grid.angleDeg + 90, itfPitch, w) }
+        lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, itfPitch) { r -> Hatch.indexed(r, grid.angleDeg + 90, itfPitch) }
         return paths
     }
 

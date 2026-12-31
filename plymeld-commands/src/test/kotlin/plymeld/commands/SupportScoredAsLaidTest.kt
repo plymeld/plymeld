@@ -22,9 +22,8 @@ import plymeld.core.decide.TechniqueExplain
  *    as it does with support off, and no scar. Control: further from the slope the face is held, and all three say so.
  *  - Where support stands under a part of it, the summary, the file, the score, and the slice of the file say the same area held
  *    and the same area not, the two making up the face, and the g-code lays support. The wider the valley, the more is held.
- *    Read from the g-code's own beads by the test, the share held is less than is said, by 0.06 to 0.08 of the face: the
- *    statement counts roof by its area, not by the lines laid in it. Where the whole face is said to be held the beads hold it
- *    whole; control: without the upper layers' lines they do not.
+ *    Read from the g-code's own beads by the test, the share held is the share said, to 0.015 of the face, in part as whole;
+ *    control: without the upper layers' lines the beads hold less.
  *  - What lays such a face is the planner's own reading, in the plan and in the slice of its file alike: with wave overhangs
  *    on, none of it where each layer steps out by less than they are grown over, part of it where one step is wide enough;
  *    the g-code holds wave lines over that much. Control: with waves off they are not named.
@@ -132,14 +131,17 @@ class SupportScoredAsLaidTest : StringSpec({
             b.text("part.toml").let { file -> held.find(file)!!.groupValues.drop(3) shouldBe listOf(up, all); part.find(file)!!.groupValues.drop(1) shouldBe said }
             part.find(b.slice("part.gcode", "valley.stl", *base, "part.toml"))!!.groupValues.drop(1) shouldBe said
             b.beads("part.gcode").filter { it.support }.shouldNotBeEmpty()
-            // and by the g-code's own beads, which hold less than is said: roof is counted as held by its area, and an area narrower
-            // than its lines lie apart can fall between two of them (one layer's strip of roof here, 0.11 mm wide, has no line at
-            // all) or take one well inside its edge. Measured, as a share of the face: 0.258 said and 0.178 laid 1.4 mm apart, 0.770 said and 0.711 laid at 1.7
+            // and by the g-code's own beads: what is said is read from the interface's lines, not its area. Measured, as a share of
+            // the face: 0.258 said and 0.255 laid 1.4 mm apart, 0.770 said and 0.765 laid at 1.7
             val laid = heldOf("part.gcode", apart, STEP)
             println("SupportScoredAsLaidTest part $apart: %.3f of the face said to be held, %.3f by the g-code".format(up.toDouble() / all.toDouble(), laid))
-            (up.toDouble() / all.toDouble() - laid) shouldBe ((if (apart < 1.5) 0.080 else 0.059) plusOrMinus SHARE)
+            laid shouldBe (up.toDouble() / all.toDouble() plusOrMinus SHARE)
+            // control: without the support over z 3 the wider one's beads hold less
+            if (apart > 1.5) heldOf("part.gcode", apart, STEP, drop = true) shouldBeLessThan laid - 0.1
             up.toDouble() / all.toDouble()
         } }
+        // as measured
+        shares.zip(listOf(0.258, 0.770)).forEach { (got, was) -> got shouldBe (was plusOrMinus 0.01) }
         (shares[1] > shares[0] + 0.2) shouldBe true
         // the reading's own measure: where all of it is said to be held, the g-code holds all of it, to what the points and the beads' round ends leave out
         for (apart in listOf(2.0, 2.4)) withClue("$apart mm apart") {

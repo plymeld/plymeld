@@ -180,8 +180,9 @@ section the release's version and date.
   right over the model, never leaning on the strip of interface beside it. Over the model a body takes room for the gap under it, one
   layer of body, the interface, and the gap over it (0.72 mm at 0.08 mm layers, bundled values); a face lower than that got its
   interface alone, laid in the air, and a face close over a slope got a whole sheet of it wherever a scrap of body fitted somewhere
-  under it. What hangs in the air beside support that stands is left out too. So a face may be held up in part: the plan says how much
-  of it (`support holds up 5.6 mm² of the 21.7 mm² of the face at z 2.40 mm`), why the rest is not, and what lays that instead, and the
+  under it. What hangs in the air beside support that stands is left out too. A strip of interface narrower than its lines lie apart
+  gets one line along its middle; it could fall between two lines and get none. So a face may be held up in part: the plan says how much
+  of it, by the lines laid (`support holds up 5.6 mm² of the 21.7 mm² of the face at z 2.40 mm`), why the rest is not, and what lays that instead, and the
   search scores the rest as laid over the air. The plan's summary (`support under N spot(s)`) counts only what is held, and a
   candidate whose support the search did not check to stand is listed with it as proposed. The mark support leaves on the model under
   it is weighed as no larger than the face it holds; it was the whole of the model under the face's box.

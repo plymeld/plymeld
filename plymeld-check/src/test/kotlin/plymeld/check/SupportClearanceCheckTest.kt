@@ -7,6 +7,7 @@ import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.doubles.shouldBeLessThan
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -19,8 +20,10 @@ import plymeld.core.Supports
 import plymeld.core.check.ModelCheck
 import plymeld.core.check.SupportStandingCheck
 import plymeld.geom.Booleans
+import plymeld.geom.Hatch
 import plymeld.geom.Offset
 import plymeld.geom.Polygon
+import plymeld.geom.Polygons
 import java.util.Locale
 
 /**
@@ -54,6 +57,9 @@ import java.util.Locale
  * under the rest is held but for its first strips, lower than the gaps; control: none of it high enough for a body. Support that runs on over nothing beside a column that stands is
  * taken away, and the face over it told; controls: beside a wall its foot can stand by, it stays (the outer 0.15 mm of its first
  * line's bead over air, as the reading by whole areas counts it), and a column of body hung in the air by hand is found.
+ * A strip of roof between two of the interface's lines gets a line of its own; controls: the lines alone miss it, and one shorter than
+ * a line is wide, one beside a line, and the second of two nearer than the pitch get none. No roof is reported without a line in
+ * it, and what of a face lies past the last line's reach is not said to be held; control: a line nearer the edge.
  */
 class SupportClearanceCheckTest : StringSpec({
     fun u(v: Double) = Math.round(v * 1000)
@@ -230,6 +236,36 @@ class SupportClearanceCheckTest : StringSpec({
         return HeldBy(sum[0], sum[1], sum[2], sum[3], sum[4])
     }
 
+    "a strip of roof the interface's lines miss gets one line of its own; controls: the lines alone, a strip too short, one beside a line, and two nearer than the pitch" {
+        // lines along y (90 degrees), 0.4 mm apart: at x 0, 0.4, 0.8, ...
+        fun xs(area: List<Polygon>) = Supports.interfaceLines(area, 90.0, 400, w).first.let { s -> (0 until s.size / 4).map { i ->
+            withClue("a line along the strip") { Math.abs(s[4 * i] - s[4 * i + 2]) <= 1 } shouldBe true; s[4 * i] to Math.abs(s[4 * i + 3] - s[4 * i + 1]) } }
+        val strip = listOf(sq(0.1, 1.0, 0.3, 4.0))
+        Hatch.lines(strip, 90.0, 400).size shouldBe 0
+        xs(strip) shouldBe listOf(200L to 3000L)
+        // as long as a line is wide, and a hair shorter
+        xs(listOf(sq(0.1, 1.0, 0.3, 1.4))) shouldBe listOf(200L to 400L)
+        xs(listOf(sq(0.1, 1.0, 0.3, 1.39))).shouldBeEmpty()
+        // a strip one of the lines runs in keeps that one alone, however far off its middle
+        xs(listOf(sq(0.39, 1.0, 0.7, 4.0))) shouldBe listOf(400L to 3000L)
+        // two strips 0.05 mm apart: one line between them; end to end, one each
+        xs(listOf(sq(0.1, 1.0, 0.18, 4.0), sq(0.23, 1.0, 0.31, 4.0))).size shouldBe 1
+        xs(listOf(sq(0.1, 1.0, 0.18, 2.0), sq(0.23, 2.5, 0.31, 4.0))).size shouldBe 2
+        // a strip that steps across a line: that line where it runs, and one of its own beyond its end
+        xs(Booleans.unionPositive(listOf(sq(0.1, 1.0, 0.3, 3.0), sq(0.1, 3.0, 0.5, 4.0)))).sortedBy { it.first } shouldBe listOf(200L to 2000L, 400L to 1000L)
+    }
+
+    "a face past the reach of the roof's last line is not said to be held there; control: with that line nearer the edge all of it is" {
+        // a shelf 0.08 mm layers high over a floor, its lines along y 0.383 mm apart; the last one 0.36 mm inside its edge, past the
+        // step (0.14 mm), half a line, and 0.005 mm for rounding by 0.016 mm; then 0.26 mm inside
+        val n = 60; val tops = LongArray(n) { (it + 1) * 80L }
+        fun gen(edge: Double) = Supports.generated(List(n) { j -> listOf(if (j < 5) sq(0.0, 0.0, 20.0, 6.0) else if (j < 50) sq(0.0, 0.0, 10.0, 6.0) else sq(0.0, 0.0, edge, 6.0)) }, LongArray(n) { 80 },
+            Supports.Params(overhangStepUm = 140, xyGapUm = side, topGapUm = 195, interfaceTopLayers = 2, interfaceBottomLayers = 1,
+                onPlateOnly = false, lineWidthUm = w, grid = Supports.Grid(0.0, 2400), bottomGapUm = 195), tops)
+        gen(13.0).bare.single().let { b -> b.why shouldBe Supports.Why.PART; b.areaMm2 shouldBe (0.016 * 6 plusOrMinus 0.01); (b.bounds()[0] > 12_900) shouldBe true }
+        gen(12.9).bare.shouldBeEmpty()
+    }
+
     "a face close over a slope is held only where a body stands under its roof, more of it the wider the valley; control: strips each leaning on the one before are found" {
         // a hill whose top falls 0.08 mm in [a] mm to the right, bowed 0.1 mm in at the middle, and beside it a face rising 0.08 mm in 0.15 mm
         // to the left, [apart] mm from the hill where it starts: the valley between them narrows only slowly upward
@@ -242,6 +278,10 @@ class SupportClearanceCheckTest : StringSpec({
         }
         fun loops(g: Supports.Generated) = g.layers.count { it.walls.isNotEmpty() }
         fun whole(b: Supports.Bare) = b.whole.values.sumOf { area(it) }
+        // every piece of roof told of has a line in it: at 1.26 and 1.34 mm the room runs out in slivers up to 0.02 mm wide, bowed as the
+        // hill is, that no line as long as it is wide runs in
+        for (apart in listOf(1.26, 1.34, 1.4, 1.7)) for ((j, l) in gen(0.13, apart).second.layers.withIndex()) for ((o, hs) in Polygons.group(l.interfaceTop)) withClue("$apart mm apart, layer $j") {
+            Supports.interfaceLines(listOf(o) + hs, 90.0, Supports.Laying.interfacePitchUm(null, w, 80), w).first.size shouldBeGreaterThan 0 }
         val shares = listOf(1.4, 1.5, 1.6, 1.7).map { apart -> withClue("$apart mm apart") {
             val (model, g) = gen(0.13, apart)
             g.layers.sumOf { area(it.interfaceTop) } shouldBeGreaterThan 0.5
@@ -301,11 +341,11 @@ class SupportClearanceCheckTest : StringSpec({
     }
 
     "the strip of a face in the side gap of its wall is not counted against it; control: it lies out of the roof's reach" {
-        // a wall leaning back 0.03 mm a layer, or upright, under a level shelf 3 mm out from its top
+        // a wall leaning back 0.03 mm a layer, or upright, under a level shelf 2.9 mm out from its top (the roof's last line within reach of its edge)
         val n = 120; val tops = LongArray(n) { (it + 1) * 80L }; val step = 140L
         for (back in listOf(0.0, 0.03)) withClue("leaning back $back mm a layer") {
             val model = List(n) { j -> val at = 10 - back * (minOf(j, 100) - 20).coerceAtLeast(0)
-                Booleans.unionPositive(if (j < 20) listOf(sq(0.0, 0.0, 20.0, 6.0)) else if (j < 100) listOf(sq(0.0, 0.0, at, 6.0)) else listOf(sq(0.0, 0.0, 13.0, 6.0))) }
+                Booleans.unionPositive(if (j < 20) listOf(sq(0.0, 0.0, 20.0, 6.0)) else if (j < 100) listOf(sq(0.0, 0.0, at, 6.0)) else listOf(sq(0.0, 0.0, 12.9, 6.0))) }
             val g = Supports.generated(model, LongArray(n) { 80 }, Supports.Params(overhangStepUm = step, xyGapUm = side, topGapUm = 195, interfaceTopLayers = 2, interfaceBottomLayers = 1,
                 onPlateOnly = false, lineWidthUm = w, grid = Supports.Grid(0.0, 2400), bottomGapUm = 195), tops)
             g.bare.shouldBeEmpty()

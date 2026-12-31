@@ -94,6 +94,8 @@ object Supports {
         val firstLineWidthUm: Long = lineWidthUm,
         /** By layer, what the model lays there outside its outline ([Beyond]): support keeps its gaps from it too. */
         val beyond: Map<Int, List<Polygon>> = emptyMap(),
+        /** The gap between the interface's lines, µm (plan.support.interface.spacing); null: bead contact ([Laying.interfacePitchUm]). */
+        val interfaceSpacingUm: Long? = null,
     )
 
     /**
@@ -246,7 +248,7 @@ object Supports {
         fun grid(angleDeg: Double): Grid = Grid(angleDeg, bodyPitchUm)
 
         /** The interface's line pitch (µm) for lines [wUm] wide on a layer [hUm] thick: its spacing, unset bead contact (Walls.spacing), and one line. */
-        fun interfacePitchUm(wUm: Long, hUm: Long): Long = (interfaceSpacingUm ?: (Walls.spacing(wUm, hUm) - wUm)) + wUm
+        fun interfacePitchUm(wUm: Long, hUm: Long): Long = interfacePitchUm(interfaceSpacingUm, wUm, hUm)
 
         /** The layers between support's top and the object at layers [hUm] thick ([Gap.layers]). */
         fun topGapLayers(hUm: Long): Int = topGap.layers(hUm)
@@ -311,9 +313,57 @@ object Supports {
             lateralMm2 / layerMm * beadMm2(layerMm) * (1 - lineWidthUm.toDouble() / bodyPitchUm)
 
         companion object {
+            /** [Laying.interfacePitchUm] for the interface's spacing [spacingUm] (null: bead contact). */
+            fun interfacePitchUm(spacingUm: Long?, wUm: Long, hUm: Long): Long = (spacingUm ?: (Walls.spacing(wUm, hUm) - wUm)) + wUm
             fun of(s: plymeld.model.SliceSettings) = Laying(s.supportWidthUm, s.supportBaseSpacingUm, s.supportInterfaceSpacingUm, s.supportInterfaceTop,
                 s.supportInterfaceBottom, Gap.top(s), Gap.bottom(s))
         }
+    }
+
+    /**
+     * The roof's interface lines in [area], as Hatch.indexed gives them: at [angleDeg], [pitchUm] apart on Hatch's global phase,
+     * and more of them in what lies beside none of those, the strips between two of the pitch's places that neither reaches: one line
+     * through the middle of each, halfway along it, then through what that leaves. [area] is where a line's middle may run
+     * ([Clearance.middles]), so a line [wUm] wide fits along any strip of it, and whether a strip narrower than the pitch gets one
+     * would otherwise be the phase's luck. Such a line is laid only where it is at least as long as wide, and nowhere within
+     * the pitch of another. The planner lays the roof by it, and [generated] reads by it what the roof holds.
+     */
+    fun interfaceLines(area: List<Polygon>, angleDeg: Double, pitchUm: Long, wUm: Long): Pair<LongArray, IntArray> {
+        val (segs, lineOf) = Hatch.indexed(area, angleDeg, pitchUm)
+        val pitch = pitchUm.toDouble()
+        fun u(s: LongArray, i: Int) = Hatch.along(angleDeg, s[2 * i].toDouble(), s[2 * i + 1].toDouble())
+        fun v(s: LongArray, i: Int) = Hatch.across(angleDeg, s[2 * i].toDouble(), s[2 * i + 1].toDouble())
+        /** [set] but for what lies beside [lines]: as far along as each reaches, within the pitch of it. */
+        fun missed(set: List<Polygon>, lines: LongArray): List<Polygon> {
+            val beside = (0 until lines.size / 4).map { i -> Hatch.band(angleDeg, u(lines, 2 * i), u(lines, 2 * i + 1), v(lines, 2 * i) - pitch, v(lines, 2 * i) + pitch) }
+            // (an edge's rounding is no strip)
+            val left = if (beside.isEmpty()) set else Booleans.difference(set, Booleans.unionPositive(beside))
+            return if (left.isEmpty()) left else Offset.offset(left, -EDGE_UM).let { if (it.isEmpty()) it else Booleans.intersection(left, Offset.offset(it, EDGE_UM)) }
+        }
+        var more = LongArray(0)
+        var left = missed(area, segs)
+        while (left.isNotEmpty()) {
+            var now = LongArray(0)
+            for ((o, hs) in Polygons.group(left)) {
+                val piece = listOf(o) + hs
+                var u0 = Double.MAX_VALUE; var u1 = -Double.MAX_VALUE
+                for (i in 0 until o.size) { val at = u(o.xy, i); u0 = minOf(u0, at); u1 = maxOf(u1, at) }
+                if (u1 - u0 < wUm) continue
+                // across the strip halfway along it (a line at a right angle lies at -u), and along it from the middle of that
+                val span = Math.ceil(u1 - u0).toLong() + 1
+                val over = Hatch.lines(piece, angleDeg + 90, span, -(u0 + u1) / 2)
+                val widest = (0 until over.size / 4).maxByOrNull { Math.abs(v(over, 2 * it + 1) - v(over, 2 * it)) } ?: continue
+                val line = Hatch.lines(piece, angleDeg, 2 * pitchUm, (v(over, 2 * widest) + v(over, 2 * widest + 1)) / 2)
+                // (beside a line of this round, in another strip: the next round's, in what that line leaves)
+                for (i in 0 until line.size / 4) if (u(line, 2 * i + 1) - u(line, 2 * i) >= wUm && (0 until now.size / 4).none { q ->
+                        Math.abs(v(now, 2 * q) - v(line, 2 * i)) < pitch && u(now, 2 * q) < u(line, 2 * i + 1) && u(now, 2 * q + 1) > u(line, 2 * i) }) now += line.copyOfRange(4 * i, 4 * i + 4)
+            }
+            if (now.isEmpty()) break
+            more += now
+            left = missed(left, now)
+        }
+        if (more.isEmpty()) return segs to lineOf
+        return segs + more to lineOf + IntArray(more.size / 4) { Math.floor(v(more, 2 * it) / pitch).toInt() }
     }
 
     /**
@@ -636,28 +686,29 @@ object Supports {
             // yet taken, so the rounds end)
             val floats = floating(laid, away, p, clear).mapIndexed { j, fl -> (fl + loose[j].orEmpty()).let { if (it.isEmpty()) it else if (away[j].isEmpty()) Booleans.unionPositive(it) else Booleans.difference(Booleans.unionPositive(it), away[j]) } }
             if (floats.any { it.isNotEmpty() }) { for (j in 0 until n) if (floats[j].isNotEmpty()) away[j] = Booleans.unionPositive(away[j] + floats[j]); continue }
-            return told(laid.map { it.support }, outlines, overhang, wanted, late?.withIndex()?.mapNotNull { (j, l) -> l?.let { j to it } }?.toMap(java.util.TreeMap()).orEmpty(), tops, faces, bodied, low, p, clear)
+            return told(laid.mapIndexed { j, l -> lined(l.support, j, tops, p, clear) }, outlines, overhang, wanted, late?.withIndex()?.mapNotNull { (j, l) -> l?.let { j to it } }?.toMap(java.util.TreeMap()).orEmpty(), tops, faces, bodied, low, p, clear)
         }
     }
 
     /**
      * What support [laid] comes to: under each face a body stands under ([bodied]), what of it is held and what is not; every other
      * face whole, too [low] over the model or with no room. A face is held by the planner's own rule for a layer over what is
-     * under it: within the overhang step of the roof's beads, on the layers its interface is laid on, or of the model or the bed no
-     * further under it than the gap over a roof. The strip along a wall that support
-     * keeps the side gap from is not support's to hold: between the wall the face starts from and the roof beside it, it spans
-     * the gap and is held with them.
+     * under it: within the overhang step of the roof's beads, on the layers its interface is laid on ([beads]: the lines laid, not
+     * the area they are laid in), or of the model or the bed no further under it than the gap over a roof. The strip along a wall that support
+     * keeps the side gap from is not support's to hold: between the wall the face starts from and the nearest bead of the roof beside
+     * it, no further than twice the gap, it spans and is held with them.
      */
     private fun told(laid: List<LayerSupport>, outlines: List<List<Polygon>>, overhang: List<List<Polygon>>, wanted: List<List<Polygon>?>, late: Map<Int, LateRoof>,
                      tops: LongArray, faces: Faces, bodied: BooleanArray, low: Set<Int>, p: Params, clear: Clearance): Generated {
         val n = laid.size
         val isLow = low.mapTo(HashSet()) { faces.find(it) }
-        val beads = List(n) { j -> lazy { Offset.offset(laid[j].interfaceTop + laid[j].walls, clear.widthUm(j) / 2, Offset.Join.ROUND) } }
+        val beads = List(n) { j -> lazy { beads(laid[j], j, tops, p, clear) } }
         fun roofFrom(j: Int): List<Polygon> = (j downTo maxOf(0, j - p.interfaceTopLayers + 1)).flatMap { beads[it].value }
-        class Told(val held: List<Polygon>, val whole: List<Pair<Int, List<Polygon>>>, val bare: List<Pair<Int, List<Polygon>>>)
+        class Told(val held: List<Polygon>, val whole: List<Pair<Int, List<Polygon>>>, val bare: List<Pair<Int, List<Polygon>>>, val holds: BooleanArray)
         val by = Parallel.map(n) { k ->
             val held = ArrayList<Polygon>(); val whole = ArrayList<Pair<Int, List<Polygon>>>(); val bare = ArrayList<Pair<Int, List<Polygon>>>()
-            if (overhang[k].isEmpty()) return@map Told(held, whole, bare)
+            val holds = BooleanArray(faces.pieces(k).size)
+            if (overhang[k].isEmpty()) return@map Told(held, whole, bare, holds)
             val under = p.covered[k]?.let { Booleans.union(outlines[k - 1], it) } ?: outlines[k - 1]
             val top = clear.roofUnder(k)
             val ground by lazy { (if (top < 0) emptyList() else roofFrom(top)) +
@@ -682,19 +733,61 @@ object Supports {
                         val beside = ground + (top + 1 until n).takeWhile { tops[it] - tops[top] <= p.xyGapUm }.flatMap { beads[it].value }
                         val both = within(under, gap, 3 * p.xyGapUm) + within(beside, gap, 3 * p.xyGapUm)
                         val spans = if (both.isEmpty()) both else Offset.offset(Offset.offset(both, p.xyGapUm), -p.xyGapUm)
-                        if (spans.isNotEmpty()) off = Booleans.difference(off, Booleans.intersection(gap, spans))
+                        // (from the gap on to that bead, which lies up to the lines' pitch inside the roof's edge)
+                        if (spans.isNotEmpty()) Polygons.group(Booleans.intersection(off, spans)).map { (o, hs) -> listOf(o) + hs }
+                            .filter { Booleans.intersection(it, gap).isNotEmpty() }.flatten().let { if (it.isNotEmpty()) off = Booleans.difference(off, it) }
                     }
                 }
                 whole += f to strip(piece)
-                if (off.isEmpty()) held.addAll(piece)
-                else { held.addAll(Booleans.difference(piece, off)); bare += f to strip(off).let { s -> if (reach.isEmpty()) s else Booleans.difference(s, reach) } }
+                val on = if (off.isEmpty()) piece else Booleans.difference(piece, off)
+                held.addAll(on); holds[i] = on.isNotEmpty()
+                if (off.isNotEmpty()) { bare += f to strip(off).let { s -> if (reach.isEmpty()) s else Booleans.difference(s, reach) } }
             }
-            Told(held, whole, bare)
+            Told(held, whole, bare, holds)
         }
         val bare = java.util.TreeMap<Int, java.util.TreeMap<Int, ArrayList<Polygon>>>(); val whole = HashMap<Int, java.util.TreeMap<Int, ArrayList<Polygon>>>()
         for (k in 0 until n) for ((f, s) in by[k].bare) bare.getOrPut(f) { java.util.TreeMap() }.getOrPut(k) { ArrayList() }.addAll(s)
         for (k in 0 until n) for ((f, s) in by[k].whole) if (f in bare) whole.getOrPut(f) { java.util.TreeMap() }.getOrPut(k) { ArrayList() }.addAll(s)
-        return Generated(laid, by.map { it.held }, bare.map { (f, ps) -> Bare(ps, if (bodied[f]) Why.PART else if (f in isLow) Why.LOW else Why.NARROW, whole.getValue(f)) })
+        val some = BooleanArray(faces.size); for (k in 0 until n) for ((i, _) in faces.pieces(k).withIndex()) if (by[k].holds[i]) some[faces.find(faces.id(k, i))] = true
+        return Generated(laid, by.map { it.held }, bare.map { (f, ps) -> Bare(ps, if (some[f]) Why.PART else if (f in isLow) Why.LOW else Why.NARROW, whole.getValue(f)) })
+    }
+
+    /** Layer [j]'s roof lines in [area] ([interfaceLines]), and how far apart they are laid (µm). */
+    private fun roofLines(area: List<Polygon>, j: Int, tops: LongArray, p: Params, clear: Clearance): Pair<LongArray, Long> {
+        val w = clear.widthUm(j); val pitch = Laying.interfacePitchUm(p.interfaceSpacingUm, w, tops[j] - if (j > 0) tops[j - 1] else 0L)
+        return interfaceLines(area, p.grid.angleDeg + 90, pitch, w).first to pitch
+    }
+
+    /** Layer [j]'s support [ls] with no roof where no line of it is laid ([interfaceLines]): that holds nothing. */
+    private fun lined(ls: LayerSupport, j: Int, tops: LongArray, p: Params, clear: Clearance): LayerSupport {
+        if (ls.interfaceTop.isEmpty()) return ls
+        val segs = roofLines(ls.interfaceTop, j, tops, p, clear).first
+        val of = Polygons.group(ls.interfaceTop).map { (o, hs) -> listOf(o) + hs }
+        val kept = of.filter { pc -> val b = pc[0].bounds(); (0 until segs.size / 4).any { i ->
+            val x = (segs[4 * i] + segs[4 * i + 2]) / 2; val y = (segs[4 * i + 1] + segs[4 * i + 3]) / 2
+            x in b[0]..b[2] && y in b[1]..b[3] && pc.count { Polygons.contains(it, x, y) } % 2 == 1 } }
+        return if (kept.size == of.size) ls else LayerSupport(ls.base, kept.flatten(), ls.interfaceBottom, ls.walls)
+    }
+
+    /**
+     * What layer [j]'s support [ls] lays under a face, as beads: the roof's lines ([interfaceLines]), with what lies between two of
+     * them side by side where a spacing is set (the face's lines bridge it, as the interface's bridge the body's), the body's loop, and
+     * its lines. The interface's own area says where lines may run, not that one does.
+     */
+    private fun beads(ls: LayerSupport, j: Int, tops: LongArray, p: Params, clear: Clearance): List<Polygon> {
+        val w = clear.widthUm(j)
+        fun MutableList<Polygon>.line(n: Int, closed: Boolean, xy: LongArray, from: Int = 0) =
+            Walls.eachBead(n, closed, ARC_TOL_UM, { xy[from + 2 * it] }, { xy[from + 2 * it + 1] }, { w / 2 }, { _, _, _, _, _ -> 2 }) { if (it != null) add(it) }
+        fun MutableList<Polygon>.lines(segs: LongArray) { for (i in 0 until segs.size / 4) line(2, false, segs, 4 * i) }
+        val roof = ArrayList<Polygon>(); val body = ArrayList<Polygon>()
+        if (ls.interfaceTop.isNotEmpty()) {
+            val (segs, pitch) = roofLines(ls.interfaceTop, j, tops, p, clear)
+            roof.lines(segs)
+            if (roof.isNotEmpty() && pitch > w) Offset.offset(Offset.offset(Booleans.unionPositive(roof), (pitch - w) / 2 + CONTACT_UM), -(pitch - w) / 2 - CONTACT_UM).let { roof += it }
+        }
+        for (loop in ls.walls) body.line(loop.size, true, loop.xy)
+        if (ls.base.isNotEmpty()) body.lines(p.grid.lines(ls.base).first)
+        return (roof + body).let { if (it.isEmpty()) it else Booleans.unionPositive(it) }
     }
 
     /** What of [set] lies in the box round [about] grown by [byUm]. */
