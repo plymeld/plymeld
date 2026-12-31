@@ -128,6 +128,26 @@ class MigrationsTest : StringSpec({
         shouldThrow<ConfigError> { config(entry(old, "yes")) }.message!! shouldContain speed
     }
 
+    "the gap under support (gap.bottom) reads as the gap set (gap.bottom.value), under a scope too, its least as bundled; controls: the least and the top's gap read as written" {
+        for ((old, new) in listOf("plan.support.gap.bottom" to "plan.support.gap.bottom.value", "plan.object.box.support.gap.bottom" to "plan.object.box.support.gap.bottom.value")) {
+            val r = Migrations.migrate(entry(old, "0.16 mm", keep = true))
+            r.entry!!.key shouldBe new
+            r.entry!!.value shouldBe "0.16 mm"
+            r.entry!!.keep shouldBe true
+            r.note!! shouldContain "$old (test.toml:1): renamed after plymeld 0.20261207.0"
+            r.note shouldContain "read as $new = \"0.16 mm\""
+        }
+        for (p in listOf("plan.support.gap.bottom.min", "plan.support.gap.bottom.value", "plan.support.gap.top.value")) {
+            val kept = entry(p, "0.3 mm")
+            (Migrations.migrate(kept).entry === kept) shouldBe true
+        }
+        val c = Config(ConfigStack(ConfigFiles.bundled() + entry("plan.support.gap.bottom", "0.16 mm")), emptyList())
+        c.values["plan.support.gap.bottom.value"]!!.value shouldBe "0.16 mm"
+        c.values.containsKey("plan.support.gap.bottom") shouldBe false
+        c.values["plan.support.gap.bottom.min"]!!.value shouldBe "= plan.support.gap.top.min"
+        c.warnings.filter { "renamed after plymeld" in it }.size shouldBe 1
+    }
+
     "the table: every new name a setting plymeld knows, no old name one (a change never shadows a live setting)" {
         for (c in Migrations.CHANGES) {
             (Schema.find(c.oldSegments.map { if (it == "<key>") "k" else it }) == null) shouldBe true

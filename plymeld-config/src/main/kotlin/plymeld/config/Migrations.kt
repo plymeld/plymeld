@@ -46,6 +46,8 @@ object Migrations {
     } + listOf(
         Split("plan.mechanism.motion.inner_walls.as_visible", listOf("plan.mechanism.motion.inner_walls.speed", "plan.mechanism.motion.inner_walls.acceleration"), "0.20261207.0",
             "inner walls have a speed and an acceleration of their own, where the switch chose between two other settings'") { v -> innerWalls(v) },
+        Renamed("plan.support.gap.bottom", "plan.support.gap.bottom.value", "0.20261207.0",
+            "the gap under support standing on the model has a least of its own beside it (plan.support.gap.bottom.min), as the gap on top of support does"),
     )
 
     /**

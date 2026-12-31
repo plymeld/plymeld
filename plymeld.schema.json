@@ -5829,11 +5829,24 @@
                   }
                 },
                 "bottom": {
-                  "description": "the gap between support standing on the model and the model's top under it; the support's lowest interface.bottom_layers above the gap are bottom interface, as on the bed; unset = one layer (the layer on the model's top left out); 0 = laid onto it — a length (mm); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "description": "the gap between support standing on the model and the model's top under it, rounded to whole layers; the support's lowest interface.bottom_layers above the gap are bottom interface, as on the bed; unset = one layer, at least gap.bottom.min; 0 = laid onto it — a length (mm); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "min": {
+                      "description": "the least gap between support standing on the model and the model's top under it when gap.bottom.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm), support's lowest layers left out; bundled as gap.top.min, for the same reason: a thinner gap fuses the two — a length (mm); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
                 },
                 "side": {
                   "description": "the gap beside the object, between support and the object's walls; unset = plymeld's rule, one support line — a length (mm); or a formula (= ...)",
@@ -7818,11 +7831,24 @@
                   }
                 },
                 "bottom": {
-                  "description": "the gap between support standing on the model and the model's top under it; the support's lowest interface.bottom_layers above the gap are bottom interface, as on the bed; unset = one layer (the layer on the model's top left out); 0 = laid onto it — a length (mm); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "description": "the gap between support standing on the model and the model's top under it, rounded to whole layers; the support's lowest interface.bottom_layers above the gap are bottom interface, as on the bed; unset = one layer, at least gap.bottom.min; 0 = laid onto it — a length (mm); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "min": {
+                      "description": "the least gap between support standing on the model and the model's top under it when gap.bottom.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm), support's lowest layers left out; bundled as gap.top.min, for the same reason: a thinner gap fuses the two — a length (mm); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
                 },
                 "side": {
                   "description": "the gap beside the object, between support and the object's walls; unset = plymeld's rule, one support line — a length (mm); or a formula (= ...)",
@@ -10033,11 +10059,24 @@
                   }
                 },
                 "bottom": {
-                  "description": "the gap between support standing on the model and the model's top under it; the support's lowest interface.bottom_layers above the gap are bottom interface, as on the bed; unset = one layer (the layer on the model's top left out); 0 = laid onto it — a length (mm); or a formula (= ...)",
-                  "type": [
-                    "string",
-                    "number"
-                  ]
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "description": "the gap between support standing on the model and the model's top under it, rounded to whole layers; the support's lowest interface.bottom_layers above the gap are bottom interface, as on the bed; unset = one layer, at least gap.bottom.min; 0 = laid onto it — a length (mm); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "min": {
+                      "description": "the least gap between support standing on the model and the model's top under it when gap.bottom.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm), support's lowest layers left out; bundled as gap.top.min, for the same reason: a thinner gap fuses the two — a length (mm); or a formula (= ...)",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
                 },
                 "side": {
                   "description": "the gap beside the object, between support and the object's walls; unset = plymeld's rule, one support line — a length (mm); or a formula (= ...)",
