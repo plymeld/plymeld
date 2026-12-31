@@ -19,6 +19,8 @@ import plymeld.core.decide.TechniqueExplain
  *
  *  - Where none can stand, the plan's summary, its file, and its score agree that nothing is held up: the face's droop counts
  *    as it does with support off, and no scar. Control: further from the slope the face is held, and all three say so.
+ *  - Where support stands under a part of it, the summary, the file, the score, and the slice of the file say the same area held
+ *    and the same area not, the two making up the face, and the g-code lays support. The wider the valley, the more is held.
  *  - What lays such a face is the planner's own reading, in the plan and in the slice of its file alike: with wave overhangs
  *    on, none of it where each layer steps out by less than they are grown over, part of it where one step is wide enough;
  *    the g-code holds wave lines over that much. Control: with waves off they are not named.
@@ -40,7 +42,7 @@ class SupportScoredAsLaidTest : StringSpec({
     val base = arrayOf("search.toml", "air.toml", "step.toml")
 
     "where no support can stand, the plan's summary, file, and score say nothing is held up; control: further from the slope all three say it is" {
-        valley(1.4)
+        valley(1.0)
         val p = decide(*base); val c = chosen(p)
         println("SupportScoredAsLaidTest bare: ${held.find(why(p))?.value}; droop ${of(c, Metric.UNSUPPORTED_AREA)}, scar ${of(c, Metric.SUPPORT_INTERFACE)}")
         held.find(why(p))!!.groupValues.drop(1).take(3) shouldBe listOf("0", "0", "0.0")
@@ -69,6 +71,33 @@ class SupportScoredAsLaidTest : StringSpec({
         b.text("held.toml").let { file -> held.find(file)!!.groupValues[1] shouldBe "1"; file shouldContain "support.spot." }
     }
 
+    "a face held in part: the plan's summary, file, score, and slice say the same area held and the same not; the wider the valley, the more" {
+        val part = Regex("1 face\\(s\\) are held up in part: support holds up ([0-9.]+) mm² of the ([0-9.]+) mm² of the face at z 2\\.40 mm, .*?; instead, ([0-9.]+) mm² is laid over the air")
+        val shares = listOf(1.4, 1.7).map { apart -> withClue("$apart mm apart") {
+            valley(apart)
+            val p = decide(*base); val c = chosen(p)
+            val (spots, _, up, all) = held.find(why(p))!!.destructured
+            val said = part.find(why(p))!!.groupValues.drop(1)
+            println("SupportScoredAsLaidTest part $apart: ${held.find(why(p))!!.value}; $said; droop ${of(c, Metric.UNSUPPORTED_AREA)}, scar ${of(c, Metric.SUPPORT_INTERFACE)}")
+            spots shouldBe "1"
+            said[0] shouldBe up; said[1] shouldBe all
+            (up.toDouble() > 1 && said[2].toDouble() > 1) shouldBe true
+            said[2].toDouble() shouldBe (all.toDouble() - up.toDouble() plusOrMinus 0.11)
+            // the score: the rest droops. The face is a level step (0.6 by 5 mm, a droop counted 10 times its area), held, under a
+            // side of one steepness, whose weight the droop with support locked off gives
+            val off = decide(*base, "off.toml").explains.single().candidates.single { it.label == c.label.replace("+support(1)", "") }
+            val side = (of(off, Metric.UNSUPPORTED_AREA) - 10 * 3.0) / (all.toDouble() - 3.0)
+            of(c, Metric.UNSUPPORTED_AREA) shouldBe (side * said[2].toDouble() plusOrMinus 0.02 * side * all.toDouble())
+            (of(c, Metric.SUPPORT_INTERFACE) > 0) shouldBe true
+            b.plan("part.toml", "valley.stl", *base)
+            b.text("part.toml").let { file -> held.find(file)!!.groupValues.drop(3) shouldBe listOf(up, all); part.find(file)!!.groupValues.drop(1) shouldBe said }
+            part.find(b.slice("part.gcode", "valley.stl", *base, "part.toml"))!!.groupValues.drop(1) shouldBe said
+            b.beads("part.gcode").filter { it.support }.shouldNotBeEmpty()
+            up.toDouble() / all.toDouble()
+        } }
+        (shares[1] > shares[0] + 0.2) shouldBe true
+    }
+
     "the plan and the slice of its file say what lays a face no support can stand under, as the g-code has it: walls, or part waves" {
         val air = "is laid over the air as the object's own walls and lines, with nothing under it"
         fun waves(n: String) = b.beads(n).filter { it.feature == "Wave overhang" }
@@ -81,7 +110,7 @@ class SupportScoredAsLaidTest : StringSpec({
             println("SupportScoredAsLaidTest $cf: ${said.substringAfter("; instead, ")} | ${slice.substringAfter("); ")} | %.1f mm of wave line".format(waves("plan.gcode").sumOf { it.length }))
             return said to slice
         }
-        valley(1.4)
+        valley(1.0)
         both("waves.toml").let { (plan, slice) ->
             plan shouldContain "$air (wave overhangs, plan.faces.under.technique, lay none of it)"
             slice shouldContain "it will print over air, as the object's own walls and lines: wave overhangs (plan.faces.under.technique) lay none of it"

@@ -552,7 +552,9 @@ object Planner {
     }
 
     /** What the generator reads support by ([supportOf]), from the settings. */
-    fun supportParams(s: SliceSettings, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>, beyond: Map<Int, List<Polygon>> = emptyMap()): Supports.Params =
+    fun supportParams(s: SliceSettings, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>, beyond: Map<Int, List<Polygon>> = emptyMap(),
+                      /** The narrowest face supported: plan.support.column.width, unset two support lines. */
+                      minWidthUm: Long = s.supportMinWidthUm ?: (2 * s.supportWidthUm)): Supports.Params =
         Supports.Params(
             // plymeld's rules: one support line clear of the object to the
             // side, so a line of support never fuses to the wall it runs along (plan.support.gap.side when set); the gaps
@@ -562,7 +564,7 @@ object Planner {
             s.supportInterfaceTop, s.supportInterfaceBottom, s.supportOnPlateOnly, s.supportWidthUm, regions, covered,
             // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, two support lines (the narrowest
             // body whose loop closes with room inside it), is supported; plan.support.column.width when set
-            minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm, grid = Supports.Laying.of(s).grid(s.supportAngleDeg),
+            minWidthUm = minWidthUm, grid = Supports.Laying.of(s).grid(s.supportAngleDeg),
             bottomGapUm = Supports.Gap.bottom(s).keptUm(s.layerHeightUm), firstLineWidthUm = s.firstLayerWidthUm, beyond = beyond)
 
     /** The gap kept between support and the model's side (µm): plan.support.gap.side, unset one support line. */

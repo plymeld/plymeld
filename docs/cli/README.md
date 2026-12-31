@@ -173,13 +173,14 @@ decide, `support = "where_needed"` supports, just as surely, only the faces in i
 `support = "never"` keeps support off it, even with support switched on (give a support rule a region of its
 own: `facing` is not read with it). A face is too steep where a layer steps out past the one below by more than the
 filament's `overhang.share` of the outer wall's line width; an overhang nowhere as wide as `plan.support.column.width` gets
-no support. `plymeld plan` states that limit, with where each value comes from, and says so when no face in the region
+no support. Where support can stand under only a part of a face, that part is held up, and `plymeld plan` says how much, and
+what lays the rest. `plymeld plan` states that limit, with where each value comes from, and says so when no face in the region
 needs support: none is laid there then. Under a steep face, support starts lower than `plan.support.gap.top`, where a line of it
 is clear of the model's side by `plan.support.gap.side`. plymeld refuses any other value under a region, a region that lies outside
 the object, an `"always"` or `"where_needed"` region with faces to support in which no support can stand (the plan
-says so, before a slice: its column is narrower than a line, the face lies too low over the model for the gaps, the
-interface, and a layer of body between them, or a body stands under less than half of it; it then says how much room there
-is and how much support needs, and what lays the face without the rule), and either of them over the same faces as a `"never"` region. Where an `"always"` and a
+says so, before a slice: its column is narrower than a line, or the face lies too low over the model for the gaps, the
+interface, and a layer of body between them; it then says how much room there is and how much support needs, and what lays
+the face without the rule), and either of them over the same faces as a `"never"` region. Where an `"always"` and a
 `"where_needed"` region overlap, `"always"` holds. Regions that only touch are both kept, unless a level face looking
 down lies on the height they share: it is in both. `plymeld plan` lists each region and what it sets.
 

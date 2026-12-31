@@ -462,7 +462,7 @@ object PoseDecision {
                     * is detailed ([decideWithTechnique]).
                     */
                    surveyNow: Boolean = true,
-                   /** By plan, the faces its support leaves bare, no body standing under them (Supports.generated): not held, whatever spot they are in. */
+                   /** By plan, the faces, and parts of faces, its support does not hold up, nothing standing under them (Supports.generated): not held, whatever spot they are in. */
                    bareOf: (TechniquePlan) -> List<plymeld.core.IncrementalSlicer.BareFace> = { emptyList() }): List<Measure> {
         val p = pose.apply(s)
         val b = p.bounds()
@@ -527,6 +527,8 @@ object PoseDecision {
         val spotsOfK = Array(techniques.size) { k -> (techniques[k].support?.chosen.orEmpty()) + f?.supportSpotsLocked.orEmpty() }
         fun spotsOf(k: Int): List<SupportPlan.Spot> = spotsOfK[k]
         val bareK = techniques.map(bareOf)
+        // by plan, the area held of the faces held in part
+        val supOn = if (bareK.all { it.isEmpty() }) null else Array(techniques.size) { HashMap<Int, Double>() }
         /** The height of the layer of [t] that holds z (the last layer above the model's top); a pose thinner than one layer has none: the model's height. */
         fun heightAt(t: DoubleArray, z: Double): Double {
             if (t.isEmpty()) return maxOf(b[5] - zMin, 1e-6)
@@ -653,7 +655,12 @@ object PoseDecision {
                             if (lockedAt < 0 && neededAt < 0) { needsOf?.get(k)?.set(i, true); sevOfK?.get(k)?.set(i, sev)
                                 // how far the face's layer steps out past the one below: the layer's height over its slope
                                 advOfK?.get(k)?.set(i, h * down / Math.sqrt(maxOf(1e-12, 1 - down * down))) }
-                            if ((lockedAt >= 0 || neededAt >= 0 || (decided && spotsOf(k).any { it.region.contains(cx, cy, cz) })) && bareK[k].none { it.holds(cx, cy, cz) }) { held[k] += a; heldVis[k] += a * seenDir; heldSev[k] += a * sev * seenDir; cats?.set(k, SUPPORT_HELD) }
+                            if ((lockedAt >= 0 || neededAt >= 0 || (decided && spotsOf(k).any { it.region.contains(cx, cy, cz) }))) {
+                                // what of it nothing stands under droops as without support (the part another part covers is on none)
+                                val on = if (bareK[k].isEmpty()) a else maxOf(0.0, a - area * plymeld.core.IncrementalSlicer.BareFace.shareOf(bareK[k], c, o, b[0], b[1], zMin))
+                                held[k] += on; heldVis[k] += on * seenDir; heldSev[k] += on * sev * seenDir
+                                if (on < a) supOn!![k][i] = on
+                                cats?.set(k, if (on > 0) SUPPORT_HELD else SUPPORT_UNHELD) }
                             else cats?.set(k, SUPPORT_UNHELD)
                         }
                     } else if (lockedAt >= 0) { extra[k] += a; extraVis[k] += a * seenDir; cats?.set(k, SUPPORT_EXTRA) }
@@ -663,7 +670,7 @@ object PoseDecision {
         }
         // support's plastic under plan k's faces [faces] (SupportPlastic), each face at plan k's layer height there
         val columns = SupportPlastic.Columns(p, zMin)
-        fun plastic(k: Int, faces: IntArray): Double = SupportPlastic.mm3(p, zMin, faces, supArea::getValue, { z -> layerAt(k, z) }, f?.supportLaying, columns)
+        fun plastic(k: Int, faces: IntArray): Double = SupportPlastic.mm3(p, zMin, faces, { supOn?.get(k)?.get(it) ?: supArea.getValue(it) }, { z -> layerAt(k, z) }, f?.supportLaying, columns)
         fun facesOf(k: Int, vararg cats: Byte): IntArray = supFaces.indices.filter { supCats[it][k] in cats }.map { supFaces[it] }.toIntArray()
         // every face needing support; with the switch on, those outside the blocked regions and the locked spots' faces;
         // decided per spot, those the plan's spots hold and the locked spots' faces

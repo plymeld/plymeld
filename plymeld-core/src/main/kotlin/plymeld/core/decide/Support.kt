@@ -158,12 +158,15 @@ class SupportPlan(val spots: List<Spot>) {
  * it ([bottomMm]), one layer of body, the interface under the face ([interfaceMm]), and the gap over it ([topMm]). In less
  * there is no body to lay the interface on, and none is laid (plymeld.core.Supports.generated).
  */
-class SupportRoom(val bottomMm: Double, val layerMm: Double, val interfaceMm: Double, val topMm: Double) {
+class SupportRoom(val bottomMm: Double, val layerMm: Double, val interfaceMm: Double, val topMm: Double,
+                  /** The narrowest face support is laid under (plan.support.column.width, unset two support lines), and how far a layer steps out past the one below and holds (Overhang.stepMm). */
+                  val columnMm: Double, val stepMm: Double) {
     val mm: Double get() = bottomMm + layerMm + interfaceMm + topMm
 
     companion object {
         fun of(s: plymeld.model.SliceSettings): SupportRoom { val h = s.layerHeightUm
-            return SupportRoom(Supports.Gap.bottom(s).layers(h) * h / 1000.0, h / 1000.0, s.supportInterfaceTop * h / 1000.0, Supports.Gap.top(s).layers(h) * h / 1000.0) }
+            return SupportRoom(Supports.Gap.bottom(s).layers(h) * h / 1000.0, h / 1000.0, s.supportInterfaceTop * h / 1000.0, Supports.Gap.top(s).layers(h) * h / 1000.0,
+                (s.supportMinWidthUm ?: (2 * s.supportWidthUm)) / 1000.0, s.overhang.stepMm) }
 
         /**
          * What lays [areaMm2] of face with no support under it, [waveMm2] of it wave overhangs (the planner's own reading;
@@ -179,16 +182,32 @@ class SupportRoom(val bottomMm: Double, val layerMm: Double, val interfaceMm: Do
                 else if (rest < 0.05) "wave overhangs lay ${mm2(waves)}" else "wave overhangs lay ${mm2(waves)}, ${mm2(rest)} is laid $air"
         }
 
-        /** Why [faces] get no support, and what lays them [then] ("instead", or "without the rule"); empty where no face is known. */
+        /**
+         * Why [faces], or the parts of them given, get no support, and what lays those [then] ("instead", or "without the rule");
+         * with no face known, no layer there steps out at all ([plymeld.core.IncrementalSlicer.supportReading] names every other).
+         */
         fun words(faces: List<plymeld.core.IncrementalSlicer.BareFace>, need: SupportRoom, then: String): String {
-            if (faces.isEmpty()) return ""
-            val low = faces.filter { it.why == Supports.Why.LOW }; val part = faces.filter { it.why == Supports.Why.PART }
-            val why = listOfNotNull(if (part.isEmpty()) null else "clear of the model, a body stands under less than half of " + part.joinToString(", ") { "the face at z %.2f mm (%.1f mm²)".format(Locale.ROOT, it.region.fromMm, it.areaMm2) } + ", and the rest of its support would rest on nothing",
-                if (low.isNotEmpty() || part.isNotEmpty()) null else "nothing under its %.1f mm² of faces is wide enough and clear of the model's side".format(Locale.ROOT, faces.sumOf { it.areaMm2 }),
-                if (low.isEmpty()) null else low.joinToString(", ") { "the face at z %.2f mm (%.1f mm²) lies ".format(Locale.ROOT, it.region.fromMm, it.areaMm2) + (it.roomMm?.let { r -> "%.2f mm over the model".format(Locale.ROOT, r) } ?: "low over the model") } +
-                    ", and support there needs %.2f mm: %.2f under it, one layer of body (%.2f), %.2f of interface, and %.2f over it".format(Locale.ROOT, need.mm, need.bottomMm, need.layerMm, need.interfaceMm, need.topMm)).joinToString("; ")
-            return ": $why; $then, " + laidWords(faces.sumOf { it.areaMm2 }, if (faces.all { it.waveMm2 == null }) null else faces.sumOf { it.waveMm2 ?: 0.0 })
+            if (faces.isEmpty()) return ": no layer there steps out past the one below; $then, it is laid as the object's own walls and lines, each layer on the one below"
+            fun of(why: Supports.Why) = faces.filter { it.why == why }
+            fun mm2(v: Double) = "%.1f mm²".format(Locale.ROOT, v)
+            /** Each of [fs] in [words], the first [LISTED] by name. */
+            fun each(fs: List<plymeld.core.IncrementalSlicer.BareFace>, words: (plymeld.core.IncrementalSlicer.BareFace) -> String) =
+                fs.take(LISTED).joinToString(", ", transform = words) + if (fs.size > LISTED) ", and ${fs.size - LISTED} more (${mm2(fs.drop(LISTED).sumOf { it.areaMm2 })})" else ""
+            fun at(f: plymeld.core.IncrementalSlicer.BareFace) = "the face at z %.2f mm".format(Locale.ROOT, f.fromMm)
+            val why = listOfNotNull(
+                of(Supports.Why.PART).ifEmpty { null }?.let { fs -> each(fs) { "support holds up ${mm2(it.wholeMm2 - it.areaMm2)} of the ${mm2(it.wholeMm2)} of ${at(it)}" } +
+                    ", and nothing can stand under the rest, for the model beside it or close under it" },
+                of(Supports.Why.NARROW).ifEmpty { null }?.let { fs -> "nothing under " + (if (fs.size == faces.size) "its ${mm2(fs.sumOf { it.areaMm2 })} of faces" else each(fs) { "${at(it)} (${mm2(it.areaMm2)})" }) + " is wide enough and clear of the model's side" },
+                of(Supports.Why.LOW).ifEmpty { null }?.let { fs -> each(fs) { "${at(it)} (${mm2(it.areaMm2)}) lies " + (it.roomMm?.let { r -> "%.2f mm over the model".format(Locale.ROOT, r) } ?: "low over the model") } +
+                    ", and support there needs %.2f mm: %.2f under it, one layer of body (%.2f), %.2f of interface, and %.2f over it".format(Locale.ROOT, need.mm, need.bottomMm, need.layerMm, need.interfaceMm, need.topMm) },
+                of(Supports.Why.SMALL).ifEmpty { null }?.let { fs -> "its ${mm2(fs.sumOf { it.areaMm2 })} of faces over air are narrower than a column of support, %.2f mm (plan.support.column.width)".format(Locale.ROOT, need.columnMm) },
+                of(Supports.Why.HOLDS).ifEmpty { null }?.let { "at these layers none steps out more than %.2f mm past the one below, which holds (hardware.filament.overhang.share)".format(Locale.ROOT, need.stepMm) }).joinToString("; ")
+            val (held, air) = faces.partition { it.why == Supports.Why.HOLDS }
+            return ": $why; $then, " + listOfNotNull(if (air.isEmpty()) null else laidWords(air.sumOf { it.areaMm2 }, if (air.all { it.waveMm2 == null }) null else air.sumOf { it.waveMm2 ?: 0.0 }),
+                if (held.isEmpty()) null else "${mm2(held.sumOf { it.areaMm2 })} is laid as the object's own walls and lines, each layer on the one below").joinToString(", ")
         }
+        /** How many faces are named one by one, the rest counted together. */
+        private const val LISTED = 4
     }
 }
 

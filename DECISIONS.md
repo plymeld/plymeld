@@ -4285,6 +4285,8 @@ reading. The catalog gains `support_unheld_mm` on its three cases with support; 
 
 ## 107. Support is a roof over a sparse body that goes straight down; a face is laid whole or not at all (2026-12-21)
 
+Amended by 134: a face is held as far as its roof stands, no longer whole or not at all.
+
 **Context.** Tree support stood its roof on tips at the points of a lattice, needles a line or two across, and laid the
 roof as the face's per-layer strips beyond the step. On a sloped face the roof was a sheet leaning with the slope, held
 only where a tip stood under it, and its lines between tips spanned air (decision 106's reading found it). Between tips
@@ -5663,7 +5665,7 @@ air.
   overhang is laid over them, in any part of the object. Before, the layers' areas were compared.
 - The bottom gap is cut before a roof is judged to stand, and across a gap a roof does not stand on the model: only on
   body, on the bed, or, with a bottom gap of 0, on the model it touches. A face none of whose roof stands gets none, as before.
-  Amended by 134: on body that itself stands, and with at least half of the roof standing.
+  Amended by 134: on body that itself stands, and only what of the roof stands is laid.
 - The plan reads this on its own layers before the slice (`IncrementalSlicer.supportReading`), for every spot and not the locked
   ones alone. A locked region in which nothing can be laid is refused, as one too narrow for a column is, with the room the
   face has, the room support needs, and what lays the face without the rule; so is a spot a plan file locks. A spot the search chose is dropped, and with
@@ -5715,22 +5717,29 @@ A part that reaches round another has such a box and no surface there.
   stands on the layer below, or with its foot on the model: the middle of its lowest line within the side gap and the step of
   the model across the bottom gap. By a slope that is as near as the side gap lets a foot come; by a wall steeper than
   that a body beginning in the air, where the room first takes a line, stands on nothing.
-- A roof stands within the step of such a body, and straight up from there through the interface's layers. Interface does not hold
-  interface a step out.
-- A face is laid where a body stands under some of its roof and at least half of the roof, by area, stands (`Supports.MOST`,
-  plymeld's choice: most of what is laid is held): on such a body, or straight over the model across the bottom gap, as the body's
-  own foot is. The second is the near side of a face leaning out from a wall: too low for a body there, one further
-  out. A face with no body under any of it still gets none (133). One that is not laid is left bare, whole, as
-  before. The plan says which: too low, or a body under less than half of it.
-- What of a kept face's support still rests on nothing is taken away, with what lies on it, read from the bed up
+- Only the roof that stands is laid. A strip of it stands within the overhang step of such a body, as a line of the model over the
+  one below, or straight over the model across the bottom gap (nothing is bonded across a gap, so nothing hangs past it). The
+  interface over it stands within that same footing's reach (`Supports.Footing`), never by leaning on the strip beside it. What does
+  not stand is not laid, nor the body under it. Interface over the model across the gap counts for a face a body stands under
+  somewhere: the near side of a face leaning out from a wall, too low for a body there, one further out. A face with no body
+  under any of it still gets none (133).
+- What of the support still rests on nothing is taken away, with what lies on it, read from the bed up
   (`Supports.floating`): each layer's part further than the step from what is held below and from the model across the gap, but
-  for a line of body with its foot there and a bridge no longer than the body's spacing. The faces are then judged again on what is left,
-  against their whole roof, until nothing is taken away.
+  for a line of body with its foot there and a bridge no longer than the body's spacing. The roof is then read again on what is
+  left, until nothing is taken away.
+- So no share decides whether a face is laid: each part of it is held or not by what stands under it (`Supports.told`), by the
+  planner's own rule for a layer over what is below. It is held within the overhang step of the roof's lines, or of the model or the
+  bed no further under it than the gap a roof keeps. The rest is told, scored, and laid as any face over air is: its droop
+  counts, the plan says how much of the face is held and what lays the rest, and wave overhangs may take a layer's piece no support holds any of.
+- The strip of a face along a wall, which the side gap keeps support from, is not support's to hold: it spans from the wall to
+  the roof beside it and is not counted against the face. With no roof beside it, it is.
+- A spot the search chose and nothing is laid in always says why (`IncrementalSlicer.supportReading`): no room, too low, held up in
+  part, narrower than a column of support, or stepping out by no more than holds itself; and what lays its faces instead.
 - A requirement of the search's own yields where no support can stand: the plan drops the spot and says that nothing but support
   can lay the face, why none stands, and what lays it instead. A region's or a plan file's is the user's, and is refused.
 - The search scores support as it is laid (`PoseDecision.decideWithTechnique`). It asks the generator, on the candidate's own
   layers in its pose, for the candidates that could decide: the leader of every round, each finalist, and the as-given pose's
-  best. A spot in which nothing stands is taken out of every candidate at those layers, a face left bare in another is not held,
+  best. A spot in which nothing stands is taken out of every candidate at those layers, a face, or the part of one, left bare in another is not held,
   their droop counts as it does without support (or as wave overhangs leave it, where they reach the region whole), and the candidates are ranked
   again, until those that could decide hold up only what stands. So the summary, the written plan, and the score say the same.
 - What lays such a face is read from the planner (`Planner.waveArea`), by the plan's words and by the warning for support locked
@@ -5743,13 +5752,14 @@ A part that reaches round another has such a box and no surface there.
   The box stays the spot's identity: a plan file with an older name lays the same support, and planning again writes the
   new one. No migration: nothing reads the name.
 
-**Rejected.** Any piece that stands, with scraps of body shorter than a line left out: a scrap a line long holds up no more.
-Half of the roof on body alone: a fin leaning out 55 degrees over a plate, its foot 3 mm under
-its top, then lost its support at 0.2 mm layers, though all of it lay on a body or on the plate across the gap.
-Laying the part of the roof that stands whatever its share: a face held along one strip droops beside it, and the
-strip's edge scars it for little. Taking away what floats and never judging the face again: the scraps would stay. The area reading's
+**Rejected.** A share of the roof that must stand for the face to be laid, any piece, half, or all of it, as a constant or a
+setting: a face just under it loses support that stands, one just over it keeps strips that hang, and no share is right for
+both. Half of the roof on body alone: a fin leaning out 55 degrees over a plate, its foot 3 mm under
+its top, then lost its support at 0.2 mm layers, though all of it lay on a body or on the plate across the gap. The model across the gap
+holding a roof within the step, as a body does: beside a slope each layer's strip then stood on the model a step out from under it, and the
+hanging sheet stayed whole. Taking away what floats and never reading the roof again: the scraps would stay. The area reading's
 reach from the model's side (`SupportStanding`, each bead's whole width within the side gap and the step) in taking away: it holds
-lines up beside an upright wall, and takes away the feet of columns on a slope past 69 degrees. The whole roof standing: the edge beside a wall seldom does. The check's own reading (each line's two edges near the
+lines up beside an upright wall, and takes away the feet of columns on a slope past 69 degrees. The check's own reading (each line's two edges near the
 model or held support) in the generator: it reads every column that stands on a slope steeper than about 25 degrees as standing on nothing. The search asking
 the generator for every spot it weighs: a support generation per candidate plan in every pose. Leaving the score as if
 the support stood and mending only the words: a pose could win by a face it does not hold up.
@@ -5761,12 +5771,17 @@ scars, can be passed over; and with `plan.support.enabled = true` every face cou
 a few times more, once for each leader's layers. The estimate
 is lower for support over the model, which can change a choice of pose or support; it is an upper bound where the room beside
 the model is short of a line. A mesh whose faces needing support are many casts a ray for each, once a pose.
+A face held in part has an edge where its support ends, which may scar it, and the rest of it may droop beside that edge. A face
+rising from a plate tells of its lowest strip, a few layers over the plate: too high to lie on it as on a roof, too low for a body.
+A piece of a layer support holds in part is not waved over its rest: the walls and lines lay it.
 Still open: the pre-print check reports support standing on a slope steeper than about 25 degrees as resting on nothing, all of it, since the side
 gap keeps its foot further from the slope than the check's reach.
-Tests: SupportClearanceCheckTest (a valley beside a rising face at two widths, bare; wider, or its hill flatter, laid and standing; a wall
-leaning back 9 degrees, bare, and 21, laid; the same walls beside an open column, whose support runs on over nothing beside
-the first and not beside the second; a fin leaning out 55 degrees over a plate, laid), SupportBodyTest (an undercut under a fifth of
-a ledge's roof), SupportAsLaidTest (a side stepping out 0.6 mm and leaning out close over a slope: chosen, with the switch on, and locked;
-control: further from it), SupportScoredAsLaidTest (the same side: the summary, the plan file, and the score of a face left bare, and what
-lays it; controls: further from it, and with waves off), SupportPlasticTest (a T on a block within 15 % of its g-code; control: the same T as high over the bed is
-not), SupportSpotNameTest. Those that leave a face or part of one bare, and the name's, are seen to fail on the rule before.
+Tests: SupportClearanceCheckTest (a valley beside a rising face at four widths, held in part, the more the wider, no strip leaning on
+its neighbor; control: strips that do, laid by hand, are found; wider, or its hill flatter, held whole; the strip in a wall's side gap not counted;
+a wall leaning back 9 degrees, bare, and 21, laid; the same walls beside an open column, whose support runs on over nothing beside
+the first and not beside the second; a fin leaning out 55 degrees over a plate, held but for its lowest strip), SupportBodyTest (an
+undercut under a part of a ledge's roof), SupportTechniqueTest (each reason a spot gets nothing), SupportAsLaidTest (a side stepping out 0.6 mm and leaning out
+close over a slope, too close for a body, and held in part: chosen, with the switch on, and locked;
+control: further from it), SupportScoredAsLaidTest (the same side: the summary, the plan file, the score, and the slice agree on what is held
+and what is not, and what lays it; controls: further from it, and with waves off), SupportPlasticTest (a T on a block within 15 % of its g-code;
+control: the same T as high over the bed is not), SupportSpotNameTest.

@@ -29,6 +29,8 @@ import plymeld.model.Overhang
  *   material-heavy weights support both as well, and the explain says why.
  * - A wing the generator lays no support under, though it was required, is not in the plan and is scored as drooping, and so
  *   is a face left bare in a spot that stays.
+ * - A spot nothing is laid in says why and what lays its faces, whatever the reason: in the model's side gap, narrower than a
+ *   column, stepping out by less than holds itself, or not at all. Control: a ledge with room for support is not told of.
  * - A locked spot is a requirement: under the weights that choose none, the spot is supported anyway (control: without
  *   it, none). A spot with nothing to support in it is refused with the reason.
  * - A support column's print order is searched: finished first where it saves travel and the head clears it, else
@@ -65,6 +67,25 @@ class SupportTechniqueTest : StringSpec({
         (kept.getValue(Metric.UNSUPPORTED_AREA) > 0) shouldBe true
         (Metric.UNSUPPORTED_AREA in PoseDecision.poseMetrics(facts("quality=1", support = true, blocked = listOf(never)))) shouldBe true
         kept.getValue(Metric.SUPPORT_VOLUME) shouldBe (on.getValue(Metric.SUPPORT_VOLUME) / 2 plusOrMinus 0.02)
+    }
+
+    "a spot nothing is laid in is given a reason and what lays its faces, always; control: with room for support, none is wanted" {
+        // a 6 mm post with a ledge along one side, its underside at z 5, [out] mm deep; a wall [wall] mm past the ledge, up to it
+        fun said(out: Float, wall: Float?): String? {
+            val boxes = listOfNotNull(testBox(-3f, -3f, 0f, 3f, 3f, 8f), testBox(3f, -3f, 5f, 3f + out, 3f, 8f), wall?.let { testBox(3f + out + it, -3f, 0f, 6f + out + it, 3f, 5f) })
+            val shape = TriangleSoup(FloatArray(boxes.sumOf { it.coords.size }).also { c -> var o = 0; for (b in boxes) { b.coords.copyInto(c, o); o += b.coords.size } }, boxes.sumOf { it.count })
+            val spot = plymeld.core.decide.SupportPlan.Spot("overhang #1", Coordination.Volume.Region(5.0, 5.0, 6.0, 6.0 + out, 0.0, 6.0), false, Coordination.Order.INTERLEAVED, "the bed", 5.0)
+            val setup = testSetup("plan.faces.under.technique" to "as_laid", "plan.support.enabled" to Unset)
+            val read = IncrementalSlicer(listOf(shape), "test", technique = plymeld.core.decide.TechniquePlan.whole(PrintTechnique.FLAT_LAYERS).withSupport(plymeld.core.decide.SupportPlan(listOf(spot)))).supportReading(setup)
+            if (read.dropped.isEmpty()) return null
+            return plymeld.core.decide.SupportRoom.words(read.facesOf(spot), plymeld.core.decide.SupportRoom.of(plymeld.model.SliceSettings.of(setup)), "instead").also { println("SupportTechniqueTest spot $out $wall$it") }
+        }
+        val air = "is laid over the air as the object's own walls and lines, with nothing under it"
+        said(3f, null) shouldBe null
+        said(0.5f, null)!!.let { it shouldContain "its 3.0 mm² of faces over air are narrower than a column of support"; it shouldContain "; instead, 3.0 mm² $air" }
+        said(1.0f, 0.1f)!!.let { it shouldContain "nothing under its 6.0 mm² of faces is wide enough and clear of the model's side; instead, 6.0 mm² $air" }
+        said(0.1f, null)!!.let { it shouldContain "none steps out more than "; it shouldContain "; instead, 0.6 mm² is laid as the object's own walls and lines, each layer on the one below" }
+        said(0.0f, null)!!.let { it shouldContain "no layer there steps out past the one below; instead, it is laid as the object's own walls and lines" }
     }
 
     "the shape: two overhang regions of 100 mm² each, standing on the bed, columns 10 mm tall" {

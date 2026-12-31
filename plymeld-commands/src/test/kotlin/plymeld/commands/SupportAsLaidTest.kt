@@ -25,8 +25,9 @@ import java.nio.file.Files
  *    without the rule, by a region or a plan file's spot; with the switch on, or chosen by the search, nothing laid and the
  *    plan says so; under waves, those.
  *    Control: at 0.72 mm it is supported each way, on a body, and nothing of the kind is said.
- *  - A side leaning out close over a slope, with room between them for scraps of body alone: no support, chosen (and
- *    required, a cantilever), with the switch on, or locked (refused); control: further from the slope it is supported.
+ *  - A side leaning out close over a slope, with no room between them for a body: no support, chosen (and
+ *    required, a cantilever), with the switch on, or locked (refused); a little further from it, held in part, and each says
+ *    how much; control: further still it is supported, and nothing of the kind is said.
  */
 class SupportAsLaidTest : StringSpec({
     val b = SupportRegionBench("support-as-laid")
@@ -124,25 +125,37 @@ class SupportAsLaidTest : StringSpec({
 
     fun valley(apart: Double) = b.put("valley.stl", b.valley(apart))
     // a step the leaning side is past
+    b.put("air.toml", "[plan]\nfaces.under.technique = \"as_laid\"\n")
     b.put("step.toml", "[hardware.filament.pla-generic]\noverhang.share = \"30%\"\n")
     b.put("valley_r.toml", b.region("lean", "7 -1 2.3 mm", "12 6 4.3 mm", "always", "valley.stl"))
-    val part = "a body stands under less than half of the face at z "
+    val none = "nothing under its 21.7 mm² of faces is wide enough and clear of the model's side"
+    val part = Regex("support holds up ([0-9.]+) mm² of the 21\\.7 mm² of the face at z 2\\.40 mm, and nothing can stand under the rest, for the model beside it or close under it; instead, ([0-9.]+) mm² is laid over the air")
 
-    "a face close over a slope, with room for scraps of body alone, gets no support, one required among them; control: a wider valley" {
-        valley(1.4)
+    "a face close over a slope, with no room for a body, gets no support, one required among them; further off, held in part; control: a wider valley" {
+        valley(1.0)
         val chosen = b.slice("lean.gcode", "valley.stl", "search.toml", "weigh.toml", "step.toml")
         println(chosen.lines().filter { "support" in it }.joinToString("\n") { it.take(900) })
         chosen shouldContain "it was required, by the search's own rule, which yields where no support stands"
-        chosen shouldContain part
+        chosen shouldContain none
         chosen shouldContain "is laid over the air as the object's own walls and lines, with nothing under it"
         b.beads("lean.gcode").filter { it.support }.shouldBeEmpty()
-        b.slice("lean_on.gcode", "valley.stl", "m.toml", "on.toml", "step.toml").let { it shouldContain "1 face(s) support could stand under less than half of get none: "; it shouldContain part }
+        b.slice("lean_on.gcode", "valley.stl", "m.toml", "on.toml", "step.toml").let { it shouldContain "1 face(s) with no room for support beside the model get none: "; it shouldContain none }
         b.beads("lean_on.gcode").filter { it.support }.shouldBeEmpty()
         shouldThrow<IllegalStateException> { b.slice("lean_locked.gcode", "valley.stl", "m.toml", "valley_r.toml", "step.toml") }.message!!.let {
-            println(it.take(900)); it shouldContain "region 'lean'"; it shouldContain part; it shouldContain "under less than half of the face at these layers" }
+            println(it.take(900)); it shouldContain "region 'lean'"; it shouldContain none; it shouldContain "nowhere in the region at these layers" }
+
+        valley(1.4)
+        for ((n, cfs) in listOf("part" to listOf("search.toml", "weigh.toml"), "part_on" to listOf("m.toml", "on.toml"), "part_locked" to listOf("m.toml", "valley_r.toml", "air.toml"))) withClue(n) {
+            val said = b.slice("$n.gcode", "valley.stl", *cfs.toTypedArray(), "step.toml")
+            val (up, rest) = part.find(said)!!.destructured
+            println("SupportAsLaidTest $n: $up mm² held, $rest not")
+            (up.toDouble() > 3 && rest.toDouble() > 3) shouldBe true
+            said shouldNotContain "no support can stand"
+            b.beads("$n.gcode").filter { it.support }.shouldNotBeEmpty()
+        }
 
         valley(2.4)
-        b.slice("wide.gcode", "valley.stl", "search.toml", "weigh.toml", "step.toml") shouldNotContain "no support can stand"
+        b.slice("wide.gcode", "valley.stl", "search.toml", "weigh.toml", "step.toml").let { it shouldNotContain "no support can stand"; it shouldNotContain "held up in part" }
         for (n in listOf("Support", "Support interface")) b.beads("wide.gcode").filter { it.feature == n }.shouldNotBeEmpty()
         b.slice("wide_locked.gcode", "valley.stl", "m.toml", "valley_r.toml", "step.toml")
         b.beads("wide_locked.gcode").filter { it.support }.shouldNotBeEmpty()
