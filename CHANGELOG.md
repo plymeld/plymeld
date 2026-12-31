@@ -158,10 +158,13 @@ section the release's version and date.
 - A top or bottom in round rings (`concentric-inside-out`) lays its whole rings, side by side, as one spiral from the middle
   (or a hole) out. Before, each ring closed on its own start and a short step led to the next, all of them at the back, so a
   round top could show a faint straight line from its middle to its back edge. The surface's round edges stay round: the
-  spiral's last turn, and its first round a hole, narrows down to half a line. Where a wall runs round a surface so unevenly
-  that a ring beside it changes width, that ring keeps its place, one step from the spiral. With arc moves
-  (`hardware.machine.<key>.firmware.arcs`) a top whose rings were all written as arcs takes about twice the moves, a few
-  kilobytes a layer; one with a narrowed ring, which was written in short straight moves throughout, takes a fraction of them.
+  spiral's last turn, and its first round a hole, narrows down to half a line, and the turn beside that end is laid as much
+  wider as takes the ground left past it, up to `plan.layer.walls.line.width.max` (where that is not wide enough, several
+  turns share it; where it is no wider than the surface's lines, the rings are laid one by one as before). It follows a wall
+  that runs round the surface unevenly. The spiral is written in short straight moves, with arc moves on
+  (`hardware.machine.<key>.firmware.arcs`) too: a firmware that cuts arcs into pieces a millimeter or so long would lay its
+  first turns as a square. A top whose rings were all written as arcs takes many more moves for it, tens of kilobytes a
+  layer on a top a few centimeters across.
 - A top or bottom in round rings (`concentric-inside-out`) lays its arcs, where a full circle does not fit, back and forth:
   each arc starts beside where the last one stopped, and one stretch of the surface (an oval's end, one side of a hole) is
   finished before the nearest next one. Before, every arc ran the same way round, ring by ring, so each stretch's arcs all

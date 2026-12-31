@@ -22,7 +22,7 @@ import plymeld.model.SliceSettings
  * 0.298 mm2 uncovered, the widest spot 0.120 mm; the control 0.293 mm2 and 0.120 mm; the circles running on 0.087 mm2
  * (hairlines where beads meet) and 0.020 mm. The other three quarters are held to the same limits: the walls come nearest the
  * middle at the oval's two sides, where a spiral in place of its whole rings (SurfaceFill.spirals) that took the ground of
- * the arcs beyond them and ended at the first of the two left a groove 0.179 mm wide.
+ * the arcs beyond them and ended at the first of the two, its turns no wider than a line, left a groove 0.179 mm wide.
  */
 class RingTopTest : StringSpec({
     val e = Catalog.byName("oval top in rings")

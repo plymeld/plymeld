@@ -37,6 +37,63 @@ internal object Bare {
         return best
     }
 
+    /** What lies bare along the rays from a middle: the [widestMm] stretch on any, at ([x], [y]), the area of all ([mm2]), and the most two lines beside each other on a ray lie over each other ([overMm]). */
+    class Rays(val widestMm: Double, val x: Double, val y: Double, val mm2: Double, val overMm: Double) {
+        override fun toString() = String.format(Locale.ROOT, "%.4f mm at %.2f, %.2f; %.4f mm2 in all; lines up to %.3f mm over the next", widestMm, x, y, mm2, overMm) }
+
+    /**
+     * The ground of [section] (µm) the lines [segs] leave bare on rays from ([cx], [cy]), [stepMm] apart at the section's
+     * farthest point: each line as wide as its plastic, its ends round; [counts]: the lines whose overlaps are read, farther
+     * than [pastMm] from the middle.
+     */
+    fun rays(segs: List<WallCoverage.Seg>, section: List<Polygon>, cx: Double, cy: Double, pastMm: Double, stepMm: Double = 0.05, counts: (WallCoverage.Seg) -> Boolean): Rays {
+        val far = section.maxOf { p -> (0 until p.size).maxOf { Math.hypot(p.x(it) / 1000.0 - cx, p.y(it) / 1000.0 - cy) } }
+        val n = Math.ceil(2 * Math.PI * far / stepMm).toInt(); val on = Array(n) { ArrayList<WallCoverage.Seg>() }
+        for (s in segs) {
+            val a = Math.atan2(s.y0 - cy, s.x0 - cx); val d = Math.IEEEremainder(Math.atan2(s.y1 - cy, s.x1 - cx) - a, 2 * Math.PI)
+            val near = distance(cx, cy, s.x0, s.y0, s.x1, s.y1)
+            if (near < s.w) { on.forEach { it += s }; continue }
+            val more = Math.asin(minOf(1.0, s.w / 2 / near)); val i0 = Math.floor((minOf(a, a + d) - more) / (2 * Math.PI) * n - 0.5).toInt(); val i1 = Math.ceil((maxOf(a, a + d) + more) / (2 * Math.PI) * n - 0.5).toInt()
+            for (i in i0..i1) on[Math.floorMod(i, n)] += s
+        }
+        var widest = 0.0; var wx = Double.NaN; var wy = Double.NaN; var area = 0.0; var over = 0.0
+        for (i in 0 until n) {
+            val q = 2 * Math.PI * (i + 0.5) / n; val ux = Math.cos(q); val uy = Math.sin(q)
+            // the section's stretches on the ray
+            val cuts = ArrayList<Double>()
+            for (p in section) for (k in 0 until p.size) {
+                val ax = p.x(k) / 1000.0 - cx; val ay = p.y(k) / 1000.0 - cy; val bx = p.x((k + 1) % p.size) / 1000.0 - cx; val by = p.y((k + 1) % p.size) / 1000.0 - cy
+                val c0 = ux * ay - uy * ax; val c1 = ux * by - uy * bx
+                if ((c0 < 0) != (c1 < 0)) { val u = c0 / (c0 - c1); val r = ux * (ax + (bx - ax) * u) + uy * (ay + (by - ay) * u); if (r > 0) cuts += r } }
+            cuts.sort(); if (cuts.size % 2 == 1) cuts.add(0, 0.0)
+            // the lines' stretches: a line's plastic is convex, so its two round ends' and its straight part's together are one
+            val laid = ArrayList<DoubleArray>(); val turns = ArrayList<DoubleArray>()
+            for (s in on[i]) {
+                var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE; val h = s.w / 2
+                for ((ex, ey) in listOf(s.x0 - cx to s.y0 - cy, s.x1 - cx to s.y1 - cy)) { val along = ux * ex + uy * ey; val off = ux * ey - uy * ex
+                    if (Math.abs(off) <= h) { val half = Math.sqrt(h * h - off * off); lo = minOf(lo, along - half); hi = maxOf(hi, along + half) } }
+                val l = s.length; if (l > 0) { val tx = (s.x1 - s.x0) / l; val ty = (s.y1 - s.y0) / l
+                    var a = -1e9; var b = 1e9
+                    for ((v, at, end) in listOf(Triple(ux * tx + uy * ty, (cx - s.x0) * tx + (cy - s.y0) * ty, doubleArrayOf(0.0, l)), Triple(ux * -ty + uy * tx, (cx - s.x0) * -ty + (cy - s.y0) * tx, doubleArrayOf(-h, h)))) {
+                        if (Math.abs(v) < 1e-12) { if (at < end[0] || at > end[1]) b = -1e9 } else { val p = (end[0] - at) / v; val r = (end[1] - at) / v; a = maxOf(a, minOf(p, r)); b = minOf(b, maxOf(p, r)) } }
+                    if (a <= b) { lo = minOf(lo, a); hi = maxOf(hi, b) }
+                    // (a move whose middle line the ray crosses: one turn of its path there)
+                    val c0 = ux * (s.y0 - cy) - uy * (s.x0 - cx); val c1 = ux * (s.y1 - cy) - uy * (s.x1 - cx)
+                    if ((c0 < 0) != (c1 < 0) && counts(s)) { val u = c0 / (c0 - c1); val r = ux * (s.x0 + (s.x1 - s.x0) * u - cx) + uy * (s.y0 + (s.y1 - s.y0) * u - cy); if (r > pastMm) turns += doubleArrayOf(r, h) } }
+                if (lo <= hi) laid += doubleArrayOf(lo, hi)
+            }
+            turns.sortBy { it[0] }; for (k in 1 until turns.size) over = maxOf(over, turns[k - 1][1] + turns[k][1] - (turns[k][0] - turns[k - 1][0]))
+            laid.sortBy { it[0] }
+            for (k in 0 until cuts.size - 1 step 2) {
+                var at = cuts[k]
+                fun bare(to: Double) { if (to > at) { area += (to * to - at * at) / 2 * 2 * Math.PI / n; if (to - at > widest) { widest = to - at; wx = cx + ux * (to + at) / 2; wy = cy + uy * (to + at) / 2 } } }
+                for (l in laid) { if (l[0] >= cuts[k + 1]) break; bare(l[0]); at = maxOf(at, l[1]) }
+                bare(cuts[k + 1])
+            }
+        }
+        return Rays(widest, wx, wy, area, over)
+    }
+
     /** From a point to a segment. */
     fun distance(x: Double, y: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
         val dx = bx - ax; val dy = by - ay; val l2 = dx * dx + dy * dy

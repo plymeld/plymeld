@@ -21,8 +21,8 @@ import java.util.Locale
  * closed on its own start with a step out to the next, every step at the back, a straight line from the middle to the edge.
  * Read from written files: discs and round holes, as smooth cylinders and coarse ones, in two layer heights (the top layer's
  * own is what is left of the height), two line widths, and with two narrowest lines of the tool (the floor of what is a hole
- * follows from it). The control is the same top with
- * its rings joined by steps ([Planner.ringSpirals] false).
+ * follows from it). It leaves no more ground bare than the rings, its two ends included, and its first turns are as round as
+ * the rest. The control is the same top with its rings joined by steps ([Planner.ringSpirals] false).
  */
 class RingSpiralTest : StringSpec({
     /** A top [ro] mm in radius with a round hole [ri] in it (0: none), [sides] to the circle. */
@@ -69,14 +69,15 @@ class RingSpiralTest : StringSpec({
     val cases = (listOf(4.0 to 0.0, 9.0 to 0.0, 9.2 to 0.0, 2.2 to 0.0, 1.6 to 0.0, 9.0 to 3.0, 9.1 to 3.15).flatMap { (ro, ri) ->
         listOf(0.08, 0.2).flatMap { h -> listOf("0.42 mm", "0.6 mm").map { l -> Case(ro, ri, 240, h, l, "0.2 mm") } } }) +
         listOf(Case(6.13, 0.0, 40, 0.2, "0.42 mm", "0.3 mm"), Case(9.2, 0.0, 40, 0.08, "0.6 mm", "0.2 mm"), Case(9.1, 3.15, 40, 0.08, "0.6 mm", "0.2 mm"),
-            Case(14.0, 2.0, 40, 0.2, "0.6 mm", "0.3 mm"), Case(14.0, 2.0, 240, 0.08, "0.6 mm", "0.3 mm"))
+            Case(14.0, 2.0, 40, 0.2, "0.6 mm", "0.3 mm"), Case(14.0, 2.0, 240, 0.08, "0.6 mm", "0.3 mm"),
+            // several centimeters across, where what a tip leaves is longest
+            Case(18.1, 0.0, 240, 0.08, "0.42 mm", "0.2 mm"), Case(24.9, 4.0, 240, 0.08, "0.42 mm", "0.2 mm"), Case(24.9, 0.0, 360, 0.2, "0.42 mm", "0.2 mm"))
     val tops = cases.map { Top(it, true) }
     val rings = cases.map { Top(it, false) }
 
     "a run of whole rings is one path with no step in it, from the middle or the hole out to its end at the back; control: the rings joined take a step each, all at the back" {
         for ((t, o) in tops.zip(rings)) withClue(t.c) {
-            // (a dab in the last of the wedge, laid by the gap filling, is a path of its own no longer than the line is wide)
-            val long = t.paths.filter { p -> p.sumOf { it.s.length } > t.line }
+            val long = t.paths
             long.size shouldBe 1
             long[0].count { it.radial && maxOf(it.r0, it.r1) > t.spacing } shouldBe 0
             // it goes round and out by a spacing a turn, never back in but to follow a wall (the slicing tolerance, and the wall's own unevenness)
@@ -91,7 +92,7 @@ class RingSpiralTest : StringSpec({
     "the full line goes out by half a spacing every half turn; control: the joined rings by none, or a whole one" {
         /** How far from half a spacing the longest path's full line goes out over half a turn, at the most, from the second turn on. */
         fun off(t: Top): Double {
-            val p = t.paths.maxBy { it.size }.filter { it.s.w > t.line - 0.005 && it.r0 > t.spacing }
+            val p = t.paths.maxBy { it.size }.filter { Math.abs(it.s.w - t.line) < 0.005 && it.r0 > t.spacing }
             val at = DoubleArray(p.size); fun angle(m: Move) = Math.atan2(m.s.y0 - Models.CY, m.s.x0 - Models.CX)
             for (k in 1 until p.size) at[k] = at[k - 1] + Math.IEEEremainder(angle(p[k]) - angle(p[k - 1]), 2 * Math.PI)
             var worst = Double.NaN; var q = 0
@@ -131,7 +132,68 @@ class RingSpiralTest : StringSpec({
             if (Slicing.checked(t.w, without).problems.isNotEmpty()) refused++
         }
         println("the widest spot left at a spiral's end: %.2f of the floor; the control refused on $refused of ${tops.size}".format(Locale.ROOT, widest))
-        refused shouldBe tops.size
+        // (all but a coarse cylinder in thick layers, whose wall and next turn lie over so much of the line that what is left is about the floor)
+        (refused >= tops.size - 1) shouldBe true
+    }
+
+    "the spiral leaves no ground bare that the rings do not, wider or more; control: with the turns beside its tips no wider than a line it does" {
+        var now = 0.0; var then = 0.0; var were = 0.0; var over = 0.0; var overThen = 0.0; var widest = 0.0; var step = 0.0; var caught = 0
+        for ((t, o) in tops.zip(rings)) withClue(t.c) {
+            fun read(x: Top, segs: List<WallCoverage.Seg>) = Bare.rays(segs, x.region, Models.CX, Models.CY, 2 * x.spacing) { it.feature == "Top surface" }
+            // the moves wider than a line put back to one, their side away from the tip where it was
+            val back = t.layer.segs.map { s -> if (s.feature != "Top surface" || s.w <= t.line + 0.002) s else { val m = Move(s); val r = (m.r0 + m.r1) / 2; val by = (s.w - t.line) / 2 * (if (r > (t.outside + t.inside) / 2) -1 else 1)
+                fun x(v: Double) = Models.CX + (v - Models.CX) * (r + by) / r
+                fun y(v: Double) = Models.CY + (v - Models.CY) * (r + by) / r
+                WallCoverage.Seg(x(s.x0), y(s.y0), x(s.x1), y(s.y1), t.line, s.feature, s.tool, s.path, s.s0, s.move) } }
+            val a = read(t, t.layer.segs); val b = read(o, o.layer.segs); val c = read(t, back)
+            now = maxOf(now, a.widestMm); then = maxOf(then, b.widestMm); were = maxOf(were, c.widestMm); over = maxOf(over, a.overMm); overThen = maxOf(overThen, b.overMm)
+            withClue("spiral $a; rings $b; no wider than a line $c") {
+                (a.widestMm <= b.widestMm + 1e-3) shouldBe true
+                (a.mm2 <= b.mm2 * 1.01 + 0.01) shouldBe true
+                if (c.widestMm > b.widestMm + 1e-3) caught++ }
+            // the width goes from move to move by no more than twice the tolerance (each move is laid at its ends' mean), and to no more than a line may be
+            // (a move's width is read from its filament, written to a hundred-thousandth of a millimeter)
+            val long = t.paths.maxBy { it.size }.map { it.s }; val p = long.map { it.w }
+            fun read(s: WallCoverage.Seg) = 1e-5 * Math.PI * t.st.filamentDiameterMm * t.st.filamentDiameterMm / 4 / (t.layer.h * s.length)
+            withClue("widest ${p.max()}, step ${p.zipWithNext { x, y -> Math.abs(x - y) }.max()}") {
+                (p.max() <= t.st.maxBeadFor(t.st.innerWallWidthUm) / 1000.0 + 0.002) shouldBe true
+                long.zipWithNext { x, y -> Math.abs(x.w - y.w) - read(x) - read(y) }.max().let { withClue("$it") { (it <= 2 * t.st.resolutionUm / 1000.0 + 0.002) shouldBe true } } }
+            widest = maxOf(widest, p.max() / t.line); step = maxOf(step, p.zipWithNext { x, y -> Math.abs(x - y) }.max())
+        }
+        println("bare, the widest: spiral %.4f mm, rings %.4f, the control %.4f (caught $caught of ${tops.size}); lines over the next %.3f mm, rings' %.3f; the widest %.2f of a line; width from move to move by up to %.3f mm".format(Locale.ROOT, now, then, were, over, overThen, widest, step))
+        // (all but where the rings leave as much themselves, a band along the wall too narrow for one more)
+        caught shouldBeGreaterThan tops.size * 9 / 10
+    }
+
+    "where a line may be only a little wider, several turns share what a tip leaves; where no wider at all, the rings are laid with their steps" {
+        for (ri in listOf(0.0, 3.0)) for (h in listOf(0.08, 0.2)) {
+            val region = Shapes.um(Shapes.ellipse(Models.CX, Models.CY, 9.0, 9.0, 240)).let { o -> if (ri == 0.0) listOf(o) else Booleans.difference(listOf(o), listOf(Shapes.um(Shapes.ellipse(Models.CX, Models.CY, ri, ri, 240)))) }
+            fun top(max: String, spiral: Boolean): Pair<List<WallCoverage.Seg>, List<WallCoverage.Seg>> {
+                Planner.ringSpirals = spiral
+                val w = try { Slicing.write(listOf(Shapes.slabs(listOf(0.0, 5 * h)) { region }), Slicing.Rig("rings", Slicing.TWO_TOOLS.values + listOf("plan.technique.flat.layer.height" to "$h mm", "hardware.tool.t1.line.width.min" to "0.2 mm"), twoTools = true, layerMm = h),
+                    "plan.layer.top.pattern" to "concentric-inside-out", "plan.layer.top.line.width" to "0.42 mm", "plan.layer.walls.line.width.max" to max) } finally { Planner.ringSpirals = true }
+                val c = Slicing.checked(w); c.problems.shouldBeEmpty()
+                // (the rings lay their steps over ground they have covered, the rings the spiral falls back to among them)
+                if (spiral && max != "0.42 mm") c.laidTwice.spots shouldBe 0
+                val st = SliceSettings.of(w.setup)
+                val l = WallCoverage.read(w.g, st.filamentDiameterMm, st.flowRatio).layers.last { l -> l.segs.any { it.feature == "Top surface" } }
+                return l.segs to l.segs.filter { it.feature == "Top surface" }
+            }
+            fun bare(segs: List<WallCoverage.Seg>) = Bare.rays(segs, region, Models.CX, Models.CY, 1.0) { false }.widestMm
+            fun turns(ms: List<WallCoverage.Seg>) = ms.filter { it.w > 0.43 && it.length > 0.05 }.sumOf { m -> Math.abs(Math.IEEEremainder(Math.atan2(m.y1 - Models.CY, m.x1 - Models.CX) - Math.atan2(m.y0 - Models.CY, m.x0 - Models.CX), 2 * Math.PI)) } / (2 * Math.PI)
+            fun steps(ms: List<WallCoverage.Seg>) = ms.map { Move(it) }.count { Math.abs(it.r1 - it.r0) > 0.2 }
+            val rings = top("0.84 mm", false); val one = top("0.84 mm", true); val few = top("0.48 mm", true); val none = top("0.42 mm", true)
+            val said = "hole $ri, $h mm layers: bare, rings %.4f, one turn wider %.4f, several %.4f mm; widest %.3f and %.3f mm; %.2f and %.2f turns wider".format(Locale.ROOT, bare(rings.first), bare(one.first), bare(few.first), one.second.maxOf { it.w }, few.second.maxOf { it.w }, turns(one.second), turns(few.second))
+            println(said)
+            withClue(said) {
+                (few.second.maxOf { it.w } <= 0.482 && one.second.maxOf { it.w } > 0.5) shouldBe true
+                (turns(few.second) > 2 * turns(one.second)) shouldBe true
+                (bare(few.first) <= bare(rings.first) + 1e-3 && bare(one.first) <= bare(rings.first) + 1e-3) shouldBe true
+                steps(one.second) + steps(few.second) shouldBe 0
+                (none.second.maxOf { it.w } <= 0.422) shouldBe true
+                steps(none.second) shouldBeGreaterThan 5
+            }
+        }
     }
 
     "the top's plastic is its ground's, and the joined rings' less their steps, to what a line may lay over the wall; control: with one turn laid again it is not" {
@@ -183,7 +245,7 @@ class RingSpiralTest : StringSpec({
         for (r in 300L..2_400L step 7) {
             val region = listOf(Shapes.um(Shapes.ellipse(0.0, 0.0, r / 1000.0, r / 1000.0, 240)))
             fun rings() = SurfaceFill.circles(region, s, 2 * w, w, Offset.offset(region, 193 + 105 - 12), 0.25, 12, 124)
-            fun laid() = SurfaceFill.spirals(rings(), region, s, 2 * s, w, 0.25, 12, 124)
+            fun laid() = SurfaceFill.spirals(rings(), region, s, 2 * s, w, 0.25, 12, 2 * w)
             val made = rings(); val now = laid(); val whole = made.count { it.closed }
             if (whole > 0) kinds.getOrPut(minOf(whole, 3)) { HashSet() } += now.none { it.closed }
             withClue("$r um") {
@@ -196,13 +258,13 @@ class RingSpiralTest : StringSpec({
         kinds shouldBe mapOf(1 to setOf(false), 2 to setOf(true), 3 to setOf(true))
     }
 
-    "a ring narrowed along a wall that runs in and out keeps its place, one step from the spiral; a wall round or nearly so is the spiral's edge" {
+    "a spiral follows a wall that runs in and out as its edge, a ring narrowed along it no step away; control: where no line may be wider than a line, a step stays" {
         val w = 420L; val s = 403L
         /** A disc whose edge waves [deep] um in and out, five times round. */
         fun waved(r: Double, deep: Double) = listOf(Polygon(LongArray(720) { i -> val a = 2 * Math.PI * (i / 2) / 360; val q = r + deep / 2 * Math.cos(5 * a); Math.round(q * if (i % 2 == 0) Math.cos(a) else Math.sin(a)) }))
-        fun steps(region: List<Polygon>): Pair<Int, Int> {
+        fun steps(region: List<Polygon>, most: Long = 2 * w): Pair<Int, Int> {
             val made = SurfaceFill.circles(region, s, 2 * w, w, Offset.offset(region, 193 + 105 - 12), 0.25, 12, 124)
-            val now = SurfaceFill.spirals(made, region, s, 2 * s, w, 0.25, 12, 124).filter { it.arc == null }
+            val now = SurfaceFill.spirals(made, region, s, 2 * s, w, 0.25, 12, most).filter { it.arc == null }
             val steps = now.sumOf { p -> (1 until p.xy.size / 2).count { k ->
                 val a = Math.hypot(p.xy[2 * k - 2].toDouble(), p.xy[2 * k - 1].toDouble()); val b = Math.hypot(p.xy[2 * k].toDouble(), p.xy[2 * k + 1].toDouble())
                 val l = Math.hypot((p.xy[2 * k] - p.xy[2 * k - 2]).toDouble(), (p.xy[2 * k + 1] - p.xy[2 * k - 1]).toDouble())
@@ -210,34 +272,52 @@ class RingSpiralTest : StringSpec({
             return steps to made.count { it.closed && it.widths != null }
         }
         val even = (0 until 40).map { steps(waved(5_000.0 + 10 * it, 20.0)) }; val uneven = (0 until 40).map { steps(waved(5_000.0 + 10 * it, 150.0)) }
-        println("narrowed last rings: even walls ${even.count { it.second > 0 }}, steps ${even.sumOf { it.first }}; uneven ${uneven.count { it.second > 0 }}, steps ${uneven.sumOf { it.first }}")
+        val without = (0 until 40).map { steps(waved(5_000.0 + 10 * it, 150.0), w) }
+        println("narrowed last rings: even walls ${even.count { it.second > 0 }}, steps ${even.sumOf { it.first }}; uneven ${uneven.count { it.second > 0 }}, steps ${uneven.sumOf { it.first }}, no line wider ${without.sumOf { it.first }}")
         even.sumOf { it.first } shouldBe 0
         even.count { it.second > 0 } shouldBeGreaterThan 0
         uneven.count { it.second > 0 } shouldBeGreaterThan 0
-        // (one nearly full most of the way round is even enough)
-        uneven.all { (n, narrowed) -> n <= narrowed } shouldBe true
-        uneven.count { it.first == 1 } shouldBeGreaterThan 0
+        uneven.sumOf { it.first } shouldBe 0
+        without.sumOf { it.first } shouldBeGreaterThan 0
     }
 
-    "with arcs on, the full line's turns are fitted as arcs, a few to a turn, and the narrowing turn is lines; control: with arcs off, all lines" {
-        for ((h, l) in listOf(0.08 to "0.42 mm", 0.2 to "0.42 mm", 0.2 to "0.6 mm")) for (r in listOf(9.0, 14.0)) {
-            fun file(spiral: Boolean, arcs: Boolean = true): Pair<List<String>, Int> {
-                Planner.ringSpirals = spiral
-                val w = try { Slicing.write(listOf(Shapes.slabs(listOf(0.0, 5 * h)) { listOf(Shapes.um(Shapes.ellipse(Models.CX, Models.CY, r, r, 240))) }), Slicing.Rig("arcs", Slicing.ONE_TOOL.values + ("plan.technique.flat.layer.height" to "$h mm"), false, h),
-                    "plan.layer.top.pattern" to "concentric-inside-out", "plan.layer.top.line.width" to l, "hardware.machine.tm.firmware.arcs" to arcs) } finally { Planner.ringSpirals = true }
-                val g = w.g.lines(); var top = false
-                val on = g.filter { x -> if (x.startsWith(";TYPE:") || x.startsWith("; FEATURE:")) top = x.endsWith("Top surface"); top && (x.startsWith("G1 ") || x.startsWith("G2 ") || x.startsWith("G3 ")) && " E" in x && (" X" in x || " Y" in x) }
-                withClue("arcs, $h, $l, $r, spiral $spiral") { Slicing.checked(w).problems.shouldBeEmpty() }
-                return on to on.sumOf { it.length + 1 }
+    "with arcs on too, the spiral is written as lines that stay by it to the chord tolerance, from the middle out; control: arcs fitted to them, run in the firmware's pieces, make the first turns a square" {
+        for ((h, l) in listOf(0.08 to "0.42 mm", 0.2 to "0.42 mm", 0.2 to "0.6 mm")) {
+            val w = Slicing.write(listOf(Shapes.slabs(listOf(0.0, 5 * h)) { listOf(Shapes.um(Shapes.ellipse(Models.CX, Models.CY, 9.0, 9.0, 240))) }), Slicing.Rig("arcs", Slicing.TWO_TOOLS.values + ("plan.technique.flat.layer.height" to "$h mm"), twoTools = true, layerMm = h),
+                "plan.layer.top.pattern" to "concentric-inside-out", "plan.layer.top.line.width" to l, "hardware.machine.tm.firmware.arcs" to true)
+            Slicing.checked(w).problems.shouldBeEmpty()
+            var top = false; var arcs = 0; var elsewhere = 0
+            for (x in w.g.lines()) { if (x.startsWith(";TYPE:") || x.startsWith("; FEATURE:")) top = x.endsWith("Top surface"); if (x.startsWith("G2 ") || x.startsWith("G3 ")) { if (top) arcs++ else elsewhere++ } }
+            // (the walls of the same file have theirs: arcs are on)
+            withClue("$arcs arcs on the top, $elsewhere elsewhere") { (arcs == 0 && elsewhere > 0) shouldBe true }
+            val st = SliceSettings.of(w.setup)
+            val layer = WallCoverage.read(w.g, st.filamentDiameterMm, st.flowRatio).layers.last { a -> a.segs.any { it.feature == "Top surface" } }
+            val spacing = plymeld.core.Walls.spacing(st.topWidthUm, Math.round(layer.h * 1000)) / 1000.0
+            val p = layer.segs.filter { it.feature == "Top surface" }.let { s -> (listOf(s[0].x0 to s[0].y0) + s.map { it.x1 to it.y1 }).map { (x, y) -> doubleArrayOf(x - Models.CX, y - Models.CY) } }.takeWhile { Math.hypot(it[0], it[1]) < 6.0 }
+            /** How far [q]'s chords stray from the spiral a spacing wider each turn (mm), and its fewest chords to a turn from half a millimeter to two out. */
+            val start = Math.atan2(p[p.size / 2][1], p[p.size / 2][0]) - 2 * Math.PI * Math.hypot(p[p.size / 2][0], p[p.size / 2][1]) / spacing
+            fun off(q: List<DoubleArray>): Pair<Double, Double> {
+                var worst = 0.0; var n = 0; var round = 0.0
+                for ((a, b) in q.zipWithNext()) {
+                    for (k in 0..8) { val x = a[0] + (b[0] - a[0]) * k / 8; val y = a[1] + (b[1] - a[1]) * k / 8
+                        val r = Math.hypot(x, y); val out = spacing * Math.IEEEremainder(r / spacing - (Math.atan2(y, x) - start) / (2 * Math.PI), 1.0)
+                        // square to the spiral, which near the middle runs out as much as round
+                        worst = maxOf(worst, Math.abs(out) * r / Math.hypot(r, spacing / (2 * Math.PI))) }
+                    if (Math.hypot(a[0], a[1]) in 0.5..2.0) { n++; round += Math.abs(Math.IEEEremainder(Math.atan2(b[1], b[0]) - Math.atan2(a[1], a[0]), 2 * Math.PI)) / (2 * Math.PI) }
+                }
+                return worst to n / round
             }
-            val (now, size) = file(true); val (then, was) = file(false)
-            fun arcs(m: List<String>) = m.count { !it.startsWith("G1") }
-            println("arcs on, radius $r mm, $h mm layers, lines of $l: spiral ${now.size} moves (${arcs(now)} arcs), $size bytes; rings joined ${then.size} moves (${arcs(then)} arcs), $was bytes")
-            // a spiral is no circle: an arc of it holds to the slicing tolerance a part of a turn, a sixth or more
-            withClue("${arcs(now)} arcs") { (arcs(now) > 2 * (r - 2) / 0.45 && arcs(now) < 6 * r / 0.37) shouldBe true }
-            val lines = file(true, arcs = false).first
-            arcs(lines) shouldBe 0
-            lines.size shouldBeGreaterThan 3 * now.size
+            // arcs fitted to the same points to the slicing tolerance, each run in pieces a millimeter long at the least, one at the least
+            val q = ArrayList<DoubleArray>(); q += p[0]
+            for (m in plymeld.gcode.ArcFit.fit(DoubleArray(2 * p.size) { p[it / 2][it % 2] }, st.resolutionUm / 1000.0)) {
+                if (m is plymeld.gcode.ArcFit.Arc) { val a = q.last(); val from = Math.atan2(a[1] - m.cy, a[0] - m.cx); val r = Math.hypot(a[0] - m.cx, a[1] - m.cy); val pieces = maxOf(1, (m.length / 1.0).toInt())
+                    for (k in 1 until pieces) { val t = from + (if (m.cw) -1 else 1) * m.length / r * k / pieces; q += doubleArrayOf(m.cx + r * Math.cos(t), m.cy + r * Math.sin(t)) } }
+                q += doubleArrayOf(m.x, m.y)
+            }
+            val now = off(p); val then = off(q)
+            println("the middle, $h mm layers, lines of $l: off the spiral by %.4f mm, %.1f chords a turn; as arcs in the firmware's pieces %.4f mm, %.1f".format(Locale.ROOT, now.first, now.second, then.first, then.second))
+            // (10 um to a chord, and the file's microns)
+            withClue("$now, $then") { (now.first <= 0.012 && now.second > 16 && then.first > 0.1 && then.second < 10) shouldBe true }
         }
     }
 })

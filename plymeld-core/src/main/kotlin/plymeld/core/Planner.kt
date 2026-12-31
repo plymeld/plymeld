@@ -1501,7 +1501,8 @@ object Planner {
                     // region's edge (reachUm; beside a fill that owns the edge, up to that fill's plastic less this line's reach),
                     // less the slicing tolerance (the wall is known no closer: run along it at its reach, the line read as laid
                     // over the wall in specks a few microns wide all along); whole circles side by side are laid as one spiral
-                    // (SurfaceFill.spirals: one start, no step from ring to ring). The arcs are laid back and forth, one stretch of the
+                    // (SurfaceFill.spirals: one start, no step from ring to ring), its turns beside an end no wider than a line that
+                    // fills a gap may be. The arcs are laid back and forth, one stretch of the
                     // surface finished before the next (SurfaceFill.backAndForth), a step from arc to arc no longer than a hatch's link
                     // from line to line. That step is a travel without a retraction, as a link has none ([ringSteps]), not a link:
                     // where the arcs run on narrowed along the edge, a link beside it would lie over them
@@ -1511,12 +1512,12 @@ object Planner {
                             Booleans.difference(g, beside(s.resolutionUm - ru)) }
                         val on = clipped(); val keep = s.minFeatureUm + 2 * s.resolutionUm
                         val rings = SurfaceFill.circles(on, spacing, shortestPieceUm(width), width, reach, s.infillWallOverlap, s.resolutionUm, keep)
-                        for (pc in SurfaceFill.backAndForth(if (ringSpirals) SurfaceFill.spirals(rings, on, spacing, 2 * spacing, width, s.infillWallOverlap, s.resolutionUm, keep)
+                        for (pc in SurfaceFill.backAndForth(if (ringSpirals) SurfaceFill.spirals(rings, on, spacing, 2 * spacing, width, s.infillWallOverlap, s.resolutionUm, s.maxBeadFor(if (first) s.firstLayerWidthUm else s.innerWallWidthUm))
                             else SurfaceFill.joined(rings, 2 * spacing, width), ANCHOR_SPACINGS * spacing)) {
                             // a whole circle laid as an open path round to its start
                             val xy = if (pc.closed) pc.xy + longArrayOf(pc.xy[0], pc.xy[1]) else pc.xy
                             val ws = pc.widths?.let { if (pc.closed) it + it[0] else it }
-                            paths.add(ToolPath(feature, xy, false, width, h, retractBefore = !pc.step, widths = ws, sequence = ringSeq++))
+                            paths.add(ToolPath(feature, xy, false, maxOf(width, ws?.max() ?: 0L), h, retractBefore = !pc.step, widths = ws, sequence = ringSeq++))
                         }
                     }
                     else -> error("${feature.label} pattern '$pattern' is not implemented yet (line patterns, concentric-outside-in, concentric-inside-out, archimedeanchords)")

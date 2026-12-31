@@ -21,7 +21,8 @@ import plymeld.geom.Polygon
  *
  * The shapes: ovals, stadiums, and rounded rectangles, five sizes, each at three spacings (the lines of thicker and thinner
  * layers). Read by plain geometry: the angle a piece sweeps round the middle; how far apart a path's crossings of a ray from
- * the middle lie, and by how much its beads lie over each other there. Controls: a circle gone round twice reads two turns
+ * the middle lie, and by how much its beads lie over each other there. In written files (discs with a waved edge too) the
+ * spirals leave no ground bare that the same tops laid in rings do not. Controls: a circle gone round twice reads two turns
  * and its whole width, and the file's own ring laid twice reads crossings on each other.
  */
 class RingTurnsTest : StringSpec({
@@ -81,7 +82,7 @@ class RingTurnsTest : StringSpec({
             val clipped = Offset.offset(region, -200); val bd = clipped[0].bounds(); val cx = (bd[0] + bd[2]) / 2.0; val cy = (bd[1] + bd[3]) / 2.0
             // (a full line's side at the reach where its center is at the region's edge, less the tolerance, as the planner's)
             val made = SurfaceFill.circles(clipped, s, 2 * w, w, Offset.offset(clipped, w / 2 - tol), 0.25, tol, keep)
-            val laid = SurfaceFill.spirals(made, clipped, s, 2 * s, w, 0.25, tol, keep)
+            val laid = SurfaceFill.spirals(made, clipped, s, 2 * s, w, 0.25, tol, 2 * w)
             // the pieces of a spiral as the one path they are laid as
             var xy = ArrayList<Long>(); var ws = ArrayList<Long>(); val paths = ArrayList<Pair<List<Long>, List<Long>>>()
             for (p in laid) { if (p.arc != null || !p.step) { if (xy.isNotEmpty()) paths += xy to ws; xy = ArrayList(); ws = ArrayList() }
@@ -89,7 +90,7 @@ class RingTurnsTest : StringSpec({
             if (xy.isNotEmpty()) paths += xy to ws
             if (made.count { it.closed } < 2) continue
             spirals += paths.size; if (paths.isEmpty()) rings++
-            // a ring along an uneven wall keeps its place, a step from the spiral
+            // steps from ring to ring: none, along an uneven wall either
             for ((p, _) in paths) steps += (1 until p.size / 2).count { k -> val r0 = Math.hypot(p[2 * k - 2] - cx, p[2 * k - 1] - cy); val r1 = Math.hypot(p[2 * k] - cx, p[2 * k + 1] - cy)
                 maxOf(r0, r1) > 1.5 * s && Math.abs(r1 - r0) > maxOf(60.0, 0.5 * Math.hypot((p[2 * k] - p[2 * k - 2]).toDouble(), (p[2 * k + 1] - p[2 * k - 1]).toDouble())) }
             // what neighbors share (20 um here), and no more than is read as laid twice: the floor, and the tolerance a side
@@ -98,8 +99,45 @@ class RingTurnsTest : StringSpec({
         println("$spirals spirals read, $rings shapes with none, $steps steps to a ring along an uneven wall; the most a turn lies over the one before: %.0f um".format(java.util.Locale.ROOT, most))
         withClue(wrong.joinToString("\n")) { wrong.shouldBeEmpty() }
         (spirals > 300 && rings == 0) shouldBe true
+        steps shouldBe 0
         val round = List(2 * 145) { i -> val q = 2 * Math.PI * (i / 2) / 72; Math.round(5_000 * (if (i % 2 == 0) Math.cos(q) else Math.sin(q))) }
         (over(round, List(145) { 420L }, 0.0, 0.0) > 419) shouldBe true
+    }
+
+    "in the files, the spirals leave no ground bare that rings do not, wider or more, on ovals, stadiums, rounded rectangles, and discs with a waved edge, with and without a round hole; control: with no line wider than a line one of each leaves more" {
+        var worst = 0.0; var least = 0.0; var caught = 0; var read = 0; var thin = 0; var wide = 0.0; val wrong = ArrayList<String>(); var steps = 0
+        val sizes = listOf(38.5 to 20.0, 12.0 to 7.0, 25.0 to 25.0, 30.0 to 11.0, 16.0 to 14.0)
+        for (kind in 0..3) for ((n, size) in sizes.withIndex()) {
+            val (a, b) = size; val h = if ((kind + n) % 2 == 0) 0.08 else 0.2; val hole = if (n % 2 == 0) 2.15 else 0.0
+            val r = 5.0 + 3.13 * n
+            val outline = if (kind < 3) moved(shape(kind, a, b), n % 2 == 0) else List(720) { i -> val q = 2 * Math.PI * i / 720; val d = r + 0.04 * (1 + n % 2) * Math.cos(5 * q); doubleArrayOf(d * Math.cos(q), d * Math.sin(q)) }
+            val region = Shapes.um(outline.map { doubleArrayOf(it[0] + Models.CX, it[1] + Models.CY) }).let { o -> if (hole == 0.0) listOf(o) else plymeld.geom.Booleans.difference(listOf(o), listOf(Shapes.um(Shapes.ellipse(Models.CX, Models.CY, hole, hole, 120)))) }
+            val bd = region.maxBy { Math.abs(it.signedAreaMm2()) }.bounds(); val cx = (bd[0] + bd[2]) / 2000.0; val cy = (bd[1] + bd[3]) / 2000.0
+            val rig = Slicing.Rig("rings", Slicing.TWO_TOOLS.values + ("plan.technique.flat.layer.height" to "$h mm"), twoTools = true, layerMm = h)
+            fun top(spiral: Boolean): Pair<WallCoverage.Layer, Double> {
+                plymeld.core.Planner.ringSpirals = spiral
+                val w = try { Slicing.write(listOf(Shapes.slabs(listOf(0.0, 5 * h)) { region }), rig, "plan.layer.top.pattern" to "concentric-inside-out") } finally { plymeld.core.Planner.ringSpirals = true }
+                if (spiral) { val c = Slicing.checked(w); if (c.laidTwice.spots > 0 || c.problems.isNotEmpty()) wrong += "kind $kind size $n: laid twice ${c.laidTwice.spots} ${c.problems}" }
+                val st = plymeld.model.SliceSettings.of(w.setup)
+                return WallCoverage.read(w.g, st.filamentDiameterMm, st.flowRatio).layers.last { l -> l.segs.any { it.feature == "Top surface" } } to st.topWidthUm / 1000.0
+            }
+            val (now, line) = top(true); val (rings, _) = top(false)
+            fun bare(l: List<WallCoverage.Seg>) = Bare.rays(l, region, cx, cy, 1.0) { it.feature == "Top surface" }
+            val x = bare(now.segs); val y = bare(rings.segs)
+            val z = bare(now.segs.map { s -> if (s.feature != "Top surface" || s.w <= line + 0.002) s else WallCoverage.Seg(s.x0, s.y0, s.x1, s.y1, line, s.feature, s.tool, s.path, s.s0, s.move) })
+            read++; worst = maxOf(worst, x.widestMm - y.widestMm); least = maxOf(least, x.widestMm); wide = maxOf(wide, now.segs.filter { it.feature == "Top surface" }.maxOf { it.w } / line)
+            // (in 0.08 mm layers: in thicker ones the beads' round sides cover most of what a tip leaves)
+            if (h < 0.1) { thin++; if (z.mm2 > y.mm2 * 1.01 + 0.01) caught++ }
+            steps += now.segs.count { s -> s.feature == "Top surface" && s.length < 0.6 && Math.abs(Math.hypot(s.x1 - cx, s.y1 - cy) - Math.hypot(s.x0 - cx, s.y0 - cy)) > 0.6 * s.length && s.length > 0.2 }
+            println("bare: ${if (kind < 3) names[kind] else "waved disc"} $n, hole $hole, $h mm layers: spiral $x | rings $y | no wider than a line $z")
+            // (where a circle's chords fall moves its side by a few microns: one ring's own gap at a wall reads up to 4 um wider on one side than on the other)
+            if (x.widestMm > y.widestMm + 2e-3 || x.mm2 > y.mm2 * 1.01 + 0.01) wrong += "kind $kind size $n: spiral $x, rings $y"
+        }
+        println("bare over $read tops: the spirals' widest %.4f mm, at most %.4f more than the rings'; the widest line %.2f of the top's; steps $steps; the control caught $caught of $thin".format(java.util.Locale.ROOT, least, worst, wide))
+        withClue(wrong.joinToString("\n")) { wrong.shouldBeEmpty() }
+        // (all but one, whose rings leave more themselves along its wall)
+        (caught >= thin - 1 && thin >= 10) shouldBe true
+        steps shouldBe 0
     }
 
     "in the files, no ring's path meets itself again, and the check finds nothing laid twice; control: a ring laid twice does both" {
