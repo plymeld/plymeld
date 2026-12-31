@@ -312,7 +312,8 @@ section the release's version and date.
   end of a wall's line, or where two lobes of a part meet at a narrow notch over another filament's part. Each spot wide
   enough for a line gets one as wide as the spot, on tops, bottoms, bridges, the cover over a wave overhang, and the
   solid layers under them; on hidden layers a spot too short for a line with a start of its own is filled by the line
-  beside it, laid wider there. Sparse infill's gaps are as before.
+  beside it, laid wider there. A corner of a sparse infill's ground that its lines do not reach is filled too, also where
+  it is hardly wider than the pinch that joins it to them. Sparse infill's gaps are as before.
 - The pre-print check reads a curved island's wave beads at the model's side as its wall there, and asks for no wall at the
   foot of a side the island's layer runs down onto: a ramp under the default settings was refused for both.
 - The pre-print check no longer reads a coasted path end (`hardware.filament.retract.coast.distance`) as a hole beside a

@@ -27,7 +27,7 @@ import plymeld.model.SliceSettings
  * ground, a strip between a top's solid and the walls' own or a tail of a wide piece along a wall, is ground like the rest
  * where no sparse line lies.
  */
-internal object FillGaps {
+object FillGaps {
     /** One of the layer's solid fills: its ground, and the width of its lines. */
     class Fill(val feature: Feature, val region: List<Polygon>, val widthUm: Long)
 
@@ -47,10 +47,11 @@ internal object FillGaps {
      * bridge's: a bridge is no sweep. Over air a bridge's gap line is held by the lines beside it alone, so it is laid after
      * them ([ToolPath.sequence]): a path it runs on from is laid toward it, 0, and one of its own after all of those, in the
      * order found. Nothing is laid in the areas [omitted], another plan's ground. [spotsWhole]: false in a test's control
-     * ([Planner.gapSpotsWhole]).
+     * ([Planner.gapSpotsWhole]); [circleStepUm]: [closedIn]'s, wider in another's.
      */
     fun lay(paths: MutableList<ToolPath>, fills: List<Fill>, sparse: List<Polygon>, core: List<Polygon>, outline: List<Polygon>, s: SliceSettings, heightUm: Long, first: Boolean,
-            omitted: List<Polygon> = emptyList(), waved: List<Polygon> = emptyList(), cut: List<Polygon> = outline, whole: List<Polygon> = cut, spotsWhole: Boolean = true) {
+            omitted: List<Polygon> = emptyList(), waved: List<Polygon> = emptyList(), cut: List<Polygon> = outline, whole: List<Polygon> = cut, spotsWhole: Boolean = true,
+            circleStepUm: Long = CIRCLE_STEP_UM) {
         val used = fills.filter { it.region.isNotEmpty() }
         val keep = s.minFeatureUm + 2 * s.resolutionUm
         val outerW = if (first) s.firstLayerWidthUm else s.outerWallWidthUm
@@ -108,7 +109,7 @@ internal object FillGaps {
         // what is closed in to a wider circle
         fun filledOf(ground: List<Polygon>): List<Polygon> {
             val spots = split(ground)
-            return if (spots.none(::outside)) ground else Booleans.unionPositive(spots.flatMap { p -> if (!outside(p)) p else (if (within.isEmpty()) emptyList() else opened(Booleans.intersection(p, within), keep / 2)) + closedIn(p, keep, keep, ::outside).flatten() })
+            return if (spots.none(::outside)) ground else Booleans.unionPositive(spots.flatMap { p -> if (!outside(p)) p else (if (within.isEmpty()) emptyList() else opened(Booleans.intersection(p, within), keep / 2)) + closedIn(p, keep, circleStepUm, ::outside).flatten() })
         }
         val spotsLeft = split(opened(taken.rest(), keep / 2))
         val (atInfill, own) = if (infill.isEmpty() && lines.isEmpty()) emptyList<List<Polygon>>() to spotsLeft else spotsLeft.partition { touches(it, infill) }
@@ -119,7 +120,7 @@ internal object FillGaps {
         while (true) {
             // (which spots beside a sparse infill are holes: read again every round, for a line laid by one of them bounds what
             // it leaves of the ground beside it)
-            val holes = if (beside.isEmpty()) emptyList() else pockets(paths, beside, ground, wide, core, omitted, innerW, keep, tol) { reaches(it) || outside(it) }
+            val holes = if (beside.isEmpty()) emptyList() else pockets(paths, beside, ground, wide, core, omitted, innerW, keep, tol, circleStepUm) { reaches(it) || outside(it) }
             val mine = filledOf(rest)
             val spots = opened(mine + holes, keep / 2)
             val left = rest.sumOf { it.signedAreaMm2() } + beside.sumOf { it.signedAreaMm2() }
@@ -171,32 +172,55 @@ internal object FillGaps {
      * sparse line wherever it can be moved to, nor [core], nor the outside ([reaches]), and narrower than two inner lines
      * ([closedIn]). The rest is the infill's gap, by design.
      */
-    private fun pockets(paths: List<ToolPath>, spots: List<Polygon>, ground: List<Polygon>, wide: List<Polygon>, core: List<Polygon>, omitted: List<Polygon>, innerW: Long, keep: Long, tol: Long,
+    private fun pockets(paths: List<ToolPath>, spots: List<Polygon>, ground: List<Polygon>, wide: List<Polygon>, core: List<Polygon>, omitted: List<Polygon>, innerW: Long, keep: Long, tol: Long, circleStepUm: Long,
                         reaches: (List<Polygon>) -> Boolean): List<Polygon> {
         val near = Offset.offset(spots, 2 * innerW, Offset.Join.ROUND)
         val all = Booleans.unionPositive(ground + wide).let { val out = core + omitted; if (out.isEmpty()) it else Booleans.difference(it, Booleans.unionPositive(out)) }
         val part = Booleans.intersection(near, all)
-        fun left(quick: Boolean): List<Polygon> { val cut = Walls.BeadCut(part, tol, BATCH, quick = quick)
+        // (the lines' round ends as true as the circles are close: at the slicing tolerance they hide a spot little wider than its pinch)
+        val sag = minOf(tol, circleStepUm / 2)
+        fun left(quick: Boolean): List<Polygon> { val cut = Walls.BeadCut(part, sag, BATCH, quick = quick)
             for (p in paths) if (p.raiseUm == 0L && p.afterLayer == null) cut.path(p)
             return cut.rest() }
         // (what reaches the edge of the ground read here goes on past it: not judged)
         val within = Offset.offset(near, -2 * tol, Offset.Join.ROUND)
         fun open(p: List<Polygon>) = reaches(p) || Booleans.difference(p, within).isNotEmpty()
-        fun holes(quick: Boolean) = closedIn(left(quick), keep, keep, ::open).filter { opened(it, innerW).isEmpty() }.flatten()
+        fun holes(quick: Boolean) = closedIn(left(quick), keep, circleStepUm, ::open).filter { opened(it, innerW).isEmpty() }.flatten()
         // (most ground holds none, and that is all a quick cut is asked: what a line is laid in is read from the full one)
         return if (holes(quick = true).isEmpty()) emptyList() else holes(quick = false)
     }
 
     /**
-     * The spots of [p] that are holes as the pre-print check reads them (HoleCheck): where a circle [w] wide fits and, wherever it
-     * can be moved to, is not [open]. The check reads a width true to two of its cells, so its circle may be any from the
-     * narrowest place a line is laid in ([keep]) to two cells over the check's limit: a spot that is a hole to any of them, a
-     * cell apart, is one.
+     * The spots of [p] that are holes as the pre-print check reads them (HoleCheck): where a circle at least [w] wide fits and,
+     * wherever it can be moved to, is not [open]. The check reads a width true to two of its cells, so its circle may be any from
+     * the narrowest place a line is laid in ([w]) to two cells over the check's limit: a spot that is a hole to any of them is
+     * one. A spot is one to the circles between the pinch that joins it to open ground and its own widest, however little
+     * wider than the pinch that is: they are tried [step] apart, each shrinking what the one before it left.
      */
-    private fun closedIn(p: List<Polygon>, w: Long, keep: Long, open: (List<Polygon>) -> Boolean): List<List<Polygon>> {
-        val most = Math.round(plymeld.core.check.HoleCheck.limitMm(plymeld.core.check.HoleCheck.limitMm(keep / 1000.0)) * 1000); val cell = Math.round(plymeld.core.check.HoleCheck.CELL_MM * 1000)
-        return split(opened(p, w / 2)).flatMap { part -> if (!open(part)) listOf(part) else if (w >= most) emptyList() else closedIn(part, w + cell, keep, open) }
+    internal fun closedIn(p: List<Polygon>, w: Long, step: Long, open: (List<Polygon>) -> Boolean): List<List<Polygon>> {
+        val most = Math.round(plymeld.core.check.HoleCheck.limitMm(plymeld.core.check.HoleCheck.limitMm(w / 1000.0)) * 1000)
+        val found = ArrayList<List<Polygon>>(); val cell = Math.round(plymeld.core.check.HoleCheck.CELL_MM * 1000); val by = step / 2
+        var r = w / 2
+        // where the circles' middles may lie, of each spot open so far, and whether it is to be asked again. It is where the
+        // ground splits, a cell's width on from the last time, and before the spot is gone: asked at every step, a layer takes
+        // most of its time on it
+        var middles = (if (p.isEmpty()) p else Offset.offset(p, -r, Offset.Join.ROUND)).let(::split).map { it to true }
+        var asked = r
+        while (middles.isNotEmpty()) {
+            val last = 2 * r >= most; val next = ArrayList<Pair<List<Polygon>, Boolean>>()
+            val again = 2 * (r + 2 * by - asked) > cell; if (again) asked = r + by
+            for ((m, ask) in middles) {
+                val less = if (last) emptyList() else split(Offset.offset(m, -by, Offset.Join.ROUND))
+                if (ask || less.isEmpty()) { val spot = Offset.offset(m, r, Offset.Join.ROUND); if (spot.isEmpty()) continue; if (!open(spot)) { found += spot; continue } }
+                less.mapTo(next) { it to (again || less.size > 1) }
+            }
+            middles = next; r += by
+        }
+        return found
     }
+
+    /** How much wider each circle [closedIn] tries is than the last (µm): about what the offsets round, a geometric tolerance. */
+    internal const val CIRCLE_STEP_UM = 6L
 
     private fun split(p: List<Polygon>): List<List<Polygon>> = if (p.isEmpty()) emptyList() else Polygons.group(p).map { (o, hs) -> listOf(o) + hs }
 
@@ -207,7 +231,7 @@ internal object FillGaps {
      * spot takes (a line's round ends are its own plastic, spread). It gets a dab along that line (a point: the spot's longest
      * chord through its widest place), as wide as the spot and as long as gives it the spot's own plastic, inside the spot.
      */
-    fun down(spots: List<Polygon>, bare: List<Polygon>, outline: List<Polygon>, minBeadUm: Long, minFeatureUm: Long, most: Long, minLengthFactor: Double, transitionUm: Long,
+    internal fun down(spots: List<Polygon>, bare: List<Polygon>, outline: List<Polygon>, minBeadUm: Long, minFeatureUm: Long, most: Long, minLengthFactor: Double, transitionUm: Long,
              tol: Long, endOverlap: Double): List<CenterLine> {
         val keep = minFeatureUm + 2 * tol
         val lines = Walls.centerLines(spots, minBeadUm, minFeatureUm, most, minLengthFactor, transitionUm, outline,
