@@ -1311,6 +1311,40 @@ object ModelCheck {
             }
             return best
         }
+        /**
+         * The distance to the nearest line's plastic (below 0: within it), searched within [r] of the segments: each as wide as its
+         * own half width [half] over its own length and no further, a move's plastic lying along it, and round at its two ends
+         * ([ends]: six numbers a segment, for its start and then its end the radius there and the direction, x and y, in which the
+         * line carries on from there; 0, 0: it ends there). Where the line carries on, the round only fills the outside of a
+         * turn, past both moves: put right round, a wide move's would reach over a narrower one's place.
+         */
+        fun nearestPlastic(px: Double, py: Double, r: Double, half: DoubleArray, ends: DoubleArray): Double {
+            var best = Double.MAX_VALUE
+            val rc = Math.ceil(r / cell).toInt(); val cx = cellOf(px); val cy = cellOf(py)
+            val gx0 = maxOf(cx - rc, lx); val gx1 = minOf(cx + rc, lx + w - 1)
+            if (gx0 > gx1) return best
+            for (gy in maxOf(cy - rc, ly)..minOf(cy + rc, hy)) {
+                val base = (gy - ly) * w
+                var k = lowerBound(cellIds, base + gx0 - lx)
+                val last = base + gx1 - lx
+                while (k < cellIds.size && cellIds[k] <= last) {
+                    for (j in cellAt[k] until cellAt[k + 1]) { val i = cellSegs[j]; val q = 4 * i
+                        val dx = s[q + 2] - s[q]; val dy = s[q + 3] - s[q + 1]; val l = Math.hypot(dx, dy)
+                        val fromX = px - s[q]; val fromY = py - s[q + 1]
+                        if (l < 1e-9) { best = minOf(best, Math.hypot(fromX, fromY) - half[i]); continue }
+                        val along = (fromX * dx + fromY * dy) / l; val aside = Math.abs(fromX * dy - fromY * dx) / l
+                        val past = maxOf(-along, along - l)
+                        if (past <= 0) { best = minOf(best, aside - half[i]); continue }
+                        best = minOf(best, Math.hypot(past, maxOf(0.0, aside - half[i])))
+                        val e = 6 * i + if (along < 0) 0 else 3
+                        val onX = ends[e + 1]; val onY = ends[e + 2]
+                        val x = if (along < 0) fromX else px - s[q + 2]; val y = if (along < 0) fromY else py - s[q + 3]
+                        if (onX == 0.0 && onY == 0.0 || x * onX + y * onY <= 0) best = minOf(best, Math.hypot(past, aside) - ends[e]) }
+                    k++
+                }
+            }
+            return best
+        }
         fun inside(px: Double, py: Double): Boolean {
             var c = false
             val row = cellOf(py)

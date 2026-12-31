@@ -47,7 +47,9 @@ object Beyond {
     fun near(gen: Supports.Generated, printed: List<List<Polygon>>, tops: LongArray, p: Supports.Params, waveThickUm: () -> Long, walls: List<List<LayerWalls>>,
              waves: (Int) -> List<Polygon>): Map<Int, List<Polygon>>? {
         val n = printed.size
-        val laid = Parallel.map(n) { j -> SupportStanding.laid(gen.layers[j], if (j == 0) p.firstLineWidthUm else p.lineWidthUm) }
+        // (to the edges of the beads: an interface's area is where its lines' middles run, half a line inside them)
+        val laid = Parallel.map(n) { j -> val s = gen.layers[j]; val middles = s.walls + s.base + s.interfaceTop + s.interfaceBottom
+            if (middles.isEmpty()) middles else Offset.offset(Booleans.unionPositive(middles), (if (j == 0) p.firstLineWidthUm else p.lineWidthUm) / 2, Offset.Join.ROUND) }
         if (laid.all { it.isEmpty() }) return null
         val boxes = laid.map { ps -> ps.filter { it.isCcw() }.map { val b = it.bounds(); val r = p.xyGapUm; longArrayOf(b[0] - r, b[1] - r, b[2] + r, b[3] + r) } }
         /** The layers whose support must keep off what is laid on layer [m]: over it, beside it, and under it. */

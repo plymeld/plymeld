@@ -5563,7 +5563,8 @@ air.
 
 - What the model lays outside its outlines counts as the model (`Beyond`, `Supports.Params.beyond`): lines wider than their
   place, of every part, and the wave beads, on their own layer and each one they hang into. Support is made from the outlines, and
-  where it comes too near one of these it is made again clear of them, until it comes near none.
+  where the edge of one of its beads comes too near one of these it is made again clear of them, until it comes near none. (The
+  beads' edges, not the area the lines' middles run in: a line reaching over the outer half of a roof's edge line alone counts.)
 - A face support holds up is support's: the generator says which faces it holds (`Supports.Generated`), and no wave
   overhang is laid over them, in any part of the object. Before, the layers' areas were compared.
 - The bottom gap is cut before a roof is judged to stand, and across a gap a roof does not stand on the model: only on
@@ -5575,7 +5576,9 @@ air.
   where they reach it, else its own walls and lines over the air.
 - The pre-print check reads a wave bead as thick as it is, and takes a line's widest place from stretches of consecutive
   moves 0.05 mm long together, not from single moves that long: a line widest over shorter moves alone was read too wide
-  everywhere else.
+  everywhere else. Each move is as wide as its own plastic over its own length and no further; a line is round where it
+  begins and ends, and on the outside of a turn by the narrower of the two moves that meet there. A round end on every move
+  put a wide move's width over the narrower one that follows it.
 
 **Rejected.** The interface laid on the model across the gap, with no body: its lines have nothing under them. The gaps made
 smaller where the room is short: the support fuses to the face, the surface under it, or both; the gaps are settings, to be lowered by who

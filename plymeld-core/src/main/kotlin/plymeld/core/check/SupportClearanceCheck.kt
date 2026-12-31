@@ -5,7 +5,8 @@ import java.util.Locale
 /**
  * The pre-print check's support-clearance rule (ModelCheck): support laid closer to the model than its gaps bonds to it, and
  * comes off with a piece of the model or not at all. Read from the g-code's lines alone, the model's and support's, each a
- * bead as wide as the file says, on every layer that lays support:
+ * bead as wide as the file says, each move of a line of varying width as wide as its own plastic over its own length, on every
+ * layer that lays support:
  *
  *  - beside: the model's nearest line on the same layer, from the edge of its bead to the edge of support's, is at least the
  *    side gap away ([SupportStandingCheck.Reach.sideGapMm]);
@@ -45,6 +46,9 @@ object SupportClearanceCheck {
     /** A layer's part of the reading: by side, the length too close, the nearest, and its middle. */
     private class Layer { val short = DoubleArray(3); val near = DoubleArray(3) { Double.MAX_VALUE }; val at = Array(3) { DoubleArray(2) } }
 
+    /** Lines of the model near support: their moves, each one's [half] width, and its [ends] ([ModelCheck.Grid.nearestPlastic]); mm. */
+    private class Lines(val grid: ModelCheck.Grid, val half: DoubleArray, val ends: DoubleArray) { val widest = half.max() }
+
     /**
      * [sf]'s support lines read against [r]'s gaps; null when it lays none, or is read in warped space. [moveMm]: how far
      * the model's lines may lie outside the outline support was kept from (the slicing tolerance, fuzzy skin), mm.
@@ -66,17 +70,26 @@ object SupportClearanceCheck {
             val bottom = l.z - l.h
             val box = doubleArrayOf(l.support.minOf { minOf(it.x0, it.x1) }, l.support.minOf { minOf(it.y0, it.y1) }, l.support.maxOf { maxOf(it.x0, it.x1) }, l.support.maxOf { maxOf(it.y0, it.y1) })
             val halfMost = l.support.maxOf { it.w } / 2
-            /** The model's lines on layer [m] that may come within [reach] of this layer's support, as a grid, and their half widths. */
-            fun model(m: Int, reach: Double, waves: Boolean = false): Pair<ModelCheck.Grid, DoubleArray>? {
+            /** The model's lines on layer [m] that may come within [reach] of this layer's support. */
+            fun model(m: Int, reach: Double, waves: Boolean = false): Lines? {
                 val g = reach + halfMost
                 fun wide(s: ModelCheck.Seg) = if (s.wave) maxOf(s.bead, wave) else s.bead
-                val near = layers[m].segs.filter { s -> val q = g + wide(s) / 2
+                val all = layers[m].segs
+                val near = all.indices.filter { val s = all[it]; val q = g + wide(s) / 2
                     (!waves || s.wave) &&
                     maxOf(s.x0, s.x1) >= box[0] - q && minOf(s.x0, s.x1) <= box[2] + q && maxOf(s.y0, s.y1) >= box[1] - q && minOf(s.y0, s.y1) <= box[3] + q }
-                return if (near.isEmpty()) null else ModelCheck.Grid(near.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) }) to DoubleArray(near.size) { wide(near[it]) / 2 }
+                if (near.isEmpty()) return null
+                // a line's own end is round by its width; where the run carries on, by the narrower of the two moves that meet there
+                val ends = DoubleArray(6 * near.size)
+                for ((i, k) in near.withIndex()) for (e in 0..1) { val s = all[k]; val o = all.getOrNull(if (e == 0) k - 1 else k + 1)
+                    val meets = o != null && o.run == s.run && (if (e == 0) o.x1 == s.x0 && o.y1 == s.y0 else o.x0 == s.x1 && o.y0 == s.y1)
+                    val at = 6 * i + 3 * e
+                    ends[at] = (if (meets) minOf(wide(s), wide(o)) else wide(s)) / 2
+                    if (meets) { val away = if (e == 0) -1 else 1; ends[at + 1] = away * (o.x1 - o.x0); ends[at + 2] = away * (o.y1 - o.y0) } }
+                return Lines(ModelCheck.Grid(near.map { val s = all[it]; doubleArrayOf(s.x0, s.y0, s.x1, s.y1) }), DoubleArray(near.size) { wide(all[near[it]]) / 2 }, ends)
             }
             // each layer of the model near enough to matter: which side of support it is on, and its distance (mm)
-            class Near(val side: Int, val mm: Double, val lines: Pair<ModelCheck.Grid, DoubleArray>)
+            class Near(val side: Int, val mm: Double, val lines: Lines)
             val nears = ArrayList<Near>()
             // (up to a layer whose bottom may still lie within the gap: a thick layer's top is as much higher)
             for (q in from(bottom - r.bottomGapMm - 1e-6) until from(l.z + r.topGapMm + maxOf(thickest, wave) + 1e-6)) {
@@ -101,7 +114,7 @@ object SupportClearanceCheck {
                     for (o in nears) {
                         val reach = (if (o.side == BESIDE) r.sideGapMm else 0.0) + s.w / 2
                         // from support's bead edge to the model's (below 0: over each other)
-                        val apart = o.lines.first.nearest(x, y, reach + o.lines.second.max(), o.lines.second) - s.w / 2
+                        val apart = o.lines.grid.nearestPlastic(x, y, reach + o.lines.widest, o.lines.half, o.lines.ends) - s.w / 2
                         val mm = if (o.side == BESIDE) apart.takeIf { it < r.sideGapMm - tol } else o.mm.takeIf { apart < -tol }
                         if (mm == null) continue
                         // (a piece under or over several layers counts once)
