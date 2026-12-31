@@ -182,11 +182,13 @@ section the release's version and date.
   interface alone, laid in the air, and a face close over a slope got a whole sheet of it wherever a scrap of body fitted somewhere
   under it. What hangs in the air beside support that stands is left out too. So a face may be held up in part: the plan says how much
   of it (`support holds up 5.6 mm² of the 21.7 mm² of the face at z 2.40 mm`), why the rest is not, and what lays that instead, and the
-  search scores the rest as laid over the air. The plan's summary (`support under N spot(s)`) counts only what is held.
+  search scores the rest as laid over the air. The plan's summary (`support under N spot(s)`) counts only what is held, and a
+  candidate whose support the search did not check to stand is listed with it as proposed. The mark support leaves on the model under
+  it is weighed as no larger than the face it holds; it was the whole of the model under the face's box.
   A cantilever the search supports whatever the weights is no exception. A region of `support = "always"` or `"where_needed"` in which nothing can stand is refused by
   the plan with the room there is, the room support needs, and what lays the face without the rule; elsewhere the face gets
   no support, and the plan says so. Where nothing is laid in a chosen spot because its faces are narrower than a column of support, or
-  because each of its layers holds on the one below, the plan says that. With wave overhangs on, the plan and the
+  because each of its layers holds on the one below, the plan says that. The warning for support switched off gives the area. With wave overhangs on, the plan and the
   warning for support switched off no longer say they lay a face they are not grown over.
 - The search counts support standing on the model from the model's surface under it. It counted every column down to the bed, so
   support a few millimeters over a part of the model was weighed, and shown (`support ~N mm³`), as several times the plastic

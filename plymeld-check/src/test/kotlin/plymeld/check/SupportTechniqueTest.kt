@@ -8,6 +8,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import plymeld.core.decide.Control
 import plymeld.core.decide.Coordination
 import plymeld.core.decide.FlatLayers
@@ -29,6 +30,9 @@ import plymeld.model.Overhang
  *   material-heavy weights support both as well, and the explain says why.
  * - A wing the generator lays no support under, though it was required, is not in the plan and is scored as drooping, and so
  *   is a face left bare in a spot that stays.
+ * - A candidate ranked behind with the cost of support that would not be laid is read as laid too, and may win; one that
+ *   cannot lead either way is not read, and its support is said as proposed.
+ * - The mark a column leaves on the model under it is no larger than the face it holds, nor than the part of it held.
  * - A spot nothing is laid in says why and what lays its faces, whatever the reason: in the model's side gap, narrower than a
  *   column, stepping out by less than holds itself, or not at all. Control: a ledge with room for support is not told of.
  * - A locked spot is a requirement: under the weights that choose none, the spot is supported anyway (control: without
@@ -42,11 +46,11 @@ class SupportTechniqueTest : StringSpec({
     val soup = tShape()
     val range = Control(FlatLayers.LAYER_HEIGHT, "mm", Control.Range.Continuous(0.1, 0.3), "test: the tool's thinnest and thickest layer")
     fun facts(weights: String, locked: List<LockedSpot> = emptyList(), support: Boolean? = null, nozzleHeight: Double? = 20.0, travel: Double? = 300.0,
-              blocked: List<plymeld.core.decide.Region> = emptyList(), laying: Supports.Laying? = null, controls: List<Control> = emptyList()) =
+              blocked: List<plymeld.core.decide.Region> = emptyList(), laying: Supports.Laying? = null, controls: List<Control> = emptyList(), finalists: Int = 3) =
         PoseFacts(0.0, 0.0, 270.0, 270.0, 256.0, Overhang.fromAngle(30.0, 0.2, 0.4), "test", Weights.parse(weights, "test"), support,
             layerHeightMm = 0.2, flowMaxMm3s = 18.0, minLayerTimeS = 8.0, firstLayerMm = 0.2, minLayerMm = 0.1, maxLayerMm = 0.3,
             layerHeightCandidates = FlatLayers.coarse(range, 0.2, 3), layerHeightControl = range, layerHeightBudget = 3, baselineLayerMm = 0.2, baselineWhat = "test",
-            lockedSpots = locked, nozzleHeightMm = nozzleHeight, nozzleHeightSource = "test", travelSpeedMmS = travel, blocked = blocked, supportLaying = laying, supportControls = controls)
+            lockedSpots = locked, nozzleHeightMm = nozzleHeight, nozzleHeightSource = "test", travelSpeedMmS = travel, blocked = blocked, supportLaying = laying, supportControls = controls, finalistsMax = finalists)
     val flat = listOf(PrintTechnique.FLAT_LAYERS to null)
     fun decide(f: PoseFacts) = PoseDecision.decideWithTechnique(listOf(soup), f, flat, Pose.asGiven(), heights = FlatLayers.Heights.ONE)
     // the left overhang's underside: x -15..-5, y -5..5 at z 10 (the model's own coordinates); a box around it
@@ -71,19 +75,21 @@ class SupportTechniqueTest : StringSpec({
 
     "a spot nothing is laid in is given a reason and what lays its faces, always; control: with room for support, none is wanted" {
         // a 6 mm post with a ledge along one side, its underside at z 5, [out] mm deep; a wall [wall] mm past the ledge, up to it
-        fun said(out: Float, wall: Float?): String? {
+        fun said(out: Float, wall: Float?, needMm2: Double? = null): String? {
             val boxes = listOfNotNull(testBox(-3f, -3f, 0f, 3f, 3f, 8f), testBox(3f, -3f, 5f, 3f + out, 3f, 8f), wall?.let { testBox(3f + out + it, -3f, 0f, 6f + out + it, 3f, 5f) })
             val shape = TriangleSoup(FloatArray(boxes.sumOf { it.coords.size }).also { c -> var o = 0; for (b in boxes) { b.coords.copyInto(c, o); o += b.coords.size } }, boxes.sumOf { it.count })
             val spot = plymeld.core.decide.SupportPlan.Spot("overhang #1", Coordination.Volume.Region(5.0, 5.0, 6.0, 6.0 + out, 0.0, 6.0), false, Coordination.Order.INTERLEAVED, "the bed", 5.0)
             val setup = testSetup("plan.faces.under.technique" to "as_laid", "plan.support.enabled" to Unset)
             val read = IncrementalSlicer(listOf(shape), "test", technique = plymeld.core.decide.TechniquePlan.whole(PrintTechnique.FLAT_LAYERS).withSupport(plymeld.core.decide.SupportPlan(listOf(spot)))).supportReading(setup)
             if (read.dropped.isEmpty()) return null
-            return plymeld.core.decide.SupportRoom.words(read.facesOf(spot), plymeld.core.decide.SupportRoom.of(plymeld.model.SliceSettings.of(setup)), "instead").also { println("SupportTechniqueTest spot $out $wall$it") }
+            return plymeld.core.decide.SupportRoom.words(read.facesOf(spot), plymeld.core.decide.SupportRoom.of(plymeld.model.SliceSettings.of(setup)), "instead", needMm2).also { println("SupportTechniqueTest spot $out $wall$it") }
         }
         val air = "is laid over the air as the object's own walls and lines, with nothing under it"
         said(3f, null) shouldBe null
         said(0.5f, null)!!.let { it shouldContain "its 3.0 mm² of faces over air are narrower than a column of support"; it shouldContain "; instead, 3.0 mm² $air" }
         said(1.0f, 0.1f)!!.let { it shouldContain "nothing under its 6.0 mm² of faces is wide enough and clear of the model's side; instead, 6.0 mm² $air" }
+        // the area the survey counts there, where the plan has one: the sentence says that, as the summary does
+        said(1.0f, 0.1f, needMm2 = 6.4)!! shouldContain "nothing under its 6.4 mm² of faces is wide enough and clear of the model's side; instead, 6.4 mm² $air"
         said(0.1f, null)!!.let { it shouldContain "none steps out more than "; it shouldContain "; instead, 0.6 mm² is laid as the object's own walls and lines, each layer on the one below" }
         said(0.0f, null)!!.let { it shouldContain "no layer there steps out past the one below; instead, it is laid as the object's own walls and lines" }
     }
@@ -177,6 +183,61 @@ class SupportTechniqueTest : StringSpec({
         half.technique.value.support!!.chosen.size shouldBe 2; half.dropped shouldBe emptyList()
         half.technique.why shouldContain "(150.0 of 200.0 mm² held up)"
         droop(half) shouldBe (droop(none) / 4 plusOrMinus 0.02)
+    }
+
+    // finalists of one: only the leader would be read, were what could lead not read too
+    "a candidate ranked behind with the cost of support that would not be laid is found out and chosen; control: where it stands, it stays behind, and is said as proposed" {
+        fun nothing() = IncrementalSlicer.SupportReading(emptyList(), emptyList(), emptyList(), emptyList())
+        /** On layers under 0.15 mm none stands where [thin] says so; every candidate's words by its name, and the layers read. */
+        fun ran(weights: String, thin: Boolean): Pair<PoseDecision.Posed, Set<Double?>> { val read = LinkedHashSet<Double?>()
+            return PoseDecision.decideWithTechnique(listOf(soup), facts(weights, finalists = 1), flat, Pose.asGiven(), heights = FlatLayers.Heights.ONE, stands = { _, plan -> read += plan.layerHeightMm
+                if (thin && plan.layerHeightMm!! < 0.15) IncrementalSlicer.SupportReading(emptyList(), emptyList(), plan.support!!.chosen, emptyList()) else nothing() }) to read }
+        // the plastic decides: with support the thickest layers lead
+        val (stands, _) = ran("speed=2,material=50", false)
+        stands.technique.value.support!!.chosen.size shouldBe 2
+        (stands.technique.value.layerHeightMm!! > 0.15) shouldBe true
+        // none stands on the thin layers: no plastic there, the best score, though they never led
+        val (found, read) = ran("speed=2,material=50", true)
+        println("SupportTechniqueTest found: ${found.technique.why}; read $read; " + found.technique.facts.single { "read as the generator lays it" in it })
+        found.technique.value.support shouldBe null
+        (found.technique.value.layerHeightMm!! < 0.15) shouldBe true
+        found.dropped.size shouldBe 2
+        // the winner's spots are told with the plan's support; no other candidate's is said to be
+        found.technique.facts.single { "read as the generator lays it" in it }.let { it shouldContain "on the chosen layers (why, and what lays it instead, is said with the plan's support)"; it shouldNotContain "of candidates not chosen, none stands" }
+
+        // the droop decides: a candidate that leads neither with its support nor without it is not read, and its support is never said to stand
+        val (droop, some) = ran("quality=1,unsupported_area=50", false)
+        val unread = droop.technique.alternatives.filter { "proposed under" in it.label }
+        println("SupportTechniqueTest droop: read $some; ${droop.technique.alternatives.joinToString(" | ") { it.label }}")
+        unread.size shouldBe droop.technique.alternatives.count { "support under 2 spot(s)" !in it.label && "no support" !in it.label && "support" in it.label }
+        (unread.isNotEmpty()) shouldBe true
+        for (x in unread) { x.chosen shouldBe false; x.score shouldContain "support proposed under 2 spot(s), not checked to stand; if it does, ~" }
+        for (x in droop.technique.alternatives - unread.toSet()) x.score shouldNotContain "proposed"
+        droop.technique.facts.single { "read as the generator lays it" in it } shouldContain "more candidate(s) is said as proposed: not checked to stand, as they rank behind these with it or without"
+    }
+
+    "the mark under a column is no larger than the face it holds, and of a face held in part its share; control: a face filling its box" {
+        // a plate, a post, and a ledge off the post 8 mm over the plate: a box's, 10 by 10 mm, or half of it, cut along its diagonal
+        fun shape(whole: Boolean): TriangleSoup {
+            val c = floatArrayOf(3f, -3f, 10f, 13f, -3f, 10f, 3f, 7f, 10f); val top = 12f
+            fun tri(i: Int, zi: Float, j: Int, zj: Float, k: Int, zk: Float) = floatArrayOf(c[3 * i], c[3 * i + 1], zi, c[3 * j], c[3 * j + 1], zj, c[3 * k], c[3 * k + 1], zk)
+            val sides = listOf(0 to 1, 1 to 2, 2 to 0).flatMap { (i, j) -> listOf(tri(i, 10f, j, 10f, j, top), tri(i, 10f, j, top, i, top)) }
+            val prism = (listOf(tri(0, 10f, 2, 10f, 1, 10f), tri(0, top, 1, top, 2, top)) + sides).let { ts -> TriangleSoup(FloatArray(9 * ts.size) { ts[it / 9][it % 9] }, ts.size) }
+            val boxes = listOf(testBox(-20f, -20f, 0f, 20f, 20f, 2f), testBox(-3f, -3f, 0f, 3f, 7f, 12f), if (whole) testBox(3f, -3f, 10f, 13f, 7f, 12f) else prism)
+            return TriangleSoup(FloatArray(boxes.sumOf { it.coords.size }).also { o -> var at = 0; for (b in boxes) { b.coords.copyInto(o, at); at += b.coords.size } }, boxes.sumOf { it.count })
+        }
+        fun base(whole: Boolean, bare: ((Double, Double, Double) -> Boolean)? = null): Double {
+            val s = shape(whole); val f = facts("quality=1"); val o = Overhang.fromAngle(30.0, 0.2, 0.4)
+            val r = PoseDecision.measureAll(s, Pose.asGiven(), o, f = f, withSections = false, plansFor = { _, _ -> listOf(FlatLayers.plan(0.2)) }).single().overhangs!!.single()
+            r.standsOnMm!! shouldBe (2.0 plusOrMinus 1e-3)
+            val spot = plymeld.core.decide.SupportPlan.Spot(r.id, r.region, false, Coordination.Order.INTERLEAVED, r.standsOn, r.columnMm)
+            val left = bare?.let { listOf(IncrementalSlicer.BareFace(r.region, 1.0, null, Supports.Why.PART, null, 0.2, holds = it)) }.orEmpty()
+            return PoseDecision.measureAll(s, Pose.asGiven(), o, f = f, withSections = false, plansFor = { _, _ -> listOf(FlatLayers.plan(0.2).withSupport(plymeld.core.decide.SupportPlan(listOf(spot)))) }, bareOf = { left }).single().heldBaseMm2
+        }
+        base(whole = true) shouldBe (100.0 plusOrMinus 0.1)
+        base(whole = false) shouldBe (50.0 plusOrMinus 0.1)
+        // from the object's corner the ledge runs from x 23 to 33: its outer half left bare
+        base(whole = true) { x, _, _ -> x > 28 } shouldBe (50.0 plusOrMinus 2.0)
     }
 
     "a locked spot is supported under the weights that choose none (control: without it, none); the switch locked off refuses it" {

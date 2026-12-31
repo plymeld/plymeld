@@ -1682,6 +1682,9 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
      */
     class BareFace(val region: plymeld.core.decide.Coordination.Volume.Region, val areaMm2: Double, val roomMm: Double?, val why: Supports.Why, val waveMm2: Double?, val layerMm: Double,
                    val wholeMm2: Double = areaMm2, val fromMm: Double = region.fromMm, val holds: (Double, Double, Double) -> Boolean) {
+        /** The same face, its areas [by] times as large ([plymeld.core.decide.SupportRoom.words]: counted as the survey does). */
+        internal fun scaled(by: Double) = BareFace(region, areaMm2 * by, roomMm, why, waveMm2?.let { it * by }, layerMm, wholeMm2 * by, fromMm, holds)
+
         /** Whether it is a face of [r]: their boxes meet, its heights known to a layer (Supports.Box.spans). */
         fun of(r: plymeld.core.decide.Coordination.Volume.Region) = region.x0 < r.x1 && r.x0 < region.x1 && region.y0 < r.y1 && r.y0 < region.y1 &&
             region.fromMm - layerMm < r.toMm && r.fromMm < region.toMm

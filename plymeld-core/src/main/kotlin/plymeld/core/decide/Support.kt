@@ -133,9 +133,11 @@ class SupportPlan(val spots: List<Spot>) {
                /** A [needed] spot no face of which needs support at the plan's layers: nothing is laid in it (by the search's measure, then read on the chosen plan's own layers; not part of its identity). */
                val notNeeded: Boolean = false,
                /** A chosen spot the search supports whatever the weights: nothing but support can lay it (a cantilever; not part of its identity). The search's own rule, which yields where no support can stand. */
-               val required: Boolean = false) {
+               val required: Boolean = false,
+               /** The area of the faces in it that need support, as the survey counts it under the plan's layers (mm²): what is said of it when none stands there; null: not surveyed (not part of its identity). */
+               val areaMm2: Double? = null) {
         /** This spot, found to hold no face that needs support ([none]), or to hold some. */
-        fun needing(none: Boolean) = Spot(id, region, locked, order, standsOn, columnMm, standsOnMm, why, needed, notNeeded = needed && none, required = required)
+        fun needing(none: Boolean) = Spot(id, region, locked, order, standsOn, columnMm, standsOnMm, why, needed, notNeeded = needed && none, required = required, areaMm2 = areaMm2)
         override fun equals(other: Any?) = other is Spot && region == other.region && locked == other.locked && order == other.order && needed == other.needed
         override fun hashCode() = region.hashCode() * 31 + order.hashCode()
     }
@@ -185,8 +187,12 @@ class SupportRoom(val bottomMm: Double, val layerMm: Double, val interfaceMm: Do
         /**
          * Why [faces], or the parts of them given, get no support, and what lays those [then] ("instead", or "without the rule");
          * with no face known, no layer there steps out at all ([plymeld.core.IncrementalSlicer.supportReading] names every other).
+         * [needMm2]: the area needing support there as the survey counts it, for a spot none of which is held: the areas given
+         * add up to it, so the sentence says the area the plan's summary does (the faces' own are read off the layers); null: the faces' own.
          */
-        fun words(faces: List<plymeld.core.IncrementalSlicer.BareFace>, need: SupportRoom, then: String): String {
+        fun words(faces: List<plymeld.core.IncrementalSlicer.BareFace>, need: SupportRoom, then: String, needMm2: Double? = null): String {
+            val sum = faces.sumOf { it.areaMm2 }
+            if (needMm2 != null && sum > 0 && faces.none { it.why == Supports.Why.PART }) return words(faces.map { it.scaled(needMm2 / sum) }, need, then)
             if (faces.isEmpty()) return ": no layer there steps out past the one below; $then, it is laid as the object's own walls and lines, each layer on the one below"
             fun of(why: Supports.Why) = faces.filter { it.why == why }
             fun mm2(v: Double) = "%.1f mm²".format(Locale.ROOT, v)
@@ -436,7 +442,7 @@ object Overhangs {
             val region = Coordination.Volume.Region(g.z0 - b[2], g.z1 - b[2], g.x0 - b[0], g.x1 - b[0], g.y0 - b[1], g.y1 - b[1])
             Triple(region, g, standsOn(p, (g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2, g.z0)?.let { it - b[2] })
         }
-        val bases = baseAreas(p, b, regions.map { it.first to it.third }, poseLabel)
+        val bases = baseAreas(p, b, regions.map { it.first to it.third }, poseLabel).also { for (i in it.indices) it[i] = minOf(it[i], footprintMm2(p, regions[i].second.tris)) }
         return regions.mapIndexed { i, (region, g, so) -> OverhangRegion(i, region, g.a, plasticOf?.invoke(g.tris.toIntArray()) ?: g.vol, so, bases[i], g.sevA,
             g.flatUm.map { it / 1000.0 }.filter { it > region.fromMm + 1e-3 }.toDoubleArray(), g.tris.toIntArray(), g.advMin, g.advMax) }
     }
@@ -565,10 +571,19 @@ object Overhangs {
      * The support interface's bottom: the model's cross-section just under the surface a region's column stands
      * on ([standsOnMm] above the model's bottom; null = the bed, 0), within the region's footprint: what the column lands on
      * and marks. Sampled on [BASE_SAMPLE_MM] (at most [MAX_BASE_SAMPLES] a side); cached by model, pose, and region
-     * (the survey runs per candidate plan). [baseAreas] cuts every region of a survey in one sweep.
+     * (the survey runs per candidate plan). [baseAreas] cuts every region of a survey in one sweep. At most the footprint of
+     * the faces held ([faces], [footprintMm2]): the column goes straight down from them, and marks nothing in the rest of a box
+     * they lie across.
      */
-    fun baseArea(p: TriangleSoup, b: DoubleArray, region: Coordination.Volume.Region, standsOnMm: Double?, poseLabel: String): Double =
-        baseAreas(p, b, listOf(region to standsOnMm), poseLabel)[0]
+    fun baseArea(p: TriangleSoup, b: DoubleArray, region: Coordination.Volume.Region, standsOnMm: Double?, poseLabel: String, faces: List<Int>): Double =
+        minOf(baseAreas(p, b, listOf(region to standsOnMm), poseLabel)[0], footprintMm2(p, faces))
+
+    /** The area (mm²) of the triangles [tris] of [p] seen from below. */
+    fun footprintMm2(p: TriangleSoup, tris: List<Int>): Double {
+        val c = p.coords
+        return tris.sumOf { i -> val o = 9 * i
+            Math.abs((c[o + 3] - c[o]).toDouble() * (c[o + 7] - c[o + 1]) - (c[o + 4] - c[o + 1]).toDouble() * (c[o + 6] - c[o])) / 2 }
+    }
 
     fun baseAreas(p: TriangleSoup, b: DoubleArray, regions: List<Pair<Coordination.Volume.Region, Double?>>, poseLabel: String): DoubleArray {
         val out = DoubleArray(regions.size)

@@ -103,10 +103,13 @@ class SupportScoredAsLaidTest : StringSpec({
         fun waves(n: String) = b.beads(n).filter { it.feature == "Wave overhang" }
         // the plan's words, then the slice of its file
         fun both(cf: String): Pair<String, String> {
-            val said = why(decide("search.toml", cf, "step.toml")).substringAfter("no support can stand under")
+            val whole = why(decide("search.toml", cf, "step.toml")); val said = whole.substringAfter("no support can stand under")
             b.plan("plan.toml", "valley.stl", "search.toml", cf, "step.toml")
             val slice = b.slice("plan.gcode", "valley.stl", "search.toml", cf, "step.toml", "plan.toml").lines().single { "support is off (plan.support.enabled = false), and overhang" in it }
             b.beads("plan.gcode").filter { it.support }.shouldBeEmpty()
+            // one area: the summary's, the sentence's, and the slice's
+            val area = held.find(whole)!!.groupValues[4]
+            said.substringBefore("; instead, ") shouldContain "$area mm²"; slice shouldContain ", $area mm² needing support) has nothing under it"
             println("SupportScoredAsLaidTest $cf: ${said.substringAfter("; instead, ")} | ${slice.substringAfter("); ")} | %.1f mm of wave line".format(waves("plan.gcode").sumOf { it.length }))
             return said to slice
         }

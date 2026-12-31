@@ -737,7 +737,7 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 val kept = d.value.support?.spots.orEmpty().filter { sp -> gone.none { it === sp } }.map { it.needing(none = it.locked && it.id in none) }
                 val notNeeded = if (none.isEmpty()) null else "no face in " + read.notNeeded.joinToString { "region '${it.id}'" } + " needs support, so none is laid there"
                 val dropped = (before + gone.map { PoseDecision.Dropped(it, read.facesOf(it)) }).map { dr -> val it = dr.spot; "no support can stand under ${it.id} (${it.region.words}), so none is laid there" +
-                    (if (it.required) ", though nothing but support can lay it (it was required, by the search's own rule, which yields where no support stands)" else "") + SupportRoom.words(dr.faces, need, "instead") }
+                    (if (it.required) ", though nothing but support can lay it (it was required, by the search's own rule, which yields where no support stands)" else "") + SupportRoom.words(dr.faces, need, "instead", it.areaMm2) }
                 fun left(why: plymeld.core.Supports.Why, what: String) = read.bare.filter { f -> f.why == why && gone.none { f.of(it.region) } }
                     .let { if (it.isEmpty()) null else what.format(it.size) + SupportRoom.words(it, need, "instead") }
                 val faces = listOfNotNull(left(plymeld.core.Supports.Why.LOW, "%d face(s) too low over the model for support get none"),
