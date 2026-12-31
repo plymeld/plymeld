@@ -1389,8 +1389,8 @@ overlaps the planner makes on purpose, each from the settings: half the rounded 
 (t (1 - pi/4), on the line's own thickness), the slicing tolerance a side, fuzzy skin's thickness for a wall line, and
 `plan.layer.infill.wall_overlap` of its width off each end of an open run (a line end's reach into the walls). Not read:
 ironing (laid over a top on purpose), wave beads (the over-air rule's), one run over itself (a scarf's ramps, a tip's
-run-in, a loop's end over its start), and two sparse infill lines (a grid's families cross). A spot laid twice wider than
-the narrowest place a line is laid in (the hole rule's floor) and two cells counts, with its layer, place, area and
+run-in, a loop's end over its start) but where it goes round again (decision 130), and two sparse infill lines (a grid's
+families cross). A spot laid twice wider than the narrowest place a line is laid in (the hole rule's floor) and two cells counts, with its layer, place, area and
 the two kinds of line (reported, not refused: decision 48). The layer is read in windows of 256 x 256 cells, one at a
 time; only the doubled cells are kept, at most 100,000 a layer (62.5 mm², far past a spot that counts; at a million the
 curved Benchy's check ran out of a 512 MB test heap); a layer with more is read that far and said to be cut short.
@@ -5443,3 +5443,35 @@ it lays many times that), SolidScrapTest (no path of internal solid shorter than
 over the floor without it and leaves none over the limit; a swelled path declared at its widest move), WaveShelvesTest
 (a cover, a solid layer, and a top at another width refused; narrow moves across a line beside them refused, one,
 several, or long; a gap's line runs outward), HeldBridgeCheckTest, HoleCheckTest.
+
+## 130. A ring is laid once, and a path that goes round again over itself counts as laid twice (2026-12-30)
+
+**Context.** On a top in round rings (concentric-inside-out) some whole rings were written as one path of two full turns
+at full flow: twice the plastic, a raised ring. A circle's first point and its last were worked out apart, a whole turn
+from each other, and where the area's middle lies half way between two microns the two may round to points a micron apart.
+The ring then read as an arc, not as whole; and the step that runs an arc on beside a wall (decision 64) read how far
+round it goes off its two ends, which all but meet: almost nothing. So it ran the arc on round the whole circle, over
+itself. The pre-print check passed it: decision 47's rule compared the beads of two paths, never a path's own.
+
+**Decision.** A circle ends at its first point itself. How far round an arc goes is walked along it, point by point.
+
+The check reads a path over itself where it has turned a whole turn since (within an eighth) and runs the same way again
+(nearer along the earlier stretch than across it): from where it comes to lie on that stretch it is read as a path of its
+own, by decision 47's allowances and floor. Short of a whole turn a path lies over itself by design: its round ends, the
+inside of its turns, a tip's run-in out and back, a center line folding back. A closed ring's end meets its start past the
+end of the stretch it meets, not beside it, and is not found; rings joined into one path and a spiral's turns lie beside
+each other. A scarf seam's ramp and the pass laid over it are one line, as every other rule reads them (`ModelCheck`).
+
+**Rejected.** Reading every overlap of a path with itself: on the regression cases eight times as many spots on the
+Benchy and twenty times on the test plate, the ones added being folds and turns. Counting a path's turns round its middle in the check: rings joined into one path turn
+dozens of times, each beside the last. Reading a quarter less than a whole turn as going round again: the step from one
+ring or loop to the next, and the last corner of a small loop, lie across the path's start.
+
+**Consequences.** A ring of two turns took a middle half way between two microns; ovals, stadiums, and rounded rectangles
+of every size read had some. A loop with its first stretch laid again at its end, at full flow, is found, which passed
+before. The catalog reads nothing laid twice, before and after, and CatalogTest holds that itself, a refreshed baseline or
+not; the regression cases read the same spots. Tests: RingTurnsTest (no ring of more than a turn over three shapes, five
+sizes, three spacings, and both kinds of middle; in written files at two layer heights, no path crosses a ray from the
+middle twice at one place, and the check finds nothing; controls: a ring gone round twice, by geometry and by the check;
+both seen to fail on the code before), DoubledCheckTest (a ring of two turns and a loop's start laid again are found; one
+turn, joined rings, a spiral, a line out and back, and a scarf seam are not).

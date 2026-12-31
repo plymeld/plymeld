@@ -235,7 +235,10 @@ object SurfaceFill {
                 val step = if (r <= CHORD_TOL_UM) Math.PI / 4 else minOf(Math.PI / 4, 2 * Math.sqrt(2 * CHORD_TOL_UM / r))
                 val n = Math.ceil(2 * Math.PI / step).toInt()
                 val pts = ArrayList<Double>(2 * n + 2)
-                for (i in 0..n) { val a = Math.PI / 2 + 2 * Math.PI * i / n; pts.add(cx + r * Math.cos(a)); pts.add(cy + r * Math.sin(a)) }
+                for (i in 0 until n) { val a = Math.PI / 2 + 2 * Math.PI * i / n; pts.add(cx + r * Math.cos(a)); pts.add(cy + r * Math.sin(a)) }
+                // it ends at its first point itself: worked out again a whole turn on, the point may round to the micron beside it,
+                // and the circle would read as an arc
+                pts.add(pts[0]); pts.add(pts[1])
                 // a circle cut by a hole starts inside at its first point and ends there: its last arc and its first are
                 // one arc through the start (they were two paths, a stop and a start at the start point)
                 val arcs = (if (r > rMax) mutableListOf() else clip(pts, piece, 0).toMutableList())
@@ -328,9 +331,11 @@ object SurfaceFill {
             // the arcs as stretches of angle, from their start counter-clockwise
             class Arc(val xy: LongArray, val from: Double, val to: Double)
             val stretches = arcs.map { a ->
-                val from = angle(a[0], a[1]); var to = angle(a[a.size - 2], a[a.size - 1])
-                while (to <= from) to += 2 * Math.PI
-                Arc(a, from, to)
+                // how far round it goes is walked along it: read off its two ends, an arc whose ends all but meet is as well one of
+                // nearly no angle, and the circle would be laid over it once more
+                val from = angle(a[0], a[1]); var by = 0.0
+                for (q in 2 until a.size step 2) by += Math.IEEEremainder(Math.atan2(a[q + 1] - cy, a[q] - cx) - Math.atan2(a[q - 1] - cy, a[q - 2] - cx), 2 * Math.PI)
+                Arc(a, from, from + by.coerceIn(0.0, 2 * Math.PI))
             }.sortedBy { it.from }
             // the samples, a quarter of a line apart along the circle (the width taken as straight between them), over each
             // stretch between one arc's end and the next one's start (round the whole circle when it has none)
@@ -341,8 +346,7 @@ object SurfaceFill {
                 val m = Math.ceil(2 * Math.PI / step).toInt()
                 gaps += samples(cx, cy, r, a0, a0 + 2 * Math.PI, m, inside(cx + r * Math.cos(a0), cy + r * Math.sin(a0)))
             } else for ((i, s) in stretches.withIndex()) {
-                val next = stretches[(i + 1) % stretches.size]
-                var to = next.from; while (to <= s.to) to += 2 * Math.PI
+                val to = (if (i + 1 < stretches.size) stretches[i + 1].from else stretches[0].from + 2 * Math.PI).coerceAtLeast(s.to)
                 // at least one sample between: two arcs a hair apart (a hole's corner grazed) are joined only where the line fits
                 val m = maxOf(2, Math.ceil((to - s.to) / step).toInt())
                 // an arc's end lies where its center meets the region's edge: inside the reach

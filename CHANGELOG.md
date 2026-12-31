@@ -284,6 +284,12 @@ section the release's version and date.
 
 ### Fixed
 
+- A top or bottom in round rings (`concentric-inside-out`) no longer has a ring here and there laid twice, one path going
+  round two full turns with twice the plastic, a raised ring. It took an area whose middle lies half way between two
+  microns, so whether a model had one, and at which rings, hung on its size to the micron.
+- The pre-print check's `laid twice:` line counts a path that goes round again over itself without stopping, as it counts
+  two paths over each other. A line folded back over itself, a loop's end on its start, and a scarf seam still do not
+  count.
 - Solid layers no longer have small holes where a fill's lines do not come out even: in a corner the lines cross, beside
   a curved edge they run nearly along, in a strip between two solid areas, in the middle of a small round one, past the
   end of a wall's line, or where two lobes of a part meet at a narrow notch over another filament's part. Each spot wide

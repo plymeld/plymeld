@@ -19,8 +19,10 @@ import java.util.Locale
  *    sparse infill;
  *  - control: the infill's ends laid 0.40 mm further in, through the innermost loop: found, sparse infill over an inner
  *    wall; 0.18 mm further in is not found with the planned reach given and is without it (the allowance's control);
- *  - a line's own turns and a loop's end over its start (one run) are not judged: a loop laid with its last 2 mm laid again
- *    without stopping is not found (the scarf seam's way);
+ *  - one run over itself: a ring written with two turns is found, and a loop whose first 2 mm are laid again at its end
+ *    without stopping; not found: a ring of one turn, its end on its start; rings joined into one path, a step from each to
+ *    the next; a spiral, its turns a line apart; a line run out and back; and a scarf seam, the loop's first 2 mm laid as a
+ *    ramp under the layer's top, its plastic rising, and again at the loop's end, its plastic falling;
  *  - the switch: with REFUSES off, a file with a spot laid twice passes the check, the spot in its measure; the measure's
  *    words name the spots, their area, the layers, and the widest;
  *  - a layer laid twice over more than the rule keeps (two solid fills over the whole box, over 62.5 mm2): its reading is
@@ -44,14 +46,14 @@ class DoubledCheckTest : StringSpec({
         return listOf(doubleArrayOf(a, a), doubleArrayOf(b, a), doubleArrayOf(b, b), doubleArrayOf(a, b), doubleArrayOf(a, a))
     }
     /** One layer; [reach]: how far the infill's ends lie past the innermost loop's center line toward it (mm). */
-    fun layer(z: Double, extra: String = "", reach: Double = 0.0, loopAgain: Boolean = false): String {
+    fun layer(z: Double, extra: String = "", reach: Double = 0.0, loopAgain: Boolean = false, infill: Boolean = true): String {
         val sb = StringBuilder("; CHANGE_LAYER\n; Z_HEIGHT: $z\n; LAYER_HEIGHT: 0.2\nG1 Z$z F600\n")
         sb.append(path("Outer wall", square(0.22)))
         // the middle loop; [loopAgain]: its first 2 mm laid again at its end, without stopping
         sb.append(path("Inner wall", square(0.62).let { if (loopAgain) it + listOf(doubleArrayOf(101.62, 100.62), doubleArrayOf(102.62, 100.62)) else it }))
         sb.append(path("Inner wall", square(1.02)))
         var y = 101.6
-        while (y < 108.5) { sb.append(path("Sparse infill", listOf(doubleArrayOf(101.30 - reach, y), doubleArrayOf(108.70 + reach, y)))); y += 1.2 }
+        while (infill && y < 108.5) { sb.append(path("Sparse infill", listOf(doubleArrayOf(101.30 - reach, y), doubleArrayOf(108.70 + reach, y)))); y += 1.2 }
         sb.append(extra)
         return sb.toString()
     }
@@ -93,10 +95,36 @@ class DoubledCheckTest : StringSpec({
         println("no reach given: ${unplanned.size} spot(s)")
         unplanned.isNotEmpty() shouldBe true
     }
-    "one run over itself is not judged: a loop's first 2 mm laid again at its end without stopping is not found" {
+    "one run over itself: a loop's first 2 mm laid again at its end without stopping are found; control: laid as a scarf seam they are not" {
         val r = check(file(layer(0.4, loopAgain = true)))
-        r.problems.shouldBeEmpty()
-        found(r).shouldBeEmpty()
+        println("a loop's first 2 mm again: ${found(r).map { (z, p) -> "z $z ${p.lines()} ${p.widthMm} mm ${p.areaMm2} mm2 at ${p.x}, ${p.y}" }}")
+        val (z, s) = found(r).single()
+        (Math.abs(z - 0.4) < 1e-9) shouldBe true
+        s.lines() shouldBe "a line of inner wall laid over a line of inner wall"
+        (s.x in 100.6..102.7 && Math.abs(s.y - 100.62) < 0.2) shouldBe true
+        // the same loop with a scarf seam, a loop of its own in the middle: its first 2 mm in ten steps, each higher and with
+        // more plastic, the loop round, and the same ten steps over them at the layer's top, each with less
+        val a = 103.0; val b = 107.0; val per = 0.033 * 0.2
+        val sb = StringBuilder("G1 E-0.8 F2400\nG1 X$a Y$a Z0.21 F18000\nG1 E0.8 F2400\n; FEATURE: Inner wall\n; LINE_WIDTH: 0.44\nG1 F3000\n")
+        for (k in 1..10) sb.append(String.format(Locale.ROOT, "G1 X%.3f Y%.3f Z%.3f E%.5f\n", a + 0.2 * k, a, 0.2 + 0.02 * k, per * (k - 0.5) / 10))
+        for ((x, y) in listOf(b to a, b to b, a to b, a to a)) sb.append("G1 X$x Y$y E${f(0.033 * (if (x == b && y == a) 2.0 else 4.0))}\n")
+        for (k in 1..10) sb.append(String.format(Locale.ROOT, "G1 X%.3f Y%.3f E%.5f\n", a + 0.2 * k, a, per * (10.5 - k) / 10))
+        found(check(file(layer(0.4, extra = sb.toString(), infill = false)))).shouldBeEmpty()
+    }
+    "one run over itself: a ring written with two turns is found; controls: one turn, rings joined into one path, a spiral, a line out and back are not" {
+        fun turn(r: Double, turns: Double = 1.0, grow: Double = 0.0): List<DoubleArray> { val n = Math.round(72 * turns).toInt()
+            return (0..n).map { k -> val q = Math.PI / 2 + 2 * Math.PI * k / 72; val rk = r + grow * k / 72; doubleArrayOf(105 + rk * Math.cos(q), 105 + rk * Math.sin(q)) } }
+        fun spots(pts: List<DoubleArray>) = found(check(file(layer(0.4, extra = path("Top surface", pts), infill = false))))
+        val twice = spots(turn(3.0, 2.0))
+        println("a ring of two turns: ${twice.map { (z, p) -> "z $z ${p.lines()} ${p.widthMm} mm ${p.areaMm2} mm2" }}")
+        twice.size shouldBe 1
+        twice[0].second.lines() shouldBe "a line of top surface laid over a line of top surface"
+        // the whole ring: its narrowed bead, 0.44 less the flanks (0.043) and the tolerance twice (0.02), round it but for its ends
+        (twice[0].second.areaMm2 in 0.85 * 2 * Math.PI * 3 * 0.377..1.02 * 2 * Math.PI * 3 * 0.377) shouldBe true
+        spots(turn(3.0)).shouldBeEmpty()
+        spots(turn(1.8) + turn(2.2) + turn(2.6) + turn(3.0)).shouldBeEmpty()
+        spots(turn(1.0, 5.0, grow = 0.4)).shouldBeEmpty()
+        spots(listOf(doubleArrayOf(102.0, 105.0), doubleArrayOf(108.0, 105.0), doubleArrayOf(102.0, 105.0))).shouldBeEmpty()
     }
     "the switch: the rule reports and does not refuse (DoubledCheck.REFUSES off); a spot laid twice is in the measure, not among the problems" {
         // flipping REFUSES to true (when the catalog, the regression cases and the slow suite's models read zero spots)
@@ -130,7 +158,7 @@ class DoubledCheckTest : StringSpec({
         val words = r.laidTwice.words()
         println("two fills: $words")
         words.contains("on 1 layer(s) the reading stopped at 100,000 cells laid twice, so more lies twice there than these count") shouldBe true
-        // control: one fill alone (one run, not judged over itself) is not cut short
+        // control: one fill alone (one run, its lines beside each other) is not cut short
         check(file(fills(1))).laidTwice.cappedLayers shouldBe 0
     }
     "the inlay's walls laid across its plate's infill (the file an earlier version wrote, its one layer) are found; as written now, that layer has none" {
