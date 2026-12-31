@@ -1,9 +1,6 @@
 #:schema ../../plymeld.schema.json
 # Test config: plymeld's own methods. Placeholder values, not measured.
 
-[method.search]
-time.max = "120 s"
-
 [method.search.baseline]
 layer.height_share = "50%"
 

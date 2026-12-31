@@ -46,7 +46,7 @@ class PoseFacts(
     val supportEnabled: Boolean? = false,
     /** Settings the quick estimates read (null = that estimate is not measured): layer height (mm), maximum volumetric flow (mm³/s), minimum layer time (s). */
     val layerHeightMm: Double? = null, val flowMaxMm3s: Double? = null, val minLayerTimeS: Double? = null,
-    /** method.search.time.max (s): the search stops measuring candidates when it is reached; null = no limit. */
+    /** method.search.time.max (s): the search stops measuring candidates when it is reached, and says so; null (unset) = no limit, and the same input gives the same plan. */
     val timeLimitS: Double? = null,
     /** Layer settings the techniques read (null = not set): first layer height, the tool's thinnest and thickest layer, the largest stair-step of flat layers following the surfaces (mm). */
     val firstLayerMm: Double? = null, val minLayerMm: Double? = null, val maxLayerMm: Double? = null, val maxStepMm: Double? = null,
@@ -71,6 +71,14 @@ class PoseFacts(
     val layerHeightControl: Control? = null, val layerHeightBudget: Int = layerHeightCandidates?.size ?: 1,
     /** Refinement rounds in a row that leave the winner as it was before the rounds stop (method.search.settle_rounds); 0 = no such stop. */
     val settleRounds: Int = 0,
+    /**
+     * method.search.finalists.max: how many of the best candidates by the quick estimates may be sliced and predicted in full
+     * (the finalists), how many sets the dynamic program keeps per height, and the rank a pose's best possible score is held to
+     * before its estimates ([PoseDecision.decideWithTechnique]). Under 2 none is sliced: there is nothing to compare.
+     */
+    val finalistsMax: Int = (plymeld.model.Catalog["method.search.finalists.max"].default as Number).toInt(),
+    /** method.search.finalists.early_stop: the finalists' stage stops once no remaining one is expected to win ([PoseDecision.decideWithTechnique]); false = every finalist is sliced. */
+    val finalistsEarlyStop: Boolean = plymeld.model.Catalog["method.search.finalists.early_stop"].default as Boolean,
     /**
      * Whether the search leaves a pose without its estimates where its best possible score cannot reach the best
      * candidates ([PoseDecision.decideWithTechnique]); off only to check the screen against the search without it.
@@ -1087,6 +1095,9 @@ object PoseDecision {
     fun decide(parts: List<TriangleSoup>, f: PoseFacts, override: Pose? = null, deadlineNanos: Long? = null): Decision<Pose> =
         decideWithTechnique(parts, f, listOf(PrintTechnique.FLAT_LAYERS to null), override, null, deadlineNanos, heights = FlatLayers.Heights.ONE).pose
 
+    /** What a decision with one candidate says of the finalists: nothing is sliced in full only to choose. */
+    private const val NOTHING_TO_CHOOSE = "not predicted: nothing to choose (one candidate), so neither it nor the baseline is sliced in full here"
+
     /**
      * The pose and the techniques by height band, chosen together, and the coordinator's record of
      * how ([explain], for `--explain`: it decides nothing).
@@ -1118,9 +1129,6 @@ object PoseDecision {
                               val supportStats: HashMap<Coordination.Proposal, DoubleArray> = HashMap(),
                               /** Each support proposal's linearised cost, once costed (for its fate in the record). */
                               val supportCost: HashMap<Coordination.Proposal, Double> = HashMap())
-
-    /** How many of the best combinations (by the exact score) go through the full pipeline, and how many sets the dynamic program keeps per height: search effort, not a print parameter (plymeld's choice). */
-    const val FINALISTS = 3
 
     /**
      * The heap one unit of the search's parallel work (a pose measured, a plan's layers worked out) is allowed, in turned copies
@@ -1202,13 +1210,27 @@ object PoseDecision {
      * flat layers' survey proposes ALONE on flat layers of the same height (each proposal on its own volume, against flat
      * layers over the same volume), at the coarse layer heights. Pose by pose, best first, the section estimates are
      * added, each proposal's contribution is linearised at the baseline, the proposals form conflict groups and a dynamic
-     * program along the print order picks the best [FINALISTS] sets per height, which are measured and scored exactly
+     * program along the print order picks the best [PoseFacts.finalistsMax] sets per height, which are measured and scored exactly
      * with the rest (the log scale; a surface technique the job did not lock weighed against as laid as a variant of every
      * candidate). Then rounds: the interval between tried heights whose bound (each measure's best at its ends) could
      * beat the winner is sampled at its midpoint, the sets re-chosen, the winner re-scored; until no unexplored interval
-     * could win (short-circuited), the time limit, the per-pose budget (method.search.layer.heights), or nothing is left.
-     * The best [FINALISTS] by the exact score go through the full pipeline ([predict]) when
-     * one is given, and those numbers decide. Every decision records how it stopped ([Posed.stop]).
+     * could win (short-circuited), rounds in a row that leave the winner as it was (method.search.settle_rounds), the
+     * per-pose budget (method.search.layer.heights), or nothing is left. All of these count work, so the same input gives
+     * the same plan on any machine; only a time limit ([deadlineNanos], method.search.time.max, unset by default) does not.
+     *
+     * The finalists, the best [PoseFacts.finalistsMax] different candidates by that exact score (the QUICK score: its time and
+     * plastic are the quick estimates), go through the full pipeline ([predict]) when one is given, the best first, and the
+     * FULL scores decide: the same score against the same baseline (0 = the baseline, lower is better, each part a goal
+     * weight times ln(value / baseline's), or the measure's own scale where it can be 0), with the predicted time and filament
+     * in place of the quick estimates and the measures read off the written program added to quality's. Both are therefore on
+     * one scale, and |full - quick| of a predicted candidate is how far its quick score was off, its correction. With
+     * [PoseFacts.finalistsEarlyStop], once two finalists are predicted the next is sliced only when
+     * `its quick score - the largest correction so far <= the best full score so far`: were it off by as much as the worst of
+     * those seen, in its favor, it would still not win. A rule of thumb that calibrates itself in each run, not a bound: a
+     * candidate off by more than any before it is missed. A finalist in the as-given pose is held to the best full score plus
+     * method.search.pose.keep_margin (per unit of weight in effect) while another pose leads, since within that margin it is
+     * the one kept. With one candidate left, nothing is sliced: there is nothing to choose. Every decision records how it
+     * stopped ([Posed.stop]).
      */
     fun decideWithTechnique(parts: List<TriangleSoup>, f: PoseFacts, techniques: List<Pair<PrintTechnique, String?>>, override: Pose? = null,
                            overrideTechnique: PrintTechnique? = null, deadlineNanos: Long? = null,
@@ -1217,7 +1239,9 @@ object PoseDecision {
                            /** Flat layers' heights locked (plan.technique.flat.heights): one height throughout, or following the surfaces throughout; null = both, and the survey's mixes. */
                            heights: FlatLayers.Heights? = null,
                            /** The full pipeline for a finalist: its pose, plan, and surface techniques to a prediction; null = the quick estimates decide. */
-                           predict: ((Pose, TechniquePlan, Set<SurfaceTechnique>) -> FullPrediction)? = null): Posed {
+                           predict: ((Pose, TechniquePlan, Set<SurfaceTechnique>) -> FullPrediction)? = null,
+                           /** The clock (ns) [deadlineNanos] is read on, and the times reported: the system's, or a test's own. */
+                           clock: () -> Long = System::nanoTime): Posed {
         val soup = merged(parts)
         val facts = listOf(
             "bed %.0f..%.0f x %.0f..%.0f mm, max height %.0f mm (machine)".format(Locale.ROOT, f.bedMinX, f.bedMaxX, f.bedMinY, f.bedMaxY, f.maxZ),
@@ -1378,7 +1402,9 @@ object PoseDecision {
         fun lockedExplain(plan: TechniquePlan, proposals: List<TechniqueExplain.ProposalOut>, why: String, m: Measure?) = TechniqueExplain("", override!!.label,
             proposals, plan.portions(), Coordination.fill(Coordination.Volume.WHOLE, proposals.filter { it.fate != TechniqueExplain.Fate.REJECTED }.map { it.now }),
             explainScreen, explainControls, null, emptyList(), why, null, emptyList(), 0,
-            TechniqueExplain.DecisionOut("pose '${override.label}' · ${plan.label}", null, null, emptyList(), explainLocks, emptyList(), lockedStop(why), support = m?.let(::supportOut)))
+            TechniqueExplain.DecisionOut("pose '${override.label}' · ${plan.label}", null, null, emptyList(), explainLocks, emptyList(), lockedStop(why),
+                if (predict == null) null else TechniqueExplain.Finalists(false, NOTHING_TO_CHOOSE, emptyList(), emptyList(), emptyList()), support = m?.let(::supportOut)))
+        val lockedFacts = techniqueFacts + (if (predict == null) emptyList() else listOf("finalists through the full pipeline: $NOTHING_TO_CHOOSE"))
         /** A locked plan's support spots as proposals (requirements). */
         fun spotProposals(plan: TechniquePlan): List<TechniqueExplain.ProposalOut> = plan.support?.spots.orEmpty().map { s ->
             chosenWhole(Coordination.Proposal(if (s.locked) "locked spot '${s.id}'" else s.id, PrintTechnique.SUPPORT, null, Coordination.Volume.Under(s.region, s.standsOn),
@@ -1389,7 +1415,7 @@ object PoseDecision {
         if (override != null && overridePlan != null) {
             val (plan, pm) = lockedWithSupport(overridePlan)
             return Posed(Decision("pose", place(soup, override, f), "pose '${override.label}'", facts, overridden = true),
-                Decision("technique", plan, plan.label, techniqueFacts, emptyList(), techniqueStandIns, overridden = true),
+                Decision("technique", plan, plan.label, lockedFacts, emptyList(), techniqueStandIns, overridden = true),
                 lockedExplain(plan, lockedProposals(overridePlan).map { chosenWhole(it, "a requirement: a locked proposal is always in the chosen set") } + spotProposals(plan) +
                     kinds.map { TechniqueExplain.ProposalOut(wholeProposal(it), TechniqueExplain.Fate.REJECTED, "dropped: the plan's locked bands take the object (requirements)") },
                     "the pose and the plan are locked: nothing to choose", pm))
@@ -1399,7 +1425,7 @@ object PoseDecision {
             val st = kinds.single()
             val (plan, pm) = lockedWithSupport(planOf(st, f.layerHeightCandidates?.singleOrNull()))
             return Posed(Decision("pose", place(soup, override, f), "pose '${override.label}'", facts, overridden = true),
-                Decision("technique", plan, TechniquePlan.labelOf(plan.bands[0]) + (if (overrideTechnique != null || heights != null) "" else " (the only usable technique)"), techniqueFacts,
+                Decision("technique", plan, TechniquePlan.labelOf(plan.bands[0]) + (if (overrideTechnique != null || heights != null) "" else " (the only usable technique)"), lockedFacts,
                     listOf(Alternative(TechniquePlan.labelOf(plan.bands[0]), "", null, chosen = true)) + notTried { overrideTechnique != null && it != overrideTechnique }, techniqueStandIns,
                     overridden = overrideTechnique != null || heights != null),
                 lockedExplain(plan, listOf(chosenWhole(wholeProposal(st), "the only way allowed here, at one point of its controls: nothing to compare")) + spotProposals(plan),
@@ -1565,13 +1591,13 @@ object PoseDecision {
         // estimates 30x high on a large model)
         val cavity = if (override != null) null else Cavities.mask(soup)
         val covered = Cavities.manifoldShells(soup).takeIf { ids -> ids.toSet().size > 1 }?.let { Cavities.coveredShare(soup, it) }
-        // Best effort within the time limit, coarse to fine (the joint search): round 1 measures every pose's
-        // geometry under the wholes and each
-        // proposal alone at the coarse heights (cheap); then, best-first until the deadline, a pose gets the section
+        // Coarse to fine (the joint search): round 1 measures every pose's geometry under the wholes and each
+        // proposal alone at the coarse heights (cheap); then, best first, a pose gets the section
         // estimates (strength, time), its proposals' contributions, the dynamic program's sets, and those measured.
-        // The choice is made among the candidates with every estimate, so like is compared with like.
-        val t0 = System.nanoTime()
-        fun late() = deadlineNanos != null && System.nanoTime() > deadlineNanos
+        // The choice is made among the candidates with every estimate, so like is compared with like. Where a time limit is
+        // set, whatever it cuts is left out and named.
+        val t0 = clock()
+        fun late() = deadlineNanos != null && clock() > deadlineNanos
         val partTriangles = parts.map { it.count }.toIntArray()
         // support decided per overhang, or wave overhangs on: the first round's candidates hold no chosen
         // support, so their scores read the overhang regions only for what wave overhangs lay (left out there: the first
@@ -1621,7 +1647,7 @@ object PoseDecision {
             val margin = f.poseShortlistMargin
             val h = f.baselineLayerMm
             if (override != null || margin == null || h == null || baseline == null || candidatesAll.size <= 1) return@run candidatesAll
-            val tl = System.nanoTime()
+            val tl = clock()
             val looks = inOrder(candidatesAll.size, soup.count.toLong() * 36) { i ->
                 val p = candidatesAll[i]
                 measureAll(soup, p, f.overhang, cavity, covered, f, withSections = false, plansFor = { posed, _ -> listOf(FlatLayers.plan(h).withSupport(baseSupport(p, posed.bounds()))) },
@@ -1637,10 +1663,12 @@ object PoseDecision {
             for (s in ranked) if (s.item.first !in kept) firstLookOut[s.item.first] = Alternative(s.item.first.label, "first look (flat layers %.2f mm): ".format(Locale.ROOT, h) + Scoring.explain(s),
                 "left out by the first look: its score there, %.3f, is more than method.search.pose.shortlist_margin ${Control.fmt(margin)} (per unit of weight) from the best, %.3f".format(Locale.ROOT, s.total, best))
             firstLookFact = "first look at %d poses (flat layers %.2f mm, one plan each) in %.1f s: %d searched (the as-given pose and those within method.search.pose.shortlist_margin ${Control.fmt(margin)} of the best), %d left out, %d unusable"
-                .format(Locale.ROOT, candidatesAll.size, h, (System.nanoTime() - tl) / 1e9, kept.size, ranked.size - kept.size, candidatesAll.size - usable.size) +
+                .format(Locale.ROOT, candidatesAll.size, h, (clock() - tl) / 1e9, kept.size, ranked.size - kept.size, candidatesAll.size - usable.size) +
                 "; their scores there: " + ranked.joinToString { "%s %.3f".format(Locale.ROOT, it.item.first.label.substringBefore(" ("), it.total) }
             candidatesAll.filter { it in kept }
         }
+        /** How many candidates the search keeps in view of the finalists (method.search.finalists.max), at least the best one: sets per height, and the rank a pose is ruled out against. */
+        val keep = maxOf(1, f.finalistsMax)
         val scored = ArrayList<Pair<Pose, Measure>>()
         /** The layer heights sampled in each pose, in order (null = the settings'): the search's own record. */
         val heightsTried = LinkedHashMap<Pose, MutableList<Double?>>()
@@ -1660,7 +1688,7 @@ object PoseDecision {
             ms.forEach { scored.add(cand to it) }
             posesMeasured++
         }
-        val t1 = System.nanoTime()
+        val t1 = clock()
         val notReached = all.drop(posesMeasured)
         val several = scored.map { it.second.plan }.distinct().size > 1
         val weighIroning = ironingWeighed(f)
@@ -1768,7 +1796,7 @@ object PoseDecision {
             val supportUses = supportProposals(pose, h, flat, "")
             if (uses.isEmpty() && supportUses.isEmpty()) return
             val groups = Coordination.groups(uses + supportUses) { u -> if (u.volume is Coordination.Volume.Under) supportCost(co, u) else contribution(sampleOf(u), flat) }
-            val chosen = Coordination.chooseSets(groups, FINALISTS)
+            val chosen = Coordination.chooseSets(groups, keep)
             co.groups[key] = groups; co.chosen[key] = chosen
             val fresh = ArrayList<TechniquePlan>()
             for (c in chosen) {
@@ -1853,19 +1881,19 @@ object PoseDecision {
         }
         /**
          * Why [pose] can be left without its estimates: its [bestPossible] score is no better than the candidate ranked
-         * [FINALISTS] among those with every estimate (the finalists' full slices reorder the top ones, so nothing that
+         * [keep] among those with every estimate (the finalists' full slices reorder the top ones, so nothing that
          * could reach them is left out). Never the as-given pose (method.search.pose.keep_margin gives it standing). Null:
          * it could still be among the best, or nothing is known yet to compare it with.
          */
         fun ruledOutWhy(pose: Pose): String? {
             if (!f.screenPoses || detailed.isEmpty() || pose.label.startsWith("as given")) return null
             val fs = detailed.flatMap { (p, ms) -> ms.map { p to it } }.filter { rejectedFinal(it.first, it.second) == null }
-            if (fs.size < FINALISTS) return null
+            if (fs.size < keep) return null
             val vals = valuesFor(fs); val bv = baselineOf(vals) ?: return null
-            val bar = Scoring.rank(fs, vals, f.weights, zero, bv)[FINALISTS - 1].total
+            val bar = Scoring.rank(fs, vals, f.weights, zero, bv)[keep - 1].total
             val bound = bestPossible(pose, vals.keys, bv) ?: return null
             return if (bound < bar - 1e-9) null
-                else "ruled out before its strength and time estimates: its best possible score, %.3f (every measure a plan or support changes at its best), is not below the score of the candidate ranked %d, %.3f".format(Locale.ROOT, bound, FINALISTS, bar)
+                else "ruled out before its strength and time estimates: its best possible score, %.3f (every measure a plan or support changes at its best), is not below the score of the candidate ranked %d, %.3f".format(Locale.ROOT, bound, keep, bar)
         }
         val ruledOut = LinkedHashMap<Pose, String>()
         for (s in firstPass) {
@@ -1877,7 +1905,7 @@ object PoseDecision {
             detailed[pose] = withSurfaceTechniqueVariants(sectioned(pose, first)).toMutableList()
             for (h in heightsTried.getValue(pose)) chooseAt(pose, h)
         }
-        val t2 = System.nanoTime()
+        val t2 = clock()
         fun finalOf(): List<Pair<Pose, Measure>> {
             val all = detailed.flatMap { (p, ms) -> ms.map { p to it } }
             val kept = all.filter { rejectedFinal(it.first, it.second) == null }
@@ -1897,7 +1925,7 @@ object PoseDecision {
         // neighboring points), beats the winner. Each round refines the leading combinations' ranges: the interval next
         // to the best-ranked candidate (the best bound among those) is sampled at its midpoint, the sets re-chosen there,
         // everything re-scored; until no interval could win (short-circuited), method.search.settle_rounds rounds in a row
-        // leave the winner as it was (settled), the time limit, the per-pose budget, or nothing is left.
+        // leave the winner as it was (settled), the per-pose budget, a time limit where one is set, or nothing is left.
         val control = f.layerHeightControl
         val refined = ArrayList<Pair<Pose, Double>>()
         class Interval(val pose: Pose, val a: Double, val b: Double, val bound: Double, val lead: Int)
@@ -1915,7 +1943,7 @@ object PoseDecision {
         }
         val stop: TechniqueExplain.Stop
         val tStart = t0
-        fun elapsed() = (System.nanoTime() - tStart) / 1e9
+        fun elapsed() = (clock() - tStart) / 1e9
         fun stopped(r: TechniqueExplain.StopReason, what: String) = TechniqueExplain.Stop(r, elapsed(), rounds, scoresByRound, what)
         val continuous = control != null && control.range is Control.Range.Continuous && overridePlan == null
         // the winner as a choice (pose, plan with its height, surface techniques); rounds in a row that kept it
@@ -1967,52 +1995,83 @@ object PoseDecision {
         val baselineFact = if (baseValues == null) "baseline: none (${f.baselineWhat}): scored against the best candidate instead (at most 1 per measure)"
             else "baseline: flat layers %.2f mm = %s, %s: %s".format(Locale.ROOT, f.baselineLayerMm, f.baselineWhat,
                 if (override == null) "in the as-given pose (one baseline for every pose: plymeld's choice)" else "in the locked pose", Scoring.describeBaseline(baseValues))
-        // The finalists through the full pipeline: the best few by the exact score
-        // are sliced and predicted (time, filament), the baseline too, and ranked on those numbers with the measured rest;
-        // they decide when the baseline and at least two finalists could be predicted within the time limit.
+        // The finalists through the full pipeline (see the function's doc): the best few different candidates by the exact
+        // score are sliced and predicted (time, filament), the baseline too, and ranked on those numbers with the measured rest;
+        // they decide when the baseline and at least two finalists could be predicted.
         var best = ranked.first().item
         var finalists: TechniqueExplain.Finalists? = null
         var finalRanked: List<Scoring.Scored<Pair<Pose, Measure>>> = ranked
-        if (predict != null && ranked.size > 1 && baseline != null) {
-            val top = ranked.take(FINALISTS)
-            val basePred = predict(baseline.first, baseline.second.plan, emptySet())
-            val preds = LinkedHashMap<Pair<Pose, Measure>, FullPrediction>()
-            val notPredicted = ArrayList<String>()
-            for (s in top) {
-                val name = label(s.item.first, s.item.second)
-                if (late()) { notPredicted += "$name: not reached within the time limit (method.search.time.max)"; continue }
-                val p = predict(s.item.first, s.item.second.plan, s.item.second.surfaceTechniques)
-                if (p.timeS == null) notPredicted += "$name: ${p.why}" else preds[s.item] = p
-            }
-            val baseOut = listOfNotNull(basePred.timeS?.let { TechniqueExplain.Outcome(Metric.TIME, Math.round(it).toDouble(), "predicted") },
-                basePred.filament?.let { TechniqueExplain.Outcome(it.first, it.second, "predicted") }) +
-                basePred.measured.map { (m, v) -> TechniqueExplain.Outcome(m, Math.round(v * 100) / 100.0, "measured on what was written") }
-            if (basePred.timeS == null) finalists = TechniqueExplain.Finalists(false, "the baseline's time cannot be predicted (${basePred.why}): the quick estimates decide", baseOut, emptyList(), notPredicted)
-            else if (preds.size < 2) finalists = TechniqueExplain.Finalists(false, "${preds.size} finalist(s) predicted, two are needed to compare: the quick estimates decide", baseOut, emptyList(), notPredicted)
+        // a round measures the winner again, so `ranked` can hold one candidate more than once: each counts once here
+        val different = ranked.distinctBy(::winnerOf)
+        if (predict != null && baseline != null) {
+            /** The baseline as the quick estimates have it, where nothing is sliced: the time the seam decision scores a scarf's extra pass against. */
+            fun quickBaseline() = listOfNotNull(baseline.second.timeEstimateS?.let { TechniqueExplain.Outcome(Metric.TIME_ESTIMATE, Math.round(it).toDouble(), "quick estimate") })
+            if (different.size < 2) finalists = TechniqueExplain.Finalists(false, NOTHING_TO_CHOOSE, quickBaseline(), emptyList(), emptyList())
+            else if (f.finalistsMax < 2) finalists = TechniqueExplain.Finalists(false,
+                "none sliced: method.search.finalists.max is ${f.finalistsMax}, and two are needed to compare: the quick estimates decide", quickBaseline(), emptyList(), emptyList())
             else {
-                val items = preds.keys.toList()
-                val fil = preds.values.first().filament?.first?.takeIf { m -> preds.values.all { it.filament?.first == m } && basePred.filament?.first == m }
-                val fvals = LinkedHashMap<Metric, (Pair<Pose, Measure>) -> Double>()
-                for ((k, v) in values) if (k != Metric.TIME_ESTIMATE) fvals[k] = v
-                fvals[Metric.TIME] = { c -> Math.round(preds.getValue(c).timeS!!).toDouble() }
-                if (fil != null) fvals[fil] = { c -> preds.getValue(c).filament!!.second }
+                val top = different.take(f.finalistsMax)
+                val basePred = predict(baseline.first, baseline.second.plan, emptySet())
+                val preds = LinkedHashMap<Pair<Pose, Measure>, FullPrediction>()
+                val quick = top.associate { it.item to it.total }
+                val notPredicted = ArrayList<TechniqueExplain.NotPredicted>()
+                /** The filament measure every prediction in hand and the baseline's have, or null. */
+                fun filamentOf(): Metric? = preds.values.first().filament?.first?.takeIf { m -> preds.values.all { it.filament?.first == m } && basePred.filament?.first == m }
                 // the measures read off what each finalist wrote (seam_scar on the planned layers, string_risk and
                 // restart_starved on the program): each counts under quality here, where a slice exists, and nowhere earlier
-                val written = basePred.measured.keys.filter { m -> preds.values.all { m in it.measured } }
-                for (m in written) fvals[m] = { c -> Math.round(preds.getValue(c).measured.getValue(m) * 100) / 100.0 }
-                val fbase = LinkedHashMap<Metric, Double>()
-                baseValues?.forEach { (k, v) -> if (k != Metric.TIME_ESTIMATE) fbase[k] = v }
-                fbase[Metric.TIME] = Math.round(basePred.timeS).toDouble()
-                if (fil != null) fbase[fil] = basePred.filament!!.second
-                for (m in written) fbase[m] = Math.round(basePred.measured.getValue(m) * 100) / 100.0
-                val fr = Scoring.rank(items, fvals, f.weights, zero, fbase)
-                best = fr.first().item
-                finalRanked = fr
-                finalists = TechniqueExplain.Finalists(true, "${preds.size} of ${top.size} finalists sliced and predicted in full: predicted time" +
-                    (if (fil != null) " and ${fil.id}" else "") + " in place of the quick estimate" + (if (written.isNotEmpty()) ", " + written.joinToString { it.id } + " measured on what each one wrote (quality)" else "") +
-                    ", with the measured rest; the baseline predicted the same way",
-                    baseOut, fr.mapIndexed { i, s -> TechniqueExplain.ScoredOut(i + 1, "${s.item.first.label} · ${s.item.second.plan.short}${surfaceTechniqueWords(s.item.second)}", s.total,
-                        s.parts.map { (k, v) -> TechniqueExplain.Part(k, v, s.plain[k]) }, s.unscored) }, notPredicted)
+                fun writtenOf(): List<Metric> = basePred.measured.keys.filter { m -> preds.values.all { m in it.measured } }
+                /** The finalists predicted so far by their full scores, the best first. */
+                fun fullRank(): List<Scoring.Scored<Pair<Pose, Measure>>> {
+                    val fil = filamentOf(); val written = writtenOf()
+                    val fvals = LinkedHashMap<Metric, (Pair<Pose, Measure>) -> Double>()
+                    for ((k, v) in values) if (k != Metric.TIME_ESTIMATE) fvals[k] = v
+                    fvals[Metric.TIME] = { c -> Math.round(preds.getValue(c).timeS!!).toDouble() }
+                    if (fil != null) fvals[fil] = { c -> preds.getValue(c).filament!!.second }
+                    for (m in written) fvals[m] = { c -> Math.round(preds.getValue(c).measured.getValue(m) * 100) / 100.0 }
+                    val fbase = LinkedHashMap<Metric, Double>()
+                    baseValues?.forEach { (k, v) -> if (k != Metric.TIME_ESTIMATE) fbase[k] = v }
+                    fbase[Metric.TIME] = Math.round(basePred.timeS!!).toDouble()
+                    if (fil != null) fbase[fil] = basePred.filament!!.second
+                    for (m in written) fbase[m] = Math.round(basePred.measured.getValue(m) * 100) / 100.0
+                    return Scoring.rank(preds.keys.toList(), fvals, f.weights, zero, fbase)
+                }
+                fun asGivenPose(p: Pose) = p.label.startsWith("as given")
+                /** Why the finalist [s] is not expected to win, by the two or more predicted so far; null = it could. */
+                fun passedOver(s: Scoring.Scored<Pair<Pose, Measure>>): String? {
+                    if (!f.finalistsEarlyStop || preds.size < 2) return null
+                    val full = fullRank()
+                    val lead = full.first()
+                    val correction = full.maxOf { Math.abs(it.total - quick.getValue(it.item)) }
+                    val standing = if (override == null && f.poseKeepMargin != null && f.poseKeepMargin > 0 && asGivenPose(s.item.first) && !asGivenPose(lead.item.first)) f.poseKeepMargin * weightInEffect(f) else 0.0
+                    if (s.total - correction <= lead.total + standing + 1e-9) return null
+                    return "not sliced (method.search.finalists.early_stop): its quick score, %.3f, is more than the largest correction seen (full against quick score, %.3f) above the leader's full score, %.3f".format(Locale.ROOT, s.total, correction, lead.total) +
+                        (if (standing > 0) " + method.search.pose.keep_margin's %.3f (the as-given pose has standing)".format(Locale.ROOT, standing) else "") + ", so it is not expected to win"
+                }
+                for (s in top) {
+                    val name = label(s.item.first, s.item.second)
+                    if (basePred.timeS == null) { notPredicted += TechniqueExplain.NotPredicted(name, "not sliced: the baseline's time cannot be predicted, so nothing to score it against"); continue }
+                    if (late()) { notPredicted += TechniqueExplain.NotPredicted(name, "not reached within the time limit (method.search.time.max)", timeLimit = true); continue }
+                    passedOver(s)?.let { notPredicted += TechniqueExplain.NotPredicted(name, it); continue }
+                    val p = predict(s.item.first, s.item.second.plan, s.item.second.surfaceTechniques)
+                    if (p.timeS == null) notPredicted += TechniqueExplain.NotPredicted(name, p.why) else preds[s.item] = p
+                }
+                val baseOut = listOfNotNull(basePred.timeS?.let { TechniqueExplain.Outcome(Metric.TIME, Math.round(it).toDouble(), "predicted") },
+                    basePred.filament?.let { TechniqueExplain.Outcome(it.first, it.second, "predicted") }) +
+                    basePred.measured.map { (m, v) -> TechniqueExplain.Outcome(m, Math.round(v * 100) / 100.0, "measured on what was written") }
+                if (basePred.timeS == null) finalists = TechniqueExplain.Finalists(false, "the baseline's time cannot be predicted (${basePred.why}): the quick estimates decide", baseOut, emptyList(), notPredicted)
+                else if (preds.size < 2) finalists = TechniqueExplain.Finalists(false, "${preds.size} finalist(s) predicted, two are needed to compare: the quick estimates decide", baseOut, emptyList(), notPredicted)
+                else {
+                    val fil = filamentOf(); val written = writtenOf()
+                    val fr = fullRank()
+                    best = fr.first().item
+                    finalRanked = fr
+                    finalists = TechniqueExplain.Finalists(true, "${preds.size} of ${top.size} finalists sliced and predicted in full: predicted time" +
+                        (if (fil != null) " and ${fil.id}" else "") + " in place of the quick estimate" + (if (written.isNotEmpty()) ", " + written.joinToString { it.id } + " measured on what each one wrote (quality)" else "") +
+                        ", with the measured rest; the baseline predicted the same way; each one's full score against its quick score: " +
+                        fr.joinToString { "%s %.3f from %.3f".format(Locale.ROOT, label(it.item.first, it.item.second), it.total, quick.getValue(it.item)) },
+                        baseOut, fr.mapIndexed { i, s -> TechniqueExplain.ScoredOut(i + 1, "${s.item.first.label} · ${s.item.second.plan.short}${surfaceTechniqueWords(s.item.second)}", s.total,
+                            s.parts.map { (k, v) -> TechniqueExplain.Part(k, v, s.plain[k]) }, s.unscored) }, notPredicted)
+                }
             }
         }
         // the model's own orientation has standing (item 1): another pose must beat the as-given pose's best
@@ -2072,7 +2131,8 @@ object PoseDecision {
             posesMeasured, all.size, if (several) " under ${scored.size / maxOf(1, posesMeasured)} plans each (about)" else "", (t1 - t0) / 1e9, detailed.size,
             if (ruledOut.isEmpty()) "" else ", ${ruledOut.size} ruled out by their best possible score", (t2 - t1) / 1e9,
             stopFinal.rounds, stopFinal.elapsedS, stopFinal.reason.id, stopFinal.what, f.timeLimitS?.let { "; time limit %.0f s".format(Locale.ROOT, it) } ?: "")
-        val finalistFact = finalists?.let { fs -> "finalists through the full pipeline: ${fs.why}" + (if (fs.decided) "; these numbers decided" else "") }
+        val finalistFact = finalists?.let { fs -> "finalists through the full pipeline: ${fs.why}" + (if (fs.decided) "; these numbers decided" else "") +
+            fs.notPredicted.joinToString("") { "; $it" } }
         val cut = listOfNotNull(if (!cutPoses) null else "search cut short by the time limit: the choice is among the ${detailed.size} poses with every estimate",
             if (stop.reason == TechniqueExplain.StopReason.TIME_LIMIT) "the rounds stopped at the time limit: ${stop.what}" else null)
         val poseDecision = if (override != null) Decision("pose", place(soup, override, f), "pose '${override.label}'", facts, overridden = true)
@@ -2129,7 +2189,7 @@ object PoseDecision {
             techniqueFacts + rangeFacts + finishFacts + supportFacts + surveyFacts + (if (override == null) emptyList() else facts + search + cut) + listOfNotNull(finalistFact) + baselineFact + zeroFact(zero, f) + listOfNotNull(Scoring.unscoredFact(ranked)), planAlts, techniqueStandIns, overridden = locked)
         return Posed(poseDecision, techniqueDecision, explainOf(best.first, m, ranked, scored, detailed, coordinated[best.first], wholes, f, baseline,
             { p, x -> rejectedFinal(p, x) ?: if (p !in detailed) "strength and time estimates not reached within the time limit (method.search.time.max)" else null },
-            explainScreen, explainControls + finishFacts + f.supportControls.map { "support: " + it.describe() }, explainLocks, refined, notReached, posesOk, stopFinal, finalists, ::surfaceTechniqueWords, supportOut(m)),
+            explainScreen, explainControls + finishFacts + f.supportControls.map { "support: " + it.describe() }, explainLocks, refined, notReached, posesOk - detailed.size - ruledOut.size, posesOk, stopFinal, finalists, ::surfaceTechniqueWords, supportOut(m)),
             m.surfaceTechniques, m.weakestBondMm2)
     }
 
@@ -2143,7 +2203,7 @@ object PoseDecision {
                           detailed: Map<Pose, List<Measure>>, coordinated: Coordinated?, wholes: List<Coordination.Proposal>,
                           f: PoseFacts, baseline: Pair<Pose, Measure>?, rejectedWhy: (Pose, Measure) -> String?,
                           screen: List<TechniqueExplain.Screen>, controls: List<String>, locks: List<String>,
-                          refined: List<Pair<Pose, Double>>, notReached: List<Pose>, posesOk: Int, stop: TechniqueExplain.Stop,
+                          refined: List<Pair<Pose, Double>>, notReached: List<Pose>, notDetailed: Int, posesOk: Int, stop: TechniqueExplain.Stop,
                           finalists: TechniqueExplain.Finalists?, surfaceTechniqueWords: (Measure) -> String, support: TechniqueExplain.SupportOut): TechniqueExplain {
         fun full(p: Pose, x: Measure) = "${p.label} · ${x.plan.short}" + surfaceTechniqueWords(x)
         val proposals = coordinated?.proposals ?: wholes
@@ -2212,9 +2272,9 @@ object PoseDecision {
         }
         val cut = listOfNotNull(
             if (notReached.isEmpty()) null else "${notReached.size} pose(s) not reached: " + notReached.joinToString { "'${it.label}'" },
-            if (detailed.size < posesOk) "strength and time estimates for ${detailed.size} of $posesOk poses (best first)" else null,
+            if (notDetailed > 0) "strength and time estimates not reached for $notDetailed of $posesOk poses (best first)" else null,
             if (stop.reason == TechniqueExplain.StopReason.TIME_LIMIT) "the rounds: ${stop.what}" else null,
-            finalists?.notPredicted?.takeIf { it.isNotEmpty() }?.let { "finalists not predicted: " + it.joinToString("; ") })
+            finalists?.notPredicted?.filter { it.timeLimit }?.takeIf { it.isNotEmpty() }?.let { "finalists not sliced: " + it.joinToString { n -> n.label } })
         return TechniqueExplain("", pose.label, outs, m.plan.portions(), fill, screen, controls, points, candidates, null, base, scoring, ranked.size,
             TechniqueExplain.DecisionOut(full(pose, m), runnerFull?.label ?: runner?.let { full(it.item.first, it.item.second) },
                 runnerFull?.let { it.total - finalists.scored.first().total } ?: runner?.let { it.total - winner.total }, deciding, locks, cut, stop, finalists, support), sets = sets)

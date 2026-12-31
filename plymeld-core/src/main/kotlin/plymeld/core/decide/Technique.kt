@@ -62,7 +62,7 @@ interface TechniqueModel {
  *   takes any height, so the range is continuous; points are taken in whole microns. The search samples it coarse to
  *   fine ([coarse] in every pose, then, round by round, the midpoint of the interval next to the leading candidate that
  *   could still win: PoseDecision.decideWithTechnique,
- *   each object its own) within method.search.time.max and method.search.layer.heights points per pose. A portion of ONE height
+ *   each object its own) within method.search.layer.heights points per pose. A portion of ONE height
  *   is flat layers with this control at one point (what uniform layers were);
  * - the largest stair-step ([MAX_STEP], plan.technique.flat.step.max, locked at the setting): in a portion whose layers
  *   FOLLOW the surfaces, each layer is as thick as the surfaces it crosses allow within the layer height's range, so

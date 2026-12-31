@@ -1004,6 +1004,8 @@ the outside where both sets of inner loops end (decision 31), pockets inside an 
 an inner loop's turns at a sharp end; benchy 83 layers, the test plate 30. A stretch of a two-part ridge's sparse-infill region read as a hole
 until the infill-width rule.
 
+Amended by 122: a spot a solid fill's line borders is a hole too; only a sparse infill's gaps are left out.
+
 ## 31. A short line between walls is kept where its area is wider than the narrowest place a line is laid in (2026-11-15)
 
 **Context.** The walls drop an open center line shorter than plan.layer.walls.length_factor.min times its width, and one
@@ -1387,8 +1389,8 @@ overlaps the planner makes on purpose, each from the settings: half the rounded 
 (t (1 - pi/4), on the line's own thickness), the slicing tolerance a side, fuzzy skin's thickness for a wall line, and
 `plan.layer.infill.wall_overlap` of its width off each end of an open run (a line end's reach into the walls). Not read:
 ironing (laid over a top on purpose), wave beads (the over-air rule's), one run over itself (a scarf's ramps, a tip's
-run-in, a loop's end over its start), and two sparse infill lines (a grid's families cross). A spot laid twice wider than
-the narrowest place a line is laid in (the hole rule's floor) and two cells counts, with its layer, place, area and
+run-in, a loop's end over its start) but where it goes round again (decision 130), and two sparse infill lines (a grid's
+families cross). A spot laid twice wider than the narrowest place a line is laid in (the hole rule's floor) and two cells counts, with its layer, place, area and
 the two kinds of line (reported, not refused: decision 48). The layer is read in windows of 256 x 256 cells, one at a
 time; only the doubled cells are kept, at most 100,000 a layer (62.5 mm², far past a spot that counts; at a million the
 curved Benchy's check ran out of a 512 MB test heap); a layer with more is read that far and said to be cut short.
@@ -2089,7 +2091,7 @@ narrowed ring keeps its arcs): a change to every variable-width wall's file, out
 
 **Consequences.** A path with a narrowed stretch is written as straight moves, not fitted to arcs (the writer fits only a
 path of one width); a run of whole rings that a narrowed ring joins is too, so the file grows. Line patterns leave the
-same wedge where their lines run nearly along a wall: not changed here. The regression cases: unchanged (none lays this pattern). The catalog: a new model, an oval 24 by 14 mm
+same wedge where their lines run nearly along a wall: not changed here (decision 129 fills it). The regression cases: unchanged (none lays this pattern). The catalog: a new model, an oval 24 by 14 mm
 with its top in rings (its top layer read by the walls' measure on 0.02 mm cells: the whole oval on the walls' 5-micron
 cells ran the catalog out of memory); no other measure moves. Tests: RingTopTest (a quarter of the catalog's oval, its
 top layer by WallCoverage against the model's cut: 0.087 mm² uncovered, hairlines where beads meet, the widest 0.020 mm,
@@ -5160,6 +5162,91 @@ layers over wave overhangs, the quick times the retraction and pose decisions we
 checks of the g-code and of the filament plate's shelves, and the seam plate's inner walls. Other formulas of the visible
 lines' motion (a scarf's ramp, short walls, the purge tower, a wave overhang's cover) still read the plan's own line, not
 the machine's measured value.
+## 121. The plan's search is capped by the work it does, not by the clock; finalists are sliced best first, until none left is expected to win (2026-12-29)
+
+**Context.** The search stopped measuring at `method.search.time.max`, 120 s of wall-clock time by default. What it had
+reached by then depended on the machine and on what else ran on it, and so did the plan: where only one finalist was
+predicted in time the quick estimates chose, and where two were their full predictions did. The same model and settings
+must give the same output. The number of finalists, 3, was a constant in the code, though it changes what is chosen.
+
+**Decision.**
+
+- `method.search.time.max` has no default: unset, no decision reads a clock. The caps that are left count work:
+  `method.search.finalists.max`, `method.search.layer.heights`, `method.search.settle_rounds`, the shortlist, and the bound that proves
+  the winner safe. Where a user sets the limit and it cuts the search, the plan's first warning, the window's summary, and the top of
+  the plan file say so, with what was not reached, and that another machine or run may choose a different plan.
+- `method.search.finalists.max` (3) is the most candidates sliced and predicted in full. It is also the number of sets the
+  dynamic program keeps per layer height and the rank a pose's best possible score is held to (decision 8), which exist
+  to keep every possible finalist in view. Under 2 nothing is sliced and the quick estimates decide.
+- The finalists are sliced best first, and with two predicted the next is sliced only where it can be expected to win. Its
+  quick score and the others' full scores are on one scale: both are the sum over the goals' measures of weight times
+  ln(value / the baseline's) (the measure's own scale where it can be 0), 0 the baseline, lower better; the full score has
+  the predicted time in place of the estimate, the filament, and the measures read off the written program, against the
+  baseline's own prediction. With C the largest |full - quick| among those predicted and L the lowest full score, a
+  candidate of quick score q is sliced where q - C <= L. No new number: the run's own errors set the allowance.
+  `method.search.finalists.early_stop = false` slices them all.
+- A finalist in the as-given pose, while another pose leads, is held to L plus `method.search.pose.keep_margin` (per unit
+  of weight in effect), since within that margin it is the one kept.
+- A candidate counts once among the finalists. Each round of the search measures the plan that follows the surfaces again, and
+  its copies took places of the three, sliced again for the same numbers.
+- With one candidate nothing is sliced, not the baseline either, and the decision says "not predicted: nothing to choose".
+  The seam decision scores a scarf's extra pass against the baseline's predicted time; where the search measured the
+  baseline but sliced nothing it takes the baseline's quick estimate, and says so. With the pose and the layers both
+  locked no baseline is measured, and the pass is not scored, as the decision says.
+
+**Rejected.** A longer default limit: it moves the size of job at which plans differ. Counting processor time: it differs
+between machines too. A fixed margin for the early stop: a number with no source, and how far the quick scores are off
+differs by job. Judging a candidate by the mean correction: with two to go by, one good guess would hide a bad one. A sound bound
+on a full score: none is known, the measures read off the written program having no estimate before it.
+
+**Consequences.** A large job may take longer to plan than the old limit allowed, and may choose otherwise. The early stop
+is a rule of thumb: a candidate whose quick score is off by more than any before it, in its favor, is missed. It saves
+little where the quick scores are far off: a finalist that surprises raises C, and the rest are then sliced. FinalistsTest
+counts the slices asked for, with a trailing candidate, a large correction, the rule off, and one candidate;
+SearchRepeatsTest plans a job twice, and on a clock that jumps an hour at each reading, to the same plan file, and under
+a time limit on that clock to another, which says it was cut short.
+
+## 122. The hole rule judges the ground beside solid fills; only a sparse infill's gaps are by design (2026-12-29)
+
+**Context.** Decision 30 counts a bare spot as a hole only where walls alone close it in, and leaves out any spot an
+infill or surface line borders: "an infill's gaps and its corners against the walls are by design". That holds for a
+sparse infill. A top or bottom surface, internal solid, and a bridge are laid side by side to leave nothing, so ground
+bare beside their lines is plastic missing, on a surface in sight. The rule also read only the band the walls lie in. So
+a pocket where a fill's lines do not reach a corner was never judged, and the check's own figure for the layer (its
+widest hole, which `plymeld render --mark-bare` shows) was that of the widest spot among walls: on a wedge with its top
+in round rings, 0.10 mm where a circle 0.38 mm across fits in what is bare, over the limit of 0.23 mm.
+
+**Decision.** The ground read takes in the solid fills' ground besides the walls' band. A spot is where a circle a grid
+cell over the narrowest place a line is laid in fits clear of every line, with every place that circle can be moved to:
+ground joined to it only by a crack is another spot. It is a hole only where it is wider than the limit, a cell more: a
+circle as wide as the limit was held up in a passage 0.25 mm wide, and the gap past it, open to a sparse line, read as a
+hole. A spot whose circles touch what lies outside the cross-section is the outline's, no hole. Under the open air (the
+ground the layer above leaves uncovered, on a plate whose top is laid solid) any other spot is a hole, however wide and
+whatever line is beside it: a top is laid solid. The top of a section left open is not under the open air, for the model
+goes on over it. Wherever it lies, it is a hole too when the lines of walls and solid fills close it in: its circles
+touch no sparse infill line and not the edge of the ground read, and it is narrower than two inner lines. So a closed
+spot partly under the open air is judged both ways, by its part in the open and by its whole width: judged by the part
+alone, one the layer above covers all but a sliver of passed. The limit and that bound are decision 30's. Each island of a layer is judged on its own; only an island with wave beads is left to the
+wave's own rules. The message names the kinds of line beside the spot. A tile of the grid lying whole under the lines is
+one shared tile once its row is read, so a wide solid layer costs a reference a tile, not a byte a cell (decision 42).
+
+**Rejected.** A wider limit beside a fill: a spot a line could have been laid in is bare whatever borders it. Judging
+surfaces in sight alone: internal solid carries the surface over it. Judging a spot by its widest place or by one
+touching cell: a narrow hole joined to a wide area by a crack, and a pocket in a top that one sparse line touches, both
+pass.
+
+**Consequences.** Fills in plain lines left such ground too, where their lines run along a hole's or a curve's edge and
+in corners: decisions 126 and 129 fill it. Still not seen: a bare spot two inner lines wide or wider under more of the
+model. The file does not say whether that is internal solid left out or the ground of a hollow part or a wide-spaced
+sparse infill. Tests: HoleCheckTest (a stretch of one line of a top, internal solid, or a bridge left out, in the middle
+of a box and beside its walls, refused where it is; controls: the fill whole, and the same lines as sparse infill, pass;
+three neighboring top lines left out, a hole joined to a wide area by a crack, a hole beside an island with wave beads,
+a pocket touching one sparse line, each refused, each with its control; a closed hole with the edge of the layer above
+moved across it, refused at every place; a gap 0.03 mm over the limit refused and one 0.03 mm under it passed, and a hole
+kept apart from a wide area by a passage two cells narrower than the circle and not by one as wide, wherever they lie on
+the grid); SurfacePocketTest (two tops' corners read from
+the file's lines and the mesh by the test's own geometry, the check's width the same to two cells). Both were seen to
+fail with the rule as it was.
 
 ## 125. A round-ring surface's arcs are laid back and forth, one stretch of the surface finished before the next (2026-12-29)
 
@@ -5187,6 +5274,8 @@ opposite ends, so before each one the head retracted, lifted, and crossed the su
   spacings long at most (`Planner.ANCHOR_SPACINGS`), with no stop between. An arc's step takes that limit and makes no
   retraction, but lays nothing: a travel, checked to stay inside its island and to cross no wall, and retracted where it
   does. Longer steps are travels like any other: they retract over the filament's `retract.travel.min`.
+- The lines in the ground the rings leave bare (decision 129) are laid after them, so they part no arc from the next, and no
+  step crosses a spot left bare. An arc laid wider over such a spot keeps its ring's three spacings, not its widest move's.
 - One rule for every surface the pattern lays: tops and bottoms, the first layer's too.
 
 **Rejected.** A bead for the step, as lines have: the arcs run on past their ends along the wall, narrowed to the ground left
@@ -5198,11 +5287,240 @@ grouping them: the stops stay in one corner, and each arc needs a travel back al
 the step: a second number for the same hop.
 
 **Consequences.** Neighboring arcs run opposite ways, as a surface in lines does; under a raking light the two directions
-may read as faint bands, not yet judged on a print. The stops are halved between the two corners of an end, not gone. The
+may read as faint bands. The stops are halved between the two corners of an end, not gone. The
 steps lay some millimeters of unretracted travel beside the edge, which the string measure counts as across a top. On an
 oval of 3 to 2 the edge never leans more than 23 degrees to the circles, so near its sides and its tips the steps are
 longer than three spacings and still retract. The loops of `concentric-outside-in` cut at holes are cut by other code and
 keep their order; ironing is laid in lines. Tests: RingOrderTest (an oval, a rectangle with rounded ends, an oval with a
 hole, a circle: every arc laid once, stops by corner, travel, retractions, no arc before the one inside it; control, the
-same pieces in the order made; the g-code of a whole oval; the pre-print check on each). Sample toolpath:
+same pieces in the order made; the g-code of a whole oval; the pre-print check on each; plates with a hole near their
+edges, whose steps cross no bare ground, with the lines in it laid after the rings). Sample toolpath:
 docs/renders/technique_round_rings.png.
+
+## 126. The line down a sharp corner runs on to the infill region, and a short ring arc is kept, where the ground is wider than the narrowest place a line is laid in (2026-12-29)
+
+**Context.** The hole rule reads the ground beside solid fills (decision 122), and in sharp corners it found two pockets.
+The walls cut the infill region out of what their loops leave by an opening of a line's width, so in a corner sharper than
+the region's own the region ends flat, and the slivers within a line of it were left empty, taken to be in reach of the
+infill's line ends. No line of a solid fill reaches past the region's flat end: between it and the walls' line down the
+tip a pocket 0.35 to 0.54 mm wide stayed bare on every solid layer of a wedge of 20 to 60 degrees. And a round-ring
+surface dropped every arc shorter than two line widths, which in a corner's tip leaves the ground past the last ring bare.
+
+**Decision.** Both keep what decision 31 keeps between walls: a sliver beside the infill region is a thin area, given the
+line down its middle, where it is somewhere wider than the narrowest place a line is laid in
+(`plan.layer.walls.feature.min` and the slicing tolerance a side); an arc of `concentric-inside-out` shorter than two line
+widths is laid where the ground it lies on past the ring inside it is somewhere that wide. Narrower, both are left out as
+before. No setting is added.
+
+**Rejected.** Keeping every sliver and every arc: dots a few hundredths of a millimeter long where nothing is left bare
+without them. Rounding or reshaping the infill region into the corner: every fill's edge moves, on every layer.
+
+**Consequences.** On nine shapes (wedges of 20 to 60 degrees, lenses, a drop, a square, a disc) with their top in each of
+the four kinds of pattern, 277 layers with a hole to 107; on the catalog, 175 to 120, and 389 fewer travels, a tip's scraps
+now one line. What is left is what fills leave elsewhere (decision 129). Tests: SurfacePocketTest (a wedge in rings, its
+corner read by the check and by the tests' own geometry; control: the lines in the corner left out, refused);
+SurfaceFillTest (a wedge's tip: the arcs kept are those whose ground is that wide; control: without the rule they are
+dropped).
+
+## 127. A print is refused where its filament's first-layer settings are for other build plates than the one named (2026-12-29)
+
+**Context.** plymeld cannot see which build plate is on the printer. The machine's loadout names one
+(`hardware.machine.<key>.loadout.plate`), written whenever the file was, and the plate decides the first layer's bed
+temperature, and through the filament's window (decision 5) its height and speed. A filament with first-layer settings for
+one plate and none for the plate named printed on the plate's general values, with one warning among a slice's many lines.
+The two together say that the loadout may be out of date, and the wrong bed temperature may leave the print loose or bond it
+hard enough to damage the plate.
+
+**Decision.** Where a filament that prints on the bed has first-layer settings for some plates and none for the one named,
+the print is refused before anything is decided (FirstLayerPlates).
+
+- First-layer settings are what the filament holds per plate: `first_layer.window.<plate>` and `bed.<plate>.*`, its own or
+  through `like`. Any of them for the plate named is enough. A filament with none for any plate says nothing about plates
+  and is not refused.
+- The plate given for the run is a statement, and turns the refusal into the warning: a value on the command line (`-cv`),
+  the window's Try, which is one, and a calibration plate's `--plate`. A value's source tells it from a config file's: a file, whichever
+  it is, says what the loadout was when it was written. A g-code's recorded settings keep their sources, so `slice --from` a job
+  that stated its plate states it too.
+- Every part's filament is judged. With the object's pose locked, a part that starts above the first layer is known to miss
+  the bed and its filament is passed; with the pose to decide, any part may come to stand on the bed. The filament the config names
+  for support is judged where support is locked on, or, after the plan, where the search chose support that stands on the bed.
+- The calibration plates read the same values and refuse alike, but for the first-layer plate: it is how a filament gets
+  settings for a new build plate. `plymeld render`, which works a job out again to read a file already made, does not refuse.
+
+**Rejected.** A louder warning: a slice that goes ahead is printed. A switch that allows any plate: left on in a file, it is
+the warning again. Counting a plate named in a config file given with `-cf` as stated: nothing tells it from the loadout's own
+file. Judging windows alone: a bed temperature set for one plate is as much a setting for that plate.
+
+**Consequences.** A filament measured on one plate needs one more word, or a first-layer plate, to print on another. A filament
+that will turn out not to touch the bed may be refused while the pose is undecided. OtherPlateTest holds the refusal, its words, the
+statement and its control in a file, and the filaments judged; WindowRunsTest the window's.
+
+## 128. Objects are arranged at least 5 mm apart by default (2026-12-29)
+
+Amends 103 on when a plan file carries the gap.
+
+**Context.** With `plan.objects.gap` unset, objects were laid out one outer-wall width apart, about half a millimeter. That
+keeps their walls from fusing and leaves no room to get a finger or a scraper between two pieces, so taking one off pushes on
+the next.
+
+**Decision.** `plan.objects.gap` has a bundled value, 5 mm: room to take one piece off without touching the next. The number is
+plymeld's choice, not a measurement. The gap laid is the larger of it and one outer-wall width, as for any gap set; 0 gives that
+width alone. It is a gap between objects: neighbors' brims may still merge.
+
+- One at a time, the head's reach still applies. The purge tower keeps its own gap (`plan.mechanism.purge.tower.gap`), and
+  calibration plates their own spacing.
+- Where the objects do not fit at the setting's gap but do one wall line apart, the refusal says so and names the setting; it
+  does not offer lowering it where that would not help.
+- A plan file always writes the gap: it is a value like any other now.
+- A plan of several objects that records no gap, in a plan file or in a g-code, was made with none set and laid its objects one
+  wall line apart. It is read as a gap of 0 (Migrations.unrecordedGap), unless something other than plymeld's bundled files
+  sets one, so it slices as it did. Neither file needs a new format number, and the migration table is for settings renamed
+  or removed: what is missing here is a value, so it is read by a rule of its own beside the table. A re-plan decides the
+  layout again, at the gap in force.
+
+**Rejected.** A new setting beside `plan.objects.gap`: two names for one length. Closing the gap by itself when the
+objects do not fit: the pieces would come out hard to take apart with nothing asked. Widening the gap by the brims: a gap a
+user sets would no longer be the one laid, and merged brims hold small pieces together on the bed. Refusing older plans of
+several objects as laid out elsewhere (103): nothing about the plan or the job changed.
+
+**Consequences.** Fewer pieces fit on a bed by default, and a plate that just fitted is refused until the gap is lowered. Travels
+between objects are longer. One object prints as before. ObjectsGapTest holds the default, 0, brims, the refusal and its
+control, and what a change of the gap re-runs; PlanLayoutTest a plan and a g-code that record no gap.
+
+## 129. The ground a layer's walls and solid fills leave bare gets a line where it is wider than the narrowest place a line is laid in (2026-12-29)
+
+**Context.** A solid fill's lines keep their own width and spacing, so they leave the ground that does not come out
+even. The hole rule (decision 122) finds it on layers of every kind of model: the triangle in a corner the lines cross
+(0.21 to 0.25 mm), a crescent where they run nearly along a curved edge (what decision 64 left as it was for line
+patterns; to 0.40 mm), the strip between two fills lying at different angles or between a fill and a piece laid in loops
+(to 0.67 mm), the round middle of a piece laid in loops (0.42 mm), a strip beside a bridge narrower than its line
+spacing. Measured without a grid, every such spot is wider than the narrowest place a line is laid in (0.18 mm there),
+those the check reads one cell over its limit too: the check reads a width to within two cells, which its limit allows,
+so it refuses none on its own rounding.
+
+**Decision.** Once a layer's walls and fills are laid, their beads are taken off all of its ground, out to the outline
+as the check reads it. Each spot left that is somewhere wider than the narrowest place a line is laid in
+(`plan.layer.walls.feature.min` and the slicing tolerance a side: decision 31's rule for a short line between walls)
+gets a line down its middle as wide as it, by the walls' construction for a thin area; what those leave is read again,
+until no such spot is left. A spot's line is of the fill it lies on (the cover over a wave overhang, a top, a bottom, a
+bridge, internal solid, in that order) or within a line's width of, else an inner wall's, lies inside its spot, and runs
+on into another spot only through bare ground, never over a laid line.
+
+The shortest piece laid with a start of its own is two of its widths long, the length under which a piece of infill is
+already left out (one named rule for both). A spot too short for that is filled without a start. Where a path of its
+fill ends beside it, no further into the fill's sweep than that end, the path runs on into it; a compact spot, whose
+middle line is a point or shorter than it is wide, takes a dab of the spot's own plastic that way. Else, on a hidden
+layer, the line beside it swells over it: wider by the spot's width, no wider than the widest line, its far edge in
+place, tapering back to its own width no further than the spot lies beside it, in moves short enough that its far edge
+stays within the slicing tolerance of where it was, but no shorter than the walls sample a line's width at. The line is
+one that runs past the spot. One that ends or turns there is passed over: to clear its far side it moves toward the spot
+by half of what it widens, and where it does not run across that way the rest lies over its own plastic, more of it at a
+hatch's sharp turn than the spot takes. On a top, whose lines are in sight, the spot gets a short line of its own; so does
+a hidden one where no line runs past it, or each that does is the widest line already or a bridge's, whose lines keep
+their width over air.
+
+A spot beside a sparse infill is left where a sparse line bounds it: its gaps are by design. A corner of it that the
+infill's lines do not reach is a hole, judged as the check judges it, and judged again after each round of lines, for a
+line laid may close in what lies beside it. A stretch of sparse ground nowhere two inner lines wide in which no sparse
+line lies is ground like the rest. Nothing is laid in ground another plan lays (a curved island's). This reopens
+decision 64 for line patterns. Decision 99 stands: a scrap of internal solid is left out, and the hole it would leave is
+filled as above. No setting is added.
+
+In or beside the cover over a wave overhang a gap's line is the cover's: laid after the cover's own lines, held by them
+beside it, before any wall, and run the way the nearest of them runs, out from what is supported. A bridge's gap line
+over air is held by the lines beside it alone, so it too is laid after them: a path of the bridge that runs on into one
+is laid toward it, and one of its own comes after the island's other bridge lines and sparse infill.
+
+The ground is read whole because a spot lies where it lies. Read only to some distance from a fill, or in from the
+outline, a spot that lies across that edge is a sliver no line fits in, and the hole it is passes unseen: between a
+fill's corner and the end of a wall's line, which reaches further from the fill than a line's width; or where two lobes
+of a part meet at a notch over another filament's inlay, every point of the pocket nearer the outline than the outer
+wall's own width. What is left out is a spot open to the outside of the object, the outline's corner, of which only the
+part inside the outer wall is filled. The outside is where a circle as wide as the narrowest place a line is laid in can
+go, so a pocket behind a narrower notch is closed in. A wall with fuzzy skin takes the ground as far as its points are
+moved: what lies bare in its texture is the texture, and the check reads it so. On an island with a wave overhang only a
+line's width round its fills is read, the rest being the waves' ground.
+
+**Rejected.** The ground read further out from the fills by a fixed distance: a longer spot lies across that edge as one
+did across the first. A loop round each fill's edge, its lines laid against it: the same wedges one line in, as decision
+64 found, and a second outline on every top. Moving a fill's lines so they come out even in a corner: the next corner's
+do not, and the lines no longer lie on the same grid from layer to layer. Narrowing a fill's own lines along an edge as
+rings are: a line pattern's lines meet the edge at every angle, and where they cross it steeply there is nothing to
+narrow. A wider limit in the check: the spots are bare.
+
+A line of its own for every spot, however short: 470 more travels on the catalog where the rule above makes 156, each a
+stop and a restart for a dab of plastic in the middle of a solid layer.
+
+**Consequences.** On the catalog, with decision 126, 175 layers with a hole to none, for 156 more travels of 14 677 (1.0
+%), 39 of them retracted, and 0.07 % more filament; on nine shapes in four top patterns, 277 to none. A top gains
+visible restarts where its pattern meets curved walls: a stand with a spherical cup goes from 20 to 36, its top from 13
+paths to 40; no other catalog model gains one. The regression cases: the Benchy's 25 refused layers and the test plate's
+10 to none; the Benchy with 10 fewer retractions, 4.6 mm more filament, and 0.2 min more print time, five of its hidden
+spots and one on its first layer with a short line of their own; the test plate with 49 fewer retractions and 7.2 mm
+more filament; the coupon with support 0.2 mm more filament; the other two unchanged. Slicing and checking the Benchy
+takes no more processor time than without these lines and the hole rule's reading of the ground under the solid fills
+(decision 122), the test plate about 17 % more, and a stand 30 mm tall and 190 mm across, a sparse infill along the
+solid on most of its layers, about twice as long: every bead of a layer is cut off its ground to find what it leaves.
+Ground that cannot hold a spot is ruled out first, by readings that may name a place that holds none and pass over none
+that does. A fill's path with a narrowed or widened stretch is written as straight moves, not fitted to arcs (decision
+64).
+
+The checks read what this lays. A bridge's strip beside the wall is filled by a line with both its ends over air: the
+rule for a bridge line held at neither end (decision 68) takes a line as held that lies all along between two lines laid
+before it, each a wall or a bridge line itself found held (never one too short to be judged), and reports any other as
+before. A filament's coasted path end (`hardware.filament.retract.coast.distance`) lays its line with the pressure left
+in the nozzle: the check reads it as laid, up to that distance and before a retraction only, where it read a hole beside
+a solid fill. A restore spread over a path's start (`hardware.filament.retract.return.distance`) no longer sets the
+scale the rest of the path's width is read by, which read the line narrower than it is, where a retraction before the
+path left some to return; a path starting with nothing to return is read whole. A path is declared as wide as its widest
+move is laid: declared at the peak of a swell, wider than any move, the check read the whole path wider than it is and
+passed holes beside it. The wave plate's check of its shelves takes a line of another width only in a gap the job's own
+lines leave, no wider than that gap, and as narrow as the narrowest line only where the gap is as wide as the narrowest
+place a line is laid in. A path's own line stepping into such a gap beside a wall may reach into the wall as far as that
+path's lines do where they end (`plan.layer.infill.wall_overlap`), and over a fill's line no further than two lines side
+by side overlap. The check refuses a cover, a solid layer, or a top laid at another width than the job's.
+
+Tests: FillGapsTest (each kind of spot on a catalog model: the check passes the file; control: the lines over the spot
+left out, refused there, the bare circle measured by the tests' own geometry; the lines lay the plastic the spot takes;
+no hidden line of a gap has a start of its own under two widths; none is laid past the edge of ground another plan lays;
+a part with no infill stays hollow; over plates with a round hole near slanting edges and lobes meeting at a notch over
+an inlay, planned from their outlines, the check's own reading of the planned lines finds no hole, where the ground read
+to an edge leaves some, and two of the lobed parts written pass the whole check, refused with the ground so read),
+GapLinesTest (a crescent, a ring, and a round spot each hold their lines; no line runs over a laid one; a spot at a
+hatch's turn is taken by the line running past it with less laid twice than the spot takes, where the turn widened over
+it lays many times that), SolidScrapTest (no path of internal solid shorter than two widths; each swell fills a spot
+over the floor without it and leaves none over the limit; a swelled path declared at its widest move), WaveShelvesTest
+(a cover, a solid layer, and a top at another width refused; narrow moves across a line beside them refused, one,
+several, or long; a gap's line runs outward), HeldBridgeCheckTest, HoleCheckTest.
+
+## 130. A ring is laid once, and a path that goes round again over itself counts as laid twice (2026-12-30)
+
+**Context.** On a top in round rings (concentric-inside-out) some whole rings were written as one path of two full turns
+at full flow: twice the plastic, a raised ring. A circle's first point and its last were worked out apart, a whole turn
+from each other, and where the area's middle lies half way between two microns the two may round to points a micron apart.
+The ring then read as an arc, not as whole; and the step that runs an arc on beside a wall (decision 64) read how far
+round it goes off its two ends, which all but meet: almost nothing. So it ran the arc on round the whole circle, over
+itself. The pre-print check passed it: decision 47's rule compared the beads of two paths, never a path's own.
+
+**Decision.** A circle ends at its first point itself. How far round an arc goes is walked along it, point by point.
+
+The check reads a path over itself where it has turned a whole turn since (within an eighth) and runs the same way again
+(nearer along the earlier stretch than across it): from where it comes to lie on that stretch it is read as a path of its
+own, by decision 47's allowances and floor. Short of a whole turn a path lies over itself by design: its round ends, the
+inside of its turns, a tip's run-in out and back, a center line folding back. A closed ring's end meets its start past the
+end of the stretch it meets, not beside it, and is not found; rings joined into one path and a spiral's turns lie beside
+each other. A scarf seam's ramp and the pass laid over it are one line, as every other rule reads them (`ModelCheck`).
+
+**Rejected.** Reading every overlap of a path with itself: on the regression cases eight times as many spots on the
+Benchy and twenty times on the test plate, the ones added being folds and turns. Counting a path's turns round its middle in the check: rings joined into one path turn
+dozens of times, each beside the last. Reading a quarter less than a whole turn as going round again: the step from one
+ring or loop to the next, and the last corner of a small loop, lie across the path's start.
+
+**Consequences.** A ring of two turns took a middle half way between two microns; ovals, stadiums, and rounded rectangles
+of every size read had some. A loop with its first stretch laid again at its end, at full flow, is found, which passed
+before. The catalog reads nothing laid twice, before and after, and CatalogTest holds that itself, a refreshed baseline or
+not; the regression cases read the same spots. Tests: RingTurnsTest (no ring of more than a turn over three shapes, five
+sizes, three spacings, and both kinds of middle; in written files at two layer heights, no path crosses a ray from the
+middle twice at one place, and the check finds nothing; controls: a ring gone round twice, by geometry and by the check;
+both seen to fail on the code before), DoubledCheckTest (a ring of two turns and a loop's start laid again are found; one
+turn, joined rings, a spiral, a line out and back, and a scarf seam are not).

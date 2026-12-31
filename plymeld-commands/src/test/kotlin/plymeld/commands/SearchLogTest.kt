@@ -89,7 +89,7 @@ class SearchLogTest : StringSpec({
     }
 
     "--explain records the stop (reason, time, rounds, the winner's score per round) and the finalists' full prediction" {
-        val e = explained("stop.json", "q2.toml", more = listOf("-cv", "method.search.log.enabled=false"))
+        val e = explained("stop.json", "q2.toml", more = listOf("-cv", "method.search.log.enabled=false", "-cv", "method.search.finalists.early_stop=false"))
         val stop = e.getValue("decision").jsonObject.getValue("stop").jsonObject
         stop.getValue("reason").jsonPrimitive.content shouldBe "settled"
         val rounds = stop.getValue("rounds").jsonPrimitive.content.toInt()

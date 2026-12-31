@@ -53,7 +53,13 @@ object PlateCheck {
               /** How far its interior lines reach into the walls, a share of their width ([ModelCheck.check]'s endOverlap). */
               val endOverlap: Double = 0.0,
               /** What its support lines may rest on ([ModelCheck.checkAll]'s supportReach); null: the support-standing rule not judged. */
-              val supportReach: SupportStandingCheck.Reach? = null)
+              val supportReach: SupportStandingCheck.Reach? = null,
+              /** How much of a path's end its filaments coast over ([ModelCheck.Surface]'s coastMm); 0 = none. */
+              val coastMm: Double = 0.0,
+              /** Over how much of a path's start they spread a restore ([ModelCheck.Surface]'s returnMm); 0 = none. */
+              val returnMm: Double = 0.0,
+              /** Whether its top is laid solid ([ModelCheck.check]'s topsLaid). */
+              val topsLaid: Boolean = true)
     /**
      * [surfaces]: each run's (each frame's) model surface, for GcodeCheck's travel rule ([ModelCheck.Surfaces]); [laidTwice]:
      * the laid-twice rule's measure over every object, each layer named by its object (and frame); [said]: what the check
@@ -207,11 +213,11 @@ object PlateCheck {
         for (fr in frames ?: listOf(CurvedCheck.Frame("", runText, checkParts[k].indices.toList(), checkParts[k], thickness = thickness))) {
             val z = if (fr.flat) zaa else null
             val planar = pre + (if (headText == null) fr.text else withoutEmptyLayers(fr.text))
-            val sf = ModelCheck.Surface(fr.parts, zBase, planar, zaaMinMm = z?.minMm, cut = o.cut, thickness = fr.thickness).also { surfaces += it }
+            val sf = ModelCheck.Surface(fr.parts, zBase, planar, zaaMinMm = z?.minMm, cut = o.cut, thickness = fr.thickness, coastMm = o.coastMm, returnMm = o.returnMm).also { surfaces += it }
             val where = if (fr.name.isEmpty()) "'${o.name}'" else "'${o.name}' ${fr.name}"
             val r = ModelCheck.checkAll(planar, fr.parts, zBase, imagesDir = if (fr.name.isEmpty()) dir else dir?.resolve(fr.name.replace(' ', '_'))?.also { java.nio.file.Files.createDirectories(it) },
                 surface = sf, partTools = o.partTools?.let { t -> fr.partIndex.map { t[it] } }, zaa = z, handOverMm = o.handOverMm, featureMinMm = o.featureMinMm, firstLayerInsetMm = o.firstLayerInsetMm, surfaceHandOverMm = o.surfaceHandOverMm, fuzzMm = o.fuzzMm, infillMinMm = o.infillMinMm,
-                slicingTolMm = o.slicingTolMm, endOverlap = o.endOverlap, supportReach = o.supportReach)
+                slicingTolMm = o.slicingTolMm, endOverlap = o.endOverlap, supportReach = o.supportReach, topsLaid = o.topsLaid)
             problems += r.problems.map { "$where: $it" }
             unlisted[0] += r.unlisted
             twice += r.laidTwice.at(where)

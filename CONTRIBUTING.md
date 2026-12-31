@@ -191,10 +191,11 @@ one lays down, is not done without it.
 - **A reference must be independent** of the code under test. Never compare a result with the constants
   that produced it.
 - **Never catch an exception inside a check.**
-- **Determinism**: the same model, settings, and plan file give byte-identical g-code, apart from
-  what records when or where it was made (timestamps and the like). Deciding a plan is bounded by `method.search.time.max`, wall-clock
-  time, so a search that reaches that limit can stop at a different point on a busier machine; a plan written with
-  `plan -o` and sliced from repeats exactly.
+- **Determinism**: the same model and settings give the same plan and byte-identical g-code, apart from
+  what records when or where it was made (timestamps and the like). Deciding a plan is capped by the work it does
+  (`method.search.finalists.max`, `layer.heights`, `settle_rounds`), never by a clock, unless the user sets
+  `method.search.time.max`, wall-clock time: a search that reaches it can stop at a different point on a busier machine,
+  and the plan says it was cut short. A new cap on the search counts work, not time.
 
 ### Engineering
 

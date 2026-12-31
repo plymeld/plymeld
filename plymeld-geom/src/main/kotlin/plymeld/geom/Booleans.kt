@@ -55,6 +55,8 @@ object Booleans {
      */
     internal class Kept(val points: PointSet, pieces: Int) {
         val from = IntList(pieces); val to = IntList(pieces)
+        /** At how many pieces the windings were measured. */
+        var measured = 0
         val size: Int get() = from.size
         fun x0(i: Int) = points.x(from[i]); fun y0(i: Int) = points.y(from[i]); fun x1(i: Int) = points.x(to[i]); fun y1(i: Int) = points.y(to[i])
     }
@@ -64,11 +66,13 @@ object Booleans {
      *
      * The windings beside a piece are those beside the next one wherever the two meet at a point no other piece touches:
      * nothing lies between them for the winding to change at. So they are measured once per CHAIN of such pieces (an
-     * outline nothing crosses is one chain), at its first piece. [chainsOf]: how the pieces make chains ([chains]); a log
-     * measures at every piece ([eachPiece]).
+     * outline nothing crosses is one chain), at its first piece; and round a point where chains meet, those beside one of
+     * them give all the others' ([around]), so one chain of each connected group is measured. [chainsOf]: how the pieces make
+     * chains ([chains]); a log measures at every piece ([eachPiece]). [each]: every chain measured, none taken from another.
      */
     internal fun keptPieces(a: List<Polygon>, b: List<Polygon>, op: Op, log: StringBuilder?, positiveA: Boolean = false,
-                            chainsOf: (IntArray, IntArray, Int) -> IntArray = if (log != null) ::eachPiece else ::chains): Kept {
+                            chainsOf: (IntArray, IntArray, Int) -> IntArray = if (log != null) ::eachPiece else ::chains,
+                            each: Boolean = log != null): Kept {
         fun inA(w: Int) = if (positiveA) w > 0 else w != 0
         val t0 = System.nanoTime()
         val input = Arrangement.edgesOf(a, b)
@@ -80,14 +84,13 @@ object Booleans {
         val from = IntArray(n); val to = IntArray(n)
         for (i in 0 until n) { from[i] = points.add(pieces.x0(i), pieces.y0(i)); to[i] = points.add(pieces.x1(i), pieces.y1(i)) }
         val chain = chainsOf(from, to, points.size)
-        var chainCount = 0
-        for (i in 0 until n) if (chain[i] == i) chainCount++
         // Windings are measured against the SPLIT pieces of each input, not its original
         // edges: split points are rounded, so a piece's midpoint can sit a fraction of a
         // grid unit off the original edge and the side test there has an arbitrary sign.
         // Each input's pieces still form closed chains, and every piece contains its own
         // midpoint exactly. (Without it a union can come out empty.)
-        val windings = Windings(pieces, banded = chainCount > FEW_CHAINS)
+        val windings = Windings(pieces)
+        val known = if (each) null else around(pieces, from, to, points, chain, windings)
         val fills = ByteArray(n)                  // per chain's first piece: 1 filled on the left, 2 on the right, 3 both, 0 neither
         val kept = Kept(points, n)
         // the kept pieces leaving each point, linked: a piece kept from both inputs is kept once
@@ -95,7 +98,7 @@ object Booleans {
         for (i in 0 until n) {
             val c = chain[i]
             if (c == i) {                         // a chain's first piece comes before its others
-                windings.beside(i)
+                if (known == null) windings.beside(i) else windings.take(known, i)
                 val fl = fill(op, inA(windings.leftA), windings.leftB != 0); val fr = fill(op, inA(windings.rightA), windings.rightB != 0)
                 fills[i] = ((if (fl) 1 else 0) + (if (fr) 2 else 0)).toByte()
                 log?.append("piece $i tag=${pieces.tag[i]} ${pieces.p(i)}->${pieces.q(i)}  wA(L,R)=(${windings.leftA},${windings.rightA}) wB(L,R)=(${windings.leftB},${windings.rightB}) fill(L,R)=($fl,$fr) ${if (fl == fr) "drop" else if (fl) "keep" else "keep-reversed"}\n")
@@ -110,6 +113,7 @@ object Booleans {
             nextLeaving.add(leaving[s]); leaving[s] = kept.size
         }
         Profile.windingNs.add(System.nanoTime() - t1)
+        kept.measured = windings.asked
         return kept
     }
 
@@ -140,7 +144,83 @@ object Booleans {
     @Suppress("UNUSED_PARAMETER")
     internal fun eachPiece(from: IntArray, to: IntArray, points: Int): IntArray = IntArray(from.size) { it }
 
-    /** Up to this many chains, every piece is looked at for each (a comparison or two apiece) rather than a band index built. */
+    /**
+     * The windings beside each chain ([Windings.take]'s form, at its first piece's number): one chain of each connected group
+     * measured, the others' taken round the points they meet at. Round a point, from one direction's pieces to the next nothing
+     * lies between, and over a direction's pieces the winding changes by one for each: up, counter-clockwise, over one leaving
+     * the point, down over one reaching it. Null where the pieces do not bear that out (two leaving a point one way but ending
+     * apart, or a chain given two answers): each is measured then.
+     */
+    private fun around(pieces: Arrangement.Edges, from: IntArray, to: IntArray, points: PointSet, chain: IntArray, windings: Windings): IntArray? {
+        val n = from.size; val m = points.size
+        val ins = IntArray(m); val outs = IntArray(m)
+        for (i in 0 until n) { outs[from[i]]++; ins[to[i]]++ }
+        // the ends of chains at each point they meet at: 2 i for piece i leaving it, 2 i + 1 for one reaching it
+        fun meets(p: Int) = ins[p] != 1 || outs[p] != 1
+        val start = IntArray(m + 1)
+        for (i in 0 until n) { if (meets(from[i])) start[from[i] + 1]++; if (meets(to[i])) start[to[i] + 1]++ }
+        for (p in 0 until m) start[p + 1] += start[p]
+        val ends = IntArray(start[m]); val fill = start.copyOf()
+        val first = IntArray(n) { -1 }; val last = IntArray(n) { -1 }                  // a chain's ends
+        for (i in 0 until n) {
+            if (meets(from[i])) { ends[fill[from[i]]++] = 2 * i; first[chain[i]] = 2 * i }
+            if (meets(to[i])) { ends[fill[to[i]]++] = 2 * i + 1; last[chain[i]] = 2 * i + 1 }
+        }
+        fun at(e: Int) = if (e and 1 == 0) from[e shr 1] else to[e shr 1]
+        fun far(e: Int) = if (e and 1 == 0) to[e shr 1] else from[e shr 1]
+        fun dx(e: Int) = points.x(far(e)) - points.x(at(e))
+        fun dy(e: Int) = points.y(far(e)) - points.y(at(e))
+        fun lower(x: Long, y: Long) = y < 0 || y == 0L && x < 0
+        /** Whether end [e]'s direction comes before end [g]'s, counter-clockwise from +x: below 0; 0: the same way. */
+        fun turn(e: Int, g: Int): Int {
+            val ex = dx(e); val ey = dy(e); val gx = dx(g); val gy = dy(g)
+            val el = lower(ex, ey); val gl = lower(gx, gy)
+            if (el != gl) return if (gl) -1 else 1
+            val o = ex * gy - ey * gx
+            return if (o > 0) -1 else if (o < 0) 1 else 0
+        }
+        val w = IntArray(4 * n); val done = BooleanArray(n)                          // left A, right A, left B, right B
+        val round = BooleanArray(m); val stack = IntList(64)
+        /** Round the point end [e] is at, its chain's windings known; false where they disagree. */
+        fun go(e: Int): Boolean {
+            val p = at(e); if (round[p]) return true
+            round[p] = true
+            val a = start[p]; val b = start[p + 1]
+            for (i in a + 1 until b) { val v = ends[i]; var k = i - 1; while (k >= a && turn(ends[k], v) > 0) { ends[k + 1] = ends[k]; k-- }; ends[k + 1] = v }
+            // from the direction [e] lies in, once round
+            var g = a; while (turn(ends[g], e) != 0) g++
+            val c0 = 4 * chain[e shr 1]
+            // the side clockwise of an end's direction: right of a piece leaving, left of one reaching
+            var cwA = w[c0 + (if (e and 1 == 0) 1 else 0)]; var cwB = w[c0 + (if (e and 1 == 0) 3 else 2)]
+            var left = b - a; var k = g
+            while (left > 0) {
+                var h = k; var ccwA = cwA; var ccwB = cwB
+                while (h < b && turn(ends[h], ends[k]) == 0) { val v = ends[h]
+                    if (far(v) != far(ends[k])) return false
+                    val by = if (v and 1 == 0) 1 else -1
+                    if (pieces.tag[v shr 1] == 0) ccwA += by else ccwB += by
+                    h++ }
+                for (q in k until h) { val v = ends[q]; val c = chain[v shr 1]; val leaves = v and 1 == 0
+                    val la = if (leaves) ccwA else cwA; val ra = if (leaves) cwA else ccwA; val lb = if (leaves) ccwB else cwB; val rb = if (leaves) cwB else ccwB
+                    if (done[c]) { if (w[4 * c] != la || w[4 * c + 1] != ra || w[4 * c + 2] != lb || w[4 * c + 3] != rb) return false }
+                    else { done[c] = true; w[4 * c] = la; w[4 * c + 1] = ra; w[4 * c + 2] = lb; w[4 * c + 3] = rb; stack.add(c) }
+                }
+                left -= h - k; k = if (h == b) a else h; cwA = ccwA; cwB = ccwB
+            }
+            return true
+        }
+        for (i in 0 until n) {
+            if (chain[i] != i || done[i]) continue
+            windings.beside(i); done[i] = true
+            w[4 * i] = windings.leftA; w[4 * i + 1] = windings.rightA; w[4 * i + 2] = windings.leftB; w[4 * i + 3] = windings.rightB
+            stack.add(i)
+            while (stack.size > 0) { val c = stack.pop()
+                if (first[c] >= 0 && !go(first[c]) || last[c] >= 0 && !go(last[c])) return null }
+        }
+        return w
+    }
+
+    /** Up to this many measured, every piece is looked at for each (a comparison or two apiece) rather than a band index built. */
     private const val FEW_CHAINS = 16
 
     /** Debug: runs the op, writes an SVG of inputs / kept pieces / result, returns a text log. */
@@ -199,19 +279,26 @@ object Booleans {
 
     /**
      * The windings of both inputs (tags 0 and 1 of [e]) just left and right of a piece's middle, in ONE pass over the pieces
-     * the ray may meet (same maths as [windingBeside]): all of them, or those of the ray's band ([banded]). A piece wholly
+     * the ray may meet (same maths as [windingBeside]): all of them, or after the first few asked for those of the ray's band. A piece wholly
      * to the left of the middle is never met by the ray to the right, and one that passes the ray's height strictly, clear
      * of the middle, counts alike for both sides; only a piece through the middle, or ending at the ray's height, is told
      * apart by the side's normal.
      */
-    private class Windings(private val e: Arrangement.Edges, banded: Boolean) {
-        private val index = if (banded) BandIndex(e) else null
+    private class Windings(private val e: Arrangement.Edges) {
+        private var index: BandIndex? = null
+        /** How many pieces were measured. */
+        var asked = 0; private set
         var leftA = 0; private set
         var rightA = 0; private set
         var leftB = 0; private set
         var rightB = 0; private set
 
+        /** Those at 4 [piece] of [known], left A, right A, left B, right B. */
+        fun take(known: IntArray, piece: Int) { leftA = known[4 * piece]; rightA = known[4 * piece + 1]; leftB = known[4 * piece + 2]; rightB = known[4 * piece + 3] }
+
         fun beside(piece: Int) {
+            if (++asked > FEW_CHAINS && index == null) index = BandIndex(e)
+            val index = index
             leftA = 0; rightA = 0; leftB = 0; rightB = 0
             val xy = e.xy
             val mx2 = e.x0(piece) + e.x1(piece); val my2 = e.y0(piece) + e.y1(piece)            // doubled midpoint

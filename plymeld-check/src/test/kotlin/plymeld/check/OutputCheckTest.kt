@@ -46,7 +46,8 @@ class OutputCheckTest : StringSpec({
 
     "the file as written passes both checks" {
         GcodeCheck.check(file(), expect).shouldBeEmpty()
-        ModelCheck.check(file(), model, 0.0).shouldBeEmpty()
+        // (hand-written layers with no solid top: topsLaid off)
+        ModelCheck.check(file(), model, 0.0, topsLaid = false).shouldBeEmpty()
     }
 
     "control: a wall side missing is an uncovered outline" {

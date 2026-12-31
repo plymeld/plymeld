@@ -43,7 +43,8 @@ class ArcCheckTest : StringSpec({
     val parts = listOf(disc(10.0))
 
     "a disc walled with two G3 half circles passes" {
-        ModelCheck.check(arcs, parts, 0.0).shouldBeEmpty()
+        // (one line of sparse infill: its top is not laid solid)
+        ModelCheck.check(arcs, parts, 0.0, topsLaid = false).shouldBeEmpty()
     }
     "control: the same moves read as straight lines (G1, the old reading) leave the outline unwalled" {
         val straight = arcs.lines().joinToString("\n") { if (it.startsWith("G3 ")) it.replace("G3 ", "G1 ").replace(Regex(" [IJ]\\S+"), "") else it }
@@ -95,7 +96,7 @@ class ArcCheckTest : StringSpec({
         }
         return sb.append("G1 E-0.8 F2400\nG1 Z2 F600\nM104 S0\n").toString()
     }
-    fun discHoles(text: String) = ModelCheck.check(text, smallDisc, 0.0, featureMinMm = 0.17, infillMinMm = 0.88).filter { "a hole inside the walls" in it }
+    fun discHoles(text: String) = ModelCheck.check(text, smallDisc, 0.0, featureMinMm = 0.17, infillMinMm = 0.88, topsLaid = false).filter { "a hole inside the walls" in it }
     "a small disc's middle as wide as two inner lines, its loops laid as arcs, is no hole; control: the arcs as 0.5 mm chords leave it a hole" {
         val arcs = discHoles(discGcode(false))
         val chords = discHoles(discGcode(true))

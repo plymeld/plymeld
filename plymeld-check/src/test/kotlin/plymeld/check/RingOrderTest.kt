@@ -233,6 +233,10 @@ class RingOrderTest : StringSpec({
         stepped(from, back(10_000 + three)) shouldBe true
         stepped(from, back(10_000 + three + 10)) shouldBe false
         stepped(from, back(11_000, step = false)) shouldBe false
+        // an arc laid wider somewhere, over a spot beside it, has its ring's three spacings, not its widest move's
+        fun swollen(x: Long) = ToolPath(Feature.TOP, back(x).xy, false, 2 * w, h, retractBefore = false, widths = longArrayOf(2 * w, w), sequence = 0)
+        stepped(from, swollen(10_000 + three)) shouldBe true
+        stepped(from, swollen(10_000 + three + 10)) shouldBe false
         // a notch down from the back edge between the two ends, then a wall there
         val notch = Polygon(longArrayOf(10_400, 20_000, 10_500, 14_000, 10_600, 20_000).let { longArrayOf(it[0], it[1], it[4], it[5], it[2], it[3]) }).let { if (it.isCcw()) it else it.reversed() }
         stepped(from, back(11_000)) shouldBe true
@@ -242,6 +246,45 @@ class RingOrderTest : StringSpec({
         val top = plan(listOf(oval(15.0, 10.0)), wide).last().paths.filter { it.feature == Feature.TOP }
         val long = top.zipWithNext().count { (a, b) -> !b.retractBefore && Math.hypot((b.xy[0] - a.xy[a.xy.size - 2]).toDouble(), (b.xy[1] - a.xy[a.xy.size - 1]).toDouble()) > 1_000 }
         long shouldBeGreaterThan 3
+    }
+
+    /*
+     * The arcs' steps and the lines in the ground a fill leaves bare (FillGaps) together, on tops and bottoms in rings of
+     * plates with a hole near slanting or round edges: no layer keeps a hole, by the check's own reading, so no step without
+     * a retraction crosses one; and the gaps' lines come after the rings, parting no step from its arc. The controls: without
+     * the gaps' lines some layers keep a hole; with the arcs from a step on left out, steps are read as crossing bare ground.
+     */
+    "no step between arcs crosses a bare spot a line would fit, on plates whose rings leave some; controls: without the lines in them holes stay, and with the arcs from the step on left out it crosses bare ground" {
+        val r = kotlin.random.Random(11)
+        val plates = List(120) { c ->
+            val size = r.nextDouble(6.0, 11.0); val turn = DoubleArray(3) { k -> 2 * Math.PI * k / 3 + r.nextDouble(-0.6, 0.6) }
+            val plate = if (c % 2 == 0) Polygon(LongArray(6) { i -> Math.round(mid + 1000 * size * if (i % 2 == 0) Math.cos(turn[i / 2]) else Math.sin(turn[i / 2])) }) else oval(size, size * 0.7)
+            val q = r.nextDouble(0.0, 2 * Math.PI); val hole = r.nextDouble(0.8, 2.0)
+            val at = Shapes.um(Shapes.ellipse(100.0 + 2.5 * Math.cos(q), 100.0 + 2.5 * Math.sin(q), hole, hole, 96))
+            Booleans.difference(listOf(if (plate.isCcw()) plate else plate.reversed()), listOf(at)) }
+        val st = settings("plan.layer.bottom.pattern" to "concentric-inside-out")
+        val floor = (st.minFeatureUm + 2 * st.resolutionUm) / 1000.0
+        fun x(p: ToolPath, k: Int) = p.xy[2 * k] / 1000.0
+        fun y(p: ToolPath, k: Int) = p.xy[2 * k + 1] / 1000.0
+        /** Whether the travel from [a]'s end to [b]'s start passes a point at least half the floor from every line of [paths]. */
+        fun bare(a: ToolPath, b: ToolPath, paths: List<ToolPath>): Boolean {
+            val n = a.xy.size / 2 - 1; val x0 = x(a, n); val y0 = y(a, n); val dx = x(b, 0) - x0; val dy = y(b, 0) - y0; val m = Math.ceil(Math.hypot(dx, dy) / 0.02).toInt().coerceAtLeast(1)
+            return (0..m).any { i -> val px = x0 + dx * i / m; val py = y0 + dy * i / m
+                paths.all { p -> val c = p.xy.size / 2; (0 until if (p.closed) c else c - 1).all { k -> val j = (k + 1) % c
+                    Bare.distance(px, py, x(p, k), y(p, k), x(p, j), y(p, j)) - (p.widths?.let { (it[k] + it[j]) / 2 } ?: p.widthUm) / 2000.0 >= floor / 2 } } } }
+        var steps = 0; var lines = 0; var crossed = 0; var opened = 0; val wrong = ArrayList<String>()
+        for ((c, plate) in plates.withIndex()) { val layers = Planner.plan(st, List(5) { plate }, LongArray(5) { h * (it + 1) })
+            for (i in listOf(0, 4)) { val ps = layers[i].paths; val feature = if (i == 0) Feature.BOTTOM else Feature.TOP
+                plymeld.core.check.ModelCheck.hole(plate, ps, st)?.let { wrong += "plate $c, layer $i: a hole ${it.toList()}" }
+                val gaps = ps.filter { it.feature == feature && it.sequence < 0 }; val without = ps - gaps.toSet(); lines += gaps.size
+                if (ps.indexOfFirst { it in gaps }.let { it >= 0 && ps.drop(it).any { p -> p.feature == feature && p.sequence >= 0 } }) wrong += "plate $c, layer $i: a gap's line among the rings"
+                for ((a, b) in ps.zipWithNext()) if (a.feature == feature && b.feature == feature && !b.retractBefore && b.sequence >= 0) { steps++
+                    if (bare(a, b, ps)) wrong += "plate $c, layer $i: a step over a bare spot at ${b.xy[0]}, ${b.xy[1]}"
+                    if (bare(a, b, ps.subList(0, ps.indexOf(b)))) crossed++ }
+                if (gaps.isNotEmpty() && plymeld.core.check.ModelCheck.hole(plate, without, st) != null) opened++ } }
+        println("$steps steps without a retraction on ${plates.size} plates' bottoms and tops, $lines lines in gaps, ${wrong.size} wrong ${wrong.take(3)}; without those lines $opened layers with a hole; with the arcs from the step on left out $crossed steps over bare ground")
+        withClue(wrong.joinToString("\n")) { wrong.shouldBeEmpty() }
+        (steps > 1_000 && opened > 0 && crossed > 0) shouldBe true
     }
 
     "ordered for travel alone, an arc goes down before the one inside it (why the order is given, ToolPath.sequence)" {

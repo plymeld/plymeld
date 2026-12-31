@@ -27,10 +27,12 @@ object Offset {
 
     /** The miter limit both offsets take by default: a miter reaching more than twice |delta| from its corner is cut. */
     const val MITER_LIMIT = 2.0
+    /** How far a round arc's chords fall short of it, unless told otherwise (µm). */
+    const val ARC_TOLERANCE_UM = 5L
 
     fun offset(
         polys: List<Polygon>, delta: Long, join: Join = Join.MITER,
-        miterLimit: Double = MITER_LIMIT, arcTolerance: Long = 5,
+        miterLimit: Double = MITER_LIMIT, arcTolerance: Long = ARC_TOLERANCE_UM,
         /**
          * [Join.MITER] only: a corner whose miter would reach past [miterLimit] (a reversal too) gets a round arc instead of a
          * bevel, chord sag <= [arcTolerance] as [Join.ROUND]'s. A bevel joins the two moved edges' ends, closer to the corner

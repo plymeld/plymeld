@@ -17,9 +17,11 @@ class ConfigStack(given: List<ConfigFiles.Entry>, told: List<String> = emptyList
     /**
      * Every entry as given, in order (for a stack built from this one with some left out), a chosen value spelled the British
      * way read the American way ([Spelling]), a renamed setting under its new name (or names: [Migrations], before the later source
-     * wins, so an old name and a new one layer by their sources' order; within one file the new name stands).
+     * wins, so an old name and a new one layer by their sources' order; within one file the new name stands). A plan of several
+     * objects that records no gap between them is given the one it was made with ([Migrations.unrecordedGap]).
      */
     val all: List<ConfigFiles.Entry> = Migrations.all(given.map { Spelling.entry(it) }).flatMap { r -> r.note?.let(migrated::add); r.entries }
+        .let { es -> es + listOfNotNull(Migrations.unrecordedGap(es)) }
     /** Each path's value from the last source that set it, in first-seen path order. */
     val effective: Map<String, ConfigFiles.Entry> = LinkedHashMap<String, ConfigFiles.Entry>().also { m -> for (e in all) { m.remove(e.key); m[e.key] = e } }
     /** Every entry that was overridden by a later source at the same path (for `config explain`). */

@@ -286,7 +286,9 @@ object SurfaceFill {
      * full circle where it fits, arcs where it does not. The middle is that of each piece's outline's box (a top with parts
      * standing on it is centered on its outline, not on them). Each circle starts at its back (the seams in one line) and
      * runs counter-clockwise; pieces (a whole circle closed, without its first point repeated; an arc with its place on its
-     * circle, [Piece.arc], by which [backAndForth] orders the arcs), each longer than [minLenUm].
+     * circle, [Piece.arc], by which [backAndForth] orders the arcs), each longer than [minLenUm], or shorter where the ground
+     * it lies on past the circle inside it is somewhere wider than [keepWiderUm] (the narrowest place a line is laid in: a
+     * corner's tip, which left empty is a hole; 0: none).
      * The surface pattern "concentric-inside-out"; unlike "concentric-outside-in" ([concentricCut]: each loop the one outside
      * it moved in, so an oval's rings sharpen at its ends) the rings stay round.
      *
@@ -308,7 +310,7 @@ object SurfaceFill {
      * end against the wall, as a hatch line's.
      */
     fun circles(region: List<Polygon>, spacing: Long, minLenUm: Long, widthUm: Long = 0L, reach: List<Polygon> = emptyList(), overlap: Double = 0.0,
-                tolUm: Long = 0L): List<Piece> {
+                tolUm: Long = 0L, keepWiderUm: Long = 0L): List<Piece> {
         val out = ArrayList<Piece>()
         for ((area, group) in Polygons.group(region).withIndex()) {
             val (outer, holes) = group
@@ -327,7 +329,10 @@ object SurfaceFill {
                 val step = if (r <= CHORD_TOL_UM) Math.PI / 4 else minOf(Math.PI / 4, 2 * Math.sqrt(2 * CHORD_TOL_UM / r))
                 val n = Math.ceil(2 * Math.PI / step).toInt()
                 val pts = ArrayList<Double>(2 * n + 2)
-                for (i in 0..n) { val a = Math.PI / 2 + 2 * Math.PI * i / n; pts.add(cx + r * Math.cos(a)); pts.add(cy + r * Math.sin(a)) }
+                for (i in 0 until n) { val a = Math.PI / 2 + 2 * Math.PI * i / n; pts.add(cx + r * Math.cos(a)); pts.add(cy + r * Math.sin(a)) }
+                // it ends at its first point itself: worked out again a whole turn on, the point may round to the micron beside it,
+                // and the circle would read as an arc
+                pts.add(pts[0]); pts.add(pts[1])
                 // a circle cut by a hole starts inside at its first point and ends there: its last arc and its first are
                 // one arc through the start (they were two paths, a stop and a start at the start point)
                 val arcs = (if (r > rMax) mutableListOf() else clip(pts, piece, 0).toMutableList())
@@ -347,19 +352,28 @@ object SurfaceFill {
                     var len = 0.0
                     for (q in 2 until a.size step 2) len += Math.hypot((a[q] - a[q - 2]).toDouble(), (a[q + 1] - a[q - 1]).toDouble())
                     if (pc.closed) len += Math.hypot((a[0] - a[a.size - 2]).toDouble(), (a[1] - a[a.size - 1]).toDouble())
-                    if (len >= minLenUm) out += pc
+                    if (len >= minLenUm || (band != null && keepWiderUm > 0 && !pc.closed && band.widerPast(cx, cy, r, spacing, a, keepWiderUm))) out += pc
                 }
                 // where on the circle each arc lies ([backAndForth])
                 for (q in ringFrom until out.size) if (!out[q].closed) {
                     val a = out[q].xy
                     val from = Math.atan2(a[1] - cy, a[0] - cx)
-                    val turn = (Math.atan2(a[a.size - 1] - cy, a[a.size - 2] - cx) - from).let { if (it < 0) it + 2 * Math.PI else it }
-                    out[q] = Piece(a, false, out[q].widths, Arc(area, k, from, turn))
+                    out[q] = Piece(a, false, out[q].widths, Arc(area, k, from, swept(a, cx, cy)))
                 }
                 k++
             }
         }
         return out
+    }
+
+    /**
+     * How far round ([cx], [cy]) the arc [a] goes, counter-clockwise (radians, a whole turn at the most), walked along it: read
+     * off its two ends, an arc whose ends all but meet is as well one of nearly no angle.
+     */
+    private fun swept(a: LongArray, cx: Double, cy: Double): Double {
+        var by = 0.0
+        for (q in 2 until a.size step 2) by += Math.IEEEremainder(Math.atan2(a[q + 1] - cy, a[q] - cx) - Math.atan2(a[q - 1] - cy, a[q - 2] - cx), 2 * Math.PI)
+        return by.coerceIn(0.0, 2 * Math.PI)
     }
 
     /** The narrowest a ring's line is laid beside a wall, a share of its width: half a line, as the hatch's slivers (Planner). */
@@ -379,6 +393,29 @@ object SurfaceFill {
         private fun inside(x: Double, y: Double): Boolean {
             val xi = Math.round(x); val yi = Math.round(y)
             return groups.any { (o, hs) -> Polygons.contains(o, xi, yi) && hs.none { Polygons.contains(it, xi, yi) } }
+        }
+
+        /**
+         * Whether the ground the arc [a] of the circle of radius [r] about ([cx], [cy]) lies on, past the bead of the circle
+         * inside it ([spacing] nearer the middle), holds a disc [keepUm] across: left out, the arc would leave a hole that
+         * wide. Read a quarter of the disc apart along the arc, the disc against that bead and at the arc's own outer edge.
+         */
+        fun widerPast(cx: Double, cy: Double, r: Double, spacing: Long, a: LongArray, keepUm: Long): Boolean {
+            val half = keepUm / 2.0
+            val near = Math.max(0.0, r - spacing + widthUm / 2.0) + half; val far = Math.max(near, r + widthUm / 2.0 - half)
+            for (q in 2 until a.size step 2) {
+                val dx = (a[q] - a[q - 2]).toDouble(); val dy = (a[q + 1] - a[q - 1]).toDouble()
+                val n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (half / 2)).toInt())
+                for (k in 0..n) {
+                    val x = a[q - 2] + dx * k / n - cx; val y = a[q - 1] + dy * k / n - cy
+                    val d = Math.hypot(x, y); if (d == 0.0) continue
+                    for (rho in doubleArrayOf(near, far)) {
+                        val px = cx + x / d * rho; val py = cy + y / d * rho
+                        if (inside(px, py) && edges.distance(px, py, half) >= half) return true
+                    }
+                }
+            }
+            return false
         }
 
         /**
@@ -404,9 +441,8 @@ object SurfaceFill {
             // the arcs as stretches of angle, from their start counter-clockwise
             class Arc(val xy: LongArray, val from: Double, val to: Double)
             val stretches = arcs.map { a ->
-                val from = angle(a[0], a[1]); var to = angle(a[a.size - 2], a[a.size - 1])
-                while (to <= from) to += 2 * Math.PI
-                Arc(a, from, to)
+                val from = angle(a[0], a[1])
+                Arc(a, from, from + swept(a, cx, cy))
             }.sortedBy { it.from }
             // the samples, a quarter of a line apart along the circle (the width taken as straight between them), over each
             // stretch between one arc's end and the next one's start (round the whole circle when it has none)
@@ -417,8 +453,7 @@ object SurfaceFill {
                 val m = Math.ceil(2 * Math.PI / step).toInt()
                 gaps += samples(cx, cy, r, a0, a0 + 2 * Math.PI, m, inside(cx + r * Math.cos(a0), cy + r * Math.sin(a0)))
             } else for ((i, s) in stretches.withIndex()) {
-                val next = stretches[(i + 1) % stretches.size]
-                var to = next.from; while (to <= s.to) to += 2 * Math.PI
+                val to = (if (i + 1 < stretches.size) stretches[i + 1].from else stretches[0].from + 2 * Math.PI).coerceAtLeast(s.to)
                 // at least one sample between: two arcs a hair apart (a hole's corner grazed) are joined only where the line fits
                 val m = maxOf(2, Math.ceil((to - s.to) / step).toInt())
                 // an arc's end lies where its center meets the region's edge: inside the reach
@@ -708,18 +743,25 @@ object SurfaceFill {
             val j0 = ((minOf(ay, by) - y0) / cell).toInt().coerceIn(0, ny - 1); val j1 = ((maxOf(ay, by) - y0) / cell).toInt().coerceIn(0, ny - 1)
             for (i in i0..i1) for (j in j0..j1) f(i * ny + j)
         }
-        /** Parameters t in [0, 1) where segment a->b crosses an edge (edge parameter half-open, so a shared vertex counts once). */
+        /**
+         * Parameters t in [0, 1] where segment a->b crosses an edge: its ends on different sides of the edge's line, and the
+         * edge's ends on different sides of its own, a point on a line counted to one side of it. So a vertex two edges share
+         * counts once, and a polyline whose vertex touches an edge without crossing it (a circle against a flat side, at one of
+         * its own points) crosses it not at all, or there and back: never once, which would take the ground past it for the
+         * other side's.
+         */
         fun crossings(ax: Double, ay: Double, bx: Double, by: Double): List<Double> {
             val seen = HashSet<Int>(); val ts = ArrayList<Double>()
             forCells(ax, ay, bx, by) { c ->
                 for (k in bins[c]) if (seen.add(k)) {
                     val e = ex[k]
                     val dx = bx - ax; val dy = by - ay; val fx = e[2] - e[0]; val fy = e[3] - e[1]
-                    val den = dx * fy - dy * fx
-                    if (den == 0.0) continue
-                    val t = ((e[0] - ax) * fy - (e[1] - ay) * fx) / den
-                    val u = ((e[0] - ax) * dy - (e[1] - ay) * dx) / den
-                    if (t >= 0 && t < 1 && u >= 0 && u < 1) ts.add(t)
+                    // the side of the edge's line each end lies on (one formula for a point two segments share), then the
+                    // side of the segment's line each of the edge's ends does
+                    val sa = (ax - e[0]) * fy - (ay - e[1]) * fx; val sb = (bx - e[0]) * fy - (by - e[1]) * fx
+                    if ((sa >= 0) == (sb >= 0)) continue
+                    val s0 = (e[0] - ax) * dy - (e[1] - ay) * dx; val s1 = (e[2] - ax) * dy - (e[3] - ay) * dx
+                    if ((s0 >= 0) != (s1 >= 0)) ts.add(sa / (sa - sb))
                 }
             }
             ts.sort()

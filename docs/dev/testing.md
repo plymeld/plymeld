@@ -126,7 +126,7 @@ committed. On Windows the training run needs Git for Windows' bash (`PLYMELD_BAS
   same g-code, as `check` does; it runs under Git's bash on Windows too.
 - `tools/bench-native.sh <name>=<executable> <name>=<executable> [runs] [dir]` times two builds on the same jobs (slices
   of the 3DBenchy, the coupon, and the test plate, which no training job reads; plans of the 3DBenchy and the test plate,
-  the search's time limit out of reach so both search as far), each run a process of its own, the two taking turns. It
+  with no time limit on the search, so both search as far), each run a process of its own, the two taking turns. It
   prints the median wall and CPU time and the largest peak resident memory of each as a Markdown table, and fails when
   the two wrote different files. On Linux it needs GNU time; on Windows PowerShell 7, through `tools/measure-run.ps1`.
 - The "Native PGO" workflow (`.github/workflows/native-pgo.yml`) runs on a pull request labelled `native-pgo` and on a

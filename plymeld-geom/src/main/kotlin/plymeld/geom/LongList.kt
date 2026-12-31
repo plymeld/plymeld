@@ -24,5 +24,7 @@ class IntList(capacity: Int = 16) {
         a[size++] = v
     }
     operator fun get(i: Int): Int = a[i]
+    /** Takes the last one off. */
+    fun pop(): Int = a[--size]
     fun toIntArray(): IntArray = a.copyOf(size)
 }

@@ -11,6 +11,15 @@ section the release's version and date.
 
 ### Added
 
+- A print is refused where the build plate named is not one its filament's first-layer settings are for. plymeld cannot see
+  which plate is on the printer; it takes the one the config names (`hardware.machine.<key>.loadout.plate`), and where a
+  filament that prints on the bed has first-layer settings for other plates (a first-layer window, or its own bed
+  temperatures or first-layer speed there) and none for that one, `plymeld plan`, `plymeld slice`, and the window stop
+  before deciding anything, where they printed on the plate's general values with a warning. The message names the
+  filament, the plates, and the ways on: name the right plate, or give the filament first-layer settings for this one. The
+  plate given for the run (`-cv hardware.machine.<key>.loadout.plate=<plate>`, Try in the window) prints with the warning.
+  The calibration plates do the same, `--plate` naming the plate, but for the first-layer plate, which measures a filament
+  on a new one. A filament with bed temperatures or a speed for other plates alone, and no window, is warned of too.
 - A region's `support = "where_needed"`: support locked on like `"always"`, but only under the faces in the region too steep
   to hold themselves up. The limit is the one support has everywhere (the filament's `overhang.share` of the outer wall's
   line width, and `plan.support.column.width`); `plymeld plan` states it with each value's source. Where no face in the
@@ -151,13 +160,36 @@ section the release's version and date.
   finished before the nearest next one. Before, every arc ran the same way round, ring by ring, so each stretch's arcs all
   stopped in one corner, where blobs and strings may collect, and the head crossed the surface between one arc and the
   next. The step from arc to arc retracts nothing where it is at most three line spacings long and crosses no wall; where
-  the edge runs nearly along the rings it is longer, a travel like any other. A flat oval 120 by 80 mm, its top in 0.3 mm
-  lines, prints with 53 retractions and 0.9 m of travel where it took 173 and 12.5 m. The arcs themselves, whole rings (a round
-  surface), and the other patterns are as before. Rings are laid from the middle out within a stretch, no longer over the
+  the edge runs nearly along the rings it is longer, a travel like any other. A flat oval 24 by 14 mm prints with 17
+  retractions and 0.18 m of travel where it took 53 and 0.68 m. The arcs themselves, whole rings (a round surface), and
+  the other patterns are as before. Rings are laid from the middle out within a stretch, no longer over the
   whole surface at once, and neighboring arcs run opposite ways, which may catch the light differently.
+- The seam plate (`plymeld calibrate seams`) lays its scarf seams at a slice's speed: the ramp and the ramp laid again at
+  `plan.technique.scarf_seam.speed` and `.flow`, in steps no longer than `.step`. Both were laid at the outer walls'
+  speed, whatever those settings said, so the plate graded another scarf than a slice prints. The plate's check, page, and
+  conditions say the speed, flow, and step. Slices are unchanged.
+- Objects plymeld arranges on the bed lie at least 5 mm apart, where they lay one outer wall line apart: room for fingers
+  or a tool to take one piece off without touching the next. The gap is `plan.objects.gap`, which now has a bundled value;
+  `0 mm` lays them one wall line apart as before, and a gap you set stands as it did. Objects that fit on the bed only
+  closer than the gap are refused with a message that says so and names the setting. `plymeld plan -o` always writes the
+  gap; a plan file or a g-code of several objects that records none is laid out one wall line apart, as it was.
 - Planning and slicing large, detailed models is faster: the geometry under the walls, regions, bridges, and support does
-  much less work for the same result. The g-code of a given plan is unchanged. A plan whose search used to reach its
-  time limit (`method.search.time.max`) may now get further within it, and choose otherwise.
+  much less work for the same result. The g-code of a given plan is unchanged.
+- The same job gives the same plan on any machine, however busy. The search for a plan stopped after 120 s of wall-clock
+  time, so a faster or idler machine could get further and choose another plan. It is now capped by the work it does, and
+  has no time limit unless you set one: `method.search.time.max` is unset by default, and a config that sets it keeps its
+  value. Where a limit you set cuts the search short, `plan`, `slice`, the window, and the top of the plan file say what
+  was not reached and that another machine or run may choose a different plan. A large job whose search used to reach
+  120 s may take longer to plan, and may choose otherwise.
+- How many of the best candidates are sliced in full before one is chosen is a setting, `method.search.finalists.max` (3,
+  as before; 2 is the least that allows a comparison, and under 2 the quick estimates decide). They are sliced best first,
+  and once two are, the next is left unsliced where it is not expected to win: where its quick score trails the best full
+  score by more than any quick score was off so far. That is a rule of thumb, not a guarantee; `--explain` names each one
+  left out with the numbers, and `method.search.finalists.early_stop = false` slices them all. A plan the search measured in several
+  rounds used to take more than one of the three places; each now takes one, so a job may choose otherwise.
+- Where one candidate is left, `--explain` says that nothing was sliced to choose. Where the search measured its baseline
+  but sliced nothing, seams score a scarf's extra pass against the baseline's quick time estimate, where the pass went
+  unscored before; with the pose and the layers both locked there is no baseline, and it is still not scored.
 - Wave overhangs are weighed against support, overhang region by overhang region. A region they reach whole (anchored
   on one side, every layer's area over air at most `plan.technique.wave_overhang.reach` from what it grows from and at
   least `neck.min` across) is laid with them and gets no support with `plan.support.enabled = true` too: the switch on
@@ -261,6 +293,40 @@ section the release's version and date.
 
 ### Fixed
 
+- A top or bottom in round rings (`concentric-inside-out`) no longer has a ring here and there laid twice, one path going
+  round two full turns with twice the plastic, a raised ring. It took an area whose middle lies half way between two
+  microns, so whether a model had one, and at which rings, hung on its size to the micron.
+- The pre-print check's `laid twice:` line counts a path that goes round again over itself without stopping, as it counts
+  two paths over each other. A line folded back over itself, a loop's end on its start, and a scarf seam still do not
+  count.
+- Solid layers no longer have small holes where a fill's lines do not come out even: in a corner the lines cross, beside
+  a curved edge they run nearly along, in a strip between two solid areas, in the middle of a small round one, past the
+  end of a wall's line, or where two lobes of a part meet at a narrow notch over another filament's part. Each spot wide
+  enough for a line gets one as wide as the spot, on tops, bottoms, bridges, the cover over a wave overhang, and the
+  solid layers under them; on hidden layers a spot too short for a line with a start of its own is filled by the line
+  beside it, laid wider there. Sparse infill's gaps are as before.
+- The pre-print check reads a curved island's wave beads at the model's side as its wall there, and asks for no wall at the
+  foot of a side the island's layer runs down onto: a ramp under the default settings was refused for both.
+- The pre-print check no longer reads a coasted path end (`hardware.filament.retract.coast.distance`) as a hole beside a
+  solid fill (the pressure left in the nozzle lays it), nor a line as narrower than it is where a restore is spread over
+  its start after a retraction (`hardware.filament.retract.return.distance`).
+- A sharp corner no longer has a pocket between the line down its tip and the solid fill: the walls' line runs on to where
+  the fill begins, wherever a line fits between them. A top or bottom in round rings (`concentric-inside-out`) keeps a
+  short arc in a corner's tip where leaving it out would leave a hole.
+- The pre-print check, and `plymeld render --mark-bare`, find ground left bare beside a surface's or another solid fill's
+  lines. The rule for a hole inside the walls passed over any spot such a line bordered, as if it were a sparse infill's
+  gap, and read only as deep into the model as its walls lie: where a top's lines did not reach into a corner, the check
+  said less was bare than was (0.10 mm where 0.38 mm lay bare). It now reads all the ground solid fills lie on, leaves
+  out only what a sparse infill's line borders under more of the model, and names the kinds of line beside the hole. On the
+  top of the model a bare patch is a hole however wide it is; a hole joined to a wide bare area only by a crack is judged
+  on its own, and so is each island of a layer beside one with wave beads. The limit is as before
+  (the narrowest place a line is laid in, `plan.layer.walls.feature.min` and the slicing tolerance a side), so files
+  whose solid fills leave wider ground bare, which passed, are refused.
+- Changing only `plan.technique.scarf_seam.step` between two slices of one session (the window's) lays the scarf seams'
+  ramps in the new steps; the toolpaths made with the old step were used again.
+- Where a top surface runs under other parts standing on it (`plan.layer.top.under_parts`), the solid under them is as
+  deep as under the rest of the top: `plan.layer.top.thickness`, the top layer counted. It was one layer deeper, so the
+  sparse infill, and the bridge layer over it, lay a layer lower there than beside it.
 - A region with `support = "always"` gets support under every downward face in it when the slice reads a plan file, as it
   does when the slice decides its own plan. Read from a plan file, the region's spot supported only the faces too steep to
   hold themselves up, so a region over a steep underside got none and the pre-print check refused the slice. A plan file
@@ -276,6 +342,8 @@ section the release's version and date.
 - A surface in round rings (`concentric-inside-out`) no longer stops the slice with an error (`Index -1 out of bounds`)
   where the ground left for a ring between two of its arcs is so small that it holds a single point of the line. Nothing
   is laid there.
+- A ring of such a surface that just touches the end of its region, as at a pointed corner's tip, stays inside the region.
+  The rest of the ring was laid over the walls and a little past the model's outline.
 - A calibration plate's first layer takes the filament's whole minimum layer time where that is longer than the layer. Its
   wait was short by one travel from the parking place, about a tenth of a second, which the first layer does not make, and
   the plate could be refused by its own check. The end g-code's moves no longer count as the last layer's time in that check.

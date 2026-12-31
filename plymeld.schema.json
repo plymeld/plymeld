@@ -537,7 +537,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "plate": {
-                    "description": "the build plate on its bed now (a calibration plate takes it unless --plate names another) (the key of a plate)",
+                    "description": "the build plate on its bed now (a calibration plate takes it unless --plate names another); plymeld cannot see it, so a print is refused where a filament on its first layer has first-layer settings for other plates (hardware.filament.<key>.first_layer.window.<plate>, .bed.<plate>) and none for this one, unless the plate is given for the run (-cv, or --plate for a calibration plate), which prints with a warning (the key of a plate)",
                     "type": "string"
                   },
                   "tool": {
@@ -1890,7 +1890,7 @@
                       },
                       "properties": {
                         "from": {
-                          "description": "the first-layer window on a build plate (by its key): what it was measured with (the plate's g-code, when it printed)",
+                          "description": "the first-layer window on a build plate (by its key): what it was measured with (the plate's g-code, when it printed); a filament with first-layer settings for some build plates is not printed on another one unless the plate is given for the run (hardware.machine.<key>.loadout.plate)",
                           "type": "string"
                         },
                         "bore": {
@@ -2443,10 +2443,41 @@
               "additionalProperties": false,
               "properties": {
                 "max": {
-                  "description": "how long the search for a plan may run — a time (s); or a formula (= ...)",
+                  "description": "how long the search for a plan may run, wall-clock; unset = no limit: the search is capped by the work it does (method.search.finalists.max, layer.heights, settle_rounds), so the same input gives the same plan on any machine. Where the limit cuts a search short, the plan names what was not reached and warns that another machine or run may choose a different plan — a time (s); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
+                  ]
+                }
+              }
+            },
+            "finalists": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max": {
+                  "description": "how many of the best candidates by the quick estimates are at most sliced and predicted in full before one is chosen, the baseline beside them (each costs one full slice of the object); also how many sets of techniques the search keeps per layer height, and the rank a pose's best possible score is held to before its estimates. 2 is the least that allows a comparison: under 2 none is sliced and the quick estimates decide; unset = 3 (plymeld's choice of search effort, not measured against other counts) — a count; or a formula (= ...)",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "early_stop": {
+                  "description": "whether a finalist is left unsliced once it is not expected to win: with two predicted, the next is sliced only if its quick score is within the largest correction seen so far (how far a predicted finalist's full score was from its quick one) of the best full score. A rule of thumb that calibrates itself in each run, not a guarantee: a candidate whose quick score is off by more than any before it is missed. false = every finalist is sliced; unset = true — true or false; or a formula (= ...)",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "true",
+                        "false"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*="
+                    }
                   ]
                 }
               }
@@ -3724,7 +3755,7 @@
               ]
             },
             "gap": {
-              "description": "the least distance between objects laid out on the bed (between the boxes round them), when plymeld arranges them; unset = one outer wall width, so neighbors' walls cannot fuse; never less than that, and one at a time the head's reach still applies — a length (mm); or a formula (= ...)",
+              "description": "the least distance between objects laid out on the bed (between the boxes round them), when plymeld arranges them: room for fingers or a tool to take one piece off without touching the next (bundled 5 mm: plymeld's choice, not a measurement). Never less than one outer wall width, so neighbors' walls cannot fuse (their brims may merge); 0 = that width, the closest layout. One at a time the head's reach still applies. Where the objects do not fit on the bed, lower it — a length (mm); or a formula (= ...)",
               "type": [
                 "string",
                 "number"
@@ -4744,7 +4775,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "max": {
-                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min — a length (mm); or a formula (= ...)",
+                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min. With either wall style, also the widest line that fills what a solid fill's lines leave bare, and the widest a hidden line swells to over such a place — a length (mm); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
@@ -7023,7 +7054,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "max": {
-                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min — a length (mm); or a formula (= ...)",
+                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min. With either wall style, also the widest line that fills what a solid fill's lines leave bare, and the widest a hidden line swells to over such a place — a length (mm); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
@@ -9271,7 +9302,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "max": {
-                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min — a length (mm); or a formula (= ...)",
+                          "description": "variable-width walls: the widest a wall line may be. An area too narrow for all its walls is laid by as many lines as its width holds, each between plan.layer.walls.line.width.min and this, as near the set widths as can be (one line as wide as the place; two sharing it; from three, the outer two at the outer wall's width and the rest sharing what is left); at least twice line.width.min, so one line can become two. Unset = twice the inner wall's width, and at least twice line.width.min. With either wall style, also the widest line that fills what a solid fill's lines leave bare, and the widest a hidden line swells to over such a place — a length (mm); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"

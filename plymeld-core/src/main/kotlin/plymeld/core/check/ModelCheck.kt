@@ -21,12 +21,12 @@ import java.util.Locale
  *    narrowest place for a line, plan.layer.walls.feature.min, fits touching the outline there): a hole in a band a
  *    line or two wide, whose walls on either side the uncovered rule counts as near. Within a line of a convex corner, and
  *    on a layer laid with wave beads, not judged;
- *  - hole: a spot of the cross-section no line covers, closed in by walls alone (not the outline's, not an infill's gap),
+ *  - hole: a spot of the cross-section no line covers, closed in by walls and solid fills (not the outline's, not a sparse infill's gap),
  *    wider than that narrowest place for a line and narrower than the walls hand to infill ([HoleCheck]): a hole inside the
  *    walls. On a layer laid with wave beads, not judged;
- *  - laid twice: a spot where two runs' lines lie over each other further than the planner overlaps lines on purpose
+ *  - laid twice: a spot where two runs' lines, or one run's a whole turn later, lie over each other further than the planner overlaps lines on purpose
  *    (neighboring beads' flanks, the slicing tolerance, a line end's reach into the walls, fuzzy skin), wider than that
- *    narrowest place for a line ([DoubledCheck]); ironing, wave beads, one run over itself and two sparse infill lines
+ *    narrowest place for a line ([DoubledCheck]); ironing, wave beads, a run folded back over itself and two sparse infill lines
  *    crossing are not judged. Measured on every layer and reported ([checkAll]'s Result); a problem only when
  *    [DoubledCheck.REFUSES] (its own words say why it is off and when it turns on);
  *  - Z anti-aliasing (a [ZaaRule]): a layer's outline also takes in its cut at the thinnest lowered line (ZaaRule.minMm) above its bottom
@@ -57,8 +57,21 @@ object ModelCheck {
     /** Features that are the model itself (both dialects' names). */
     internal val MODEL = setOf("Outer wall", "Inner wall", "Overhang wall", "Sparse infill", "Internal solid infill", "Solid infill",
         "Top surface", "Bottom surface", "Bridge", "Internal Bridge", "Gap infill", "Ironing", "Wave overhang", ABOVE, COVER)
+    /**
+     * The widest hole a layer's planned [paths] leave in its [outline], (width, x, y; mm), where it is one this check refuses
+     * the layer's file for, by the same reading and limit ([HoleCheck], a hole wider than its limitMm); null: none. What lies
+     * under the open air is judged as the rest; the file's check reads the model's mesh there too.
+     */
+    fun hole(outline: List<Polygon>, paths: List<plymeld.core.ToolPath>, s: plymeld.model.SliceSettings): DoubleArray? {
+        val segs = paths.flatMapIndexed { run, p -> val n = p.xy.size / 2; (0 until if (p.closed) n else n - 1).map { k -> val j = (k + 1) % n
+            Seg(p.xy[2 * k] / 1000.0, p.xy[2 * k + 1] / 1000.0, p.xy[2 * j] / 1000.0, p.xy[2 * j + 1] / 1000.0, p.widthUm / 1000.0, p.feature.label in WALLS || p.feature == plymeld.core.Feature.INNER_WALL,
+                infill = p.feature.label in INFILL, feature = p.feature.label, run = run).also { q -> p.widths?.let { q.bead = (it[k] + it[j]) / 2000.0 } } } }
+        val edges = Grid(outline.flatMap { p -> (0 until p.size).flatMap { i -> val j = (i + 1) % p.size; listOf(p.x(i) / 1000.0, p.y(i) / 1000.0, p.x(j) / 1000.0, p.y(j) / 1000.0) } }.toDoubleArray())
+        val floor = (s.minFeatureUm + 2 * s.resolutionUm) / 1000.0
+        return HoleCheck.widest(outline, segs, edges, if (s.fuzzySkin == "none") 0.0 else s.fuzzyThicknessUm / 1000.0, HoleCheck.circleMm(floor), 2 * s.innerWallWidthUm / 1000.0)?.takeIf { it.widthMm > HoleCheck.limitMm(floor) }?.let { doubleArrayOf(it.widthMm, it.x, it.y) }
+    }
     /** What stands along the model's outline: a wall, or a wave bead carrying the edge over air (its last bead runs along the far edge, half a bead in). */
-    private val WALLS = setOf("Outer wall", "Overhang wall", "Wave overhang", ABOVE)
+    internal val WALLS = setOf("Outer wall", "Overhang wall", "Wave overhang", ABOVE)
     /** A wave bead laid one layer above its own (IncrementalSlicer.WAVE_ABOVE): one of the next layer's lines. */
     private const val ABOVE = "Wave overhang, layer above"
     /** The fill of the layer right over a wave overhang's beads (Feature.COVER): a fill as any, laid on them. */
@@ -84,8 +97,12 @@ object ModelCheck {
                        val feature: String = "",
                        /** Its run: what the nozzle lays without stopping ([layers]); one number a run, increasing through the file. */
                        val run: Int = 0) {
+        /** A sparse infill line: the one fill that leaves ground between its lines by design. */
+        val sparse: Boolean get() = feature == "Sparse infill"
         var bead: Double = w
         var t: Double = Double.NaN
+        /** A scarf seam's ramp or the pass laid over it, the two read as one line ([scarfJoined]). */
+        var scarf: Boolean = false
     }
     /** The features that fill an area (infill, surfaces, bridges, ironing), as against the walls. */
     private val INFILL = setOf("Sparse infill", "Internal solid infill", "Solid infill", "Top surface", "Bottom surface", "Bridge", "Internal Bridge",
@@ -116,7 +133,9 @@ object ModelCheck {
      * [fuzzMm]: the fuzzy skin's thickness where it is on (plan.technique.fuzzy_skin.thickness), 0 = off: the hole rule reads
      * each wall line as covering that much further either side (its points move in and out by up to it).
      * [infillMinMm]: the narrowest area the walls hand to infill (two inner wall lines, plan.layer.walls.inner.line.width):
-     * the hole rule leaves an uncovered piece that wide to the infill region (no line of a sparse infill need cross it).
+     * the hole rule leaves an uncovered spot that wide to the infill region (no line of a sparse infill need cross it).
+     * [topsLaid]: the model's top is laid solid (plan.layer.top.thickness gives it a layer): the hole rule refuses any spot left bare
+     * under the open air, however wide and whatever lies beside it.
      * [slicingTolMm]: the slicing tolerance (method.slicing.tolerance) and [endOverlap]: how far a line's end reaches into
      * the walls past bead contact, a share of its width (plan.layer.infill.wall_overlap): overlaps the laid-twice rule
      * allows ([DoubledCheck]); 0: none.
@@ -126,9 +145,9 @@ object ModelCheck {
               imagesDir: java.nio.file.Path? = null, surface: Surface? = null, partTools: List<Int>? = null, zaa: ZaaRule? = null,
               progress: plymeld.program.Progress = plymeld.program.Progress.NONE, handOverMm: Double = 0.0, featureMinMm: Double = 0.0,
               firstLayerInsetMm: Double = 0.0, surfaceHandOverMm: Double = 0.0, fuzzMm: Double = 0.0, infillMinMm: Double = Double.MAX_VALUE,
-              slicingTolMm: Double = 0.0, endOverlap: Double = 0.0): List<String> =
+              slicingTolMm: Double = 0.0, endOverlap: Double = 0.0, topsLaid: Boolean = true): List<String> =
         checkAll(text, parts, zBaseMm, tolUm, maxProblems, imagesDir, surface, partTools, zaa, progress, handOverMm, featureMinMm,
-            firstLayerInsetMm, surfaceHandOverMm, fuzzMm, infillMinMm, slicingTolMm, endOverlap).problems
+            firstLayerInsetMm, surfaceHandOverMm, fuzzMm, infillMinMm, slicingTolMm, endOverlap, topsLaid = topsLaid).problems
 
     /**
      * The check's outcome: its [problems] (the file is refused on any), and the laid-twice rule's measure over every layer
@@ -151,7 +170,7 @@ object ModelCheck {
                  imagesDir: java.nio.file.Path? = null, surface: Surface? = null, partTools: List<Int>? = null, zaa: ZaaRule? = null,
                  progress: plymeld.program.Progress = plymeld.program.Progress.NONE, handOverMm: Double = 0.0, featureMinMm: Double = 0.0,
                  firstLayerInsetMm: Double = 0.0, surfaceHandOverMm: Double = 0.0, fuzzMm: Double = 0.0, infillMinMm: Double = Double.MAX_VALUE,
-                 slicingTolMm: Double = 0.0, endOverlap: Double = 0.0, supportReach: SupportStandingCheck.Reach? = null): Result {
+                 slicingTolMm: Double = 0.0, endOverlap: Double = 0.0, supportReach: SupportStandingCheck.Reach? = null, topsLaid: Boolean = true): Result {
         require(partTools == null || partTools.size == parts.size) { "${partTools!!.size} part tools for ${parts.size} parts" }
         val sf = surface ?: Surface(parts, zBaseMm, text, zaaMinMm = zaa?.minMm)
         val layers = sf.layerLines
@@ -163,10 +182,10 @@ object ModelCheck {
         val tol = tolUm / 1000.0
         if (imagesDir != null) System.setProperty("java.awt.headless", "true")
         // every layer on its own, in parallel; the problems in layer order (the model's cuts made first, here: Parallel)
-        sf.ready()
+        sf.ready(over = topsLaid)
         // each layer's problems and its laid-twice reading, returned by its own task (nothing shared between the tasks)
         val per = plymeld.core.Parallel.map(layers.size, progress.Counter("model check", layers.size)) { k ->
-            val lo = layerProblems(sf, k, tol, imagesDir, zaa, featureMinMm, if (k == 0) firstLayerInsetMm else 0.0, fuzzMm, infillMinMm, slicingTolMm, endOverlap)
+            val lo = layerProblems(sf, k, tol, imagesDir, zaa, featureMinMm, if (k == 0) firstLayerInsetMm else 0.0, fuzzMm, infillMinMm, slicingTolMm, endOverlap, topsLaid)
             LayerOut(lo.problems + airProblems(sf, k, tol, imagesDir) + toolProblems(sf, k, tol + handOverMm, partTools) + surfaceToolProblems(sf, k, tol + surfaceHandOverMm, partTools),
                 lo.twice, lo.picture, said = bridgeProblems(sf, k, tol, imagesDir)).also { sf.release(k) } }
         // the layers' pictures, one at a time once every layer is read: drawn by the layers' own tasks, a picture each
@@ -254,32 +273,35 @@ object ModelCheck {
      * at either end. An end is held where printed material lies under it, or under the point one line width past it (the
      * probe the planner's bridge direction reads, Bridges): the model's cut below the layer, within the same reach, or a support
      * line within reach (the two beads' half widths and the tolerance) in a layer below, the highest such, with no surface
-     * of the model between it and this layer ([Surface.modelTopUnder]). A bridge line is a straight run of a bridge's
-     * moves (a move continuing another in line, within the tolerance, extends it) longer than three line widths: the planner
-     * links two lines no further apart than three spacings, so a link along an edge is never one. The first layer stands on
-     * the bed; a move in a warped frame (its height changing along it, or read in warped space, [Surface.thickness]) is not
-     * judged: the cut below a warped layer is not what lies under it.
+     * of the model between it and this layer ([Surface.modelTopUnder]). A line held at neither end is held all the same where
+     * it fills the ground between a wall and a bridge line held itself (or another wall), both laid before it, its bead
+     * touching both all along what lies over air: the planner's line in the strip a bridge's lines leave beside the wall
+     * (FillGaps). A bridge line is a straight run of a bridge's moves (a move continuing another in line, within the
+     * tolerance, extends it) longer than three line widths: the planner links two lines no further apart than three
+     * spacings, so a link along an edge is never one. A shorter run is not judged, so it holds no other line. The first
+     * layer stands on the bed; a move in a warped frame (its height changing along it, or read in warped space, [Surface.thickness]) is not
+     * judged, nor holds another: the cut below a warped layer is not what lies under it.
      */
     private fun bridgeProblems(sf: Surface, k: Int, tol: Double, imagesDir: java.nio.file.Path?): List<String> {
         val layer = sf.layerLines[k]
         if (layer.z - layer.h < 1e-6) return emptyList()
         // a move of a layer read in warped space (a curved layer, a lifted bridge: its thickness known along it) is not judged
-        val moves = layer.segs.filter { it.feature == "Bridge" && (it.z0.isNaN() || it.z1.isNaN() || Math.abs(it.z0 - it.z1) < 1e-6) &&
+        val moves = layer.segs.withIndex().filter { (_, it) -> it.feature == "Bridge" && (it.z0.isNaN() || it.z1.isNaN() || Math.abs(it.z0 - it.z1) < 1e-6) &&
             sf.thickness?.at(layer.z, (it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2)?.isNaN() != false }
         if (moves.isEmpty()) return emptyList()
         // the straight runs: a move continuing the one before (same run, starting where it ends) in line with it
-        val lines = ArrayList<DoubleArray>()   // x0, y0, x1, y1, width
+        val lines = ArrayList<DoubleArray>()   // x0, y0, x1, y1, width, its first and last segment of the layer
         var cur: DoubleArray? = null; var curRun = -1
-        for (s in moves) {
+        for ((si, s) in moves) {
             val c = cur
             if (c != null && s.run == curRun && Math.hypot(s.x0 - c[2], s.y0 - c[3]) <= 1e-6) {
                 val len = Math.hypot(s.x1 - c[0], s.y1 - c[1])
                 // the joint's distance from the line through the run's start and the move's end
                 val off = if (len == 0.0) 0.0 else Math.abs((s.x1 - c[0]) * (c[3] - c[1]) - (s.y1 - c[1]) * (c[2] - c[0])) / len
                 val forward = (c[2] - c[0]) * (s.x1 - s.x0) + (c[3] - c[1]) * (s.y1 - s.y0) > 0
-                if (off <= tol && forward) { c[2] = s.x1; c[3] = s.y1; c[4] = maxOf(c[4], s.w); continue }
+                if (off <= tol && forward) { c[2] = s.x1; c[3] = s.y1; c[4] = maxOf(c[4], s.bead); c[6] = si.toDouble(); continue }
             }
-            cur = doubleArrayOf(s.x0, s.y0, s.x1, s.y1, s.w).also { lines += it }; curRun = s.run
+            cur = doubleArrayOf(s.x0, s.y0, s.x1, s.y1, s.bead, si.toDouble(), si.toDouble()).also { lines += it }; curRun = s.run
         }
         val below = Grid.ofLoops(sf.below(k))
         val bottom = layer.z - layer.h
@@ -297,14 +319,33 @@ object ModelCheck {
             }
             return false
         }
-        val loose = lines.filter { l ->
+        val judged = lines.filter { l -> Math.hypot(l[2] - l[0], l[3] - l[1]) > 3 * l[4] }
+        val ends = judged.filter { l ->
             val len = Math.hypot(l[2] - l[0], l[3] - l[1])
             val w = l[4]
-            if (len <= 3 * w) return@filter false
             if (onBelow((l[0] + l[2]) / 2, (l[1] + l[3]) / 2, w)) return@filter false
             val ux = (l[2] - l[0]) / len; val uy = (l[3] - l[1]) / len
             !(held(l[0], l[1], w) || held(l[0] - ux * w, l[1] - uy * w, w) || held(l[2], l[3], w) || held(l[2] + ux * w, l[3] + uy * w, w))
         }
+        if (ends.isEmpty()) return emptyList()
+        /**
+         * Whether [l] lies between a wall and another or one of the bridge lines [holding], all laid before it, its bead
+         * touching both wherever it is over air.
+         */
+        fun between(l: DoubleArray, holding: List<DoubleArray>): Boolean {
+            val walls = layer.segs.withIndex().filter { (i, q) -> i < l[5] && (q.feature == "Inner wall" || (q.wall && !q.wave)) }.map { it.value }
+            val bridge = holding.filter { it[6] < l[5] }.flatMap { layer.segs.subList(it[5].toInt(), it[6].toInt() + 1) }
+            val len = Math.hypot(l[2] - l[0], l[3] - l[1]); val ux = (l[2] - l[0]) / len; val uy = (l[3] - l[1]) / len
+            val n = Math.ceil(len / (l[4] / 2)).toInt()
+            return (0..n).all { i -> val x = l[0] + ux * len * i / n; val y = l[1] + uy * len * i / n
+                // (the bead's edge [side] of its middle, in one of [by]'s beads)
+                fun touches(side: Int, by: List<Seg>): Boolean { val ex = x - uy * side * l[4] / 2; val ey = y + ux * side * l[4] / 2
+                    return by.any { q -> pointSeg(ex, ey, q.x0, q.y0, q.x1, q.y1) <= q.bead / 2 } }
+                onBelow(x, y, l[4]) || listOf(1, -1).any { side -> touches(side, walls) && (touches(-side, walls) || touches(-side, bridge)) } }
+        }
+        // the lines in the order they are laid: one held between two others may hold the next
+        val holding = (judged - ends.toSet()).toMutableList(); val loose = ArrayList<DoubleArray>()
+        for (l in ends) if (between(l, holding)) holding += l else loose += l
         if (loose.isEmpty()) return emptyList()
         val total = loose.sumOf { Math.hypot(it[2] - it[0], it[3] - it[1]) }
         val longest = loose.maxBy { Math.hypot(it[2] - it[0], it[3] - it[1]) }
@@ -465,30 +506,30 @@ object ModelCheck {
                      /** The narrowest place a line is laid in, as the rules read it; a hole wider than it and two cells is refused. */
                      val floorMm: Double = Double.NaN) {
         /** The widest a hole may be before the check refuses the file for it. */
-        val holeLimitMm: Double get() = floorMm + 2 * HoleCheck.CELL_MM
+        val holeLimitMm: Double get() = HoleCheck.limitMm(floorMm)
     }
 
     /**
      * The check's measures on the layers of [text] whose stated heights are among [zs], each read as [checkAll] reads it
      * (the same rules on the same lines, with the same settings): with [parts] (the model placed as the file was sliced),
      * the hole and bare-outline rules too; without, the laid-twice rule alone (its floor [featureMinMm], which must then be
-     * given). The other arguments are [checkAll]'s.
+     * given). [coastMm] and [returnMm]: [Surface]'s; the other arguments are [checkAll]'s.
      */
     fun marks(text: String, parts: List<TriangleSoup>?, zBaseMm: Double, zs: Collection<Double>, tolUm: Long = 100, zaa: ZaaRule? = null,
               featureMinMm: Double = 0.0, firstLayerInsetMm: Double = 0.0, fuzzMm: Double = 0.0, infillMinMm: Double = Double.MAX_VALUE,
-              slicingTolMm: Double = 0.0, endOverlap: Double = 0.0): List<LayerMarks> {
+              slicingTolMm: Double = 0.0, endOverlap: Double = 0.0, coastMm: Double = 0.0, returnMm: Double = 0.0, topsLaid: Boolean = true): List<LayerMarks> {
         fun wanted(z: Double) = zs.any { Math.abs(it - z) < 1e-6 }
         if (parts == null) {
             require(featureMinMm > 0) { "the laid-twice rule's floor (plan.layer.walls.feature.min) is not known" }
-            return layers(text).filter { wanted(it.z) }.map { l ->
+            return layers(text, coastMm = coastMm, returnMm = returnMm).filter { wanted(it.z) }.map { l ->
                 LayerMarks(l.z, DoubledCheck.read(l.segs, featureMinMm, slicingTolMm, endOverlap, fuzzMm), Double.NaN, Double.NaN, Double.NaN, Double.NaN, emptyList(), 0.0, featureMinMm) }
         }
-        val sf = Surface(parts, zBaseMm, text, zaaMinMm = zaa?.minMm)
+        val sf = Surface(parts, zBaseMm, text, zaaMinMm = zaa?.minMm, coastMm = coastMm, returnMm = returnMm)
         val out = ArrayList<LayerMarks>()
         sf.ready()
         for ((k, l) in sf.layerLines.withIndex()) {
             if (!wanted(l.z)) continue
-            val lo = layerProblems(sf, k, tolUm / 1000.0, null, zaa, featureMinMm, if (k == 0) firstLayerInsetMm else 0.0, fuzzMm, infillMinMm, slicingTolMm, endOverlap)
+            val lo = layerProblems(sf, k, tolUm / 1000.0, null, zaa, featureMinMm, if (k == 0) firstLayerInsetMm else 0.0, fuzzMm, infillMinMm, slicingTolMm, endOverlap, topsLaid, small = true)
             val h = lo.hole
             out += LayerMarks(l.z, lo.twice, h?.widthMm ?: Double.NaN, h?.x ?: Double.NaN, h?.y ?: Double.NaN, h?.areaMm2 ?: Double.NaN, lo.bare?.pts ?: emptyList(), lo.bare?.longest ?: 0.0, lo.floor)
             sf.release(k)
@@ -499,9 +540,9 @@ object ModelCheck {
     private class Picture(val title: String, val outPts: List<DoubleArray>, val uncPts: List<DoubleArray>, val cx: Double, val cy: Double,
                           val uncoveredIs: String?)
 
-    /** One layer's problems and laid-twice reading (and its picture, when [imagesDir] is given). */
+    /** One layer's problems and laid-twice reading (and its picture, when [imagesDir] is given). [small]: with no hole to refuse, the widest spot left bare is read all the same ([marks]). */
     private fun layerProblems(sf: Surface, k: Int, tol: Double, imagesDir: java.nio.file.Path?, zaa: ZaaRule?, featureMinMm: Double, insetMm: Double,
-                              fuzzMm: Double, infillMinMm: Double, slicingTolMm: Double, endOverlap: Double): LayerOut {
+                              fuzzMm: Double, infillMinMm: Double, slicingTolMm: Double, endOverlap: Double, topsLaid: Boolean, small: Boolean = false): LayerOut {
         val out = ArrayList<String>()
         val layer = sf.layerLines[k]
         var reading = DoubledCheck.Reading.NONE
@@ -620,11 +661,17 @@ object ModelCheck {
             val badBare = !badOutline && bare.longest > wb
             if (badBare) out += "layer at z ${f(layer.z, 3)}: the model's outline has no line beside it along ${f(bare.longest, 2)} mm in one stretch, where the model holds a line (ending near ${f(bare.x, 2)}, ${f(bare.y, 2)})"
             // a hole inside the walls (HoleCheck) wider than the narrowest place a line is laid in, read to a grid cell either
-            // side; a layer laid with wave beads is left to the over-air rule, as above
-            val hole = if (model.any { it.wave }) null else HoleCheck.widest(loops, model, edges, fuzzMm, infillMinMm)
-            val badHole = hole != null && hole.widthMm > floor + 2 * HoleCheck.CELL_MM
+            // side; a piece of the layer laid with wave beads is left to the over-air rule, the pieces beside it are read
+            val limit = HoleCheck.limitMm(floor)
+            val unwaved = if (model.none { it.wave }) loops else plymeld.geom.Polygons.group(loops).filter { (o, hs) -> model.none { s -> s.wave && run {
+                val x = Math.round((s.x0 + s.x1) * 500); val y = Math.round((s.y0 + s.y1) * 500)
+                plymeld.geom.Polygons.contains(o, x, y) && hs.none { plymeld.geom.Polygons.contains(it, x, y) } } } }.flatMap { (o, hs) -> listOf(o) + hs }
+            val exposed = if (!topsLaid || unwaved.isEmpty()) emptyList() else sf.above(k).let { if (it.isEmpty()) unwaved else plymeld.geom.Booleans.difference(unwaved, it) }
+            val hole = HoleCheck.widest(unwaved, model, edges, fuzzMm, HoleCheck.circleMm(floor), infillMinMm, exposed) ?:
+                if (small) HoleCheck.widest(unwaved, model, edges, fuzzMm, 2 * HoleCheck.CELL_MM, infillMinMm) else null
+            val badHole = hole != null && hole.widthMm > limit
             if (badHole) { uncPts += doubleArrayOf(hole.x, hole.y)
-                out += "layer at z ${f(layer.z, 3)}: a hole inside the walls ${f(hole.widthMm, 2)} mm wide (${f(hole.areaMm2, 3)} mm2, at ${f(hole.x, 2)}, ${f(hole.y, 2)}), where the model holds a line: no line laid there" }
+                out += "layer at z ${f(layer.z, 3)}: a hole inside the walls ${f(hole.widthMm, 2)} mm wide${if (hole.orMore) " or more" else ""} (${f(hole.areaMm2, 3)} mm2, at ${f(hole.x, 2)}, ${f(hole.y, 2)}), beside ${hole.beside.joinToString(" and ") { it.lowercase() }}, where the model holds a line: no line laid there" }
             // plastic laid twice (DoubledCheck): two lines over each other further than neighboring lines overlap by plan, over
             // a spot wider than the narrowest place a line is laid in, read to a grid cell either side. Measured on every
             // layer (the slice's "laid twice" line), a problem only when DoubledCheck.REFUSES; drawn in the layer's picture
@@ -661,6 +708,19 @@ object ModelCheck {
     private class Bare(val longest: Double, val x: Double, val y: Double, val pts: List<DoubleArray>)
 
     /**
+     * The side of [loop], one of the cut [edges] (mm), the model is on: 1.0 left of the loop's way round, -1.0 right of it. Read
+     * off its longest edge a hair to the left, not from which way it runs: a mesh turned inside out cuts into loops turned round.
+     */
+    internal fun sideOf(loop: Polygon, edges: Grid): Double {
+        val m = loop.size
+        var best = 0; var bl = -1.0
+        for (i in 0 until m) { val l = Math.hypot((loop.x((i + 1) % m) - loop.x(i)).toDouble(), (loop.y((i + 1) % m) - loop.y(i)).toDouble()); if (l > bl) { bl = l; best = i } }
+        val ax = loop.x(best) / 1000.0; val ay = loop.y(best) / 1000.0; val bx = loop.x((best + 1) % m) / 1000.0; val by = loop.y((best + 1) % m) / 1000.0
+        val l = Math.hypot(bx - ax, by - ay); val eps = minOf(0.01, l / 4)
+        return if (edges.inside((ax + bx) / 2 - (by - ay) / l * eps, (ay + by) / 2 + (bx - ax) / l * eps)) 1.0 else -1.0
+    }
+
+    /**
      * Each outline point of [loops] (the cross-section, outer loops counter-clockwise: the model on their left), every
      * quarter of [w], probed half of [w] in: bare when the model there holds a line (a disc as wide as the narrowest place
      * a line is laid in, [floor], fits in the cross-section touching the outline point within [tol]: an acute corner's
@@ -691,14 +751,7 @@ object ModelCheck {
         for (loop in loops) {
             if (Math.abs(loop.signedAreaMm2()) < w * w * 2) continue                // too small to hold a line
             val m = loop.size
-            // the side the model is on (+1: left of the loop's way round), read off its longest edge a hair to the left
-            val side = run {
-                var best = 0; var bl = -1.0
-                for (i in 0 until m) { val l = Math.hypot((loop.x((i + 1) % m) - loop.x(i)).toDouble(), (loop.y((i + 1) % m) - loop.y(i)).toDouble()); if (l > bl) { bl = l; best = i } }
-                val ax = loop.x(best) / 1000.0; val ay = loop.y(best) / 1000.0; val bx = loop.x((best + 1) % m) / 1000.0; val by = loop.y((best + 1) % m) / 1000.0
-                val l = Math.hypot(bx - ax, by - ay); val eps = minOf(0.01, l / 4)
-                if (edges.inside((ax + bx) / 2 - (by - ay) / l * eps, (ay + by) / 2 + (bx - ax) / l * eps)) 1.0 else -1.0
-            }
+            val side = sideOf(loop, edges)
             // the loop's convex corners (turning toward the model by more than [CORNER_DEG] within a line), by their place along
             // it: within a line of one, the outline is not judged (a wall rounds or cuts a corner, fuzzy skin's resampling across it)
             val at = DoubleArray(m + 1)
@@ -827,7 +880,11 @@ object ModelCheck {
                    * edge where the model holds it, BoundaryWalls.onLine, CurvedCheck): an inner wall along it walls it, as an outer one does elsewhere (such a line never shows;
                    * plan.technique.curved.island.boundary.walls). Null: none.
                    */
-                  private val innerEdge: ((Double, Double, Double, Double) -> Boolean)? = null) {
+                  private val innerEdge: ((Double, Double, Double, Double) -> Boolean)? = null,
+                  /** How much of a path's end the filament coasts over (hardware.filament.retract.coast.distance, mm; [layers]); 0 = none. */
+                  coastMm: Double = 0.0,
+                  /** Over how much of a path's start the restore after a retraction may be spread (hardware.filament.retract.return.distance, mm; [layers]); 0 = none. */
+                  returnMm: Double = 0.0) {
         /** Whether outline point ([x], [y]) of layer [k]'s cut lies on a line between two parts printed apart, inside the model ([innerEdge]). */
         internal fun onInnerEdge(k: Int, x: Double, y: Double, tolMm: Double): Boolean = innerEdge?.invoke(cutZ[k], x, y, tolMm) == true
         /** Whether an outline point lies on the open section's cut (within [tolMm] of a side of the box). */
@@ -838,7 +895,7 @@ object ModelCheck {
         /** [loops], the model cut at [z] mm, inside the open section's box (as they are with none; none above its top). */
         private fun inCut(z: Double, loops: List<Polygon>): List<Polygon> = if (cutRect == null || loops.isEmpty()) loops
             else if (z > cut!![4] + 1e-6) emptyList() else plymeld.geom.Booleans.intersection(loops, cutRect)
-        internal val layerLines: List<LayerLines> = layers(text, thickness)
+        internal val layerLines: List<LayerLines> = layers(text, thickness, coastMm, returnMm)
         private val cutZ = DoubleArray(layerLines.size) { k -> layerLines[k].z - layerLines[k].h / 2 + zBaseMm }
         private val sections = if (layerLines.isEmpty()) emptyList() else
             parts.map { p -> Slicer.slice(p, cutZ).let { ls -> if (clip == null && cutRect == null) ls else ls.mapIndexed { k, l ->
@@ -865,8 +922,23 @@ object ModelCheck {
                 if (extra.isEmpty()) u[k] else plymeld.geom.Booleans.unionPositive(sections.flatMap { it[k].loops } + extra).let { if (clip == null) it else clip.invoke(cutZ[k], it) }
             }
         }
-        /** The layers' unions and wall outlines made now, on the calling thread: before per-layer parallel work reads them. */
-        internal fun ready() { wallUnions }
+        // the layers by the plane their cut lies on (the slicer's own grid): layers of one thickness each lie a cut apart, so the
+        // model over or under one is the next one's own cut, not cut again. None where the cuts are an open section's or a region's
+        private val atPlane = if (clip != null || cutRect != null) emptyMap() else cutZ.indices.associateBy { plymeld.geom.Units.mm(cutZ[it]) }
+        private fun layerCutAt(z: Double): Int? = atPlane[plymeld.geom.Units.mm(z)]
+        /**
+         * The layers' unions and wall outlines made now, on the calling thread, and with [over] the parts' cuts over every layer
+         * that is no layer's own ([above]): before per-layer parallel work reads them. Cut a layer at a time, a mesh too large for the slicer to keep
+         * ready ([Slicer]) is made ready again on every thread at once, a copy of all its triangles each.
+         */
+        internal fun ready(over: Boolean = false) {
+            wallUnions
+            if (!over) return
+            // low to high, as the slicer sweeps (layers of unlike thickness need not lie so)
+            val order = aboves.indices.filter { layerCutAt(overZ(it)) == null }.sortedBy { overZ(it) }; val zs = DoubleArray(order.size) { overZ(order[it]) }
+            val cuts = parts.map { Slicer.slice(it, zs) }
+            for ((j, k) in order.withIndex()) aboves[k] = cuts.flatMap { it[j].loops }
+        }
         /** The outline a layer's walls must cover: its cut at the middle, and with Z anti-aliasing where it reaches out over a slope. */
         internal fun wallLoops(k: Int): List<Polygon> = wallUnions[k]
         private val grids = arrayOfNulls<Grid>(layerLines.size)
@@ -877,12 +949,12 @@ object ModelCheck {
         private val partGrids = Array(sections.size) { arrayOfNulls<Grid>(layerLines.size) }
         internal fun partGrid(p: Int, k: Int): Grid = partGrids[p][k] ?: gridOf(sections[p][k].loops).also { partGrids[p][k] = it }
         /**
-         * Layer [k]'s grids and its cut below let go, once its rules have read it ([checkAll]): made again if asked for
+         * Layer [k]'s grids and its cuts below and above let go, once its rules have read it ([checkAll]): made again if asked for
          * (the travel rule after a plate's model check), so a check holds only the layers it is reading, not every one.
          */
-        internal fun release(k: Int) { grids[k] = null; for (g in partGrids) g[k] = null; belows[k] = null }
-        /** How many of the layers' grids and cuts below are held now (the outline's, each part's, the cut below; [release]). */
-        internal fun held(): Int = grids.count { it != null } + partGrids.sumOf { g -> g.count { it != null } } + belows.count { it != null }
+        internal fun release(k: Int) { grids[k] = null; for (g in partGrids) g[k] = null; belows[k] = null; aboves[k] = null }
+        /** How many of the layers' grids and cuts are held now (the outline's, each part's, the cuts below and above; [release]). */
+        internal fun held(): Int = grids.count { it != null } + partGrids.sumOf { g -> g.count { it != null } } + belows.count { it != null } + aboves.count { it != null }
         private fun gridOf(loops: List<Polygon>) = Grid.ofLoops(loops)
         /** A layer this g-code does not have counts every point as on the surface (the stricter reading). */
         fun at(x: Double, y: Double, layerZ: Double, h: Double): Boolean {
@@ -893,9 +965,20 @@ object ModelCheck {
         /** The model's cross-section under layer [k]: its cut one layer height below the layer's middle (the over-air rule), made when first asked for. */
         internal fun below(k: Int): List<Polygon> = belows[k] ?: run {
             val z = cutZ[k] - layerLines[k].h
+            layerCutAt(z)?.let { return loops(it) }
             val loops = parts.flatMap { p -> Slicer.slice(p, doubleArrayOf(z))[0].loops }.let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }
             (if (clip == null) loops else clip.invoke(z, loops)).also { belows[k] = it }
         }
+        private fun overZ(k: Int) = cutZ[k] + layerLines[k].h
+        // each part's loops there where no layer is cut, all made by [ready] (over), each let go once its layer is read ([release])
+        private val aboves = arrayOfNulls<List<Polygon>>(layerLines.size)
+        /**
+         * The model's cross-section over layer [k]: its cut one layer height above the layer's middle, whatever prints it (another
+         * frame, or nothing). Over an open section's top ([cut]) the model is not read, its parts cut there: the layer's own ground,
+         * for the model goes on.
+         */
+        internal fun above(k: Int): List<Polygon> = if (cut != null && layerLines[k].z + layerLines[k].h / 2 > cut[4] + 1e-6) loops(k) else layerCutAt(overZ(k))?.let { loops(it) } ?:
+            (aboves[k] ?: parts.flatMap { p -> Slicer.slice(p, doubleArrayOf(overZ(k)))[0].loops }).let { if (it.size > 1) plymeld.geom.Booleans.unionPositive(it) else it }
         /** Whether this g-code has a layer at [layerZ]. */
         fun has(layerZ: Double): Boolean = byZ.containsKey(Math.round(layerZ * 1000))
         // each layer's support lines as a grid, made when first asked for and kept (support lines are few): a bridge line's
@@ -928,9 +1011,17 @@ object ModelCheck {
 
     /**
      * The model's lines, layer by layer. [thickness]: where a layer's thickness varies along it (a curved layer), its real
-     * thickness at each segment's middle; null: each layer as thick as its stated height everywhere.
+     * thickness at each segment's middle; null: each layer as thick as its stated height everywhere. [coastMm]: how much of a
+     * path's end before a retraction the filament's settings lay with no filament pushed, the pressure left in the nozzle
+     * laying it (hardware.filament.retract.coast.distance): moves that push none, going on from a path at its own feed
+     * rate for no longer than that and followed by a retraction, are read as the path's line; 0 = none are.
+     * [returnMm]: over how much of a path's start the settings spread the plastic a retraction drew back
+     * (hardware.filament.retract.return.distance): the widest of a path that starts with some of it still to return (drawn
+     * back by the retractions before it and not pushed back standing still) is read past it, where there is more of the path
+     * than that, or the rest of the line would read narrower than it is. A path that starts with nothing to return is read
+     * whole.
      */
-    internal fun layers(text: String, thickness: Thickness? = null): List<LayerLines> {
+    internal fun layers(text: String, thickness: Thickness? = null, coastMm: Double = 0.0, returnMm: Double = 0.0): List<LayerLines> {
         val out = ArrayList<LayerLines>()
         var segs = ArrayList<Seg>(); var z = Double.NaN; var h = 0.2; var started = false
         var sup = ArrayList<Seg>()
@@ -944,12 +1035,27 @@ object ModelCheck {
         // scale for the rest (Seg.bead): the bead's cross-section, t (w - t (1 - pi/4)) on a layer t thick, goes as the
         // plastic per mm
         val path = ArrayList<Pair<Seg, Double>>()
+        // the restore spread over a path's start: the filament drawn back and not yet returned standing still ([owed]); how much
+        // has been laid since the line that began with some of it started ([since], infinite: it began with none), and the same
+        // where the path being read starts
+        var owed = 0.0; var laying = false; var since = Double.POSITIVE_INFINITY; var pathSince = Double.POSITIVE_INFINITY
+        // coasting: the path just ended, its layer's lines, and the moves since that push no filament (x0, y0, x1, y1, z0, z1)
+        var ended: Seg? = null; var endedIn = segs; val dry = ArrayList<DoubleArray>()
+        fun coasted() {
+            val s = ended
+            // (each end rounded to the file's 0.001 mm)
+            if (s != null && dry.isNotEmpty() && dry.sumOf { Math.hypot(it[2] - it[0], it[3] - it[1]) } <= coastMm + 0.002 * dry.size) for (d in dry)
+                endedIn += Seg(d[0], d[1], d[2], d[3], s.w, s.wall, s.tool, d[4], d[5], s.wave, s.infill, s.feature, s.run).also { it.bead = s.bead; it.t = s.t }
+        }
         fun endPath() {
             if (path.isEmpty()) return
             // a scarf seam's ramp and the pass laid over it at the loop's end are one line ([scarfJoined])
             scarfJoined(path, z)?.let { r -> for (i in path.indices) path[i] = path[i].first to r[i] }
             // the widest from segments long enough that the file's rounding of E does not set it
-            val long = path.filter { (s, _) -> Math.hypot(s.x1 - s.x0, s.y1 - s.y0) >= 0.05 }.takeIf { it.isNotEmpty() } ?: path
+            fun long(ps: List<Pair<Seg, Double>>) = ps.filter { (s, _) -> Math.hypot(s.x1 - s.x0, s.y1 - s.y0) >= 0.05 }.takeIf { it.isNotEmpty() }
+            var along = pathSince
+            val past = if (returnMm <= 0) path else path.filter { (s, _) -> val at = along; along += Math.hypot(s.x1 - s.x0, s.y1 - s.y0); at >= returnMm - 0.002 }
+            val long = long(past) ?: long(path) ?: path
             val ts = if (thickness == null || z.isNaN()) null else DoubleArray(path.size) { i -> val s = path[i].first
                 thickness.at(z, (s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2).let { t -> if (t.isNaN() || t <= 0) h else t } }
             if (ts == null) {
@@ -962,10 +1068,10 @@ object ModelCheck {
                 // (on one thickness throughout, the reading above). A thinner stretch lays less plastic per mm at the same
                 // width: read on the layer's stated height, a curved island's walls 0.44 mm wide read 0.32 mm where the layer
                 // is two thirds as thick as where it is thickest
-                val longOnly = long !== path
+                val from = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Seg, Boolean>()).also { f -> for (p in long) f += p.first }
                 var c = Double.MAX_VALUE
                 for ((i, p) in path.withIndex()) { val (s, rate) = p
-                    if (rate > 0 && (!longOnly || Math.hypot(s.x1 - s.x0, s.y1 - s.y0) >= 0.05)) c = minOf(c, (s.w - ts[i] * (1 - Math.PI / 4)) * ts[i] / rate) }
+                    if (rate > 0 && s in from) c = minOf(c, (s.w - ts[i] * (1 - Math.PI / 4)) * ts[i] / rate) }
                 if (c < Double.MAX_VALUE) for ((i, p) in path.withIndex()) { val (s, rate) = p; val t = ts[i]
                     s.bead = minOf(s.w, c * rate / t + t * (1 - Math.PI / 4)) }
                 for ((i, p) in path.withIndex()) p.first.t = ts[i]
@@ -994,27 +1100,37 @@ object ModelCheck {
             if (!(ws[0] == "G1" || ws[0] == "G0" || arc)) continue
             fun num(ch: Char) = ws.drop(1).firstOrNull { it.isNotEmpty() && it[0] == ch }?.substring(1)?.toDoubleOrNull()
             val nx = num('X') ?: x; val ny = num('Y') ?: y; val nz = num('Z') ?: zc; val e = num('E') ?: 0.0
-            if (started && e > 0 && !x.isNaN() && (nx != x || ny != y || arc) && feature in MODEL) {
+            val moves = nx != x || ny != y || arc
+            // (the last of a restore is what the file's rounding of its parts leaves)
+            if (e > 0 && moves) { if (!laying) { laying = true; since = if (owed > 0.001) 0.0 else Double.POSITIVE_INFINITY; owed = 0.0 } }
+            else if (e > 0) owed = maxOf(0.0, owed - e) else { owed -= e; if (moves || e < 0) laying = false }
+            if (started && e > 0 && !x.isNaN() && moves && feature in MODEL) {
+                if (path.isEmpty()) pathSince = since
                 if (broken) { run++; broken = false }
                 if (arc) {
                     val chords = ArrayList<Seg>()
                     arcChords(x, y, nx, ny, x + (num('I') ?: 0.0), y + (num('J') ?: 0.0), ws[0] == "G2") { ax, ay, bx, by -> chords += Seg(ax, ay, bx, by, w, feature in WALLS, tool, nz, nz, feature in WAVES, feature in INFILL, feature, run) }
                     val len = chords.sumOf { Math.hypot(it.x1 - it.x0, it.y1 - it.y0) }
                     segs += chords
+                    ended = chords.lastOrNull(); endedIn = segs; dry.clear()
                     if (len > 0) for (s in chords) path += s to e / len
                 } else {
                     val s = Seg(x, y, nx, ny, w, feature in WALLS, tool, zc, nz, feature in WAVES, feature in INFILL, feature, run)
                     (if (feature == ABOVE) above else segs) += s
+                    ended = s; endedIn = if (feature == ABOVE) above else segs; dry.clear()
                     path += s to e / Math.hypot(nx - x, ny - y)
                 }
             } else {
                 // a support line: kept apart from the model's, for what it holds up
-                if (started && e > 0 && !x.isNaN() && (nx != x || ny != y || arc) && feature in SUPPORT) {
+                if (started && e > 0 && !x.isNaN() && moves && feature in SUPPORT) {
                     if (arc) arcChords(x, y, nx, ny, x + (num('I') ?: 0.0), y + (num('J') ?: 0.0), ws[0] == "G2") { ax, ay, bx, by -> sup += Seg(ax, ay, bx, by, w, false, tool, nz, nz, feature = feature) }
                     else sup += Seg(x, y, nx, ny, w, false, tool, zc, nz, feature = feature)
                 }
                 if (nx != x || ny != y || e < 0) { endPath(); broken = true }     // a travel or a retraction ends it (a feed rate alone does not)
+                if (e < 0) { coasted(); ended = null; dry.clear() }
+                else if (nx != x || ny != y) { if (coastMm > 0 && ended != null && e == 0.0 && !arc && num('F') == null) dry += doubleArrayOf(x, y, nx, ny, zc, nz) else { ended = null; dry.clear() } }
             }
+            if (laying && moves && !x.isNaN()) since += Math.hypot(nx - x, ny - y)
             x = nx; y = ny; zc = nz
         }
         flush()
@@ -1050,6 +1166,7 @@ object ModelCheck {
             val mx = (a.x0 + a.x1) / 2; val my = (a.y0 + a.y1) / 2
             val j = near.firstOrNull { j -> low[j] != low[i] && path[j].first.let { b -> b.wall && b.run == a.run && segDist(b, mx, my) <= t } } ?: continue
             r[i] = path[i].second + path[j].second
+            a.scarf = true
         }
         return r
     }
