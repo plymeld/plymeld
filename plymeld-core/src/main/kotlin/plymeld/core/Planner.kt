@@ -49,7 +49,7 @@ class ToolPath(val feature: Feature, val xy: LongArray, val closed: Boolean, val
                /**
                 * Laid in this order among its feature's paths on the layer, each as given, never reversed; -1 = ordered for
                 * travel. A ring pattern's rings (concentric-inside-out, concentric-outside-in): the whole rings in order, in one
-                * direction, and concentric-inside-out's arcs in groups, each from the middle out, back and forth
+                * direction (concentric-inside-out's a spiral, [SurfaceFill.spirals]), and concentric-inside-out's arcs in groups, each from the middle out, back and forth
                 * ([SurfaceFill.backAndForth]; ordered for travel alone, an arc could go down before the one inside it). A wave
                 * overhang's joined
                 * fronts ([WavePaths]): each path after those it leans on. A wave overhang's cover ([WaveCover]): each line from
@@ -210,6 +210,8 @@ class LayerPlanOut(val index: Int, val topZUm: Long, val heightUm: Long, val pat
 object Planner {
     /** False: the ground the lines leave bare is read only to a line's width round the solid fills and in from the outline ([FillGaps]; a test's control). */
     @Volatile var gapSpotsWhole: Boolean = true
+    /** False: a run of whole rings is laid ring by ring with a step from each to the next ([SurfaceFill.joined]) instead of as a spiral ([SurfaceFill.spirals]; a test's control). */
+    @Volatile var ringSpirals: Boolean = true
 
     /**
      * The longest connector joining two infill lines along the region's boundary, in line spacings
@@ -805,6 +807,7 @@ object Planner {
             if (coreLast[i] >= 0) kb.polys(coreRegion.getValue(coreLast[i]))
             if (i == 0) { kb.text(onBed != null).polys(onBed ?: emptyList()).polys(allOutlines[0]).polys(asPrinted[0]) }
             if (!gapSpotsWhole) kb.text("gap spots cut")
+            if (!ringSpirals) kb.text("rings joined")
             // the other parts beside this one, for one part of several: they leave out a speck in front of one and lay a seam
             // one covers as a point seam
             if (otherParts != null) kb.text("others").polys(otherPartsAt[i].value)
@@ -1487,8 +1490,8 @@ object Planner {
                 when (pattern) {
                     in SurfaceFill.LINE_PATTERNS -> hatch(region, feature, width, spacing, angles, beside = beside)
                     // the ring patterns are laid in the order given here ([ToolPath.sequence]): whole rings one after another in one
-                    // direction, the rings joined into one path where they lie side by side (SurfaceFill.joined: one start, not one per ring);
-                    // the first starts at the back
+                    // direction. Loops along the outline lying side by side are joined into one path (SurfaceFill.joined: one start, not
+                    // one per loop), the first started at the back
                     "concentric-outside-in" -> for (pc in SurfaceFill.joined(SurfaceFill.concentricCut(grown(), spacing, shortestPieceUm(width))
                             .map { if (it.closed) SurfaceFill.Piece(seamAtBack(Polygon(it.xy)).xy, true) else it }, 2 * spacing))
                         paths.add(ToolPath(feature, pc.xy, pc.closed, width, h, sequence = ringSeq++))
@@ -1497,21 +1500,25 @@ object Planner {
                     // each running on past its arc beside a wall it runs along, narrowed to what lies within its reach past the
                     // region's edge (reachUm; beside a fill that owns the edge, up to that fill's plastic less this line's reach),
                     // less the slicing tolerance (the wall is known no closer: run along it at its reach, the line read as laid
-                    // over the wall in specks a few microns wide all along); a whole circle joins the circles beside it, as the
-                    // outside-in rings do. The arcs are laid back and forth, one stretch of the surface finished before the next
-                    // (SurfaceFill.backAndForth), a step from arc to arc no longer than a hatch's link from line to line. That step
-                    // is a travel without a retraction, as a link has none ([ringSteps]), not a link: where the arcs run on narrowed
-                    // along the edge, a link beside it would lie over them
+                    // over the wall in specks a few microns wide all along); whole circles side by side are laid as one spiral
+                    // (SurfaceFill.spirals: one start, no step from ring to ring), rings where its lines may not be laid a quarter
+                    // wider or its ends do not fit; its end narrows over the length a change in the count of lines is spread over, or this
+                    // line's width where that is longer. The arcs are laid back and forth, one stretch of the
+                    // surface finished before the next (SurfaceFill.backAndForth), a step from arc to arc no longer than a hatch's link
+                    // from line to line. That step is a travel without a retraction, as a link has none ([ringSteps]), not a link:
+                    // where the arcs run on narrowed along the edge, a link beside it would lie over them
                     "concentric-inside-out" -> {
                         val ru = reachUm(width, h, s.infillWallOverlap)
                         val reach = Offset.offset(region, ru - s.resolutionUm).let { g -> if (beside == null || g.isEmpty()) g else
                             Booleans.difference(g, beside(s.resolutionUm - ru)) }
-                        for (pc in SurfaceFill.backAndForth(SurfaceFill.joined(
-                            SurfaceFill.circles(clipped(), spacing, shortestPieceUm(width), width, reach, s.infillWallOverlap, s.resolutionUm, s.minFeatureUm + 2 * s.resolutionUm), 2 * spacing, width), ANCHOR_SPACINGS * spacing)) {
+                        val on = clipped(); val keep = s.minFeatureUm + 2 * s.resolutionUm
+                        val rings = SurfaceFill.circles(on, spacing, shortestPieceUm(width), width, reach, s.infillWallOverlap, s.resolutionUm, keep)
+                        for (pc in SurfaceFill.backAndForth(if (ringSpirals) SurfaceFill.spirals(rings, on, spacing, 2 * spacing, width, s.infillWallOverlap, s.resolutionUm, s.maxBeadFor(if (first) s.firstLayerWidthUm else s.innerWallWidthUm), maxOf(width, s.transitionLengthUm))
+                            else SurfaceFill.joined(rings, 2 * spacing, width), ANCHOR_SPACINGS * spacing)) {
                             // a whole circle laid as an open path round to its start
                             val xy = if (pc.closed) pc.xy + longArrayOf(pc.xy[0], pc.xy[1]) else pc.xy
                             val ws = pc.widths?.let { if (pc.closed) it + it[0] else it }
-                            paths.add(ToolPath(feature, xy, false, width, h, retractBefore = !pc.step, widths = ws, sequence = ringSeq++))
+                            paths.add(ToolPath(feature, xy, false, maxOf(width, ws?.max() ?: 0L), h, retractBefore = !pc.step, widths = ws, sequence = ringSeq++))
                         }
                     }
                     else -> error("${feature.label} pattern '$pattern' is not implemented yet (line patterns, concentric-outside-in, concentric-inside-out, archimedeanchords)")

@@ -2072,7 +2072,7 @@ neighboring lines share. A narrower line reaches into the wall the line-end over
 at least half a line (the hatch's own bound for slivers), and where the ground is narrower than half a line by no more
 than half a line's end overlap, at half a line reaching over the ring inside it by the difference, as a line end reaches
 into what it meets. Where it runs round to its next arc the two are one line; round the whole circle, the circle is
-whole (and is joined with the rings beside it into one path, as whole rings are); where its band reaches the ground with no arc of its circle
+whole (and is laid with the rings beside it, as whole rings are: decision 132); where its band reaches the ground with no arc of its circle
 there (past an oval's tip), it is a piece of its own. A free end is narrowed until its round end reaches past that ground
 by no more than the slicing tolerance, the points before it no wider than the next by more than twice the tolerance (the
 file lays a move at its ends' mean width); points are taken a quarter of a line apart, more where the width changes
@@ -2091,7 +2091,8 @@ from the bead model, not measured), and that setting is the variable-width walls
 narrowed ring keeps its arcs): a change to every variable-width wall's file, outside this fix.
 
 **Consequences.** A path with a narrowed stretch is written as straight moves, not fitted to arcs (the writer fits only a
-path of one width); a run of whole rings that a narrowed ring joins is too, so the file grows. Line patterns leave the
+path of one width). (A run of whole rings that a narrowed ring joined was too; decision 132 lays it as a spiral,
+written as straight moves too.) Line patterns leave the
 same wedge where their lines run nearly along a wall: not changed here (decision 129 fills it). The regression cases: unchanged (none lays this pattern). The catalog: a new model, an oval 24 by 14 mm
 with its top in rings (its top layer read by the walls' measure on 0.02 mm cells: the whole oval on the walls' 5-micron
 cells ran the catalog out of memory); no other measure moves. Tests: RingTopTest (a quarter of the catalog's oval, its
@@ -5267,8 +5268,8 @@ opposite ends, so before each one the head retracted, lifted, and crossed the su
   another is started. The next group is the nearest from there, by either end of its first arc, of those whose first
   arc's inner neighbors are all laid: no arc goes down before the one right inside it. Of two as near, the one made
   first. Where nothing of the surface is laid yet, the innermost arc, counter-clockwise.
-- Whole rings keep their place, their one direction, and their joining into one path. A surface that is all whole rings
-  is laid exactly as before. Separate pieces of a surface are laid one after another, as before.
+- Whole rings keep their place, their one direction, and their joining into one path (a spiral: decision 132). A surface
+  that is all whole rings is laid exactly as before. Separate pieces of a surface are laid one after another, as before.
 - "Inside out" holds for whole rings and within each group, not for the whole surface by radius; the setting's
   description says so. The pattern keeps its name.
 - The step from arc to arc is the hop a surface in lines links from line to line with a bead along the edge, three
@@ -5552,7 +5553,7 @@ The check reads a path over itself where it has turned a whole turn since (withi
 (nearer along the earlier stretch than across it): from where it comes to lie on that stretch it is read as a path of its
 own, by decision 47's allowances and floor. Short of a whole turn a path lies over itself by design: its round ends, the
 inside of its turns, a tip's run-in out and back, a center line folding back. A closed ring's end meets its start past the
-end of the stretch it meets, not beside it, and is not found; rings joined into one path and a spiral's turns lie beside
+end of the stretch it meets, not beside it, and is not found; loops joined into one path and a spiral's turns lie beside
 each other. A scarf seam's ramp and the pass laid over it are one line, as every other rule reads them (`ModelCheck`).
 
 **Rejected.** Reading every overlap of a path with itself: on the regression cases eight times as many spots on the
@@ -5569,3 +5570,89 @@ sizes, three spacings, and both kinds of middle; in written files at two layer h
 middle twice at one place, and the check finds nothing; controls: a ring gone round twice, by geometry and by the check;
 both seen to fail on the code before), DoubledCheckTest (a ring of two turns and a loop's start laid again are found; one
 turn, joined rings, a spiral, a line out and back, and a scarf seam are not).
+
+## 132. Whole rings side by side are laid as one spiral, its last turns sharing the ground to the round edge (2026-12-31)
+
+**Context.** On a surface in round rings (`concentric-inside-out`) whole rings side by side were one path: each ring closed
+on its own start, then a step one spacing long led to the next. Every circle is sampled from the same angle, so all the
+steps lay on one radius, each at the line's full flow over ground the rings already cover: a faint straight line from the
+middle to the back edge.
+
+**Decision.** A run of whole rings is one spiral, a spacing further out each turn. Nothing to set: it is how the rings are
+joined.
+
+- The round edge stays round. A closing ring after the last full turn would lie over that turn, from not at all to wholly.
+  A spiral meets the edge at a slant instead: over its last turn the ground left goes from a line and more to nothing, and
+  the lines beside the edge have to take that up.
+- **Three quarters of a line to one and a quarter.** A line goes no narrower than half a line (decision 64), so the last one
+  ends (its tip) at half a line. That half is left over: the turn that begins right past the tip and the one that ends right
+  before it share it, a quarter of a line each. So a quarter is the least by which a line has to be wider or narrower
+  somewhere, and none is by more, but in the taper to the tip. No ground is bare that rings would cover. A visible surface is
+  held to that, not to the narrowest place a line is laid in, the pre-print check's floor for a hole: a crescent narrower
+  than that floor shows as a groove.
+- **Three turns share the ground**, the fewest that keep that range: the last; the one before, whose outer side moves by a
+  quarter as the last one tapers; and the one before that, whose outer side moves in turn. The third's inner side is the full
+  line's. Each takes a third of what the edge lies nearer or further than the full line there.
+- **As little sideways as keeps the range.** A line's sides move sideways by no more than a spacing a turn, the rate the
+  spiral goes out itself; where the edge has a pinch too deep for that, by as little more as keeps the range, and never faster
+  than in the taper. The sides are built directly: the bounds the range sets at each place, a quarter of a line apart at the
+  most, made nowhere steeper than that rate by one pass each way, and the even share kept between them.
+- **The taper** is where the count of lines side by side falls by one, and it is as long as the walls spread such a change
+  over: `plan.layer.walls.transition_length`, one width of the tool's narrowest line, and no less than the width of the line
+  laid here. No line's side moves by more than a quarter of a line in it.
+- **The tip lies where the least sideways movement keeps the range.** The widest line, the one that begins past the tip, is
+  one and a quarter wherever that is, so it does not tell one place from another. Of places as good, a line's width apart
+  at the most, the nearest to the back, where rings start, and of two as near the one counter-clockwise. A tip where the edge
+  comes nearer would leave the turn past it the tip's half and the edge's opening both.
+- Round a hole it starts the same way, mirrored. One full line joins the two ends, so the tip there lies where that line
+  meets the hole as it meets the edge, or about there; where no such place keeps the range, the next at the edge is tried.
+- **Rings with their steps where the range cannot be kept**, never a wider or a narrower line: fewer rings than the three
+  turns need (and three more at a hole), an edge with a pinch deeper than they can share, a
+  `plan.layer.walls.line.width.max` less than a quarter over the line, a ring narrowed between two others, or a spiral that
+  would leave the region between two rings. A single ring stays a closed loop.
+- The width changes over the tip's round end, half a line's length, and by no more than twice the slicing tolerance from
+  point to point, since a move is laid at its ends' mean.
+- A line keeps its own width's share of the end overlap past a wall. How far the wall lies past where another line would
+  begin is kept with the edge, so a narrower line ends short of the wall by its share, and of another line not at all.
+- From the middle it starts at the middle itself, at full width. The first turn, from nothing to a spacing out, lies on as
+  much ground as it has plastic for (3.38 against 3.40 spacings squared), and no point there is further than half a spacing
+  from the line. At the very middle a line laid round a point piles up: within half a spacing 1.6 times its ground's plastic,
+  where the first ring laid 2.0 times.
+- Where a wall runs round the run nearer than one more ring, the spiral ends at the line's reach there, and takes the
+  ground of any arcs of that ring; where it cannot keep the range so, the arcs stay and it ends at its own last ring's edge. A
+  first or last ring narrowed along a wall is part of the spiral.
+- The spiral is written as its own points, 10 microns to a chord at the most, not fitted to arcs. The first turns fitted as
+  about four arcs each, a millimeter or so long. A firmware cuts an arc into pieces of a set length (Klipper's `[gcode_arcs]`
+  resolution, 1 mm unless configured), and an arc shorter than two pieces runs as one chord: the middle came out a square,
+  0.2 mm off the curve. The writer knows that length only where the machine states it
+  (`hardware.machine.<key>.firmware.arc_segment`).
+- The laid-twice check splits a path that goes round over itself into stretches; one of no length, between two that meet
+  within rounding, was read as a dot of the path on itself. It is left out.
+
+**Rejected.** A closed ring after the last turn: up to a whole line laid twice. Ending the spiral where the last line stops
+fitting: a wedge left bare, a line wide where it starts. The narrowed line going on past half a line until what is left
+passes the check as no hole: a crescent up to 0.13 mm wide stays bare, a quarter turn long, longer the wider the surface. The
+tip always at the back, and the turn past it as wide as what is left there: 1.4 times a line over a long arc, more where the
+edge comes nearer at the back. Two turns sharing the ground: about a third of a line off, at the best. Four: no nearer a
+line's width at the widest and the narrowest, for one more line that moves. The steps kept but spread round the rings: as
+many marks, elsewhere. Arcs only where the firmware's pieces keep to the
+tolerance: at 1 mm that is a radius of 10 mm and more, and nothing says what the length is where the machine does not.
+
+**Consequences.** On a round top 36 mm across about a quarter of a turn's length is more than a tenth narrower than a line,
+and as much more than a tenth wider, spread over the last three turns; where the edge comes 0.19 mm nearer at the back and
+opposite, about two fifths of a turn each. All are of one height with the lines beside them, but lines of other widths may
+catch a raking light. At the tip two lines move sideways by a quarter of a line within about a line's length. A
+top whose rings were all fitted as arcs takes many more moves. The loops of `concentric-outside-in` are not round and keep
+their steps. Ironing is laid in lines over the outline and does not read the rings. The catalog: only the oval top in rings
+moves (laid twice 0.166 to 0.025 mm2, the steps gone; bare ground as the rings leave it, 0.32 mm2, the widest 0.04 mm).
+Tests: RingEndingTest (36 written tops, round, with the edge nearer at one place or two, and with a hole, to 50 mm: every
+line in the range but in the taper, that no longer than its bound, no more bare than rings, nothing laid twice, no step,
+the same file twice; controls: the widest line a tenth wider, rings, no line wider than a line; and 960 runs of rings read
+for how many stay rings: 40, all 3 mm in radius round a 2 mm hole), RingSpiralTest (36 discs and round holes in written files:
+half a spacing out every half turn between the ends, the plastic of the ground, the edges where the rings had them, no more
+bare than the rings, no hole, nothing laid twice, the width from move to move, the first turns' distance from the curve;
+controls: the rings joined by steps, no line wider than a line, a stretch of a narrower line left out, a turn laid again, arcs
+run in the firmware's pieces; and the tops too small for a spiral laid as their rings are), RingTurnsTest (ovals,
+stadiums, rounded rectangles, and discs with a waved edge, with holes: no turn on the one before, no more bare than the
+rings; controls, a ring gone round twice, no line wider than a line), RingTopTest (the oval's four quarters), DoubledCheckTest
+(a turn a little over the one before). Sample toolpath: docs/renders/technique_round_rings.png.

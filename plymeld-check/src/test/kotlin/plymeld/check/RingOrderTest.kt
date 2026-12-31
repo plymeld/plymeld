@@ -37,7 +37,7 @@ import java.util.Locale
 
 /**
  * The order a surface in round rings (concentric-inside-out) lays its arcs in (SurfaceFill.backAndForth): arc after arc back
- * and forth across a stretch of the surface, that stretch finished before the next, whole rings first and one way round. Four
+ * and forth across a stretch of the surface, that stretch finished before the next, whole rings first, in one spiral. Four
  * regions built here: an oval, a rectangle with rounded ends, an oval with a hole toward one end (its arcs there split into two
  * groups and merge past it), and a circle, where every ring is whole. The control throughout is the same pieces in the order
  * they are made ([made]): ring by ring, every arc counter-clockwise, which stops every arc of an end in one corner and
@@ -55,8 +55,9 @@ class RingOrderTest : StringSpec({
     val holed = Booleans.difference(ovalRegion, listOf(oval(2.0, 2.0, 25.0)))
     val round = listOf(oval(20.0, 20.0))
 
-    /** A region's rings and arcs as the planner makes them, in the order made: ring after ring, each arc counter-clockwise. */
-    fun made(region: List<Polygon>) = SurfaceFill.joined(SurfaceFill.circles(Offset.offset(region, -200), s, 2 * w, w, Offset.offset(region, 50), 0.25, 12), 2 * s, w)
+    /** A region's whole rings (a spiral) and arcs as the planner makes them, in the order made: ring after ring, each arc counter-clockwise. */
+    fun made(region: List<Polygon>) = Offset.offset(region, -200).let { on ->
+        SurfaceFill.spirals(SurfaceFill.circles(on, s, 2 * w, w, Offset.offset(region, 50), 0.25, 12, 124), on, s, 2 * s, w, 0.25, 12, 2 * w, w) }
     fun laid(made: List<SurfaceFill.Piece>) = SurfaceFill.backAndForth(made, Planner.ANCHOR_SPACINGS * s)
 
     fun startOf(p: SurfaceFill.Piece) = p.xy[0] to p.xy[1]
@@ -195,8 +196,8 @@ class RingOrderTest : StringSpec({
         val spacing = plymeld.core.Walls.spacing(st.topWidthUm, h)
         val (top, rest) = l.paths.partition { it.feature == Feature.TOP }
         fun piece(p: ToolPath) = SurfaceFill.Piece(p.xy, false, p.widths)
-        fun whole(p: ToolPath) = Math.hypot((p.xy[0] - p.xy[p.xy.size - 2]).toDouble(), (p.xy[1] - p.xy[p.xy.size - 1]).toDouble()) < 3 * spacing && radius(piece(p)) < 0.95 * top.maxOf { radius(piece(it)) }
-        val rings = top.takeWhile(::whole)
+        // the spiral's pieces: each from the very point the last one ended at
+        val rings = top.take(1 + top.zipWithNext().takeWhile { (a, b) -> endOf(piece(a)) == startOf(piece(b)) }.size)
         val arcs = top.drop(rings.size).map { (if (turn(piece(it)) > 0) it else it.reversed()).retracted() }.sortedWith(compareBy(
             { Math.round((radius(piece(it)) - spacing / 2.0) / spacing) },
             { p -> var a = Math.atan2((p.xy[1] - mid).toDouble(), (p.xy[0] - mid).toDouble()) - Math.PI / 2; if (a < 0) a += 2 * Math.PI; a }))
@@ -216,7 +217,7 @@ class RingOrderTest : StringSpec({
         // the bottom, in lines here, is as it is under any top; a bottom in rings goes the same way as a top
         val both = settings("plan.layer.bottom.pattern" to "concentric-inside-out")
         val bottom = plan(listOf(oval(15.0, 10.0)), both).first().paths.filter { it.feature == Feature.BOTTOM }.map { SurfaceFill.Piece(it.xy, false) }
-        val arcs = bottom.dropWhile { apart(startOf(it), endOf(it)) < 1.0 }
+        val arcs = bottom.drop(1 + bottom.zipWithNext().takeWhile { (a, b) -> endOf(a) == startOf(b) }.size)
         arcs.size shouldBeGreaterThan 10
         (arcs.zipWithNext().count { (p, q) -> (turn(p) > 0) != (turn(q) > 0) } > arcs.size * 4 / 5) shouldBe true
     }
@@ -307,8 +308,10 @@ class RingOrderTest : StringSpec({
         }
     }
 
-    "sample toolpath: an oval's top in round rings, its arcs back and forth beside the same arcs ring by ring, all one way" {
+    "sample toolpath: an oval's top in round rings, its arcs back and forth beside the same top ring by ring, all one way" {
         val layers = plan(listOf(oval(7.5, 5.0)), wide)
+        Planner.ringSpirals = false
+        val joined = try { plan(listOf(oval(7.5, 5.0)), wide) } finally { Planner.ringSpirals = true }
         fun panel(ls: List<LayerPlanOut>, vararg words: String): Panel {
             val (g, _) = write(ls, wide)
             val p = TechniqueRender.read(g); val z = p.layerZs.size - 1
@@ -321,8 +324,8 @@ class RingOrderTest : StringSpec({
                 marks = starts.map { Mark(ms[it].x0, ms[it].y0, ms[it].z0) }, highlight = { it.feature == "Top surface" }, lines = hops)
         }
         TechniqueRender.render("An oval top in round rings (15 by 10 mm)", View.TOP, listOf(
-            panel(layers, "concentric-inside-out", "an end's arcs back and forth, then the other end's"),
-            panel(asMade(layers, wide), "for comparison: ring by ring", "the same arcs, each counter-clockwise"),
+            panel(layers, "concentric-inside-out", "a spiral, an end's arcs back and forth, then the other end's"),
+            panel(asMade(joined, wide), "for comparison: ring by ring", "a step from ring to ring, each arc counter-clockwise"),
         ), reviewRender("technique_round_rings.png"), window = Window(92.0..108.0, 94.5..105.5), lineShare = 0.5, linesAre = "travels")
     }
 })

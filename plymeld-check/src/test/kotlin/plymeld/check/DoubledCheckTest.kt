@@ -21,7 +21,7 @@ import java.util.Locale
  *    wall; 0.18 mm further in is not found with the planned reach given and is without it (the allowance's control);
  *  - one run over itself: a ring written with two turns is found, and a loop whose first 2 mm are laid again at its end
  *    without stopping; not found: a ring of one turn, its end on its start; rings joined into one path, a step from each to
- *    the next; a spiral, its turns a line apart; a line run out and back; and a scarf seam, the loop's first 2 mm laid as a
+ *    the next; a spiral, its turns a line apart; a turn lying a little over the one before; a line run out and back; and a scarf seam, the loop's first 2 mm laid as a
  *    ramp under the layer's top, its plastic rising, and again at the loop's end, its plastic falling;
  *  - the switch: with REFUSES off, a file with a spot laid twice passes the check, the spot in its measure; the measure's
  *    words name the spots, their area, the layers, and the widest;
@@ -124,6 +124,9 @@ class DoubledCheckTest : StringSpec({
         spots(turn(3.0)).shouldBeEmpty()
         spots(turn(1.8) + turn(2.2) + turn(2.6) + turn(3.0)).shouldBeEmpty()
         spots(turn(1.0, 5.0, grow = 0.4)).shouldBeEmpty()
+        // a turn going out to 0.3 mm beside the one before, their narrowed beads over each other by less than the floor: the
+        // stretch read as a lap of its own leaves no dot on the line it goes on from or into
+        for (over in listOf(0.30, 0.32, 0.34, 0.36)) spots(turn(3.0) + turn(3.0 + over, 0.75)).shouldBeEmpty()
         spots(listOf(doubleArrayOf(102.0, 105.0), doubleArrayOf(108.0, 105.0), doubleArrayOf(102.0, 105.0))).shouldBeEmpty()
     }
     "the switch: the rule reports and does not refuse (DoubledCheck.REFUSES off); a spot laid twice is in the measure, not among the problems" {

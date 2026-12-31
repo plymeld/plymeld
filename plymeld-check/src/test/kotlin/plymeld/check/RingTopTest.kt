@@ -20,7 +20,9 @@ import plymeld.model.SliceSettings
  * widest uncovered spot. The control: the same layer with its narrowed moves left out (each circle's run past its arc, not
  * its arc), which the measure must refuse. With the arcs alone (the code before the circles ran on) the quarter read
  * 0.298 mm2 uncovered, the widest spot 0.120 mm; the control 0.293 mm2 and 0.120 mm; the circles running on 0.087 mm2
- * (hairlines where beads meet) and 0.020 mm.
+ * (hairlines where beads meet) and 0.020 mm. The other three quarters are held to the same limits: the walls come nearest the
+ * middle at the oval's two sides, where a spiral in place of its whole rings (SurfaceFill.spirals) that took the ground of
+ * the arcs beyond them and ended at the first of the two, its turns no wider than a line, left a groove 0.179 mm wide.
  */
 class RingTopTest : StringSpec({
     val e = Catalog.byName("oval top in rings")
@@ -30,11 +32,11 @@ class RingTopTest : StringSpec({
     val zBase = w.plan.parts.minOf { it.bounds()[2] }
     val top = read.layers.last { l -> l.segs.any { it.feature == "Top surface" } }
     val section = Slicer.slice(w.plan.parts[0], doubleArrayOf(top.z - top.h / 2 + zBase))[0].loops
-    // a quarter of the oval (its side and its end, as the rest by symmetry) on 0.01 mm cells: the whole at the walls'
+    // the oval a quarter at a time (its side and its end) on 0.01 mm cells: the whole at the walls'
     // 5 microns is 23 million cells, a gigabyte of grids
-    val win = WallCoverage.Window(Models.CX - 0.3, Models.CY - 0.3, Models.CX + 12.6, Models.CY + 7.6, 0.01)
+    val right = WallCoverage.Window(Models.CX - 0.3, Models.CY - 0.3, Models.CX + 12.6, Models.CY + 7.6, 0.01)
     val floor = (st.minFeatureUm + 2 * st.resolutionUm) / 1000.0
-    fun measure(layer: WallCoverage.Layer, name: String) = WallCoverage.measure(read, layer, section, win, 0, floor, st.resolutionUm / 1000.0,
+    fun measure(layer: WallCoverage.Layer, name: String, win: WallCoverage.Window = right) = WallCoverage.measure(read, layer, section, win, 0, floor, st.resolutionUm / 1000.0,
         st.infillWallOverlap, map = reviewRender("ring-top-$name.png"))
     /** The top's line width, as set. */
     val topW = st.topWidthUm / 1000.0
@@ -55,9 +57,18 @@ class RingTopTest : StringSpec({
         (without.uncoveredMm2 > 0.15) shouldBe true
         (without.widestUncoveredMm > topW / 4) shouldBe true
         (narrowed > 0) shouldBe true                                       // the circles do run on, narrowed
-        // no more plastic laid twice than without the narrowed runs (there: the steps between the joined rings at the back)
-        // but for hairlines a cell or two wide (0.02 mm2)
+        // no more plastic laid twice than without the narrowed runs but for hairlines a cell or two wide (0.02 mm2)
         (now.doubledMm2 <= without.doubledMm2 + 0.025) shouldBe true
+    }
+
+    "the oval's other three quarters: nothing bare wider than a hairline either" {
+        for ((name, x, y) in listOf(Triple("back left", -12.6, -0.3), Triple("front left", -12.6, -7.6), Triple("front right", -0.3, -7.6))) {
+            val q = measure(top, "oval-${name.replace(' ', '-')}", WallCoverage.Window(Models.CX + x, Models.CY + y, Models.CX + x + 12.9, Models.CY + y + 7.9, 0.01))
+            println("$name: $q")
+            io.kotest.assertions.withClue("$name: $q") {
+                (q.uncoveredMm2 <= 0.15) shouldBe true
+                (q.widestUncoveredMm <= topW / 4) shouldBe true }
+        }
     }
 
     "the oval's g-code passes the pre-print check, nothing laid twice" {
