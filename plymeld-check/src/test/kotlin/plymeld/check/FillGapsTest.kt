@@ -27,6 +27,11 @@ import java.util.Locale
  * check's own reading of the planned lines (ModelCheck.hole: its circle, its limit) finds no hole. Control: with the ground read only to
  * a line's width round the fills and in from the outline, as a spot lying across that edge is a sliver to it, some are left.
  *
+ * Beside a sparse infill too, whose own gaps are left: where a sparse line and a solid fill's or an internal bridge's end near each
+ * other in a corner, what lies past a pinch between them is filled, by the check's own reading of thousands of such corners at
+ * several layer heights (control: told apart by circles a cell of the check's grid from each other, some are left); and so are
+ * layers of whole parts that hold internal bridges, internal solid, and an infill several layers share, at uneven heights.
+ *
  * Ground that is a sparse infill's is left: a part with no infill stays hollow.
  */
 class FillGapsTest : StringSpec({
@@ -229,6 +234,62 @@ class FillGapsTest : StringSpec({
         println("lobes with a hole (shape, layer), of ${lobes.size}: $whole; read to the edge (control) $cut")
         whole shouldBe emptyList()
         cut.isNotEmpty() shouldBe true
+    }
+
+    "a corner where a sparse line's end and a solid fill's or an internal bridge's leave a pinch is filled past it, at every layer height; controls: with circles a cell of the check's grid apart some are left, with no gap filled many" {
+        val s = solid("1.2 mm"); val o = 20_000L; val w = 440L
+        fun box(x0: Long, y0: Long, x1: Long, y1: Long) = Polygon(longArrayOf(x0, y0, x1, y0, x1, y1, x0, y1))
+        val n = 6000
+        val cell = 25L // (the check's grid, HoleCheck.CELL_MM)
+        /** The rooms refused, their gaps told apart by circles [step] apart (null: none filled), or as every layer's are ([default]). */
+        fun refused(step: Long?, default: Boolean = false): List<Int> { val r = kotlin.random.Random(9)
+            return (0 until n).filter { c ->
+                // a room inside one wall: a sparse line ending in it from the left, a line of a solid fill from the right
+                val wide = r.nextLong(1700, 2600); val tall = r.nextLong(1500, 2000); val h = listOf(80L, 112L, 200L)[c % 3]
+                val kind = if (c % 2 == 0) plymeld.core.Feature.SOLID else plymeld.core.Feature.INTERNAL_BRIDGE
+                val y = o + r.nextLong(560, 1000); val x = o + r.nextLong(300, wide - 700); val y0 = y + r.nextLong(-80, 80)
+                val fx = o + r.nextLong(700, wide - 500); val fy = o + r.nextLong(600, 1200); val a = r.nextDouble(-0.6, 1.8); val fw = r.nextLong(300, w)
+                val room = listOf(box(o, o, o + wide, o + tall))
+                val paths = mutableListOf(plymeld.core.ToolPath(plymeld.core.Feature.OUTER_WALL, box(o + w / 2, o + w / 2, o + wide - w / 2, o + tall - w / 2).xy, true, w, h),
+                    plymeld.core.ToolPath(plymeld.core.Feature.SPARSE, longArrayOf(o + 500, y0, x, y), false, w, h),
+                    plymeld.core.ToolPath(kind, longArrayOf(fx, fy, fx + Math.round(900 * Math.cos(a)), fy + Math.round(900 * Math.sin(a))), false, fw, h))
+                val sparse = listOf(box(o + w, o + w, maxOf(x + w / 2, o + 700), o + 1240)); val fill = Booleans.difference(listOf(box(o + w, o + w, o + wide - w, o + tall - w)), sparse)
+                val fills = listOf(plymeld.core.FillGaps.Fill(kind, fill, w))
+                if (default) plymeld.core.FillGaps.lay(paths, fills, sparse, emptyList(), room, s, h, false)
+                else if (step != null) plymeld.core.FillGaps.lay(paths, fills, sparse, emptyList(), room, s, h, false, circleStepUm = step)
+                plymeld.core.check.ModelCheck.hole(room, paths, s) != null } }
+        val filled = refused(null, default = true); val apart = refused(cell); val none = refused(null)
+        println("of $n corners refused: $filled; circles a cell apart (control) $apart; nothing filled (control) ${none.size}")
+        filled shouldBe emptyList()
+        apart.isNotEmpty() shouldBe true
+        (none.size > 500) shouldBe true
+    }
+
+    "no layer of a part with sloping sides keeps a hole where internal bridges, internal solid, and an infill several layers share meet at uneven heights; control: without the lines in the gaps some do" {
+        val s = SliceSettings.of(testSetup(*(more + listOf("plan.layer.top.thickness" to "0.4 mm", "plan.layer.bottom.thickness" to "0.08 mm", "plan.layer.walls.thickness" to "1.2 mm", "plan.layer.infill.density" to "15%",
+            "plan.technique.flat.layer.height" to "0.08 mm", "plan.technique.flat.core.layers" to 3)).toTypedArray()))
+        val heights = List(12) { if (it == 0) 280L else listOf(80L, 80L, 80L, 92L, 80L, 71L)[it % 6] }; val tops = heights.runningReduce(Long::plus).toLongArray()
+        val r = kotlin.random.Random(5); val kinds = java.util.TreeMap<String, Int>(); val left = ArrayList<Pair<Int, Int>>(); var without = 0
+        repeat(25) { c ->
+            // nine lobes, each narrowing upward at its own slope
+            val lobes = List(9) { val x = r.nextDouble(-14.0, 14.0); val y = r.nextDouble(-14.0, 14.0); val a = r.nextDouble(3.0, 7.0); val b = a * r.nextDouble(0.4, 1.0); val slope = r.nextDouble(-0.05, 0.3);
+                { i: Int -> ellipse(x, y, maxOf(0.5, a - slope * i), maxOf(0.5, b - slope * i)) } }
+            val model = List(12) { i -> Booleans.unionPositive(lobes.map { it(i) }) }
+            val walls = plymeld.core.Planner.walls(s, model, tops)
+            for ((i, l) in plymeld.core.Planner.paths(s, model, walls, plymeld.core.Planner.regions(s, walls), tops).withIndex()) {
+                if (i == 0) continue
+                val fills = l.paths.map { it.feature }.filter { it in setOf(plymeld.core.Feature.SPARSE, plymeld.core.Feature.SOLID, plymeld.core.Feature.INTERNAL_BRIDGE) }.map { it.label }.toSortedSet()
+                kinds.merge(fills.joinToString(" + "), 1, Int::plus)
+                fun hole(ps: List<plymeld.core.ToolPath>) = plymeld.core.check.ModelCheck.hole(model[i], ps, s) != null
+                if (hole(l.paths)) left += c to i
+                if (hole(l.paths.filterNot { it.widths != null && (it.feature == plymeld.core.Feature.SOLID || it.feature == plymeld.core.Feature.INTERNAL_BRIDGE) })) without++
+            }
+        }
+        println("layers by their hidden fills: $kinds; with a hole (part, layer) $left; without the fills' lines of a gap's width (control) $without")
+        kinds.keys.any { "Internal Bridge" in it && "Sparse infill" in it } shouldBe true
+        kinds.keys.any { "Internal solid infill" in it && "Sparse infill" in it } shouldBe true
+        left shouldBe emptyList()
+        (without > 0) shouldBe true
     }
 
     "a part with no infill stays hollow: nothing is laid in the ground an infill would fill" {

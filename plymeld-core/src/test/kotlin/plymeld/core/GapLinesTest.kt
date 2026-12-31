@@ -15,6 +15,9 @@ import plymeld.geom.Polygons
  *    where nothing says what is laid (a wall's middle lines, read from the outline alone).
  *  - the lines of many strips join as they do with every pair of ends read again before each join (Walls.joinEnds keeps what
  *    a join cannot change); control: joined across no gap they are more.
+ * And which part of a bare spot open to a sparse infill's ground is a hole of its own (FillGaps.closedIn): what lies past a pinch,
+ * however little wider than it; none where the ground only widens on the way there. Control: with the circles that tell them
+ * apart a cell of the check's grid from each other, one that falls between two of them passes unseen.
  * And the line beside a spot swelling over it (FillGaps.swell): it lays less twice than the spot takes, read as the pre-print check reads
  * it (DoubledCheck) with each of the path's own moves a line of its own, so that a path over itself is read too. Control: the
  * same spot taken by the path's turn there, widened.
@@ -121,6 +124,26 @@ class GapLinesTest : StringSpec({
         // and the swell takes the spot: no line fits in what is left of it
         val left = Walls.BeadCut(spot, tol, Int.MAX_VALUE).also { c -> val p = paths[0]; c.chain(p.xy.size / 2, false, { p.xy[2 * it] }, { p.xy[2 * it + 1] }) { k -> (p.widths!![k] + p.widths[k + 1]) / 4 } }.rest()
         plymeld.geom.Offset.offset(left, -keep / 2, plymeld.geom.Offset.Join.ROUND).isEmpty() shouldBe true
+    }
+
+    "ground past a pinch is a hole of its own, however little wider than the pinch; none where it only widens toward the open ground; control: circles a cell of the check's grid apart miss it" {
+        /** Bare ground as wide as [wide] says at each x, open to a sparse infill's past x 600. */
+        fun ground(vararg wide: Pair<Long, Long>) = listOf(Polygon((wide.map { (x, w) -> listOf(x, -w / 2) } + wide.reversed().map { (x, w) -> listOf(x, w / 2) }).flatten().toLongArray()))
+        fun holes(g: List<Polygon>, step: Long) = FillGaps.closedIn(g, keep, step) { p -> p.any { it.bounds()[2] > 600 } }
+        val cell = Math.round(plymeld.core.check.HoleCheck.CELL_MM * 1000); val fine = FillGaps.CIRCLE_STEP_UM
+        // (spot, pinch), each between two of the cell's circles or across one
+        var missed = 0
+        for ((spot, pinch) in listOf(246L to 230L, 244L to 224L, 220L to 204L, 240L to 212L)) {
+            val g = ground(-125L to spot, 0L to spot, 250L to pinch, 600L to 300L, 900L to 300L)
+            val found = holes(g, fine)
+            println("a spot $spot um wide past a pinch of $pinch: ${found.map { p -> p.map { it.bounds().toList() } }}; circles a cell apart ${holes(g, cell).size}")
+            withClue("$spot past $pinch") { found.size shouldBe 1; inside(found.single(), 0, 0) shouldBe true; (found.single().maxOf { it.bounds()[2] } < 400) shouldBe true }
+            if (holes(g, cell).isEmpty()) missed++
+        }
+        missed shouldBeGreaterThan 0
+        holes(ground(-125L to 200L, 0L to 210L, 250L to 230L, 600L to 300L, 900L to 300L), fine) shouldBe emptyList()
+        // closed in all round, it is one whatever its width
+        holes(ground(-125L to 200L, 0L to 210L, 250L to 230L, 500L to 300L), fine).size shouldBe 1
     }
 
     "a line that ends beside a spot does not swell over it; control: one that runs past it does" {
