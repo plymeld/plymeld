@@ -1389,11 +1389,12 @@ overlaps the planner makes on purpose, each from the settings: half the rounded 
 (t (1 - pi/4), on the line's own thickness), the slicing tolerance a side, fuzzy skin's thickness for a wall line, and
 `plan.layer.infill.wall_overlap` of its width off each end of an open run (a line end's reach into the walls). Not read:
 ironing (laid over a top on purpose), wave beads (the over-air rule's), one run over itself (a scarf's ramps, a tip's
-run-in, a loop's end over its start) but where it goes round again (decision 130), and two sparse infill lines (a grid's
-families cross). A spot laid twice wider than the narrowest place a line is laid in (the hole rule's floor) and two cells counts, with its layer, place, area and
-the two kinds of line (reported, not refused: decision 48). The layer is read in windows of 256 x 256 cells, one at a
-time; only the doubled cells are kept, at most 100,000 a layer (62.5 mm², far past a spot that counts; at a million the
-curved Benchy's check ran out of a 512 MB test heap); a layer with more is read that far and said to be cut short.
+run-in, a loop's end over its start) but where it goes round again (decision 131), and two sparse infill lines (a grid's
+families cross). A spot laid twice wider than the narrowest place a line is laid in (the hole rule's floor) and two
+cells counts, with its layer, place, area and the two kinds of line (reported, not refused: decision 48). The layer is
+read in windows of 256 x 256 cells, one at a time; only the doubled cells are kept, at most 100,000 a layer (62.5 mm²,
+far past a spot that counts; at a million the curved Benchy's check ran out of a 512 MB test heap); a layer with more is
+read that far and said to be cut short.
 
 **Rejected.** Narrowing an interior line's sides by its reach into the walls too: a whole interior line laid over another
 then read narrower than the floor (the control on a hand-written print passed). Judging every overlap however thin: a
@@ -5493,7 +5494,50 @@ over the floor without it and leaves none over the limit; a swelled path declare
 (a cover, a solid layer, and a top at another width refused; narrow moves across a line beside them refused, one,
 several, or long; a gap's line runs outward), HeldBridgeCheckTest, HoleCheckTest.
 
-## 130. A ring is laid once, and a path that goes round again over itself counts as laid twice (2026-12-30)
+## 130. The gap under support standing on the model follows the rule of the gap on top of it: one layer, but at least a least (2026-12-30)
+
+Amends 106 on how far above the model's top a support line may stand.
+
+**Context.** Support meets the model in two places: under the object it holds up, and on the object's top where it stands on
+it. In both a line of plastic is laid over plastic it must come off, and one laid too close fuses to it. The gap on top is
+one layer but never less than `plan.support.gap.top.min` (0.2 mm bundled), for that reason; the gap under support was one
+layer whatever its thickness, so at 0.08 mm layers support's foot was laid 0.08 mm over the model's surface.
+
+**Decision.** One rule for both (`Supports.Gap`): unset, one layer but never less than a least; set, exactly that, in the
+nearest whole layers, 0 laying support onto the model. The gap's layers are left out; no line is squeezed into the gap.
+
+- The settings mirror each other: `plan.support.gap.top.value` and `.min`, `plan.support.gap.bottom.value` and `.min`.
+  `plan.support.gap.bottom`, a plain length, is read as `gap.bottom.value` (Migrations).
+- `gap.bottom.min` is bundled as `= plan.support.gap.top.min`: one number, with one reason, that moves both unless the
+  bottom's is set.
+- Unset, the gap under support is read on the layers as they lie, whatever their heights: a layer of support is laid over the
+  model where its bottom is at least the least above the model's top under it, and one layer at least.
+- The support-standing rule reads a line across the gap as held down to the layer the gap puts it over, by the file's own
+  layers, and half that layer more: a layer is the model's cut at its middle, so a sloped top lies up to half a layer under
+  the layer it is laid as. Decision 106's reach, the gap and one layer, would let a line hang a layer too far at 0.2 mm
+  layers with a least of 0.2 mm, and at 0.08 mm layers would report lines standing on a slope.
+- A locked spot the gaps leave no room in is refused by the plan as before; the refusal names the gap under support too.
+
+The search's estimate of support's plastic does not read this gap: it counts every column down to the bed (decision 108),
+where support has none.
+
+**Rejected.** One least for both gaps, in a single setting: the two surfaces are not always wanted alike (the surface
+support stands on faces up and is often in sight; the face it holds up is where its roof must hold), every other value of
+the gaps is set per side, and `gap.top.min` would be renamed for nothing. A number of its own for the bottom's least: the
+same number for the same reason in two places, which part when one is changed. The gap set kept as a least, rounded up to
+whole layers, as `gap.bottom` was: the same words, "the gap", would mean two things on the two sides of one column.
+Squeezing the lowest layer to land on the exact gap: a thinner bead at another height than its layer, for a gap whose layers
+can be left out.
+
+**Consequences.** At layers of 0.2 mm and thicker nothing moves; at thinner ones support standing on the model starts up to
+two layers higher at 0.08 mm, and a hollow no taller than the two gaps gets none. A set gap that is no whole number of
+layers may be a layer less than it was. SupportGapUnderTest reads the gap from the written g-code (0.24 mm at 0.08 mm
+layers, 0.2 mm at 0.2 mm, a set gap as set, the least following the top's; control: the least at 0 lays one layer, 0.08 mm,
+and fails the same bound), and that nothing is said to rest on nothing, on a level top and a sloped one. SupportStandingCheckTest:
+lines three layers of 0.08 mm over a top held, four and ten found, three found with a gap of one layer, a slope, and layers
+of unlike thickness. IncrementalTest: both settings run the paths again.
+
+## 131. A ring is laid once, and a path that goes round again over itself counts as laid twice (2026-12-30)
 
 **Context.** On a top in round rings (concentric-inside-out) some whole rings were written as one path of two full turns
 at full flow: twice the plastic, a raised ring. A circle's first point and its last were worked out apart, a whole turn
@@ -5512,9 +5556,10 @@ end of the stretch it meets, not beside it, and is not found; rings joined into 
 each other. A scarf seam's ramp and the pass laid over it are one line, as every other rule reads them (`ModelCheck`).
 
 **Rejected.** Reading every overlap of a path with itself: on the regression cases eight times as many spots on the
-Benchy and twenty times on the test plate, the ones added being folds and turns. Counting a path's turns round its middle in the check: rings joined into one path turn
-dozens of times, each beside the last. Reading a quarter less than a whole turn as going round again: the step from one
-ring or loop to the next, and the last corner of a small loop, lie across the path's start.
+Benchy and twenty times on the test plate, the ones added being folds and turns. Counting a path's turns round its
+middle in the check: rings joined into one path turn dozens of times, each beside the last. Reading a quarter less than
+a whole turn as going round again: the step from one ring or loop to the next, and the last corner of a small loop, lie
+across the path's start.
 
 **Consequences.** A ring of two turns took a middle half way between two microns; ovals, stadiums, and rounded rectangles
 of every size read had some. A loop with its first stretch laid again at its end, at full flow, is found, which passed

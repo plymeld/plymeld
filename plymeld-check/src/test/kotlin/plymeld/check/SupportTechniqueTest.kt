@@ -84,7 +84,7 @@ class SupportTechniqueTest : StringSpec({
     // 139.825 mm³; its loop around the wing's 40 mm outline, less the lines it stands in for: 40 x 9.4 / 0.2 x 0.0714 x
     // (1 - 0.4 / 2.4) = 111.86 mm³. 291.685 mm³ a wing.
     "support's plastic: each wing's worked by hand, the switch on lays both; control: without support's laying, the air column" {
-        val laying = Supports.Laying(400, 2000, null, 2, 0, null, 200)
+        val laying = Supports.Laying(400, 2000, null, 2, 0, Supports.Gap(null, 200))
         fun measure(f: PoseFacts) = PoseDecision.measureAll(soup, Pose.asGiven(), Overhang.fromAngle(30.0, 0.2, 0.4), f = f, withSections = false,
             plansFor = { _, _ -> listOf(FlatLayers.plan(0.2)) }).single()
         val regions = measure(facts("quality=1", laying = laying)).overhangs!!
@@ -101,7 +101,7 @@ class SupportTechniqueTest : StringSpec({
     // spacing squared, 4 mm²; worked by hand: 4 x 10 / 0.2 x 0.0714 / 2.4 = 5.95 mm³. The same path's figure: the
     // estimate's column (Supports.Laying.columnMm3) 10 mm taller lays 10 mm more body and nothing else.
     "support's plastic unit: the body's plastic in one pad's column 10 mm tall, by hand and as the estimate lays it; control: the air column" {
-        val laying = Supports.Laying(400, 2000, null, 2, 0, null, 200)
+        val laying = Supports.Laying(400, 2000, null, 2, 0, Supports.Gap(null, 200))
         val spacing = listOf(Control("plan.support.spacing", "mm", Control.Range.Steps(listOf(2.0)), "test"))
         PoseDecision.PAD_COLUMN_MM shouldBe 10.0
         fun holds(unit: Double) = Math.abs(unit - 5.95) < 1e-6 &&

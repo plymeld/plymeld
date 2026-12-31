@@ -35,7 +35,7 @@ object SupportStanding {
      * [sideGapUm]: the gap kept between support and the model's side (plan.support.gap.side); [lineWidthUm]: the support's
      * line width (plan.support.line.width); [spacingUm]: the body's line spacing (plan.support.spacing), the longest
      * piece read as a bridge; [bottomGapUm]: the gap kept between support and the model's top it stands on
-     * (plan.support.gap.bottom; 0: support stands on the model's layer right below it).
+     * (Supports.Gap.bottom, its height; 0: support stands on the model's layer right below it).
      */
     class Params(val stepUm: Long, val sideGapUm: Long, val lineWidthUm: Long, val spacingUm: Long, val bottomGapUm: Long = 0)
 

@@ -74,6 +74,24 @@ class IncrementalTest : StringSpec({
         (out.toString() == first.toString()) shouldBe false   // control: the change had an effect
     }
 
+    // a slab on a post on a block: the support under the slab stands on the block
+    for ((key, value) in listOf("plan.support.gap.bottom.min" to "0.6 mm", "plan.support.gap.bottom.value" to "0.6 mm")) {
+        "with support standing on the model, changing $key re-runs the paths and the g-code, and matches a from-scratch slice" {
+            val model = listOf(testBox(0f, 0f, 0f, 20f, 20f, 2f), testBox(8f, 8f, 2f, 12f, 12f, 6f), testBox(2f, 2f, 6f, 18f, 18f, 7f))
+            val soup = plymeld.mesh.TriangleSoup(model.map { it.coords }.reduce { a, b -> a + b }, model.sumOf { it.count })
+            fun of(vararg change: Pair<String, Any>) = setup("plan.support.enabled" to true, *change)
+            val inc = IncrementalSlicer(listOf(soup), "test")
+            val first = StringWriter()
+            inc.slice(of(), first) shouldBe listOf("slice", "walls", "regions", "paths", "gcode")
+            val out = StringWriter()
+            inc.slice(of(key to value), out) shouldBe listOf("paths", "gcode")
+            (out.toString() == StringWriter().also { IncrementalSlicer(listOf(soup), "test").slice(of(key to value), it) }.toString()) shouldBe true
+            // control: the change had an effect, on the moves themselves
+            fun moves(w: StringWriter) = w.toString().lines().filter { it.startsWith("G1 ") }
+            (moves(out) == moves(first)) shouldBe false
+        }
+    }
+
     "no change at all re-runs only the g-code writer" {
         val inc = IncrementalSlicer(listOf(soup), "test")
         inc.slice(setup(), StringWriter())

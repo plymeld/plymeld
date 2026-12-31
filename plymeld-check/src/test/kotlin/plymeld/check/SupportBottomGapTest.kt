@@ -9,9 +9,8 @@ import plymeld.geom.Booleans
 import plymeld.geom.Polygon
 
 /**
- * plan.support.gap.bottom (Supports.clearAboveModel; a gap found reviewing a slice: support was
- * laid straight onto the model's top): a slab carried by a pillar on a 20 x 20 block, support standing on the block's top
- * (layer 39's top, 8.0 mm). With a 0.6 mm gap (three 0.2 mm layers) no support lies over the block on layers 40-42, the
+ * The gap under support standing on the model (plan.support.gap.bottom: Supports.Gap, Supports.clearAboveModel): a slab
+ * carried by a pillar on a 20 x 20 block, support standing on the block's top (layer 39's top, 8.0 mm). With a 0.6 mm gap (three 0.2 mm layers) no support lies over the block on layers 40-42, the
  * next two layers there are bottom interface, then plain support; beside the block (on the bed) nothing changes.
  * Controls: without the gap, support lies on the block from layer 40.
  */
@@ -32,9 +31,9 @@ class SupportBottomGapTest : StringSpec({
     fun over(set: List<Polygon>) = if (set.isEmpty()) 0.0 else area(Booleans.intersection(Booleans.unionPositive(set), listOf(block)))
     fun beside(set: List<Polygon>) = if (set.isEmpty()) 0.0 else area(Booleans.difference(Booleans.unionPositive(set), listOf(block)))
 
-    // the bundled defaults through the planner: at 0.08 mm layers the gap on top of support is one layer
-    // but at least gap.top.min (0.2 mm: 3 layers), and support on the model leaves out the layer on its top
-    "defaults at 0.08 mm layers: 3 layers under the slab, 1 above the block; controls: gap.top.value 0.08 mm, gap.bottom 0" {
+    // the bundled defaults through the planner: at 0.08 mm layers the gap above support and the gap under support on the
+    // model are each one layer but at least their min (0.2 mm: 3 layers)
+    "defaults at 0.08 mm layers: 3 layers under the slab, 3 above the block; controls: gap.top.value 0.08 mm, gap.bottom.value 0" {
         val machine = listOf(
             "hardware.machine.m.model" to "flashforge-c5", "hardware.machine.m.build.x" to "250 mm", "hardware.machine.m.build.y" to "250 mm",
             "hardware.machine.m.build.z" to "250 mm", "hardware.machine.m.motion.travel.speed" to "300 mm/s", "hardware.machine.m.motion.print.speed" to "300 mm/s",
@@ -60,16 +59,33 @@ class SupportBottomGapTest : StringSpec({
             .count { p -> (0 until p.xy.size / 2).any { k -> region.any { r -> plymeld.geom.Polygons.contains(r, p.xy[2 * k], p.xy[2 * k + 1]) } } }
         val def = plan()
         println("support paths beside the block under the slab, layers 74-79: " + (74..79).map { supportIn(def[it], slabOnly) } +
-            "; over the block, layers 40-41: " + (40..41).map { supportIn(def[it], inBlock) })
+            "; over the block, layers 40-43: " + (40..43).map { supportIn(def[it], inBlock) })
         (77..79).all { supportIn(def[it], slabOnly) == 0 } shouldBe true
         (supportIn(def[76], slabOnly) > 0) shouldBe true
-        supportIn(def[40], inBlock) shouldBe 0
-        (supportIn(def[41], inBlock) > 0) shouldBe true
+        (40..42).all { supportIn(def[it], inBlock) == 0 } shouldBe true
+        (supportIn(def[43], inBlock) > 0) shouldBe true
         // controls
         val oneTop = plan("plan.support.gap.top.value" to "0.08 mm")
         (supportIn(oneTop[78], slabOnly) > 0) shouldBe true
         supportIn(oneTop[79], slabOnly) shouldBe 0
-        (supportIn(plan("plan.support.gap.bottom" to "0 mm")[40], inBlock) > 0) shouldBe true
+        (supportIn(plan("plan.support.gap.bottom.value" to "0 mm")[40], inBlock) > 0) shouldBe true
+    }
+
+    // by hand: unset, the fewest whole layers, one at least, that reach the least; set, the nearest whole layers; and as a
+    // height, what clearAboveModel leaves out of a stack of such layers is that many of them
+    "one rule for both gaps: one layer but at least the least, or as set in whole layers" {
+        val cases = listOf(Triple(null, 80L, 3), Triple(null, 100L, 2), Triple(null, 200L, 1), Triple(null, 280L, 1),
+            Triple(80L, 80L, 1), Triple(200L, 80L, 3), Triple(100L, 80L, 1), Triple(400L, 200L, 2), Triple(0L, 80L, 0))
+        for ((set, layer, want) in cases) {
+            val g = Supports.Gap(set, 200)
+            g.layers(layer) shouldBe want
+            (0..5).first { it * layer >= g.heightUm(layer) } shouldBe want
+        }
+        // with no least, one layer all the same
+        Supports.Gap(null, 0).layers(80) shouldBe 1
+        Supports.Gap(null, 0).heightUm(80) shouldBe 1L
+        // unset, on layers of unlike thickness: the least is reached whatever the layers are
+        Supports.Gap(null, 200).heightUm(200) shouldBe 200L
     }
 
     "the generator: the same clearance over the block; control: the body rests on it without the gap" {

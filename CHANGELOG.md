@@ -164,6 +164,14 @@ section the release's version and date.
   retractions and 0.18 m of travel where it took 53 and 0.68 m. The arcs themselves, whole rings (a round surface), and
   the other patterns are as before. Rings are laid from the middle out within a stretch, no longer over the
   whole surface at once, and neighboring arcs run opposite ways, which may catch the light differently.
+- Support standing on the model keeps the same gap under it as on top: one layer, but never less than
+  `plan.support.gap.bottom.min` (new; 0.2 mm bundled, as `plan.support.gap.top.min`, and following it unless set). It was
+  one layer whatever the layer height, so at thin layers support was laid as close as 0.08 mm over the model's surface,
+  where it fuses to it; at 0.08 mm layers it now starts three layers up, those layers left out. At layers of 0.2 mm and
+  thicker nothing changes. A gap of your own is `plan.support.gap.bottom.value`, renamed from `plan.support.gap.bottom` (a
+  config with the old name reads as before, with a note, and `plymeld migrate` rewrites the file); like the gap on top, it
+  is rounded to whole layers, where it was rounded up. The pre-print check's reading of whether support stands knows the
+  gap: support across it stands on the model, support further above the model rests on nothing.
 - The seam plate (`plymeld calibrate seams`) lays its scarf seams at a slice's speed: the ramp and the ramp laid again at
   `plan.technique.scarf_seam.speed` and `.flow`, in steps no longer than `.step`. Both were laid at the outer walls'
   speed, whatever those settings said, so the plate graded another scarf than a slice prints. The plate's check, page, and

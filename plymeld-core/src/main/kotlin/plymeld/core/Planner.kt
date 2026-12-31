@@ -481,18 +481,18 @@ object Planner {
      */
     fun supportOf(s: SliceSettings, printed: List<List<Polygon>>, layerTopsUm: LongArray, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): List<LayerSupport> {
         val sp = supportParams(s, regions, covered)
-        // support on the model kept off it: bottom_z_gap, unset = one layer (1 µm leaves out exactly the layer on the
-        // model's top, Supports.clearAboveModel); "0 mm" = laid onto it
+        // support standing on the model kept off it by the gap under it (Supports.Gap.bottom); set to 0, laid onto it
+        val gapUm = Supports.Gap.bottom(s).heightUm(s.layerHeightUm)
         return Supports.generate(printed, heights(layerTopsUm), sp, layerTopsUm)
-            .let { gen -> (s.supportBottomZUm ?: 1L).takeIf { it > 0 }?.let { gap -> Supports.clearAboveModel(gen, printed, layerTopsUm, gap, s.supportInterfaceBottom) } ?: gen }
+            .let { gen -> if (gapUm > 0) Supports.clearAboveModel(gen, printed, layerTopsUm, gapUm, s.supportInterfaceBottom) else gen }
     }
 
     /** What the generator reads support by ([supportOf]), from the settings. */
     fun supportParams(s: SliceSettings, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): Supports.Params =
         Supports.Params(
             // plymeld's rules: one support line clear of the object to the
-            // side, so a line of support never fuses to the wall it runs along; one layer under the
-            // object, the least that leaves a parting plane (plan.support.gap.side / top_z_gap when set)
+            // side, so a line of support never fuses to the wall it runs along (plan.support.gap.side when set); the gap
+            // under the object, Supports.Gap.top
             Math.round(s.overhang.stepMm * 1000), supportSideGapUm(s),
             supportTopGapLayers(s),
             s.supportInterfaceTop, s.supportInterfaceBottom, s.supportOnPlateOnly, s.supportWidthUm, regions, covered,

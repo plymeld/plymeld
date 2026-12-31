@@ -88,6 +88,33 @@ object Supports {
     )
 
     /**
+     * The gap kept between support and the model where one lies over the other, so the two come apart: a line laid too close
+     * over plastic fuses to it. One rule for both: on top of support, under the object it holds up ([top]), and under support
+     * standing on the model ([bottom]). [setUm] (µm): the gap as set, rounded to whole layers; null = unset, one layer and
+     * never less than [leastUm] (at 0.08 mm layers one layer is 0.08 mm, and support fused onto parts at 0.1 mm in another
+     * slicer's print; 0.2 mm held). The gap's layers are left out, no line is squeezed into it.
+     */
+    class Gap(val setUm: Long?, val leastUm: Long) {
+        /** The gap in whole layers [hUm] thick; 0 = touching (set so). */
+        fun layers(hUm: Long): Int = setUm?.let { Math.round(it.toDouble() / hUm).toInt().coerceAtLeast(0) }
+            ?: maxOf(1, Math.ceil(leastUm.toDouble() / hUm - 1e-9).toInt())
+
+        /**
+         * The gap as a height (µm) a stack of layers of any thickness is read by, a layer over the gap where its bottom lies at
+         * least this far over the model: set, its whole layers at the settings' layer height [hUm]; unset, the least, and never
+         * none (1 µm leaves out exactly the layer on the model's top). On layers all [hUm] thick, [layers] of them.
+         */
+        fun heightUm(hUm: Long): Long = if (setUm == null) maxOf(1L, leastUm) else layers(hUm) * hUm
+
+        companion object {
+            /** On top of support: plan.support.gap.top.value, plan.support.gap.top.min. */
+            fun top(s: plymeld.model.SliceSettings) = Gap(s.supportTopZUm, s.supportTopZMinUm)
+            /** Under support standing on the model: plan.support.gap.bottom.value, plan.support.gap.bottom.min. */
+            fun bottom(s: plymeld.model.SliceSettings) = Gap(s.supportBottomZUm, s.supportBottomZMinUm)
+        }
+    }
+
+    /**
      * How support's lines are laid, from the settings: what the planner lays the body, its loop and the interface by
      * ([Planner]), and what the search's estimate of support's plastic reads ([columnMm3], [loopMm3]): one definition.
      * The body's lines are [bodyPitchUm] apart (plan.support.spacing between lines [lineWidthUm] wide), the interface's
@@ -96,8 +123,8 @@ object Supports {
      * the body's lowest [interfaceBottomLayers] layers laid as interface.
      */
     class Laying(val lineWidthUm: Long, val bodySpacingUm: Long, val interfaceSpacingUm: Long?, val interfaceTopLayers: Int, val interfaceBottomLayers: Int,
-                 /** plan.support.gap.top.value (µm); null = unset, one layer and never less than [topGapMinUm] (plan.support.gap.top.min). */
-                 val topGapUm: Long?, val topGapMinUm: Long) {
+                 /** The gap on top of support ([Gap.top]). */
+                 val topGap: Gap) {
         /** The body's line pitch (µm): the spacing between its lines and one line. */
         val bodyPitchUm: Long get() = bodySpacingUm + lineWidthUm
 
@@ -107,13 +134,8 @@ object Supports {
         /** The interface's line pitch (µm) for lines [wUm] wide on a layer [hUm] thick: its spacing, unset bead contact (Walls.spacing), and one line. */
         fun interfacePitchUm(wUm: Long, hUm: Long): Long = (interfaceSpacingUm ?: (Walls.spacing(wUm, hUm) - wUm)) + wUm
 
-        /**
-         * The layers between support's top and the object at layers [hUm] thick (one, the least that leaves a parting plane,
-         * unless set): unset, one layer, but never less than plan.support.gap.top.min (at 0.08 mm layers one layer is
-         * 0.08 mm, and support fused onto parts at 0.1 mm in another slicer's print; 0.2 mm held).
-         */
-        fun topGapLayers(hUm: Long): Int = topGapUm?.let { Math.round(it.toDouble() / hUm).toInt().coerceAtLeast(0) }
-            ?: maxOf(1, Math.ceil(topGapMinUm.toDouble() / hUm - 1e-9).toInt())
+        /** The layers between support's top and the object at layers [hUm] thick ([Gap.layers]). */
+        fun topGapLayers(hUm: Long): Int = topGap.layers(hUm)
 
         /** One line's plastic per mm (mm²) at layers [layerMm] thick: the writer's bead, h (w - h (1 - pi/4)) (Walls.spacing x h). */
         private fun beadMm2(layerMm: Double): Double = layerMm * Walls.spacing(lineWidthUm, um(layerMm)) / 1000.0
@@ -163,7 +185,7 @@ object Supports {
 
         companion object {
             fun of(s: plymeld.model.SliceSettings) = Laying(s.supportWidthUm, s.supportBaseSpacingUm, s.supportInterfaceSpacingUm, s.supportInterfaceTop,
-                s.supportInterfaceBottom, s.supportTopZUm, s.supportTopZMinUm)
+                s.supportInterfaceBottom, Gap.top(s))
         }
     }
 
@@ -657,7 +679,7 @@ object Supports {
     }
 
     /**
-     * Support standing on the model kept [gapUm] above it (plan.support.gap.bottom; without it, support was
+     * Support standing on the model kept [gapUm] above it ([Gap.bottom], its height; without it, support is
      * laid straight onto the model's top, an ironed show surface included): layer j
      * loses its support over every model layer whose top lies less than the gap below j's bottom. The [interfaceBottom]
      * layers of support just above the gap become bottom interface, as on the bed. Applied to what was
