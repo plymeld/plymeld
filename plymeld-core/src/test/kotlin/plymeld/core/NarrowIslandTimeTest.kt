@@ -11,11 +11,21 @@ import plymeld.geom.Polygon
  *
  * Read against the same call answered by the cache, which still lays the walls of steps 1 to 3 for the whole outline (what
  * every island costs, narrow or not): the beads and their self-check may take no more than two and a half times that again
- * (the whole call no more than 3.5 times it). A ratio, so a slower machine reads the same. Measured on the development
- * machine: about 31 ms an island against 12.5 ms cached (2.5 times; ten runs read 2.3 to 2.75, the test's 15 islands
- * after 30 to warm up being a noisy reading: 2.1 times over 150 islands after 60); with the construction as one method too
- * large for the virtual machine to compile (it ran interpreted), 51 ms (4.5 times): the control, run and seen to fail.
- * The limit is plymeld's choice between those measurements.
+ * (the whole call no more than 3.5 times it). A ratio, so a slower machine reads the same. The limit is plymeld's choice.
+ *
+ * Once warm: islands are laid until the virtual machine has all but stopped compiling ([QUIET_SHARE], [QUIET_STRETCHES]), not
+ * a set number of them. Where its compiler has few processors, or shares them, that takes several times as many islands,
+ * and until then the beads' code, compiled last, reads slower against the walls' than it is. Nothing of the readings decides
+ * when to stop.
+ *
+ * Each reading is the least of [ROUNDS], and the calls compared take turns. What disturbs a warm call (another process on the
+ * core or in its caches, a collection) only adds to its time, so the least of many is the nearest to the call's own cost;
+ * taking turns, a slow stretch of the machine falls on both. Code that is slow in itself is slow in every round, and so in
+ * the least. Time, not a count of the work: a method too large for the virtual machine to compile does the same work,
+ * interpreted, and is what this test is there to find as much as work done twice.
+ *
+ * The control, read in the same rounds the same way: two islands laid where one is, as slow as beads and a self-check that
+ * take over twice their time. It must break the limit.
  */
 class NarrowIslandTimeTest : StringSpec({
     fun strip(shiftUm: Long): Polygon {
@@ -35,16 +45,41 @@ class NarrowIslandTimeTest : StringSpec({
     fun timed(f: () -> Unit): Double { val t0 = cpu.currentThreadCpuTime; f(); return (cpu.currentThreadCpuTime - t0) / 1e6 }
 
     "a long narrow strip's beads and their self-check take no more than 2.5 times its ordinary walls again, once warm" {
-        // warm-up: the virtual machine compiles what runs often
-        // (60 islands to warm up and 45 read each way: with 30 and 15, one run's ratio swung by 0.3 either side of the
-        // same code's steady reading)
-        for (i in 0 until 60) walls(strip(1000L + i))
-        val laid = (0 until 45).map { i -> timed { val w = walls(strip(2000L + i)); (w.walls.isNotEmpty()) shouldBe true } }.sorted()
-        // the same islands again, each answered by the cache (its ordinary walls laid, its beads not)
-        val cached = (0 until 45).map { i -> timed { walls(strip(2000L + i)) } }.sorted()
-        val m = laid[laid.size / 2]; val c = cached[cached.size / 2]
-        println(String.format(java.util.Locale.ROOT, "narrow strip: median %.1f ms an island (%.1f to %.1f); cached %.1f ms; %.1f times", m, laid.first(), laid.last(), c, m / c))
-        (c < m) shouldBe true
-        (m <= 3.5 * c) shouldBe true
+        val compiler = java.lang.management.ManagementFactory.getCompilationMXBean()
+        var next = 1000L; var stretches = 0; var quiet = 0
+        while (quiet < QUIET_STRETCHES && stretches < MAX_STRETCHES) {
+            val c0 = compiler.totalCompilationTime
+            val ms = timed { for (i in 0 until STRETCH) walls(strip(next++)).walls.isNotEmpty() shouldBe true }
+            if (compiler.totalCompilationTime - c0 <= QUIET_SHARE * ms) quiet++ else quiet = 0
+            stretches++
+        }
+        val laid = DoubleArray(ROUNDS); val cached = DoubleArray(ROUNDS); val slowed = DoubleArray(ROUNDS)
+        for (i in 0 until ROUNDS) {
+            val island = strip(next++); val other = strip(next++); val another = strip(next++)
+            laid[i] = timed { walls(island) }
+            // the same island again, answered by the cache (its ordinary walls laid, its beads not)
+            cached[i] = timed { walls(island) }
+            slowed[i] = timed { walls(other); walls(another) }
+        }
+        val l = laid.min(); val c = cached.min(); val s = slowed.min()
+        println(String.format(java.util.Locale.ROOT, "narrow strip: warm after %d islands; least %.1f ms an island; cached %.1f ms; %.2f times; the control %.1f ms, %.2f times",
+            stretches * STRETCH, l, c, l / c, s, s / c))
+        fun within(ms: Double) = ms <= 3.5 * c
+        (c < l) shouldBe true
+        within(l) shouldBe true
+        within(s) shouldBe false
     }
-})
+}) {
+    // how the time is read (plymeld's choices)
+    private companion object {
+        /** Islands laid between two looks at how long the virtual machine has compiled: about half a second of them. */
+        const val STRETCH = 30
+        /** It has all but stopped where it compiled for no more than this share of a stretch's own time, ... */
+        const val QUIET_SHARE = 0.1
+        /** ... so many stretches in a row (a long compilation is counted only when it ends). */
+        const val QUIET_STRETCHES = 2
+        /** The warm-up's end where it never does: about twice what it takes on four busy processors. */
+        const val MAX_STRETCHES = 40
+        const val ROUNDS = 60
+    }
+}
