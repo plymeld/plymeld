@@ -57,7 +57,7 @@ class RingOrderTest : StringSpec({
 
     /** A region's whole rings (a spiral) and arcs as the planner makes them, in the order made: ring after ring, each arc counter-clockwise. */
     fun made(region: List<Polygon>) = Offset.offset(region, -200).let { on ->
-        SurfaceFill.spirals(SurfaceFill.circles(on, s, 2 * w, w, Offset.offset(region, 50), 0.25, 12, 124), on, s, 2 * s, w, 0.25, 12, 2 * w) }
+        SurfaceFill.spirals(SurfaceFill.circles(on, s, 2 * w, w, Offset.offset(region, 50), 0.25, 12, 124), on, s, 2 * s, w, 0.25, 12, 2 * w, w) }
     fun laid(made: List<SurfaceFill.Piece>) = SurfaceFill.backAndForth(made, Planner.ANCHOR_SPACINGS * s)
 
     fun startOf(p: SurfaceFill.Piece) = p.xy[0] to p.xy[1]

@@ -158,10 +158,11 @@ section the release's version and date.
 - A top or bottom in round rings (`concentric-inside-out`) lays its whole rings, side by side, as one spiral from the middle
   (or a hole) out. Before, each ring closed on its own start and a short step led to the next, all of them at the back, so a
   round top could show a faint straight line from its middle to its back edge. The surface's round edges stay round: the
-  spiral's last turn, and its first round a hole, narrows down to half a line, and the turn beside that end is laid as much
-  wider as takes the ground left past it, up to `plan.layer.walls.line.width.max` (where that is not wide enough, several
-  turns share it; where it is no wider than the surface's lines, the rings are laid one by one as before). It follows a wall
-  that runs round the surface unevenly. The spiral is written in short straight moves, with arc moves on
+  spiral's last three turns, and its first three round a hole, share the ground the edge leaves, each between three quarters
+  of a line and one and a quarter wide, but for the last line's width or so, which narrows to half a line. The end lies at the
+  back, or beside it where the edge comes nearer there. It follows a wall that runs round the surface unevenly. Where there
+  are too few rings for that, or `plan.layer.walls.line.width.max` is less than a quarter over the surface's line, the rings
+  are laid one by one as before. The spiral is written in short straight moves, with arc moves on
   (`hardware.machine.<key>.firmware.arcs`) too: a firmware that cuts arcs into pieces a millimeter or so long would lay its
   first turns as a square. A top whose rings were all written as arcs takes many more moves for it, tens of kilobytes a
   layer on a top a few centimeters across.

@@ -82,7 +82,7 @@ class RingTurnsTest : StringSpec({
             val clipped = Offset.offset(region, -200); val bd = clipped[0].bounds(); val cx = (bd[0] + bd[2]) / 2.0; val cy = (bd[1] + bd[3]) / 2.0
             // (a full line's side at the reach where its center is at the region's edge, less the tolerance, as the planner's)
             val made = SurfaceFill.circles(clipped, s, 2 * w, w, Offset.offset(clipped, w / 2 - tol), 0.25, tol, keep)
-            val laid = SurfaceFill.spirals(made, clipped, s, 2 * s, w, 0.25, tol, 2 * w)
+            val laid = SurfaceFill.spirals(made, clipped, s, 2 * s, w, 0.25, tol, 2 * w, w)
             // the pieces of a spiral as the one path they are laid as
             var xy = ArrayList<Long>(); var ws = ArrayList<Long>(); val paths = ArrayList<Pair<List<Long>, List<Long>>>()
             for (p in laid) { if (p.arc != null || !p.step) { if (xy.isNotEmpty()) paths += xy to ws; xy = ArrayList(); ws = ArrayList() }
@@ -105,7 +105,7 @@ class RingTurnsTest : StringSpec({
     }
 
     "in the files, the spirals leave no ground bare that rings do not, wider or more, on ovals, stadiums, rounded rectangles, and discs with a waved edge, with and without a round hole; control: with no line wider than a line one of each leaves more" {
-        var worst = 0.0; var least = 0.0; var caught = 0; var read = 0; var thin = 0; var wide = 0.0; val wrong = ArrayList<String>(); var steps = 0
+        var worst = 0.0; var least = 0.0; var caught = 0; var read = 0; var thin = 0; var wide = 0.0; val wrong = ArrayList<String>(); val steps = ArrayList<String>()
         val sizes = listOf(38.5 to 20.0, 12.0 to 7.0, 25.0 to 25.0, 30.0 to 11.0, 16.0 to 14.0)
         for (kind in 0..3) for ((n, size) in sizes.withIndex()) {
             val (a, b) = size; val h = if ((kind + n) % 2 == 0) 0.08 else 0.2; val hole = if (n % 2 == 0) 2.15 else 0.0
@@ -127,8 +127,9 @@ class RingTurnsTest : StringSpec({
             val z = bare(now.segs.map { s -> if (s.feature != "Top surface" || s.w <= line + 0.002) s else WallCoverage.Seg(s.x0, s.y0, s.x1, s.y1, line, s.feature, s.tool, s.path, s.s0, s.move) })
             read++; worst = maxOf(worst, x.widestMm - y.widestMm); least = maxOf(least, x.widestMm); wide = maxOf(wide, now.segs.filter { it.feature == "Top surface" }.maxOf { it.w } / line)
             // (in 0.08 mm layers: in thicker ones the beads' round sides cover most of what a tip leaves)
-            if (h < 0.1) { thin++; if (z.mm2 > y.mm2 * 1.01 + 0.01) caught++ }
-            steps += now.segs.count { s -> s.feature == "Top surface" && s.length < 0.6 && Math.abs(Math.hypot(s.x1 - cx, s.y1 - cy) - Math.hypot(s.x0 - cx, s.y0 - cy)) > 0.6 * s.length && s.length > 0.2 }
+            if (h < 0.1) { thin++; if (z.widestMm > y.widestMm + 2e-3 || z.mm2 > y.mm2 * 1.01 + 0.01) caught++ }
+            val here = now.segs.count { s -> s.feature == "Top surface" && s.length < 0.6 && Math.abs(Math.hypot(s.x1 - cx, s.y1 - cy) - Math.hypot(s.x0 - cx, s.y0 - cy)) > 0.6 * s.length && s.length > 0.2 }
+            if (here > 0) steps += "${if (kind < 3) names[kind] else "waved disc"} $n"
             println("bare: ${if (kind < 3) names[kind] else "waved disc"} $n, hole $hole, $h mm layers: spiral $x | rings $y | no wider than a line $z")
             // (where a circle's chords fall moves its side by a few microns: one ring's own gap at a wall reads up to 4 um wider on one side than on the other)
             if (x.widestMm > y.widestMm + 2e-3 || x.mm2 > y.mm2 * 1.01 + 0.01) wrong += "kind $kind size $n: spiral $x, rings $y"
@@ -137,7 +138,8 @@ class RingTurnsTest : StringSpec({
         withClue(wrong.joinToString("\n")) { wrong.shouldBeEmpty() }
         // (all but one, whose rings leave more themselves along its wall)
         (caught >= thin - 1 && thin >= 10) shouldBe true
-        steps shouldBe 0
+        // (the smallest disc has no room between its edge and its hole for a spiral's two ends: rings)
+        steps shouldBe listOf("waved disc 0")
     }
 
     "in the files, no ring's path meets itself again, and the check finds nothing laid twice; control: a ring laid twice does both" {
