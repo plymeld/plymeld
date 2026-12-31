@@ -27,7 +27,7 @@ class PlateBeforePrintingTest : StringSpec({
     fun instructs(text: String) = Regex("""(?i)level the bed\.|\blevel it\b|re-level|levelling yourself|level(ling)? \(mesh\) yourself|turn on the printer's own levelling""").containsMatchIn(text)
 
     val plates = listOf("melt" to emptyList(), "flow" to emptyList(), "first-layer" to emptyList(), "motion" to emptyList(), "ironing" to emptyList(),
-        "seams" to emptyList(), "filament" to listOf("--tests", "overhangs"), "pressure-advance" to emptyList<String>())
+        "seams" to emptyList(), "support" to emptyList(), "filament" to listOf("--tests", "overhangs"), "pressure-advance" to emptyList<String>())
     for ((kind, extra) in plates) for (noLevel in listOf(false, true)) {
         "the $kind plate on a machine that levels${if (noLevel) ", made with --no-level" else ""}: Levelling's line once, its page's sentence, no instruction to level; the page's speed-and-flow step" {
             val out = d.resolve("$kind${if (noLevel) "-no-level" else ""}.gcode")

@@ -11,6 +11,20 @@ section the release's version and date.
 
 ### Added
 
+- The support plate (`plymeld calibrate support`): how close support may come to a filament and still come off clean, for
+  the filament its roof is laid in. A row of flat pads on one base, each held up by support laid as a slice lays it, at
+  its own gap (three in whole layers around the one a slice lays now; `--gaps`) and its own space between the roof's lines
+  (touching, then one and two support lines apart; `--spacings`), both raised in front of the pad; `--layer-height` for
+  finer steps, `--support-filament` and `--interface-filament` for a second filament, printed from the tool it is loaded
+  on (without them, the filaments `plan.support` names). `calibrate support readings` writes the sheet to grade, each pad
+  `good`, `marginal`, or `bad` twice: how its support came off, and how its underside looks. `calibrate support values`
+  chooses, of the pads that came off clean, the best underside, then the smallest gap, then the closest roof, and writes
+  it into the filament's config with the plate and the readings beside it; undone with `plymeld journal --undo`. In the
+  window, the finder's forms.
+- `hardware.filament.<key>.support.<key>.gap.top.min` and `.interface.spacing`: a filament's own least gap over support
+  and roof spacing, per filament the roof is laid in (its own key where one filament lays both). A slice takes them for an
+  object of that filament in place of the bundled `plan.support.gap.top.min` and an unset
+  `plan.support.interface.spacing`; one your config sets under `plan.support` wins. Without them, slices are as before.
 - A print is refused where the build plate named is not one its filament's first-layer settings are for. plymeld cannot see
   which plate is on the printer; it takes the one the config names (`hardware.machine.<key>.loadout.plate`), and where a
   filament that prints on the bed has first-layer settings for other plates (a first-layer window, or its own bed

@@ -219,9 +219,10 @@ spacing = "= 5 * tool.bore"
 line.width = "= tool.bore"
 angle = "0 deg"
 from_bed_only = "false"
-# the gap on top of support: one layer, but never less than this (a thinner gap fuses the support to the model);
-# gap.top.value set = exactly that. The gap under support standing on the model: one layer unless
-# gap.bottom is set
+# the gap on top of support: one layer, but never less than this (a thinner gap fuses the support to the model), or than
+# the model's filament's own for the filament the support's roof is laid in, where it has one
+# (hardware.filament.<key>.support.<key>.gap.top.min, which the support plate measures); gap.top.value set = exactly
+# that. The gap under support standing on the model: one layer unless gap.bottom is set
 gap.top.min = "0.2 mm"
 # `speed` and `interface.speed` are NOT set here: unset, the body prints at the machine's print speed and the
 # interface at the bridge speed (an interface line spans the gaps between the body's lines under it)

@@ -1,7 +1,13 @@
 package plymeld.core
 
+import plymeld.geom.Booleans
 import plymeld.geom.Offset
 import plymeld.geom.Polygon
+import plymeld.model.Context
+import plymeld.model.Resolver
+import plymeld.model.Setup
+import plymeld.model.SliceSettings
+import plymeld.program.PrintObject
 
 /**
  * Multi-color step 4 — the purge tower (plymeld's own design; the settings supply on/off,
@@ -195,5 +201,86 @@ class PurgeTower(
         // the brim, on the first layer before anything of the tower, innermost first
         val brim = if (i == 0) brimLoops.map { ToolPath(Feature.BRIM, it.xy, true, brimLineUm, hs[0]) } else emptyList()
         return Layer(brim + (if (wallInBase) listOfNotNull(wall) else emptyList()) + idle, purges)
+    }
+}
+
+/**
+ * The purge tower of a print by its settings (plan.mechanism.purge.tower.*, read only here: prints without filament
+ * changes never need them), beside the object it stands clear of.
+ */
+object PurgeTowers {
+    /**
+     * The tower for [obj], object [objectId] of [setup] (called [name] in refusals), printed with [st]: [perLayer] changes on the layers topping at
+     * [tops]. Purge lines are the nozzle's width (as bridges); spare bands use the intent's own sparse spacing. The tower
+     * must stand on the bed clear of the object, and of the plate's [others].
+     */
+    fun beside(setup: Setup, objectId: Int, st: SliceSettings, name: String, obj: PrintObject, perLayer: IntArray, tops: LongArray, others: List<PrintObject> = emptyList()): PurgeTower {
+        val ctx = Context(objectId)
+        fun r(id: String) = Resolver.resolve(setup, id, ctx).value
+        require(r("plan.mechanism.purge.tower.enabled") as Boolean) { "this print changes filament ${perLayer.sum()} times but the purge tower is off (plan.mechanism.purge.tower.enabled); purging elsewhere is not implemented" }
+        val um = { id: String -> Math.round((r(id) as Number).toDouble() * 1000) }
+        val sparseSpacing = Math.round(Walls.spacing(st.sparseWidthUm, st.layerHeightUm) / st.sparseDensity * (if (st.sparsePattern == "grid") 2 else 1))
+        val layout = r("plan.mechanism.purge.tower.layout") as String
+        require(layout == "compact" || layout == "banded") { "plan.mechanism.purge.tower.layout '$layout' is not known (compact, banded)" }
+        // the tower's gap between visits is bounded by the thickest layer the tools in use print
+        val maxGap = setup.objects[objectId].parts.indices.minOf { p ->
+            Math.round((Resolver.resolve(setup, "hardware.tool.layer.height.max", Context(objectId, p)).value as Number).toDouble() * 1000) }
+        // the width: another slicer's when set (investigation), else plymeld's rule, a square tower
+        val towerW = Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.width", ctx)?.let { Math.round((it.value as Number).toDouble() * 1000) }
+        val purge = (r("hardware.filament.purge.volume") as Number).toDouble()
+        // each side at least a share of its height, and a brim on the first layer
+        val minSide = (Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.side_share.min", ctx)?.value as Number?)?.toDouble() ?: 0.0
+        val brim = if (Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.brim.enabled", ctx)?.value == true)
+            Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.brim.width", ctx)?.let { Math.round((it.value as Number).toDouble() * 1000) } ?: 0L else 0L
+        val brimOverlap = if (brim <= 0) 0L else
+            Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.brim.overlap", ctx)?.let { Math.round((it.value as Number).toDouble() * 1000) } ?: 0L
+        // the tower's first layer, its brim included, no faster than its own first-layer speed
+        val firstSpeed = (Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.first_layer.speed", ctx)?.value as Number?)?.toDouble()
+        fun build(x: Long, y: Long) = if (towerW != null) PurgeTower(x, y, towerW, purge, st.nozzleDiameterUm, sparseSpacing, perLayer, tops,
+                compact = layout == "compact", maxGapUm = maxGap, minSideShare = minSide, brimUm = brim, brimLineUm = st.firstLayerWidthUm, brimOverlapUm = brimOverlap,
+                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed)
+            else PurgeTower.square(x, y, purge, st.nozzleDiameterUm, sparseSpacing, perLayer, tops,
+                compact = layout == "compact", maxGapUm = maxGap, minSideShare = minSide, brimUm = brim, brimLineUm = st.firstLayerWidthUm, brimOverlapUm = brimOverlap,
+                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed)
+        val bx = listOf("hardware.machine.build.left", "hardware.machine.build.front", "hardware.machine.build.right", "hardware.machine.build.back").map { um(it) }
+        val hulls = (listOf(obj) + others).map { o -> Polygon(LongArray(o.footprint.size) { Math.round(o.footprint[it] * 1000) }).let { if (it.isCcw()) it else it.reversed() } }
+        // beside the object; on a plate, beside the box round every object
+        val hull = if (others.isEmpty()) hulls[0] else hulls.map { it.bounds() }.let { bs ->
+            val x0 = bs.minOf { it[0] }; val y0 = bs.minOf { it[1] }; val x1 = bs.maxOf { it[2] }; val y1 = bs.maxOf { it[3] }
+            Polygon(longArrayOf(x0, y0, x1, y0, x1, y1, x0, y1)) }
+        val setX = Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.x", ctx)
+        val setY = Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.y", ctx)
+        require((setX == null) == (setY == null)) {
+            "plan.mechanism.purge.tower.${if (setX == null) "y" else "x"} is set without plan.mechanism.purge.tower.${if (setX == null) "x" else "y"}: set both, or neither for a tower beside the object" }
+        val t = if (setX != null) build(um("plan.mechanism.purge.tower.x"), um("plan.mechanism.purge.tower.y")) else {
+            // beside the object, where its first layer holds as the object's does: at a bed's corner, far from the object, the
+            // bed's height can differ from its middle's and a first layer hold less. Its right, back, left, then front, centered
+            // on the object along that side (moved along it to stay on the bed), [gap] clear of the object and its brim
+            val gap = um("plan.mechanism.purge.tower.gap")
+            // the object's brim where the planner lays one (Planner: outer_only, a width above 0)
+            val objBrim = if (st.brimType == "outer_only" && st.brimWidthUm > 0) st.brimGapUm + st.brimWidthUm else 0L
+            val probe = build(0, 0).footprint.bounds()                    // the tower at (0, 0): its footprint around it, brim included
+            val w = probe[2] - probe[0]; val d = probe[3] - probe[1]
+            val ob = hull.bounds(); val clear = gap + objBrim
+            val cx = (ob[0] + ob[2]) / 2; val cy = (ob[1] + ob[3]) / 2
+            fun along(c: Long, size: Long, lo: Long, hi: Long) = (c - size / 2).coerceIn(lo, maxOf(lo, hi - size))
+            val sides = listOf(
+                "right" to (ob[2] + clear to along(cy, d, bx[1], bx[3])),
+                "back" to (along(cx, w, bx[0], bx[2]) to ob[3] + clear),
+                "left" to (ob[0] - clear - w to along(cy, d, bx[1], bx[3])),
+                "front" to (along(cx, w, bx[0], bx[2]) to ob[1] - clear - d))
+            val fits = sides.firstOrNull { (_, at) -> at.first >= bx[0] && at.first + w <= bx[2] && at.second >= bx[1] && at.second + d <= bx[3] }
+                ?: error("no room for the purge tower (%.1f x %.1f mm, its brim included) %.1f mm beside '%s' on the bed: set its place (plan.mechanism.purge.tower.x / .y) or a smaller gap (plan.mechanism.purge.tower.gap)"
+                    .format(java.util.Locale.ROOT, w / 1e3, d / 1e3, clear / 1e3, name) +
+                    (if (others.isEmpty()) "" else ", or lay the objects closer together (plan.objects.gap)"))
+            build(fits.second.first - probe[0], fits.second.second - probe[1])
+        }
+        val f = t.footprint
+        require(f.xy.withIndex().all { (k, v) -> if (k % 2 == 0) v in bx[0]..bx[2] else v in bx[1]..bx[3] }) {
+            f.bounds().let { fb -> "purge tower (%.1f..%.1f, %.1f..%.1f mm, its brim included) is off the bed".format(java.util.Locale.ROOT, fb[0] / 1e3, fb[2] / 1e3, fb[1] / 1e3, fb[3] / 1e3) } }
+        for ((k, h) in hulls.withIndex()) require(Booleans.intersection(listOf(f), listOf(h)).isEmpty()) {
+            f.bounds().let { fb -> "purge tower at (%.1f, %.1f), %.1f x %.1f mm (its brim included), overlaps '%s': move the tower (plan.mechanism.purge.tower.x / plan.mechanism.purge.tower.y)".format(java.util.Locale.ROOT,
+                fb[0] / 1e3, fb[1] / 1e3, (fb[2] - fb[0]) / 1e3, (fb[3] - fb[1]) / 1e3, if (k == 0) name else others[k - 1].name) } }
+        return t
     }
 }

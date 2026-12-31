@@ -29,14 +29,14 @@ import plymeld.model.pressureAdvanceByTool
 import java.util.Locale
 
 /**
- * `plymeld calibrate melt|flow|pressure-advance|first-layer|motion|filament|ironing|seams -cf ... [--filament NAME [--like NAME]] [--machine KEY]
+ * `plymeld calibrate melt|flow|pressure-advance|first-layer|motion|filament|support|ironing|seams -cf ... [--filament NAME [--like NAME]] [--machine KEY]
  * [--tool N] [--temps LOW-HIGH] [--step S] -o plate.gcode`: a calibration plate for one filament, which need not be loaded or
  * even in the config, printed exactly as specified. One plate per step of the dependency order ([KINDS]: the melt rate, the
  * flow ratio and pressure advance, the first layer, the motion, then the rest), and the kind is the subcommand, never picked
  * automatically: the melt plate (a column per temperature, a row per flow, run first), the flow plate (a column per
  * temperature, a patch per ratio), the pressure-advance plate (step walls, each at its own value), the first-layer plate (the temperature varied within its one layer), the motion plate (one cross-shaped tower, a
  * speed per face and an acceleration per band, the tower at one temperature), the filament plate (the other tests, the
- * temperature by band), the ironing and the seam plates. Every plate but the melt and flow plates is read back and checked
+ * temperature by band), the support plate (pads over support at several gaps and roof spacings), the ironing and the seam plates. Every plate but the melt and flow plates is read back and checked
  * against its specification, with deliberately altered copies as controls that must fail; a plate that fails is not written.
  */
 abstract class PlateCommand(name: String, protected val kind: String) : ConfigCommand(name) {
@@ -117,6 +117,12 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
     protected open val ironingAngles: String? get() = null
     /** --ironing-insets: a plate of the kinds that take it declares the option; null for the rest. */
     protected open val ironingInsets: String? get() = null
+    /** The support plate's options (--gaps, --spacings, --layer-height, --support-filament, --interface-filament); null for the rest. */
+    protected open val supportGaps: String? get() = null
+    protected open val roofSpacings: String? get() = null
+    protected open val layerHeight: String? get() = null
+    protected open val supportFilament: String? get() = null
+    protected open val interfaceFilament: String? get() = null
     /** The pressure-advance plate's options (--values, --bracket, --confirm, --confirm-step, --speeds); null for the rest. */
     protected open val paValues: String? get() = null
     protected open val paBracket: String? get() = null
@@ -127,7 +133,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
 
     override fun run() {
         if (currentContext.invokedSubcommand != null) return
-        when (kind) { "melt" -> runMelt(); "flow" -> runFlow(); "first-layer" -> runFirstLayer(); "ironing" -> runIroning(); "seams" -> runSeams(); "motion" -> runMotion(); "pressure-advance" -> runPressureAdvance(); else -> runBanded(kind) }
+        when (kind) { "melt" -> runMelt(); "flow" -> runFlow(); "first-layer" -> runFirstLayer(); "ironing" -> runIroning(); "seams" -> runSeams(); "support" -> runSupport(); "motion" -> runMotion(); "pressure-advance" -> runPressureAdvance(); else -> runBanded(kind) }
     }
 
     /**
@@ -985,9 +991,11 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
      * plymeld's bundled set defines, or a new one started from another (--like). [printC]: the filament's print temperature
      * for the plate, set over its own (null: its own), [printFrom] saying where the plate took it (e.g. "the first band",
      * "--print-temp"); [firstC]: its first-layer temperature likewise (null: as the filament works it out), [firstFrom] where
-     * from. Each is set with its source in those words, so a message naming the value names where it came from.
+     * from. Each is set with its source in those words, so a message naming the value names where it came from. [extra]: lines
+     * of the plate's own set over the config's, given the config, the machine, the tool's key, and the filament ([supportPair]).
      */
-    private fun plateConfig(toolN: Int, printC: Int?, printFrom: String = "", firstC: Int? = printC, firstFrom: String = printFrom): Pair<Config, Int> {
+    private fun plateConfig(toolN: Int, printC: Int?, printFrom: String = "", firstC: Int? = printC, firstFrom: String = printFrom,
+                            extra: (Config, String, String, String) -> List<ConfigFiles.Entry> = { _, _, _, _ -> emptyList() }): Pair<Config, Int> {
         fun problems(e: ConfigError) = IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" })
         val files = ConfigFiles.bundled() + try { ConfigFiles.readFiles(files()) } catch (e: ConfigError) { throw problems(e) }
         val values = configValues.map { ConfigFiles.value(it) }
@@ -1029,7 +1037,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         // filament says
         val plateTemps = listOfNotNull(printC?.let { ConfigFiles.value("hardware.filament.${key(name)}.temperature.print=\"$it C\"", "$src ($printFrom)") },
             firstC?.let { ConfigFiles.value("hardware.filament.${key(name)}.temperature.first_layer=\"$it C\"", "$src ($firstFrom)") })
-        val stack = ConfigStack(files.filterNot(::ownLoadout) + injected + values.filterNot(::ownLoadout) + plateTemps)
+        val stack = ConfigStack(files.filterNot(::ownLoadout) + injected + values.filterNot(::ownLoadout) + plateTemps + extra(probe, machine, tk, name))
         val model = ModelObject("calibration", listOf("plate"), listOf(index(tk)), src)
         plateName = plateKey
         machineName = machine
@@ -1619,6 +1627,142 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         say("-> $page (and ${page.fileName.toString().removeSuffix(".md")}.png): the question, before printing, the conditions, the picture, the pieces, how to grade, what to enter")
         prediction.lines().forEach { say(it) }
         say("after printing: `plymeld calibrate seams readings ${output.fileName} -o readings.toml`, grade each piece, then `plymeld calibrate seams values readings.toml -o seams.toml`")
+    }
+
+    /**
+     * The support plate ([plymeld.core.calibrate.SupportPlate]): a row of supported pads on one base, each at its own gap over
+     * its support (--gaps) and its own space between its roof's lines (--spacings), laid as a slice lays them at the
+     * filament's print temperature and the job's layer height (--layer-height); a second filament for the support or its roof
+     * (--support-filament, --interface-filament, or as the config names them) laid by the tool that holds it. Checked against
+     * its specification with controls that must fail, its conditions in its g-code, its page beside it.
+     */
+    private fun runSupport() {
+        val g = plymeld.core.calibrate.SupportGeometry
+        val toolN = toolOpt.toIntOrNull()?.takeIf { it >= 1 } ?: throw UsageError("--tool is a tool's index, a whole number from 1 (got '$toolOpt')")
+        fun lengthMm(v: String, opt: String) = v.trim().removeSuffix("mm").trim().toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() } ?: throw UsageError("$opt is in mm above 0 (got '$v')")
+        val heightMm = layerHeight?.let { lengthMm(it, "--layer-height") }
+        val plain = ConfigSetup.setup(plateConfig(toolN, null, extra = ::supportPair).first).setup
+        val plainMt = plain.spool(plain.objects[0].spool).let { sp -> plain.materialTool[sp.material to sp.tool] }
+        // the pads at the filament's own print temperature; the base's first layer at its first-layer temperature, worked out from it
+        val printC = (plainMt?.get("hardware.filament.temperature.print")?.value as Number?)?.toDouble()?.let { whole(it, "the filament's temperature.print") }
+            ?: throw IllegalArgumentException("the support plate prints at the filament's own temperature (temperature.print), which '${plain.spool(plain.objects[0].spool).material}' has none of")
+        val (config, slotN) = plateConfig(toolN, printC, "the filament's temperature.print", firstC = null) { probe, machine, tk, name ->
+            supportPair(probe, machine, tk, name) + listOfNotNull(heightMm?.let { ConfigFiles.value("plan.technique.flat.layer.height=\"${n(it)} mm\"", "plymeld calibrate (--layer-height)") }) }
+        val result = try { ConfigSetup.setup(config) } catch (e: ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" }) }
+        val setup = result.setup
+        val spool = setup.spool(setup.objects[0].spool)
+        // the settings a pad is laid with (support on, whatever the config's switch says)
+        val s = plymeld.core.calibrate.SupportSpec.padSettings(setup)
+        val h = s.layerHeightUm
+        for (k in listOf("min", "max")) (Resolver.resolveOrNull(setup, "hardware.tool.layer.height.$k", plymeld.model.Context(0))?.value as Number?)?.toDouble()?.let { limit ->
+            if (if (k == "min") h / 1000.0 < limit - 1e-9 else h / 1000.0 > limit + 1e-9) throw IllegalArgumentException("a layer height of ${n(h / 1000.0)} mm is ${if (k == "min") "under" else "over"} the tool's ${if (k == "min") "thinnest" else "thickest"} layer, ${n(limit)} mm (hardware.tool.<key>.layer.height.$k)") }
+        val gaps = supportGaps?.split(',')?.map { v ->
+            val um = Math.round(lengthMm(v, "--gaps") * 1000); val layers = Math.round(um.toDouble() / h).toInt()
+            if (layers < 1 || layers * h != um) throw UsageError("--gaps are whole layers of the plate's ${n(h / 1000.0)} mm (a gap is layers left out): ${v.trim()} mm is not; the nearest is ${n(maxOf(1, layers) * h / 1000.0)} mm, or give another --layer-height")
+            layers
+        } ?: plymeld.core.calibrate.SupportSpec.defaultGaps(s)
+        val spacings = roofSpacings?.split(',')?.map { v -> if (v.trim() == "touching") null else Math.round(lengthMm(v, "--spacings (\"touching\", or a length)") * 1000) }
+            ?: plymeld.core.calibrate.SupportSpec.defaultSpacings(s)
+        val level = s.levelGcode?.takeIf { !noLevel }
+        val draft = try { plymeld.core.calibrate.SupportSpec.of(setup, gaps, spacings, level) } catch (e: IllegalArgumentException) { throw IllegalArgumentException(e.message ?: "the support plate's values") }
+        fun bed(k: String) = (Resolver.resolve(setup, "hardware.machine.build.$k").value as Number).toDouble()
+        val bedW = bed("right") - bed("left"); val bedD = bed("back") - bed("front")
+        val plateW = draft.baseW / 1000.0; val plateD = draft.baseD / 1000.0
+        if (plateW > bedW || plateD > bedD) throw IllegalArgumentException("the support plate does not fit this machine: ${draft.pads.size} pads (${gaps.size} gaps at ${spacings.size} roof spacings) make a base ${n(plateW)} x ${n(plateD)} mm; the bed is ${n(bedW)} x ${n(bedD)} mm (hardware.machine.<key>.build): give fewer --gaps or --spacings, or a plate for each spacing")
+        val fitWarnings = listOfNotNull(if (bedW - plateW < 2 * PlateGeometry.bedSpare / 1000.0 || bedD - plateD < 2 * PlateGeometry.bedSpare / 1000.0) "the plate is ${n(plateW)} x ${n(plateD)} mm on a ${n(bedW)} x ${n(bedD)} mm bed: less than ${n(PlateGeometry.bedSpare / 1000.0)} mm to spare at an edge; check the bed's clips or wiper are clear of it" else null)
+        val cx = Math.round((bed("left") + bed("right")) * 500); val cy = Math.round((bed("front") + bed("back")) * 500)
+        val spec = draft.at(cx - draft.baseW / 2, cy - draft.baseD / 2)
+        val plate = plymeld.core.calibrate.SupportPlate(spec)
+        val roles = listOf(spec.part, spec.body, spec.roof).distinctBy { it.spool }
+        val warnings = result.warnings + fitWarnings + roles.flatMap { plymeld.core.check.TemperatureLimits.warnings(setup, it.spool, listOf(it.tempC), "the plate's temperature") }
+        val pa = setup.pressureAdvanceByTool()
+        fun gcodeOf(p: plymeld.core.calibrate.SupportPlate) = try { p.gcode(PlymeldVersion.value, pa) } catch (e: IllegalStateException) { throw IllegalArgumentException(e.message ?: "the support plate") }
+        val text = withSupportConditions(gcodeOf(plate), spec, s, pa[spool.tool])
+        val expect = plymeld.core.check.Expectations.forSetup(setup)
+        fun allProblems(t: String) = plymeld.core.calibrate.SupportCheck.check(spec, t) + plymeld.core.check.GcodeCheck.check(t, expect)
+        val problems = allProblems(text)
+        fun without(c: String) = gcodeOf(plymeld.core.calibrate.SupportPlate(spec, without = setOf(c)))
+        val roofCell = plymeld.core.calibrate.SupportPlate.padCell(spec.pads.last(), "support interface")
+        val controls = listOfNotNull(
+            "pad 1 with a layer more gap than its label says" to without("gap"),
+            "pad 1's roof at another spacing than its label says" to without("spacing"),
+            if (spec.pads.size > 1) "the labels of pads 1 and 2 changed over" to without("labels") else null,
+            "no roof on the last pad's support" to without("roof"),
+            "the roofs half as fast again" to without("roofspeed"),
+            if (spec.roof.spool != spec.part.spool) "the roofs laid by the part's tool" to without("rooffilament") else null,
+            "the chamfer left out" to without("chamfer"),
+            if (s.nozzleTempFirstC != printC) "the base's first layer at the pads' temperature" to without("firsttemp") else null,
+            if (s.nozzleTempFirstC != printC) "no wait for the pads' temperature before them" to without("padwait") else null,
+            "a roof line at 1.5x its speed" to alterTileSpeed(text, roofCell),
+            "a roof line with twice its plastic" to alterZoneFlow(text, roofCell),
+            "the part fan ${if (s.fanMinPct > 0) "off from the middle of the print" else "on at the middle layer"}" to (if (s.fanMinPct > 0) alterFan(text, toOff = true) else fanOnMidway(text)),
+            "a line laid outside the plate's cells" to addStraySupportLine(text, spec),
+            "a retraction shortened" to alterRetraction(text),
+            removeEndLift(text)?.let { "the end's lift removed" to it },
+        )
+        val controlMisses = controls.filter { (_, t) -> allProblems(t).isEmpty() }.map { it.first }
+        if (problems.isNotEmpty() || controlMisses.isNotEmpty()) {
+            val msg = StringBuilder("the plate does not print as specified; not written\n")
+            problems.forEach { msg.append("  $it\n") }
+            controlMisses.forEach { msg.append("  control not caught: $it (the check cannot fail there)\n") }
+            error(msg.toString().trimEnd())
+        }
+        val changeS = (Resolver.resolveOrNull(setup, "hardware.machine.tool_change.time")?.value as Number?)?.toDouble()
+        val prediction = plymeld.core.Predict.gcode(text, s.machineDescription, changeS, plymeld.core.Predict.limits(s, setup))
+        output.parent?.let { java.nio.file.Files.createDirectories(it) }
+        writeGcode(output, withMachineHeader(text, config, setup, s, prediction), s)
+        val words = plymeld.core.calibrate.SupportInstructions
+        fun laidBy(r: plymeld.core.calibrate.SupportRole) = "'${r.filament}' on tool ${r.tool + 1} at ${r.tempC} C"
+        say("support plate for filament '${spool.material}' on tool $slotN of '${Resolver.resolve(setup, "hardware.machine.model").value}', build plate '$plateName' (bed ${s.bedTempFirstC} C, constant): " +
+            "one base ${n(plateW)} x ${n(plateD)} mm with ${spec.pads.size} pads ${n(g.pad / 1000.0)} mm across, each ${n((spec.undersideUm - spec.baseTop) / 1000.0)} mm above it on support; layers of ${n(h / 1000.0)} mm (the first ${n(spec.firstLayerUm / 1000.0)} mm), ${n(spec.topZ / 1000.0)} mm tall")
+        say("the pads: ${laidBy(spec.part)}; the support's body: ${laidBy(spec.body)}; its roof: ${laidBy(spec.roof)}, ${spec.roofLayers} layer(s), up to ${n(spec.roofSpeed)} mm/s")
+        for (p in spec.pads) say("  pad ${p.index + 1}: ${words.describe(spec, p)}")
+        if (supportGaps == null) say("gaps: three in a row around the one a slice lays now, never under one layer (plan.support.gap.top); --gaps chooses others")
+        if (roofSpacings == null) say("roof spacings: the lines touching, then one and two support lines apart (plan.support.line.width, ${n(s.supportWidthUm / 1000.0)} mm); --spacings chooses others")
+        say("plate: ${n(plateW)} x ${n(plateD)} mm, centered on the ${n(bedW)} x ${n(bedD)} mm bed; pad 1 at the chamfered front-left corner" + (if (roles.size > 1) "; the purge tower beside it" else ""))
+        val lv = levelling(config, s)
+        plymeld.core.calibrate.Levelling.said(lv)?.let { say(it) }
+        warnings.forEach { say("warning: $it") }
+        val paFrom = Resolver.resolveOrNull(setup, "hardware.filament.pressure_advance", plymeld.model.Context(0))?.let { "the filament's, ${it.from}" }
+            ?: Resolver.resolveOrNull(setup, "hardware.tool.pressure_advance", plymeld.model.Context(0))?.let { "the tool's, ${it.from}" }
+            ?: Resolver.resolveOrNull(setup, "hardware.machine.pressure_advance", plymeld.model.Context(0))?.let { "the machine's, ${it.from}" }
+        say(pa[spool.tool]?.let { v -> "pressure advance: $v s ($paFrom)" }
+            ?: ownPaEcho(setup) ?: "pressure advance: not set, so the printer's own value applies, unknown to plymeld (set the machine's, the tool's, or the filament's pressure_advance to state it)")
+        say("check: the layers and cells; each pad's place, its gap from its roof's top to its underside, its roof's layers and the distance between its lines, against its labels as laid; who lays the pads, the support, and the roofs, at which temperature, waited for; the roofs' speed and plastic; the base's size and chamfer; the part fan; and the g-code as the config says. Controls caught: ${controls.joinToString { it.first }}")
+        val page = output.resolveSibling(output.fileName.toString().substringBeforeLast('.') + ".md")
+        val paText = pa[spool.tool]?.let { v -> "$v s (${paFrom?.substringBefore(',')})" } ?: ownPaPage(setup) ?: "not set: the printer's own, unknown to plymeld (write down what it was if you know)"
+        words.write(page, spec, plate, plymeld.core.calibrate.PlateInstructions.Info(
+            spool.material, Resolver.resolve(setup, "hardware.machine.model").value.toString(), spool.tool, PlymeldVersion.value, output.fileName.toString(),
+            prediction.timeS?.let { it / 60 }, paText, s.bedTempFirstC, spec.adhesion.speed, spec.frame.speed, s.retractMm,
+            plate = plateName, levels = lv.levels, levelSkipped = lv.skipped, levelsOnStart = lv.onStart, warnings = warnings))
+        say("-> $output")
+        say("-> $page (and ${page.fileName.toString().removeSuffix(".md")}.png): the question, before printing, the conditions, the picture, the pads, how to grade, what to enter")
+        prediction.lines().forEach { say(it) }
+        say("after printing: `plymeld calibrate support readings ${output.fileName} -o readings.toml`, grade each pad twice, then `plymeld calibrate support values readings.toml`")
+    }
+
+    /**
+     * The filaments the support under filament [name] (on tool [tk]) and its roof are laid in on the support plate, as config
+     * lines: --support-filament and --interface-filament, else the ones the config names for it (its pairs under plan.support,
+     * else the support slots'), each loaded on the tool that the machine's loadout has it on. Refused where it has it on none,
+     * or on [tk] alone (one filament at a time there).
+     */
+    private fun supportPair(probe: Config, machine: String, tk: String, name: String): List<ConfigFiles.Entry> {
+        val site = Site(machine = machine, tool = tk, filament = name)
+        val slots = ConfigSetup.slots(probe, machine, ArrayList())
+        fun slot(vararg tail: String) = probe.scoped("plan", listOf("support") + tail, site)?.let { probe.quantity(it, Dimension.COUNT, site).toInt() }?.let { k -> slots.firstOrNull { it.number == k }?.filament }
+        val body = supportFilament ?: probe.scoped("plan", listOf("support", "filament", name), site)?.value as String? ?: slot("slot") ?: name
+        val roof = interfaceFilament ?: probe.scoped("plan", listOf("support", "interface", "filament", name), site)?.value as String? ?: slot("interface", "slot") ?: body
+        val src = "plymeld calibrate support"
+        fun key(k: String) = ConfigFiles.pathText(listOf(k))
+        val loaded = listOf(body to "--support-filament", roof to "--interface-filament").distinctBy { it.first }.filter { it.first != name }.map { (f, opt) ->
+            val on = slots.filter { it.filament == f }
+            on.firstOrNull { it.tool != tk }?.let { ConfigFiles.value("hardware.machine.${key(machine)}.loadout.tool.${key(it.tool)}.filament=\"$f\"", src) }
+                ?: throw IllegalArgumentException(if (on.isEmpty()) "'$f' ($opt, or the config's plan.support) is not loaded on a tool of machine '$machine': load it (hardware.machine.$machine.loadout.tool.<tool>.filament = \"$f\"), or name a loaded filament (${slots.map { it.filament }.distinct().sorted().joinToString().ifEmpty { "none is" }})"
+                    else "'$f' ($opt, or the config's plan.support) is loaded on tool '$tk' only, which prints '$name': plymeld writes no filament changer, so the support's filament needs a tool of its own")
+        }
+        // (the pair decides; the slots, which would decide the same, off)
+        return loaded + listOf("filament.${key(name)}=\"$body\"", "interface.filament.${key(name)}=\"$roof\"", "slot=0", "interface.slot=0").map { ConfigFiles.value("plan.support.$it", src) }
     }
 
     /** A pressure advance as an option gives it: seconds, "0.04" or "0.04 s", or milliseconds, "40 ms"; 0 or more. */
@@ -2233,6 +2377,41 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
         return lines.joinToString("\n")
     }
 
+    /** The support plate's conditions in its own g-code, as `; name = value` comments after its first lines ([SupportRecord] reads them back). */
+    private fun withSupportConditions(text: String, spec: plymeld.core.calibrate.SupportSpec, s: SliceSettings, pa: Double?): String {
+        val g = plymeld.core.calibrate.SupportGeometry
+        fun role(r: plymeld.core.calibrate.SupportRole) = "${r.filament}, tool ${r.tool + 1}, ${r.tempC} C"
+        val block = buildList {
+            add("; CALIBRATION_PLATE_START")
+            add("; plate = support (flat pads on one base, each held up by support at its own gap and roof spacing; graded for how the support came off and how the underside looks)")
+            add("; filament = ${spec.part.filament}, tool ${spec.part.tool + 1}, build plate $plateName")
+            add("; support_body = ${role(spec.body)}")
+            add("; support_roof = ${role(spec.roof)}")
+            add("; layer_height = ${n(spec.layerUm / 1000.0)} mm")
+            add("; temperature = ${spec.part.tempC} C for the pads (the filament's temperature.print), waited for before them; ${s.nozzleTempFirstC} C on the base's first layer")
+            add("; base = ${n(spec.baseW / 1000.0)} x ${n(spec.baseD / 1000.0)} mm, ${g.baseLayers} layers (the first ${n(spec.firstLayerUm / 1000.0)} mm)")
+            add("; pads = ${spec.pads.size} of ${n(g.pad / 1000.0)} mm, ${n((spec.undersideUm - spec.baseTop) / 1000.0)} mm above the base, pad 1 at the chamfered front-left corner; each one's gap raised in front of it, and in front of that the space between its roof's lines after '='")
+            add("; roof = ${spec.roofLayers} layer(s) of ${n(s.supportWidthUm / 1000.0)} mm lines, up to ${n(spec.roofSpeed)} mm/s")
+            add("; pressure_advance = ${pa?.let { "$it s" } ?: "the printer's own (not set: unknown)"}, bed = ${s.bedTempFirstC} C, retraction = ${n(s.retractMm)} mm")
+            for (p in spec.pads) add("; pad ${p.index + 1} = gap ${n(spec.gapUm(p) / 1000.0)} mm, roof ${p.spacingUm?.let { "${n(it / 1000.0)} mm" } ?: "touching"}")
+            add("; CALIBRATION_PLATE_END")
+        }
+        block.drop(1).dropLast(1).firstOrNull { !it.matches(Regex("; [a-z_0-9. ]+ = \\S.*")) }?.let { error("the conditions block has a malformed line: '$it'") }
+        val lines = text.lines().toMutableList()
+        val at = lines.indexOfFirst { it.startsWith("; total layer number:") }.let { if (it < 0) 0 else it + 1 }
+        lines.addAll(at, block)
+        return lines.joinToString("\n")
+    }
+
+    /** A control: a short line extruded outside every cell, before the last pad's last lines, in front of the base. */
+    private fun addStraySupportLine(text: String, spec: plymeld.core.calibrate.SupportSpec): String {
+        val lines = text.lines().toMutableList()
+        val at = lines.indexOfLast { it.startsWith("; CELL: pad ${spec.pads.size} ") }
+        val x = spec.originXUm / 1000.0; val y = spec.originYUm / 1000.0 - 5
+        lines.addAll(at, listOf("G1 X${n(x)} Y${n(y)} F6000", "G1 X${n(x + 5)} Y${n(y)} E0.2 F1200"))
+        return lines.joinToString("\n")
+    }
+
     /** The ironing plate's conditions in its own g-code, as `; name = value` comments after its first lines. */
     private fun withIroningConditions(text: String, spec: plymeld.core.calibrate.IroningSpec, filament: String, tool: Int, s: SliceSettings, pa: Double?): String {
         val g = plymeld.core.calibrate.IroningGeometry
@@ -2535,6 +2714,7 @@ abstract class PlateCommand(name: String, protected val kind: String) : ConfigCo
             "first-layer" to "the first layer: nozzle height x first-layer speed by temperature, one layer of tiles in one piece, a column per temperature and a row per speed and height (a frame over their walls and a border round the base to peel it by); after the flow plate",
             "motion" to "the machine: the speed and acceleration a visible wall holds without ringing, per direction: one cross-shaped tower, twelve faces at six speeds (one along X and one along Y each), a band per acceleration, the top band's fastest faces at the machine's limits; graded per cell, the readings become the machine's visible speed and acceleration; after the first-layer plate (the tower, shaken at the machine's limits, needs a first layer that holds)",
             "filament" to "the filament's other tests by temperature band, once its melt rate and flow ratio are measured: overhangs, bridges, wave shelves, stringing, line widths, fit (--tests picks a subset); the wave shelves read back as the filament's wave-overhang reach and droop share; after the motion plate",
+            "support" to "how close support may come: a row of flat pads held up by support, each at its own gap over the support and its own space between the roof's lines, for a filament and the one its support's roof is laid in; graded pad by pad for how the support came off and how the underside looks, the readings become the pair's least gap and roof spacing",
             "ironing" to "the ironing values: one flat slab whose top is divided into zones, each ironed with its own combination of flow, line spacing, speed, angle, and inset, a control zone per speed left as laid; graded zone by zone, the readings become the ironing values",
             "seams" to "the seam measure's shares: eight hollow pieces on one slab, each with its outer wall's seam laid one way (a point seam or plymeld's scarf, on a round wall, mid-face, in a corner, on a face leaning 30 and 45 degrees); graded piece by piece for how far away the seam shows, the ratios become method.quality.seam.scarf_share, .corner_share and method.quality.visibility.under",
         )
@@ -2631,6 +2811,18 @@ class FirstLayerPlateCommand : PlateCommand("first-layer", "first-layer") {
     override val firstHeights: String? by option("--first-heights", metavar = "MM,MM,...", help = "first-layer plate: the tiles' nozzle heights (mm), a row each in every speed's group, low to high; default: the first layer's height (plan.mechanism.adhesion.first_layer.height) and three steps above it, a step a tenth of the nozzle's bore (hardware.tool.<key>.bore: 0.2 to 0.32 mm for a 0.2 mm first layer on a 0.4 mm nozzle)")
 }
 
+/** `plymeld calibrate support`, with `readings` and `values` (SupportReadings.kt). */
+class SupportPlateCommand : PlateCommand("support", "support") {
+    override fun help(context: com.github.ajalt.clikt.core.Context) = "The support plate, for a filament and the filament its support's roof is laid in: a row of flat pads on one base, each held up by support laid as a slice lays it, at its own gap over the support (--gaps, whole layers of --layer-height) and its own space between the roof's lines (--spacings), both raised on the base in front of it; the pads at the filament's print temperature (temperature.print), the base's first layer at its first-layer temperature. A second filament for the support or its roof (--support-filament, --interface-filament, or as plan.support.filament and plan.support.interface.filament name them) is laid by the tool it is loaded on. Take each pad's support off and grade how it came off and how the underside looks; `support readings` writes the sheet to grade, `support values` turns the graded sheet into the least gap and the roof spacing for the pair (hardware.filament.<key>.support.<key>.gap.top.min, .interface.spacing), which every slice then takes."
+    init { subcommands(SupportReadingsCommand(), SupportValuesCommand()) }
+    override val invokeWithoutSubcommand = true
+    override val supportGaps: String? by option("--gaps", metavar = "MM,MM,...", help = "the gaps between the pads and their support (mm), small to large, each a whole number of the plate's layers; default: three in a row around the one a slice lays now (plan.support.gap.top: one layer, at least gap.top.min, or the filament's own for the pair), never under one layer")
+    override val roofSpacings: String? by option("--spacings", metavar = "touching,MM,...", help = "the spaces between the roof's lines (mm), closest first, every gap printed at each; touching = lines at bead contact, as a slice lays them with plan.support.interface.spacing unset; default: touching, then one and two of the support line's width (plan.support.line.width)")
+    override val layerHeight: String? by option("--layer-height", metavar = "MM", help = "the plate's layer height (mm), so the steps its gaps can take; default: the config's (plan.technique.flat.layer.height)")
+    override val supportFilament: String? by option("--support-filament", metavar = "NAME", help = "the filament that lays the support, loaded on a tool of its own; default: the one plan.support.filament names for --filament, else --filament itself")
+    override val interfaceFilament: String? by option("--interface-filament", metavar = "NAME", help = "the filament that lays the support's roof, loaded on a tool of its own; default: the one plan.support.interface.filament names for --filament, else the support's")
+}
+
 /** `plymeld calibrate ironing`, with `readings` and `values` (IroningReadings.kt). */
 class IroningPlateCommand : PlateCommand("ironing", "ironing") {
     override fun help(context: com.github.ajalt.clikt.core.Context) = "The ironing plate: zones of flat tops, each ironed with its own combination of the ironing flow, line spacing, speed, angle, and inset (--ironing-flows, --ironing-spacings, --ironing-speeds, --ironing-angles, --ironing-insets; every value in several zones, a control zone per speed left as laid): two slabs per speed (a row of zones each) on one base with a brim, a strip as laid between neighboring zones, each zone notched with its flow and spacing (front edge) and its inset and angle (back edge), each slab with its speed, and a legend of the marks; the top and its ironing at the filament's print temperature (temperature.print), the first layer at its first-layer temperature. `ironing readings` writes its sheet to grade; `ironing values` turns the graded sheet into the ironing values."
@@ -2655,12 +2847,12 @@ class SeamsPlateCommand : PlateCommand("seams", "seams") {
  * kind offers only the options it takes.
  */
 class CalibrateCommand : com.github.ajalt.clikt.core.CliktCommand(name = "calibrate") {
-    init { subcommands(MeltPlateCommand(), FlowPlateCommand(), PressureAdvancePlateCommand(), FirstLayerPlateCommand(), MotionPlateCommand(), FilamentPlateCommand(), IroningPlateCommand(), SeamsPlateCommand()) }
+    init { subcommands(MeltPlateCommand(), FlowPlateCommand(), PressureAdvancePlateCommand(), FirstLayerPlateCommand(), MotionPlateCommand(), FilamentPlateCommand(), SupportPlateCommand(), IroningPlateCommand(), SeamsPlateCommand()) }
     override fun help(context: com.github.ajalt.clikt.core.Context) =
         "Make a calibration plate for one filament (--filament, --tool), printed exactly as specified: " +
             "one subcommand per plate, in the order to run them (each plate's results lean on the ones before it): " +
             PlateCommand.KINDS.joinToString("; ") { (k, what) -> "'$k' ($what)" } + ". " +
             "Every plate but the melt and flow plates also checks its g-code against its specification and writes an instructions page. " +
-            "Readings and write-backs sit under their plate: `melt values`, `flow values`, `pressure-advance readings`, `pressure-advance values`, `first-layer values`, `motion readings`, `motion values`, `ironing readings`, `ironing values`, `seams readings`, `seams values`."
+            "Readings and write-backs sit under their plate: `melt values`, `flow values`, `pressure-advance readings`, `pressure-advance values`, `first-layer values`, `motion readings`, `motion values`, `filament readings`, `filament values`, `support readings`, `support values`, `ironing readings`, `ironing values`, `seams readings`, `seams values`."
     override fun run() = Unit
 }

@@ -42,8 +42,9 @@ import java.util.Locale
  *
  * An exact program ([PrintProgram.exact], a calibration plate) skips all of that: each path prints at
  * its own speeds, acceleration, flow ratio, and retraction, between `; CELL: <label>` and `; CELL END`, and the fan,
- * temperatures, and pressure advance change only where the program says (SetFan, SetTemp, SetPressureAdvance). No wipe,
- * no arcs.
+ * temperatures, and pressure advance change only where the program says (SetFan, SetTemp, SetPressureAdvance), but that a
+ * tool it parks is set down and reheated before its next pickup as in any program, where [toolHeat] is given. No wipe, no
+ * arcs.
  *
  * [foreignVars]: the variable table of the slicer the start/end/layer-change templates were
  * imported from (they are written in its placeholder language); used only to render them.
@@ -362,13 +363,16 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         class Reheat(val tool: Int, val tempC: Int, val line: String)
         val reheatBefore = HashMap<Int, MutableList<Reheat>>()
         heat = null
-        if (toolHeat != null && !exact) {
+        if (toolHeat != null) {
             val stepsList = program.steps
             val firstLayer = BooleanArray(stepsList.size)
             run { var fl = false; for ((k, st) in stepsList.withIndex()) { if (st is LayerStart) fl = st.objectLayer == 0; firstLayer[k] = fl } }
             fun seconds(p: Extrude, fl: Boolean): Double {
                 var len = 0.0; val m = p.xy.size / 2; val segs = if (p.closed) m else m - 1
-                for (k in 0 until segs) { val j = (k + 1) % m; len += Math.hypot((p.xy[2 * j] - p.xy[2 * k]).toDouble(), (p.xy[2 * j + 1] - p.xy[2 * k + 1]).toDouble()) }
+                // (a path printed exactly as given: each segment at its own speed)
+                var own = 0.0
+                for (k in 0 until segs) { val j = (k + 1) % m; val d = Math.hypot((p.xy[2 * j] - p.xy[2 * k]).toDouble(), (p.xy[2 * j + 1] - p.xy[2 * k + 1]).toDouble()); len += d; p.exact?.let { own += d / 1000.0 / it.speed(k) } }
+                if (p.exact != null) return own
                 // a path of no length takes no time, whatever its speed (0 / 0 wrote "NaN s" in a comment's time)
                 return if (len == 0.0) 0.0 else len / 1000.0 / pathSpeed(p, fl)
             }
@@ -1206,8 +1210,12 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         out.finish()
     }
 
-    /** What a path is laid at: its speed, one for the whole path or one per segment (mm/s), its acceleration (mm/s²), and its flow ratio. */
-    class LaidAt(val speeds: DoubleArray, val accel: Double, val flowRatio: Double)
+    /**
+     * What a path is laid at: its speed, one for the whole path or one per segment (mm/s), its acceleration (mm/s²), its flow
+     * ratio, and the part fan (%): the filament's, or its overhang fan where that is more and any of the path hangs over (a
+     * slice turns it up for those segments alone).
+     */
+    class LaidAt(val speeds: DoubleArray, val accel: Double, val flowRatio: Double, val fanPct: Double)
 
     /**
      * What this writer lays the line [pieces] at above an object's first layer (one path, or a scarfed loop's three runs,
@@ -1227,7 +1235,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 val m = p.xy.size / 2; val count = if (p.closed) m else m - 1
                 val cap = minOf(plate.maxVolumetric / (p.heightUm / 1000.0 * (p.widthUm / 1000.0 - p.heightUm / 1000.0 * (1 - Math.PI / 4))), plate.speedMax ?: Double.POSITIVE_INFINITY)
                 val own = p.segmentSpeeds?.let { a -> DoubleArray(count) { k -> if (a[k].isNaN()) speeds?.get(k) ?: base else minOf(scaled(plate, a[k]), cap) } }
-                LaidAt(own ?: speeds ?: doubleArrayOf(base), Math.round(capped(p.feature, plate)).toDouble(), if (p.ePerMmOverride != null) 1.0 else plate.flowRatio * featureFlow(p.feature) * (if (p.scarf) plate.scarfFlow else 1.0))
+                LaidAt(own ?: speeds ?: doubleArrayOf(base), Math.round(capped(p.feature, plate)).toDouble(), if (p.ePerMmOverride != null) 1.0 else plate.flowRatio * featureFlow(p.feature) * (if (p.scarf) plate.scarfFlow else 1.0),
+                    if (p.overhangShare?.any { it / 1000.0 > from } == true) maxOf(plate.fanMinPct, plate.overhangFanPct) else plate.fanMinPct)
             }
         } finally { for (p in pieces) lineOf.remove(p) }
     }

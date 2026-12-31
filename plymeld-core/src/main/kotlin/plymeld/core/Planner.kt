@@ -655,11 +655,6 @@ object Planner {
             else -> support
         }
         val supportTopGap = supportTopGapLayers(s)
-        // the body's lines (plan.support.angle, plan.support.spacing plus the line's width): laid by it below, and the body's
-        // edge beside its roof kept on one of them (Supports.generate); read only where support is laid, so a job without
-        // support does not list these settings as used
-        val supportLaying by lazy { Supports.Laying.of(s) }
-        val supportGrid by lazy { supportLaying.grid(s.supportAngleDeg) }
         val supports: List<LayerSupport>? = if (!supportOn || !objectWide) null else supportOf(s, allPrinted, layerTopsUm, supportRegions, coverAt)
         var endX = 0L; var endY = 0L
         val hs = heights(layerTopsUm)
@@ -829,7 +824,10 @@ object Planner {
                     d += sp
                 }
             }
-            supports?.get(i)?.let { sup -> paths.addAll(supportPaths(s, sup, first, h, supportLaying, supportGrid)) }
+            // the body's lines (plan.support.angle, plan.support.spacing plus the line's width): the body's edge beside its roof is
+            // kept on one of them (Supports.generate); read here, on each layer that lays support, so the layer's result in the
+            // LayerCache lists the settings it was laid by, and a job without support does not list them as used
+            supports?.get(i)?.let { sup -> Supports.Laying.of(s).let { laying -> paths.addAll(supportPaths(s, sup, first, h, laying, laying.grid(s.supportAngleDeg))) } }
             // Wave overhangs (plan.faces.under.technique = "wave_overhang"): the layer's area over air, the walls' band
             // included, grown from the material under the layer beside it front by front (WaveFronts), each bead leaning on
             // the one before; the wall loops over that area give way to the beads (a wall in the air has nothing under it),

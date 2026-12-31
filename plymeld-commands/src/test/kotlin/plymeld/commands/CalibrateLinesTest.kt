@@ -131,6 +131,16 @@ class CalibrateLinesTest : StringSpec({
         }
     }
 
+    "the support plate, its sheet, and its values with long keys: the open roof chosen, so both values are written" {
+        val r = Run(samples)
+        r.run("calibrate", "support", *r.config, *r.model, "--spacings", "0.4,0.8", "-o", r.out("support.gcode"))
+        r.run("calibrate", "support", "readings", r.out("support.gcode"), "-o", r.out("support-readings.toml"))
+        Files.writeString(r.d.resolve("support-readings.toml"), r.text("support-readings.toml").replace("\"?\"\n", "\"good\"\n"))
+        r.run("calibrate", "support", "values", *r.config, *r.journal, r.out("support-readings.toml"))
+        r.check(3)
+        r.readsAlike("support.gcode", readsContinued = false) { SupportRecord.blank(it, "support.gcode") }
+    }
+
     "control: a plate's line over the limit, a comment over the width, and one without its space are caught; a path counts as its file name" {
         val patches = "  patches: flow ratios 0.94, 0.96, 0.98, 1, 1.02, 1.04, 1.06, leanest at the front (the filament's own: 1); each 30 mm square, 0.44 mm lines 0.4 mm apart (the bead spacing), " +
             "4 layers of 0.2 mm, at 150 mm/s (a visible surface's)"

@@ -12,7 +12,7 @@ import java.nio.file.Path
 /**
  * The ironing plate end to end on the repo's sample config (test-models/config): `plymeld calibrate calibrate ironing` writes the
  * plate only when it prints as specified AND its own controls are caught, so a written plate is the test; then
- * `calibrate ironing-readings` writes the sheet to grade from the plate's g-code (an entry per zone, every grade "?"), and
+ * `calibrate ironing readings` writes the sheet to grade from the plate's g-code (an entry per zone, every grade "?"), and
  * `calibrate ironing values` turns a graded sheet into the ironing values, refusing a sheet with a "?" left. Controls: a
  * first-layer plate is refused as a sheet's source; a sheet whose conditions and cells disagree is refused.
  */

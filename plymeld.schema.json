@@ -1680,6 +1680,48 @@
                 },
                 "properties": {}
               },
+              "support": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "gap": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "top": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "min": {
+                              "description": "the least gap between this filament and support under it whose roof is laid in filament <key> (its key in the config, hardware.filament.<key>; this filament's own key where one filament lays both), in place of the bundled plan.support.gap.top.min for an object of this filament (its first part's, where its parts have several); a plan.support.gap.top.min a config file of yours sets wins over it, and gap.top.value over both. Rounded up to whole layers of the slice's own height. Taken over through like, the roof's filament's too. The support plate measures it (`plymeld calibrate support values` writes it) — a length (mm); or a formula (= ...)",
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "interface": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "spacing": {
+                          "description": "the gap between the lines of the roof under this filament when it is laid in filament <key> (as support.<key>.gap.top.min), where plan.support.interface.spacing is unset; unset = lines at bead contact. The support plate measures it (`plymeld calibrate support values` writes it where an open roof was chosen) — a length (mm); or a formula (= ...)",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "properties": {}
+              },
               "melt": {
                 "type": "object",
                 "additionalProperties": false,
@@ -5774,7 +5816,7 @@
                   ]
                 },
                 "spacing": {
-                  "description": "the gap between interface lines (0 = touching); unset = plymeld's rule, lines at bead contact — a length (mm); or a formula (= ...)",
+                  "description": "the gap between interface lines (0 = touching); unset = the object's filament's own for the filament the support's roof is laid in (hardware.filament.<key>.support.<key>.interface.spacing, the support plate's result), else plymeld's rule, lines at bead contact — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -5820,7 +5862,7 @@
                       ]
                     },
                     "min": {
-                      "description": "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm) — a length (mm); or a formula (= ...)",
+                      "description": "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm). Not set in a config file of yours = the object's filament's own for the filament the support's roof is laid in (hardware.filament.<key>.support.<key>.gap.top.min, the support plate's result), else the bundled value — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -7763,7 +7805,7 @@
                   ]
                 },
                 "spacing": {
-                  "description": "the gap between interface lines (0 = touching); unset = plymeld's rule, lines at bead contact — a length (mm); or a formula (= ...)",
+                  "description": "the gap between interface lines (0 = touching); unset = the object's filament's own for the filament the support's roof is laid in (hardware.filament.<key>.support.<key>.interface.spacing, the support plate's result), else plymeld's rule, lines at bead contact — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -7809,7 +7851,7 @@
                       ]
                     },
                     "min": {
-                      "description": "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm) — a length (mm); or a formula (= ...)",
+                      "description": "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm). Not set in a config file of yours = the object's filament's own for the filament the support's roof is laid in (hardware.filament.<key>.support.<key>.gap.top.min, the support plate's result), else the bundled value — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -9993,7 +10035,7 @@
                   ]
                 },
                 "spacing": {
-                  "description": "the gap between interface lines (0 = touching); unset = plymeld's rule, lines at bead contact — a length (mm); or a formula (= ...)",
+                  "description": "the gap between interface lines (0 = touching); unset = the object's filament's own for the filament the support's roof is laid in (hardware.filament.<key>.support.<key>.interface.spacing, the support plate's result), else plymeld's rule, lines at bead contact — a length (mm); or a formula (= ...)",
                   "type": [
                     "string",
                     "number"
@@ -10024,7 +10066,7 @@
                       ]
                     },
                     "min": {
-                      "description": "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm) — a length (mm); or a formula (= ...)",
+                      "description": "the least gap between support's top and the object when gap.top.value is unset: one layer, or as many as reach this (0.2 mm: 3 layers at 0.08 mm). Not set in a config file of yours = the object's filament's own for the filament the support's roof is laid in (hardware.filament.<key>.support.<key>.gap.top.min, the support plate's result), else the bundled value — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"

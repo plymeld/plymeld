@@ -170,7 +170,7 @@ run_all() {
   for plate in melt flow; do
     ok "plymeld calibrate $plate" "calibrate-$plate" calibrate "$plate" "${cf[@]}" -o "$W/$plate.gcode" && file "calibrate-$plate" "$work/$plate.gcode"
   done
-  for plate in filament first-layer motion ironing seams; do
+  for plate in filament support first-layer motion ironing seams; do
     ok "plymeld calibrate $plate" "calibrate-$plate" calibrate "$plate" "${cf[@]}" -o "$W/$plate.gcode" && picture "calibrate-$plate" "$work/$plate.png"
   done
   # the pressure-advance find plate up to 0.1 s (the default ceiling's walls do not fit the sample's bed)
@@ -195,6 +195,12 @@ run_all() {
     -e 's/^as_laid_steps = "?"/as_laid_steps = "3 down"/' "$work/filament-readings.toml" > "$work/filament-read.toml"
   ok "plymeld calibrate filament values" filament-values calibrate filament values "$W/filament-read.toml" "${cf[@]}" \
     && file filament-values "$work/config/01_FILAMENTS.toml" "wave shelves"
+  # the support plate read back: every pad's support off clean, its underside good (the smallest gap, the closest roof)
+  ok "plymeld calibrate support readings" support-readings calibrate support readings "$W/support.gcode" -o "$W/support-readings.toml" \
+    && file support-readings "$work/support-readings.toml" "\?"
+  [ -f "$work/support-readings.toml" ] && sed 's/ = "?"/ = "good"/' "$work/support-readings.toml" > "$work/support-read.toml"
+  ok "plymeld calibrate support values" support-values calibrate support values "$W/support-read.toml" "${cf[@]}" \
+    && file support-values "$work/config/01_FILAMENTS.toml" "support plate"
   local kind grade
   for kind in motion:hidden ironing:good seams:faint; do
     grade="${kind#*:}"; kind="${kind%%:*}"

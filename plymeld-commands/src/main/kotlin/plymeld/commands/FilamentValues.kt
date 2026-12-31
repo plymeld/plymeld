@@ -106,6 +106,16 @@ abstract class FilamentValuesCommand(private val plateName: String) : ConfigComm
         return at.quantity(at.entry(TomlEdit.segments(path))!!, dim, Site(machine = t.machine, tool = t.tool, filament = t.filament))
     }
 
+    /** The whole config with [after] in place of [t]'s file, nothing written there (a copy under the file's own name, so its place in the order stays). */
+    protected fun configAfter(t: Target, after: String): Config {
+        val dir = java.nio.file.Files.createTempDirectory("plymeld-values")
+        try {
+            val copy = dir.resolve(t.file.fileName.toString()); java.nio.file.Files.writeString(copy, after)
+            val same = t.file.toAbsolutePath().normalize()
+            return load(ConfigFiles.expand(t.fileArgs).map { (if (it.toAbsolutePath().normalize() == same) copy else it).toString() }, configValues)
+        } finally { dir.toFile().deleteRecursively() }
+    }
+
     private fun load(fileArgs: List<String>, values: List<String>): Config = try { Config(ConfigStack.load(fileArgs, values), emptyList(), machineOpt) }
         catch (e: plymeld.config.ConfigError) { throw IllegalArgumentException("the config has ${e.problems.size} problem(s):\n" + e.problems.joinToString("\n") { "  $it" }) }
 

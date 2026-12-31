@@ -132,13 +132,16 @@ object ConfigSetup {
                     for ((k, o) in c.objects.withIndex()) {
                     val os = objectSetups[k]
                     val s0 = slotOf(os.spool.removePrefix("spool ").toInt(), o.key)
-                    val objectValue = withMachine(c, d, slotSite(s0).copy(obj = o), id, withFilament(c, d, slotSite(s0).copy(obj = o), id, value(c, d, slotSite(s0).copy(obj = o), id)))
+                    // the support's values for the object's pair of filaments (its own, its first part's, and its roof's): the
+                    // object's, and so each part's too (a part differs in them only by a value of its own)
+                    fun paired(site: Site, plan: Sourced?) = withSupportPair(c, d, site, id, plan, s0.filament, slots)
+                    val objectValue = paired(slotSite(s0).copy(obj = o), withMachine(c, d, slotSite(s0).copy(obj = o), id, withFilament(c, d, slotSite(s0).copy(obj = o), id, value(c, d, slotSite(s0).copy(obj = o), id))))
                     objectValue?.let { intents.getValue(o.key)[id] = it }
                     // a part differs where its own scope or its own tool / filament makes the value differ
                     for ((pi, p) in os.parts.withIndex()) {
                         val s = slotOf(p.spool.removePrefix("spool ").toInt(), o.key)
                         val ps = slotSite(s).copy(obj = o, part = o.partKeys[pi])
-                        val pv = withMachine(c, d, ps, id, withFilament(c, d, ps, id, value(c, d, ps, id))) ?: continue
+                        val pv = paired(ps, withMachine(c, d, ps, id, withFilament(c, d, ps, id, value(c, d, ps, id)))) ?: continue
                         if (objectValue == null || pv.value != objectValue.value) p.overrides[id] = pv
                     }
                 }
@@ -262,6 +265,37 @@ object ConfigSetup {
     private fun withMachine(c: Config, d: Schema.Decl, site: Site, id: String, plan: Sourced?): Sourced? =
         c.machineMotion(id, plan?.from, site)?.let { valueOf(c, d, it, site, id) } ?: plan
 
+    /** The support settings a filament has per filament its support's roof is laid in (hardware.filament.<key>.support.<roof>.<rest>), by id, with their rest. */
+    val SUPPORT_PAIR = linkedMapOf("plan.support.gap.top.min" to listOf("gap", "top", "min"), "plan.support.interface.spacing" to listOf("interface", "spacing"))
+
+    /**
+     * A support setting of [SUPPORT_PAIR] for the object at [site] whose own filament is [held], as that filament sets it for
+     * the filament the roof over its support is laid in ([roofFilament]), over [plan] where that is the bundled default or
+     * nothing; a plan value a config file of yours sets, at any scope, keeps winning (as over a filament's technique values,
+     * [withFilament]); [plan] otherwise, and for every other setting.
+     */
+    private fun withSupportPair(c: Config, d: Schema.Decl, site: Site, id: String, plan: Sourced?, held: String, slots: List<Slot>): Sourced? {
+        val rest = SUPPORT_PAIR[id] ?: return plan
+        if (plan != null && !plan.from.startsWith(ConfigFiles.BUNDLED_SOURCE)) return plan
+        val e = supportPairEntry(c, held, roofFilament(c, held, site, slots), rest) ?: return plan
+        return valueOf(c, d, e, site.copy(filament = held), id)
+    }
+
+    /** Filament [held]'s value [rest] for support roofed in [roof], both taken through their `like` chains: the nearest of [roof]'s that [held] has one for. */
+    fun supportPairEntry(c: Config, held: String, roof: String, rest: List<String>): ConfigFiles.Entry? =
+        c.likeChain("filament", roof).firstNotNullOfOrNull { c.entry(listOf("hardware", "filament", held, "support", it) + rest) }
+
+    /**
+     * The filament that lays the roof of the support holding up [held] in the object at [site]: the one
+     * plan.support.interface.filament.<held> names, else plan.support.filament.<held>'s, else the one in the slot
+     * plan.support.interface.slot names, else [held] itself.
+     */
+    fun roofFilament(c: Config, held: String, site: Site, slots: List<Slot>): String {
+        for ((tail, _) in listOf(INTERFACE_FILAMENT, SUPPORT_FILAMENT)) c.scoped("plan", tail + held, site)?.let { return it.value as String }
+        val slot = c.scoped("plan", listOf("support", "interface", "slot"), site)?.let { c.quantity(it, Dimension.COUNT, site).toInt() } ?: 0
+        return slots.firstOrNull { it.number == slot }?.filament ?: held
+    }
+
     /**
      * The entry [d] stands for at [site]: an entry's key from the site (a filament's value for the site's machine or tool
      * where it may be set for them: [Config.filamentEntry]), a job / plan value at its scope.
@@ -337,6 +371,11 @@ object ConfigSetup {
         c.values.values.map { it.path }.filter { it.size > 4 && it[0] == "hardware" && it[1] == "filament" && it[3] == "bed" && it[4] !in plates }
             .map { it.take(5).joinToString(".") }.distinct()
             .forEach { problems += "$it: there is no build plate '${it.substringAfterLast('.')}' (hardware.plate.<key>: ${plates.joinToString()})" }
+        // a filament's support values for a roof filament the config does not have (likewise)
+        val filaments = c.keysOf("filament").toSet()
+        c.values.values.map { it.path }.filter { it.size > 5 && it[0] == "hardware" && it[1] == "filament" && it[3] == "support" && it[4] !in filaments }
+            .map { it.take(5).joinToString(".") }.distinct()
+            .forEach { problems += "$it: there is no filament '${it.substringAfterLast('.')}' to lay its support's roof in (hardware.filament.<key>: ${filaments.sorted().joinToString()})" }
         if (problems.isNotEmpty()) throw ConfigError(problems)
         // per object (and part, where its own scope or tool makes it differ)
         for ((k, o) in c.objects.withIndex()) {

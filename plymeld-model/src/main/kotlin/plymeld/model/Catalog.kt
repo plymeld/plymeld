@@ -427,14 +427,14 @@ object Catalog {
         s("plan.support.enabled", INTENT, BOOL, "support: true = only where nothing else lays a face too steep to hold itself up (an overhang wave overhangs reach gets them instead), false = never, unset = decided per overhang")
         s("plan.support.gap.side", INTENT, LENGTH, "horizontal gap between support and object; unset = plymeld's rule, one support line")
         s("plan.support.gap.top.value", INTENT, LENGTH, "vertical gap between support top and object, rounded to whole layers; unset = one layer, at least gap.top.min")
-        s("plan.support.gap.top.min", INTENT, LENGTH, "the least gap between support's top and the object when gap.top.value is unset (one layer, at least this)",
+        s("plan.support.gap.top.min", INTENT, LENGTH, "the least gap between support's top and the object when gap.top.value is unset (one layer, at least this); where no config sets it, the model's filament's own for the support roof's filament, else the bundled value",
             0.2, "one layer with a minimum; 0.2 mm the top gap that held in another slicer's print where 0.1 mm fused")
         s("plan.support.gap.bottom", INTENT, LENGTH, "vertical gap between support standing on the model and the model's top under it (the support's lowest interface.bottom_layers above it bottom interface); unset = one layer, 0 = laid onto it")
         s("plan.support.column.width", INTENT, LENGTH, "the narrowest column of support laid: the narrowest overhang that gets support, judged with the overhang within this height above and below it (a sloped face is a stack of thin strips); narrower = no support, a speck; unset = plymeld's rule, two support lines")
         s("plan.support.interface.top_layers", INTENT, COUNT, "interface layers under the object, the roof the support's body holds up; a face no body can stand under (no body laid, interface below, or model within the filament's overhang step, under any of its parts) gets none")
         s("plan.support.interface.bottom_layers", INTENT, COUNT, "interface layers on top of what support stands on")
         s("plan.support.spacing", INTENT, LENGTH, "gap between the lines of the support's body, laid inside its loop on one phase on every layer, so each line lies on the line below")
-        s("plan.support.interface.spacing", INTENT, LENGTH, "gap between interface lines; unset = plymeld's rule, lines at bead contact")
+        s("plan.support.interface.spacing", INTENT, LENGTH, "gap between interface lines; unset = the model's filament's own for the support roof's filament, else plymeld's rule, lines at bead contact")
         s("plan.support.speed", INTENT, SPEED, "speed of the support's body (its loop and lines), at most the machine's print speed; unset = the machine's print speed, as the other hidden lines")
         s("plan.support.interface.speed", INTENT, SPEED, "speed of the support interface's lines, at most the machine's print speed; unset = the bridge speed (plan.mechanism.motion.bridge.speed): an interface line spans the gaps between the body's lines under it")
         s("plan.support.from_bed_only", INTENT, BOOL, "only support from the build plate")

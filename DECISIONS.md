@@ -5443,3 +5443,56 @@ it lays many times that), SolidScrapTest (no path of internal solid shorter than
 over the floor without it and leaves none over the limit; a swelled path declared at its widest move), WaveShelvesTest
 (a cover, a solid layer, and a top at another width refused; narrow moves across a line beside them refused, one,
 several, or long; a gap's line runs outward), HeldBridgeCheckTest, HoleCheckTest.
+
+## 132. The gap over support is measured per pair of filaments, on a plate of its own, and read in place of the bundled minimum (2026-12-30)
+
+**Context.** How firmly support holds to the model over it depends on the gap between them, on how closely the roof's
+lines lie, and on the two filaments that meet there. Too close and it tears the model as it comes off; too far and the
+underside droops. The gap was one bundled least value for every filament (`plan.support.gap.top.min`), the roof always
+closed unless a config said otherwise, and nothing measured either.
+
+**Decision.** `plymeld calibrate support` is a kind of its own, after the filament plate. Every pad prints at one
+temperature, with one or two filaments and a layer height of the plate's own, so it has nothing in common with the
+filament plate's bands but the filament. Its pads are planned by the slicer's planner and support generator and laid at
+the values the writer lays a slice's paths with, as the wave shelves' upper layers are. The gaps are whole layers, which is
+all a gap can be; the default gaps and spacings are worked out from the settings (the gap a slice lays now, the support
+line's width), so no range is a number of the plate's.
+
+A pad gets two grades on the ironing plate's scale (good, marginal, bad): how its support came off, and how its underside
+looks. One rule chooses: of the pads whose release is good, the best underside; of those the smallest gap; at that gap the
+closest roof. Where none released clean, nothing is written.
+
+The result belongs to the pair, so it is saved with the filament held up, under the filament the roof is laid in:
+`hardware.filament.<key>.support.<key>.gap.top.min` and `.interface.spacing`, a table keyed by another entry as a
+filament's bed temperatures per build plate are. A slice reads it for each object, by the object's filament (its first
+part's) and the filament that lays its support's roof (the interface's pair, the support's pair, the interface's slot,
+else its own), both through their `like` chains. It stands in place of plymeld's bundled minimum, or of an unset spacing; a value
+a config sets under `plan.support` wins at any scope, as over a filament's technique values, and `gap.top.value` is still
+laid as given. The gap is a length: a slice at another layer height rounds it up to whole layers of its own. Touching
+lines are the spacing left unset, so a plate that chooses them writes no spacing and takes out one it wrote before.
+
+**Rejected.**
+- *Pads as another family of the filament plate:* its bands vary the temperature with height, its families share one
+  filament and one layer height, and a pad needs its support to stand from the base up through one set of conditions.
+- *One value per filament:* a roof in the same filament and one in a filament that does not stick to it are different
+  joints; the second may well lie closer.
+- *The pair under `plan.support`:* it is a property of materials, true for every job, not a job's plan.
+- *Writing `gap.top.value`:* a value of the job's for every filament and every layer height, and it would lock what the
+  minimum leaves to the layer height.
+- *For an object of several filaments, the largest of their gaps:* the gap is one value for an object's support, and a
+  part in a second color would change it. The first part's filament is the object's everywhere else too.
+- *A spacing of 0 written for touching lines:* 0 lays them a line's width apart; unset, they lie at bead contact, closer,
+  as a slice lays them without the plate.
+- *A new scale of grades,* or yes and no: a release has a middle (it came off, with a tool), and the ironing plate's
+  words already say good, marginal, and bad.
+
+**Consequences.** Slices without a pair's value are unchanged. The gap under support that stands on the model is the same
+joint the other way up and is not measured here: it needs pads with a model under their support as well as over it, a
+second row; its value has a place beside this one (`support.<key>.gap.bottom`). Left out of the pads, as belonging to a
+whole job: the slow-down for the minimum layer time, so a pad may print warmer or cooler than the same underside in a
+small or a large part. A planned layer kept from an earlier plan now lists the support settings it was laid by, wherever it
+is planned from (`Planner.paths`): two plans in one run differing only in the roof's spacing shared their layers. Tests:
+the plate read back from its g-code with each control caught, a plate made to other gaps, spacings, or layer height
+refused, and its gaps and pitches read again apart from the check (`SupportPlateTest`); the pair's values in a slice,
+which filament decides, what wins, and the stages a change runs (`SupportPairTest`); the command, the sheet, the rule, and
+the values written, taken, and undone (`SupportReadingsTest`).

@@ -129,8 +129,8 @@ object IroningInstructions {
         l()
         l("### What to enter")
         l()
-        l("`plymeld calibrate ironing-readings ${info.gcodeName} -o readings.toml` writes the sheet to grade (one entry per zone, its values filled in, its grade `?`). Replace every `?` with good, marginal, or bad, then " +
-            "`plymeld calibrate ironing-values readings.toml -o ironing.toml` turns the sheet into the ironing values (`plan.technique.ironing.flow`, `.spacing`, `.speed`, `.angle`, `.inset`): per setting the value with the best share of good zones, with where it came from (this plate, when it printed, when it was graded), and the best single zone beside them. Add the file with `-cf`.")
+        l("`plymeld calibrate ironing readings ${info.gcodeName} -o readings.toml` writes the sheet to grade (one entry per zone, its values filled in, its grade `?`). Replace every `?` with good, marginal, or bad, then " +
+            "`plymeld calibrate ironing values readings.toml -o ironing.toml` turns the sheet into the ironing values (`plan.technique.ironing.flow`, `.spacing`, `.speed`, `.angle`, `.inset`): per setting the value with the best share of good zones, with where it came from (this plate, when it printed, when it was graded), and the best single zone beside them. Add the file with `-cf`.")
         return sb.toString()
     }
 

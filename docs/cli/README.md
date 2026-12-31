@@ -271,6 +271,7 @@ per plate, run in this order, because each plate prints within values the plates
 | 3 | `calibrate first-layer` | the first layer's nozzle height and speed at each temperature | `calibrate first-layer values` |
 | 4 | `calibrate motion` | the speed and acceleration a visible wall holds without ringing | `calibrate motion readings`, then `calibrate motion values` |
 | 5 | `calibrate filament` | overhangs, bridges, wave shelves, stringing, line widths, and fit, by temperature band | the wave shelves: `calibrate filament readings`, then `calibrate filament values`; the other tests not read back yet |
+| 5 | `calibrate support` | how close support may come to the filament, and how closed its roof may be, and still come off clean, for the filament the roof is laid in | `calibrate support readings`, then `calibrate support values` |
 | 6 | `calibrate ironing` | the ironing flow, spacing, speed, angle, and inset | `calibrate ironing readings`, then `calibrate ironing values` |
 | 6 | `calibrate seams` | where seams show least | `calibrate seams readings`, then `calibrate seams values` |
 
@@ -324,8 +325,30 @@ plymeld calibrate filament readings filament.gcode -o filament-readings.toml
 plymeld calibrate filament values filament-readings.toml
 ```
 
-Its first plate tries 0 and values from the tool's lowest (`hardware.tool.<key>.calibrate.pressure_advance.min`) up to
-its top, each a fixed ratio below the next, so one plate brackets a short filament path and a long tube. Each wall's
+The support plate is a row of flat pads on one base, each held up by support as a slice lays it, at its own gap over the
+support and its own space between the lines of the support's roof, both raised on the base in front of it (`0.4` over
+`=0.8`; `=0`: the lines touch). By default it tries three gaps in whole layers around the one a slice lays now, at three
+roofs: lines touching, then one and two support lines apart (`--gaps`, `--spacings`, `--layer-height` choose others).
+Where the roof, or all of the support, is to be laid in another filament, name it (`--interface-filament`,
+`--support-filament`; without them, the filaments `plan.support.interface.filament` and `plan.support.filament` name): it
+prints from the tool it is loaded on. Take the support off and give each pad two grades, `good`, `marginal`, or `bad`:
+how the support came off, and how the underside looks:
+
+```
+plymeld calibrate support --filament petg-generic --interface-filament pla-generic -o support.gcode
+plymeld calibrate support readings support.gcode -o support-readings.toml
+plymeld calibrate support values support-readings.toml
+```
+
+`values` chooses, of the pads whose support came off clean, those with the best underside, of those the smallest gap, and
+at that gap the closest roof; where none came off clean, it writes nothing and says what to try. It saves the choice with
+the filament, for the filament the roof was laid in (`hardware.filament.<key>.support.<key>.gap.top.min` and, for an open
+roof, `.interface.spacing`), in the file that defines the filament. From then on a slice takes them wherever support under
+the one is roofed in the other, rounding the gap up to whole layers of its own; a gap or spacing your config sets under
+`plan.support` stays in force over them, and `values` says so.
+
+The pressure-advance plate's first plate tries 0 and values from the tool's lowest
+(`hardware.tool.<key>.calibrate.pressure_advance.min`) up to its top, each a fixed ratio below the next, so one plate brackets a short filament path and a long tube. Each wall's
 fast middle runs at the machine's print speed and its slow lead-in and tail at a share of it
 (`hardware.tool.<key>.calibrate.pressure_advance.slow`, 60 % unless set, a placeholder; `--speeds SLOW,FAST` gives
 both). The lead-in and the middle are long enough for the pressure to settle within them at the plate's highest value, so a
