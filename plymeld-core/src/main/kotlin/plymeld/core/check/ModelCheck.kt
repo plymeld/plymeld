@@ -46,7 +46,7 @@ import java.util.Locale
  *    Reported ([Result.said]), not refused (a body narrowing across its lines lays its loop over a gap; the reading under-reads in places);
  *  - support clearance (with the same, [SupportClearanceCheck]): the length of support and interface line closer to the
  *    model's lines than support's gaps, beside it, over it, and under it; one line for the file. Reported ([Result.said]),
- *    not refused (the file prints; its support is harder to take off);
+ *    not refused (the file prints; its support is harder to take off). What of these two could not be read is said ([Result.unjudged]);
  *  - tool (when the config's part tools are given): the model's lines printed by the tool (the T command in force) the
  *    config's loadout assigns the part whose own cross-section holds them; and on the object's outer surface, no line's
  *    bead covering a stretch of the outline that belongs to another tool's part alone (a filament showing outside its own
@@ -161,10 +161,12 @@ object ModelCheck {
      * support-clearance rule's ([SupportClearanceCheck]).
      * [unlisted]: the problems found past the first maxProblems, counted but not listed (problems.size + unlisted is all
      * of them). [support]: the support-standing rule's reading ([SupportStandingCheck]), null when it was not asked for or
-     * the file lays no support; [clearance]: the support-clearance rule's ([SupportClearanceCheck]), null as [support] is.
+     * the file lays no support; [clearance]: the support-clearance rule's ([SupportClearanceCheck]), null as [support] is;
+     * [unjudged]: what those two did not read, and why ([SupportClearanceCheck.unjudged]).
      */
     class Result(val problems: List<String>, val laidTwice: DoubledCheck.Summary, val said: List<String> = emptyList(), val unlisted: Int = 0,
-                 val support: SupportStandingCheck.Reading? = null, val clearance: SupportClearanceCheck.Reading? = null)
+                 val support: SupportStandingCheck.Reading? = null, val clearance: SupportClearanceCheck.Reading? = null,
+                 val unjudged: List<String> = emptyList())
 
     /**
      * As [check], with the laid-twice rule's measure and the held-bridge rule's findings ([Result]); with [supportReach]
@@ -210,9 +212,10 @@ object ModelCheck {
         val clearance = supportReach?.let { SupportClearanceCheck.read(sf, it, slicingTolMm + fuzzMm) }
         val clearanceSaid = if (clearance == null) null else SupportClearanceCheck.said(clearance, supportReach)
             ?.also { w -> if (imagesDir != null) SupportClearanceCheck.picture(sf, clearance, w, imagesDir) }
+        val unjudged = supportReach?.let { SupportClearanceCheck.unjudged(sf, it, slicingTolMm + fuzzMm) }
         return Result(all.take(maxProblems),
             DoubledCheck.Summary(per.indices.mapNotNull { k -> per[k].twice.takeIf { it.spots.isNotEmpty() || it.capped }?.let { DoubledCheck.Layer(layers[k].z, "", it) } }),
-            per.flatMap { it.said }.take(maxProblems) + listOfNotNull(standingSaid, clearanceSaid), unlisted = maxOf(0, all.size - maxProblems), support = standing, clearance = clearance)
+            per.flatMap { it.said }.take(maxProblems) + listOfNotNull(standingSaid, clearanceSaid), unlisted = maxOf(0, all.size - maxProblems), support = standing, clearance = clearance, unjudged = listOfNotNull(unjudged))
     }
 
     /**

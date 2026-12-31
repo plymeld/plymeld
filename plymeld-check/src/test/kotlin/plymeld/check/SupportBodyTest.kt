@@ -38,7 +38,9 @@ private fun areaMm2(set: List<Polygon>) = if (set.isEmpty()) 0.0 else Booleans.u
  *    side gap (a narrow hole's rising ceiling) gets no roof and no body; control: the wide tunnel's has both.
  *  - A sloped face: the roof under it is the face's downward area, every sliver's step zone included (one ribbon a
  *    layer, no step-wide slits), and SupportStanding reads none of its interface unheld; control: the strips beyond the
- *    step alone leave out area the roof covers.
+ *    step alone leave out area the roof covers. At a side gap of a whole line the interface's area is less than that, no
+ *    line's middle running nearer the slope: its beads cover the roof but for a 0.04 mm strip on the slope's first and last
+ *    layer, and it stands; control: by the interface's area alone more than a tenth is not covered.
  *  - A ledge out from a straight wall gets a body from the bed; control: the wall without the ledge gets none. Over an
  *    undercut, the ledge's roof stands on the undercut's top, and only as far as a step past it; control: a wider undercut
  *    holds more of it.
@@ -178,6 +180,23 @@ class SupportBodyTest : StringSpec({
         slits shouldBeGreaterThan 21 * 0.1 * 20.0
         val reading = SupportStanding.read(s, wide, fineTops, SupportStanding.Params(140, 210, 420, 2000))
         SupportStanding.interfaceUnheldShare(s, reading) shouldBeLessThan 1e-3
+
+        // at a side gap of a whole line no middle runs under a layer's own strip right at the top gap: a line under the next
+        // layer's strip reaches back under it, and the roof the beads lay is the same downward area, and stands
+        val far = fineGen(wide); val missed = java.util.TreeMap<Int, Double>(); var all = 0.0; var cut = 0.0
+        for (j in 17..37) {
+            val down = (j + 2..j + 3).map { Booleans.difference(wide[it], wide[it - 1]) }.flatten()
+            val roof = Booleans.difference(Booleans.unionPositive(down), Offset.offset(wide[j], 420))
+            fun left(set: List<Polygon>) = if (set.isEmpty()) areaMm2(roof) else areaMm2(Booleans.difference(roof, set))
+            all += areaMm2(roof); missed[j] = left(Offset.offset(far[j].interfaceTop, 210)); cut += left(far[j].interfaceTop)
+        }
+        val unheld = SupportStanding.interfaceUnheldShare(far, SupportStanding.read(far, wide, fineTops, SupportStanding.Params(140, 420, 420, 2000)))
+        println("SupportBodyTest slope at a one-line gap: roof %.2f mm2, not covered by its beads %.3f (by its area alone %.3f), interface %.2f mm2, unheld share %.5f".format(all, missed.values.sum(), cut, far.sumOf { areaMm2(it.interfaceTop) }, unheld))
+        unheld shouldBeLessThan 1e-3
+        // the beads cover the whole roof on every layer but the first and last of the slope, whose 0.04 mm strip past the side gap has no
+        // next layer's strip, and so no line, to reach back from: 0.04 x 20 mm on each, 1.6 of the roof's 98.8 mm2
+        for ((j, mm2) in missed) withClue("layer $j") { mm2 shouldBe ((if (j == 18 || j == 37) 0.8 else 0.0) plusOrMinus 0.01) }
+        cut shouldBeGreaterThan 0.1 * all
     }
 
     "a ledge from a straight wall gets a body from the bed; over an undercut its roof stands on the undercut's top; no further than a step past it; controls: no ledge, and a wider undercut's roof" {

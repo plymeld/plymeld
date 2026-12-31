@@ -28,13 +28,16 @@ import java.util.Locale
  * support-clearance rule (ModelCheck, SupportClearanceCheck), which reads it from the g-code's lines.
  *
  * The generator, on stacks of outlines by hand (a slope, stairs, a foot flaring out under them, a slope in layers of unlike heights),
- * every line of a layer's support grown by half a line: clear of the model on every layer over it nearer than the top gap, of
- * the model on its own layer by the side gap, and of the model under it nearer than the bottom gap. Control: a roof whose
- * lines run to the edge of the area the side gap leaves, on the layers counted at one height, is found on each count.
+ * every line of a layer's support, its body's area among them, grown by half a line: clear of the model on every layer over it
+ * nearer than the top gap, of the model on its own layer by the side gap, and of the model under it nearer than the bottom gap;
+ * and the roof stands, all of it. Controls: over, a roof whose lines run to the edge of the area the side gap leaves, on the
+ * layers counted at one height; beside, a line along that edge; under, the same support two layers lower, on the one stack
+ * with the model under its support.
  *
  * The check, on hand-written lines 0.4 mm wide beside, under, and over a wall's: found where they are closer than the
  * gaps, with how much and the nearest; controls: at the gaps nothing is said; with a gap of 0 that side is not judged; the
- * outline's own allowance (the slicing tolerance) is no finding. Reported, not refused. A wave bead is read as thick as it
+ * outline's own allowance (the slicing tolerance) is no finding. Reported, not refused. With a fuzzy skin as thick as the side gap what lies
+ * beside the model is not judged, and the check says so; controls: a thinner skin is judged, and what lies over the model still is. A wave bead is read as thick as it
  * is, hanging under its layer over support and beside it; controls: as thick as its layer, and hanging clear. A line widest
  * over moves shorter than 0.05 mm is as wide there as the file says and no wider elsewhere, and a wide move is not read past
  * its end into a narrower one's place; controls: the wide moves' plastic given throughout, each is that wide throughout.
@@ -49,7 +52,8 @@ import java.util.Locale
  * control: such a leaning sheet laid on by hand is found. The strip of a shelf in the side gap of its wall is not counted against it;
  * control: by the distance alone it is out of the roof's reach. A face with a body under its outer part and the model across the gap
  * under the rest is held but for its first strips, lower than the gaps; control: none of it high enough for a body. Support that runs on over nothing beside a column that stands is
- * taken away, and the face over it told; control: beside a wall its foot can stand by, it stays.
+ * taken away, and the face over it told; controls: beside a wall its foot can stand by, it stays (the outer 0.15 mm of its first
+ * line's bead over air, as the reading by whole areas counts it), and a column of body hung in the air by hand is found.
  */
 class SupportClearanceCheckTest : StringSpec({
     fun u(v: Double) = Math.round(v * 1000)
@@ -84,12 +88,16 @@ class SupportClearanceCheckTest : StringSpec({
             val p = Supports.Params(overhangStepUm = 200, xyGapUm = side, topGapUm = gap, interfaceTopLayers = 2, interfaceBottomLayers = 1,
                 onPlateOnly = false, lineWidthUm = w, minWidthUm = 2 * w, grid = Supports.Grid(0.0, 2400), bottomGapUm = gap)
             val gen = Supports.generate(s.model, s.h, p, s.tops)
-            val got = gen.indices.map { j -> near(s, j, gen[j].let { it.walls + it.interfaceTop + it.interfaceBottom }.let { if (it.isEmpty()) it else Booleans.unionPositive(it) }) }
+            val got = gen.indices.map { j -> near(s, j, gen[j].let { it.walls + it.base + it.interfaceTop + it.interfaceBottom }.let { if (it.isEmpty()) it else Booleans.unionPositive(it) }) }
             for (i in 0..2) got.sumOf { it[i] } shouldBe (0.0 plusOrMinus 1e-3)
             // the roof is there, and stands
             val reading = SupportStanding.read(gen, s.model, s.tops, SupportStanding.Params(200, side, w, 2000, gap))
-            println("${s.name}: top interface %.1f mm2, %.1f %% of it unheld".format(Locale.ROOT, gen.sumOf { area(it.interfaceTop) }, 100 * SupportStanding.interfaceUnheldShare(gen, reading)))
+            // control for under: the same support two layers lower, over the foot flaring out under the stairs (nothing lies under the others')
+            val low = gen.indices.sumOf { j -> near(s, j, if (j + 2 >= gen.size) emptyList() else gen[j + 2].let { it.walls + it.base }.let { if (it.isEmpty()) it else Booleans.unionPositive(it) })[2] }
+            println("${s.name}: top interface %.1f mm2, %.3f %% of it unheld; too near over the model two layers lower: %.2f mm2".format(Locale.ROOT, gen.sumOf { area(it.interfaceTop) }, 100 * SupportStanding.interfaceUnheldShare(gen, reading), low))
             gen.sumOf { area(it.interfaceTop) } shouldBeGreaterThan 20.0
+            SupportStanding.interfaceUnheldShare(gen, reading) shouldBeLessThan 1e-3
+            if ("foot" in s.name) low shouldBeGreaterThan 100.0 else low shouldBe 0.0
 
             // control: under each layer's own strip, the gap counted in layers of the first's thickness, less the side gap, its lines to its edge
             val layers = ((gap + s.h[0] - 1) / s.h[0]).toInt()
@@ -198,6 +206,30 @@ class SupportClearanceCheckTest : StringSpec({
         return sum
     }
 
+    /**
+     * What the faces [g] says it holds are held by (mm²), read here on its own, each part of them counted at the first that
+     * holds: the beads of interface on the two layers from the top gap under it down, within [step]; the bead of the body's loop
+     * there (roof too narrow for a line of interface is laid as body), within the same; the model on the layers between, within [step]; the strip along the wall, within the side gap of the model at the top gap under it, that spans to beads of
+     * support (interface, or the body's loop) beside it no further than twice that gap, on the layers up to the gap higher; nothing.
+     */
+    class HeldBy(val roof: Double, val loop: Double, val model: Double, val span: Double, val nothing: Double)
+    fun heldBy(g: Supports.Generated, model: List<List<Polygon>>, tops: LongArray, step: Long, gapUm: Long): HeldBy {
+        val sum = DoubleArray(5)
+        for (k in g.faces.indices) if (g.faces[k].isNotEmpty()) {
+            val t = (0 until k).last { tops[k - 1] - tops[it] >= gapUm }
+            fun grown(set: List<Polygon>, by: Long) = if (set.isEmpty()) set else Offset.offset(Booleans.unionPositive(set), by, Offset.Join.ROUND)
+            val top = listOf(t, t - 1).filter { it >= 0 }.map { g.layers[it] }
+            val beside = grown(model[t], side).let { wall -> val far = grown((t until g.layers.size).takeWhile { tops[it] - tops[t] <= side }.flatMap { g.layers[it].interfaceTop + g.layers[it].walls }, w / 2 + 2 * side); if (far.isEmpty()) far else Booleans.intersection(wall, far) }
+            var left = g.faces[k]
+            for ((i, by) in listOf(grown(top.flatMap { it.interfaceTop }, w / 2 + step + 15), grown(top.flatMap { it.walls }, w / 2 + step + 15), grown((t until k).flatMap { model[it] }, step + 2), beside).withIndex()) {
+                if (left.isEmpty() || by.isEmpty()) continue
+                val rest = Booleans.difference(left, by); sum[i] += area(left) - area(rest); left = rest
+            }
+            sum[4] += area(left)
+        }
+        return HeldBy(sum[0], sum[1], sum[2], sum[3], sum[4])
+    }
+
     "a face close over a slope is held only where a body stands under its roof, more of it the wider the valley; control: strips each leaning on the one before are found" {
         // a hill whose top falls 0.08 mm in [a] mm to the right, bowed 0.1 mm in at the middle, and beside it a face rising 0.08 mm in 0.15 mm
         // to the left, [apart] mm from the hill where it starts: the valley between them narrows only slowly upward
@@ -215,13 +247,19 @@ class SupportClearanceCheckTest : StringSpec({
             g.layers.sumOf { area(it.interfaceTop) } shouldBeGreaterThan 0.5
             onNothing(g.layers, model, tops, 140, 195) shouldBeLessThan 1e-3
             val b = g.bare.single(); b.why shouldBe Supports.Why.PART
-            // where it is held, support lies under it: nothing held where there is no roof
-            g.faces.indices.filter { g.faces[it].isNotEmpty() }.all { k -> (maxOf(0, k - 10) until k).any { g.layers[it].interfaceTop.isNotEmpty() } } shouldBe true
+            // where it is held, roof lies under it at the top gap, within the step of its beads: nothing is said to be held where there
+            // is none, but for the face's first strips, by the wall and the model
+            val by = heldBy(g, model, tops, 140, 195)
+            // control: the same said of the support without its roof
+            val open = heldBy(Supports.Generated(g.layers.map { plymeld.core.LayerSupport(it.base, emptyList(), it.interfaceBottom, it.walls) }, g.faces, g.bare), model, tops, 140, 195)
+            println("SupportClearanceCheckTest valley $apart: held by the roof %.3f mm2, the body's loop %.3f, the model %.3f, across the side gap %.3f, nothing %.3f; without the roof, nothing %.3f".format(Locale.ROOT, by.roof, by.loop, by.model, by.span, by.nothing, open.nothing))
+            by.nothing shouldBeLessThan 1e-3
+            open.nothing shouldBeGreaterThan 0.1
             1 - b.areaMm2 / whole(b)
         } }
         println("SupportClearanceCheckTest valley: held " + shares.joinToString { "%.0f %%".format(Locale.ROOT, 100 * it) })
-        shares.zipWithNext().all { (a, b) -> b > a + 0.03 } shouldBe true
-        (shares.first() in 0.1..0.5 && shares.last() in 0.7..0.95) shouldBe true
+        // as measured, to a hundredth of the face either way (the areas' own rounding is a tenth of that): 31, 39, 62, and 84 %
+        shares.zip(listOf(0.31, 0.39, 0.62, 0.84)).forEach { (got, was) -> got shouldBe (was plusOrMinus 0.01) }
         // control: on the narrow valley's support, the strips of interface goes on up under the face, each 0.15 mm beside the last
         gen(0.13, 1.4).let { (model, g) ->
             val last = g.layers.indexOfLast { it.interfaceTop.isNotEmpty() }; val x = g.layers[last].interfaceTop.minOf { it.bounds()[0] } / 1000.0
@@ -231,7 +269,8 @@ class SupportClearanceCheckTest : StringSpec({
         for ((a, apart) in listOf(0.13 to 2.0, 0.08 to 3.0)) withClue("$apart mm apart, the hill's top falling 0.08 mm in $a") {
             val (model, g) = gen(a, apart)
             g.bare.shouldBeEmpty(); (loops(g) > 10) shouldBe true
-            SupportStanding.interfaceUnheldShare(g.layers, SupportStanding.read(g.layers, model, tops, SupportStanding.Params(140, side, w, 2000, 195))) shouldBeLessThan 0.2
+            // none of it: the body stands under the whole of the roof
+            SupportStanding.interfaceUnheldShare(g.layers, SupportStanding.read(g.layers, model, tops, SupportStanding.Params(140, side, w, 2000, 195))) shouldBeLessThan 1e-3
         }
     }
 
@@ -286,19 +325,34 @@ class SupportClearanceCheckTest : StringSpec({
             Booleans.unionPositive(if (j < 20) listOf(sq(0.0, 0.0, 20.0, 20.0)) else if (j < 100) listOf(wall, sq(0.0, 6.0, 3.0, 20.0)) else listOf(sq(0.0, 0.0, 10.0, 20.0))) }.let { model ->
             model to Supports.generated(model, LongArray(n) { 80 }, Supports.Params(overhangStepUm = 140, xyGapUm = side, topGapUm = 195, interfaceTopLayers = 2, interfaceBottomLayers = 1,
                 onPlateOnly = false, lineWidthUm = w, grid = Supports.Grid(0.0, 2400), bottomGapUm = 195), tops) }
-        fun unheld(g: Pair<List<List<Polygon>>, Supports.Generated>) =
-            SupportStanding.read(g.second.layers, g.first, tops, SupportStanding.Params(140, side + w / 2, w, 2000, 195)).sumOf { area(it.unheld) }
+        fun read(model: List<List<Polygon>>, layers: List<plymeld.core.LayerSupport>) = SupportStanding.read(layers, model, tops, SupportStanding.Params(140, side, w, 2000, 195))
+        fun unheld(g: Pair<List<List<Polygon>>, Supports.Generated>) = read(g.first, g.second.layers).sumOf { area(it.unheld) }
+        /** [g] with a column of body laid on by hand, [at] each layer of [js]. */
+        fun hung(g: Pair<List<List<Polygon>>, Supports.Generated>, js: IntRange, at: (Int) -> Polygon) = read(g.first, g.second.layers.mapIndexed { j, l ->
+            if (j !in js) l else plymeld.core.LayerSupport(l.base + at(j), l.interfaceTop, l.interfaceBottom, l.walls) }).sumOf { area(it.unheld) }
         fun beside(g: Supports.Generated) = g.layers.sumOf { l -> area(Booleans.intersection(Booleans.unionPositive(SupportStanding.laid(l, w)), listOf(sq(8.0, 0.0, 10.5, 3.0)))) }
         val steep = gen(0.0125); val gentle = gen(0.03)
+        val free = hung(steep, 60..90) { sq(12.0, 1.0, 12.4, 3.0) }
+        val aside = hung(steep, 84..94) { sq(10 - 0.0125 * (it - 20) + 0.4, 0.0, 10.0, 6.0) }
+        val foot = read(gentle.first, gentle.second.layers)
+        println("SupportClearanceCheckTest hung by hand: free %.3f, beside the steep wall %.3f; gentle by layer %s".format(Locale.ROOT, free, aside, foot.withIndex().filter { it.value.unheld.isNotEmpty() }.joinToString { "%d: %.3f".format(Locale.ROOT, it.index, area(it.value.unheld)) }))
         println("SupportClearanceCheckTest hanging: beside the steep wall %.2f mm2, on nothing %.3f; beside the gentle one %.2f, %.3f".format(Locale.ROOT, beside(steep.second), unheld(steep), beside(gentle.second), unheld(gentle)))
         // the face over what is taken away is told, about 0.8 by 6 mm of it, and the rest held
         steep.second.bare.single().let { b -> b.why shouldBe Supports.Why.PART; b.areaMm2 shouldBe (4.6 plusOrMinus 0.7); (b.bounds()[3] < 6500L) shouldBe true }
         gentle.second.bare.shouldBeEmpty()
         area(steep.second.layers[95].interfaceTop) shouldBeGreaterThan 50.0
         beside(steep.second) shouldBe 0.0
-        unheld(steep) shouldBeLessThan 0.05
+        unheld(steep) shouldBeLessThan 1e-3
+        // controls: a column of body hung by hand in the open is unheld whole, and one in the room beside the steep wall, where the
+        // support that is taken away stood, over most of its first layer
+        free shouldBe (31 * 0.8 plusOrMinus 0.01)
+        aside shouldBe (1.68 plusOrMinus 0.03)
         beside(gentle.second) shouldBeGreaterThan 5.0
-        unheld(gentle) shouldBeLessThan 0.05
+        // beside the gentler wall the body starts in the air too, on a foot as near the slope as the side gap lets it: the first
+        // line's middle is within the step of the model across the gap, and the outer 0.15 mm of its bead is not. The reading, by
+        // whole areas, says so on that layer, and 0.01 mm of the next
+        foot[47].unheldMm2 shouldBe (0.94 plusOrMinus 0.02); foot[48].unheldMm2 shouldBe (0.06 plusOrMinus 0.01)
+        unheld(gentle) shouldBe (1.0 plusOrMinus 0.02)
     }
 
     // the check, on hand-written lines
@@ -310,7 +364,7 @@ class SupportClearanceCheckTest : StringSpec({
         "G1 E-0.8 F2400\nG1 X${f(x)} Y101 F18000\nG1 E0.8 F2400\n; FEATURE: $feature\n; LINE_WIDTH: 0.4\nG1 F3000\nG1 X${f(x)} Y103 E0.0256\n"
     fun layer(z: Double, body: String) = "; CHANGE_LAYER\n; Z_HEIGHT: ${f(z)}\n; LAYER_HEIGHT: 0.08\nG1 Z${f(z)} F600\n$body"
     fun file(vararg layers: String) = "M83\nG28\nM109 S210\n" + layers.joinToString("") + "G1 E-0.8 F2400\nG1 Z5 F600\nM104 S0\n"
-    fun check(text: String, r: SupportStandingCheck.Reach? = reach, tolMm: Double = 0.0) = ModelCheck.checkAll(text, listOf(post), 0.0, supportReach = r, slicingTolMm = tolMm)
+    fun check(text: String, r: SupportStandingCheck.Reach? = reach, tolMm: Double = 0.0, fuzz: Double = 0.0) = ModelCheck.checkAll(text, listOf(post), 0.0, supportReach = r, slicingTolMm = tolMm, fuzzMm = fuzz)
     fun said(r: ModelCheck.Result) = r.said.filter { it.startsWith("support: laid closer") }
     /** Support on the layer at 0.08 mm at x 102, and the model's line at [x] on the layer [empty] empty layers over it. */
     fun over(empty: Int, x: Double = 102.0) = file(layer(0.08, line("Support interface", 102.0)), layer(0.08 * (empty + 2), line("Outer wall", x)))
@@ -387,6 +441,23 @@ class SupportClearanceCheckTest : StringSpec({
         said(check(beside(0.39), tolMm = 0.0125)).shouldBeEmpty()
         // on another layer it is not beside it
         said(check(file(layer(0.08, line("Outer wall", 102.0)), layer(0.16, line("Support", 102.6))))).shouldBeEmpty()
+    }
+
+    "with a fuzzy skin as thick as the side gap what lies beside the model is not judged, and the check says so; over it is; controls: a thinner skin, and a gap of 0" {
+        val beside = file(layer(0.08, line("Outer wall", 102.0) + line("Support", 102.5)))
+        for (fuzz in listOf(0.4, 0.5)) check(beside, fuzz = fuzz).let { r ->
+            said(r).shouldBeEmpty()
+            r.unjudged.single() shouldContain "support: its gap of 0.400 mm beside the model was not checked: the model's lines may lie up to ${f(fuzz)} mm off its outline"
+        }
+        // 0.1 mm beside: with a skin 0.2 mm thick it is judged, against what is left of the gap, and found; and one 0.35 mm thick leaves 0.045
+        for ((fuzz, found) in listOf(0.0 to 1, 0.2 to 1, 0.35 to 0)) check(beside, fuzz = fuzz).let { r -> r.unjudged.shouldBeEmpty(); said(r).size shouldBe found }
+        // over it, a line of the model right over support's, 0.4 mm of their beads over each other: found where the skin moves it by less
+        check(over(2), fuzz = 0.2).let { r -> r.unjudged.shouldBeEmpty(); said(r).size shouldBe 1 }
+        check(over(2), SupportStandingCheck.Reach(0.14, 2.0, 0.3, 0.2, 0.2), fuzz = 0.35).let { r -> r.unjudged.single() shouldContain "over and under the model it was, where the two lie over each other by more than that"; said(r).size shouldBe 1 }
+        said(check(over(2), fuzz = 0.41)).shouldBeEmpty()
+        // nothing to judge, so nothing to say of it
+        check(beside, SupportStandingCheck.Reach(0.14, 2.0, 0.0, 0.2, 0.2), fuzz = 0.4).unjudged.shouldBeEmpty()
+        check(file(layer(0.08, line("Outer wall", 102.0))), fuzz = 0.4).unjudged.shouldBeEmpty()
     }
 
     "support over the model nearer than the bottom gap is found, in whatever order the file lays the layers; control: three empty layers" {

@@ -296,7 +296,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
                     surface = frameSurfaces!![i], partTools = fr.partIndex.map { partTools[it] }, zaa = if (fr.flat) zaa else null, progress = progress,
                     handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                     slicingTolMm = slicingTol(0), endOverlap = endOverlap(0), supportReach = supportReach(0), topsLaid = topsLaid(0)).let { r ->
-                        plymeld.core.check.ModelCheck.Result(r.problems.map { "${fr.name}: $it" }, r.laidTwice.at(fr.name), r.said.map { "${fr.name}: $it" }, r.unlisted, r.support, r.clearance) } }
+                        plymeld.core.check.ModelCheck.Result(r.problems.map { "${fr.name}: $it" }, r.laidTwice.at(fr.name), r.said.map { "${fr.name}: $it" }, r.unlisted, r.support, r.clearance, r.unjudged.map { "${fr.name}: $it" }) } }
             else listOf(plymeld.core.check.ModelCheck.checkAll(checkText, checkParts, zBase, imagesDir = Path.of("$output.check"), surface = surface, partTools = checkTools, zaa = zaa, progress = progress,
                 handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                 slicingTolMm = slicingTol(0), endOverlap = endOverlap(0), supportReach = supportReach(0), topsLaid = topsLaid(0)))
@@ -309,6 +309,8 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         (plate?.curvedLayers ?: curved?.curvedLayers)?.takeIf { it > 0 }?.let { echo("check: $it curved layer(s) read in warped space (the check's own warp, from the model)") }
         // the held-bridge, support-standing, and support-clearance rules' findings (ModelCheck.Result.said): reported, not refused
         for (s in plate?.said.orEmpty() + modelResults.flatMap { it.said }) echo("warning: check: $s (reported, not refused; a picture of the layer in $output.check)")
+        // what of the two support rules could not be read, and why: never left silent
+        for (s in plate?.unjudged.orEmpty() + modelResults.flatMap { it.unjudged }) echo("note: check: $s")
         echo("laid twice: ${laidTwice.words()}" + (if (laidTwice.spots == 0 || plymeld.core.check.DoubledCheck.REFUSES) "" else
             " (the pre-print check's laid-twice rule, reported, not refused; a picture of each layer with one in $output.check)"))
         val took = (System.nanoTime() - t1) / 1_000_000

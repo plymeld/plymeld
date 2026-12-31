@@ -4,10 +4,13 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.doubles.shouldBeLessThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import plymeld.core.LayerSupport
 import plymeld.core.SupportStanding
 import plymeld.core.Supports
+import plymeld.geom.Booleans
+import plymeld.geom.Offset
 import plymeld.geom.Polygon
 import java.util.Locale
 
@@ -19,14 +22,17 @@ import java.util.Locale
  * Controls, on stacks of support built by hand: a column straight up from the bed is held; one layer of it shifted 1 mm
  * reads unheld there (and the layer above, where it lies over the gap the shift left); shifted by the step it is held.
  * A roof with no body under it reads 0 % held, the same roof on a body 100 %. A strip spanning two body strips 1.6 mm
- * apart is a bridge, held; 3.6 mm apart (more than the spacing) it is not; a strip held along one side only is not.
+ * apart is a bridge, held; 3.6 mm apart (more than the spacing) it is not; a strip held along one side only is not. A face
+ * whose whole footprint lies in the side gap has nothing to read, and reads as nothing, not as held or bare.
  *
  * The generator (Supports.generate, the body under every roof) held to what a support that stands meets: a block whose
  * underside rises 0.3, 0.5, and 0.75 mm a layer at 0.08 mm layers and 0.3 and 0.5 mm a layer at 0.2 mm layers, and a level
- * underside on a post (a T): under 2 % of the top interface unheld, and every face over 95 % held where an interface line may run right at the top gap
- * (at 0.3 mm a layer at 0.2 mm layers none may, and the face is held a layer lower); the reading covers
- * exactly what was laid. The controls above are what makes each of these able to fail (a roof with no body reads 0 %
- * held and all of its interface unheld).
+ * underside on a post (a T): none of the top interface unheld (under 0.1 %), and every face held whole (to 0.2 %), its footprint
+ * beside the side gap covered by the beads of interface that stands right at the top gap; the reading covers exactly what
+ * was laid. One case is held less: at 0.3 mm a layer at 0.2 mm layers the face's top strip has no line at the top gap, only a
+ * layer lower (its room there ends as near the wall as a line's middle may run, and no strip over it brings a line whose
+ * bead reaches back under it): 14 of its 15 strips, 93.3 %. Control: the same roof with its lines half a line short of its
+ * edge is found in every case (and a roof with no body reads 0 % held and all of its interface unheld).
  */
 class SupportStandingTest : StringSpec({
     fun u(v: Double) = Math.round(v * 1000)
@@ -65,12 +71,14 @@ class SupportStandingTest : StringSpec({
     val floating = List(fn) { j -> if (j >= 20) listOf(slab) else emptyList() }
     val fp = Supports.Params(overhangStepUm = step, xyGapUm = 400, topGapUm = 200, interfaceTopLayers = 2, interfaceBottomLayers = 0,
         onPlateOnly = false, lineWidthUm = 400, minWidthUm = 800, grid = Supports.Grid(0.0, 2000 + 400))
-    /** Each face's held share; [beside]: its footprint read less where no interface line may run, for the model beside it. */
-    fun holding(model: List<List<Polygon>>, gen: List<LayerSupport>, p: Supports.Params, t: LongArray, beside: Boolean = false): Map<Int, Double> {
+    /** The highest layer whose top lies the top gap or more under layer [k]'s bottom: the reading's own count, not the generator's. */
+    fun roofUnder(t: LongArray, k: Int, gapUm: Long) = (0 until k).lastOrNull { t[k - 1] - t[it] >= gapUm } ?: -1
+    /** Each face's held share; [beside]: its footprint read less the side gap of the model (where support is kept off). */
+    fun holding(model: List<List<Polygon>>, gen: List<LayerSupport>, p: Supports.Params, t: LongArray, beside: Boolean = false, sideUm: Long = p.xyGapUm): Map<Int, Double?> {
         val oh = Supports.overhangsAndStacks(model, p, t, t, p.minWidthUm)
         val faces = Supports.Faces(oh.byLayer, oh.stacks, t, p.minWidthUm)
-        return SupportStanding.holding(faces, model.size, gen, SupportStanding.read(gen, model, t, standing), { Supports.roofUnder(t, it, p.topGapUm) },
-            if (beside) Supports.Clearance(model, t, p) else null)
+        return SupportStanding.holding(faces, model.size, gen, SupportStanding.read(gen, model, t, standing), p.lineWidthUm, { roofUnder(t, it, p.topGapUm) },
+            if (beside) model else null, sideUm)
     }
 
     "a roof with no body under it holds 0 %; control: the same roof on a body from the bed holds 100 %" {
@@ -82,7 +90,7 @@ class SupportStandingTest : StringSpec({
         bare.values.single() shouldBe 0.0
         SupportStanding.interfaceUnheldShare(roofOnly, SupportStanding.read(roofOnly, floating, t, standing)) shouldBe (1.0 plusOrMinus 1e-9)
         val held = holding(floating, onBody, fp, t)
-        held.values.single() shouldBe (1.0 plusOrMinus 1e-6)
+        held.values.single().shouldNotBeNull() shouldBe (1.0 plusOrMinus 1e-6)
         SupportStanding.interfaceUnheldShare(onBody, SupportStanding.read(onBody, floating, t, standing)) shouldBe (0.0 plusOrMinus 1e-9)
     }
 
@@ -110,8 +118,8 @@ class SupportStandingTest : StringSpec({
             onPlateOnly = false, lineWidthUm = 400, minWidthUm = 800, grid = Supports.Grid(0.0, 2000 + 400), bottomGapUm = 1)
         return Triple(Supports.generate(model, LongArray(n) { h }, p, t), p, t)
     }
-    /** [rightUnder]: whether a line has room under each layer's strip right at the top gap; false: only a layer lower. */
-    fun measure(name: String, model: List<List<Polygon>>, h: Long, rightUnder: Boolean = true) {
+    /** Reads the support under [model]; [share]: how much of its face must be held right at the top gap. The support, for more. */
+    fun measure(name: String, model: List<List<Polygon>>, h: Long, share: Double = 1.0): List<LayerSupport> {
         val (gen, p, t) = bodyOf(model, h)
         val reading = SupportStanding.read(gen, model, t, standing)
         // the reading covers exactly what was laid, held and unheld together
@@ -122,13 +130,17 @@ class SupportStandingTest : StringSpec({
         val itf = gen.sumOf { area(it.interfaceTop) }
         itf shouldBeGreaterThan 1.0
         val unheld = SupportStanding.interfaceUnheldShare(gen, reading)
-        val whole = holding(model, gen, p, t)
-        val faces = holding(model, gen, p, t, beside = true)
+        val whole = holding(model, gen, p, t).values.map { it.shouldNotBeNull() }
+        val faces = holding(model, gen, p, t, beside = true).values.map { it.shouldNotBeNull() }
+        // control: the same roof with its lines half a line short of its area's edge
+        val short = holding(model, gen.map { LayerSupport(it.base, Offset.offset(it.interfaceTop, -200), it.interfaceBottom, it.walls) }, p, t, beside = true).values.map { it.shouldNotBeNull() }
         faces.isEmpty() shouldBe false
-        println(String.format(Locale.ROOT, "SupportStandingTest %s: top interface %.1f mm2, %.1f %% of it unheld; %d face(s), the least held %.1f %% (%.1f %% of its whole footprint, the side gap of the model included)",
-            name, itf, 100 * unheld, faces.size, 100 * faces.values.min(), 100 * whole.values.min()))
-        unheld shouldBeLessThan 0.02
-        if (rightUnder) for (f in faces.values) f shouldBeGreaterThan 0.95 else faces.values.max() shouldBe 0.0
+        println(String.format(Locale.ROOT, "SupportStandingTest %s: top interface %.1f mm2, %.1f %% of it unheld; %d face(s), the least held %.1f %% (%.1f %% of its whole footprint, the side gap of the model included); its lines half a line short: %.1f %%",
+            name, itf, 100 * unheld, faces.size, 100 * faces.min(), 100 * whole.min(), 100 * short.min()))
+        unheld shouldBeLessThan 1e-3
+        for (f in faces) f shouldBe (share plusOrMinus 0.002)
+        short.min() shouldBeLessThan share - 0.01
+        return gen
     }
     // a 10 x 10 mm block whose side at x = 10 steps out [advance] mm a layer from layer [from] for 16 layers: an underside
     // rising from 2 mm over the bed
@@ -139,9 +151,23 @@ class SupportStandingTest : StringSpec({
         measure("ramp 0.5 mm a layer at 0.08 mm layers", ramp(0.5, 25, 47), 80)
         measure("ramp 0.75 mm a layer at 0.08 mm layers", ramp(0.75, 25, 47), 80)
         measure("ramp 0.5 mm a layer at 0.2 mm layers", ramp(0.5, 10, 32), 200)
-        // the strip of the layer over the gap layer ends 0.6 mm from the wall beside the roof, as near as a line's middle may
-        // run (the side gap and half a line): its roof is the interface a layer lower, which stands
-        measure("ramp 0.3 mm a layer at 0.2 mm layers", ramp(0.3, 10, 32), 200, rightUnder = false)
+        // each strip's room right at the top gap is 0.4 to 0.6 mm from the wall beside its roof, and a line's middle may run no
+        // nearer than 0.6: what covers it is the bead of the line under the next strip, and the top one, layer 25's, has no next
+        // (of the 16 strips the first lies whole in the side gap)
+        val gen = measure("ramp 0.3 mm a layer at 0.2 mm layers", ramp(0.3, 10, 32), 200, share = 14.0 / 15)
+        val room = listOf(sq(14.6, 0.0, 14.8, 10.0))
+        /** How much of the top strip's room the interface of layer [j] covers with its beads (mm²). */
+        fun over(j: Int) = gen[j].interfaceTop.let { if (it.isEmpty()) 0.0 else area(Booleans.intersection(room, Offset.offset(it, 200, Offset.Join.ROUND))) }
+        over(23) shouldBe 0.0
+        over(22) shouldBe (2.0 plusOrMinus 0.02)
+    }
+
+    "a face whose whole footprint lies in the side gap reads as nothing, not as held or bare; control: with room beside the gap it is read" {
+        val model = ramp(0.3, 10, 32)
+        val (gen, p, t) = bodyOf(model, 200)
+        // the strips' room ends 0.6 mm from the wall beside their roof
+        holding(model, gen, p, t, beside = true, sideUm = 610).values.toList() shouldBe listOf(null)
+        holding(model, gen, p, t, beside = true, sideUm = 590).values.single().shouldNotBeNull()
     }
 
     "a level underside on a post (a T) stands and is held" {

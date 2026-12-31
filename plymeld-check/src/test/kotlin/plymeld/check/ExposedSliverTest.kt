@@ -37,7 +37,8 @@ import plymeld.model.SliceSettings
  *    the wedge, and read with the neighbor's own allowance it passes; block lines planted along the wedge on the default's
  *    file are refused: one inside the wedge (both tool rules), and one whose middle lies within the check's tolerance of
  *    the block's face but whose bead covers the wedge to the wedge's front (the surface rule alone; the rule reading a
- *    line's middle passes it).
+ *    line's middle passes it). The same line in moves of 0.02 mm is refused as it is; one as wide as that over 0.4 mm of such
+ *    moves alone, and too narrow to reach the wedge's front over its long ones, is not (its width is each move's own).
  */
 class ExposedSliverTest : StringSpec({
     // the catalog's exposed wedge (Models.exposedWedge) and its frame
@@ -163,7 +164,8 @@ class ExposedSliverTest : StringSpec({
         problems(neighbor, surfaceHandOverMm = allowance).filter { "wrong tool" in it }.shouldBeEmpty()
         // planted: a block (T1) outer wall 0.44 mm wide along the wedge on a layer where it is wider than [wedge], its middle at
         // [x] of the layer's middle
-        fun plant(wedge: Double, x: (Double) -> Double): String {
+        // (the line's own moves, y 101 to 109: [moves])
+        fun plant(wedge: Double, moves: (String) -> List<String> = { listOf("G1 X$it Y109 E0.112") }, x: (Double) -> Double): String {
             val lines = own.g.lines()
             val layerZ = crossings(own).map { it.layerZ }.distinct().first { z -> val mid = z - 0.04; mid > z0 && face(mid) - wedgeFront(mid) > wedge }
             val at = lines.indexOfFirst { it.startsWith(";Z:") && Math.abs(it.removePrefix(";Z:").trim().toDouble() - layerZ) < 1e-6 }
@@ -180,8 +182,8 @@ class ExposedSliverTest : StringSpec({
             val gx = x(layerZ - 0.04)
             // after it: a travel to the wedge, the line along it (8 mm, 0.44 mm wide at 0.08 mm: 0.112 mm of filament), a
             // travel back, the feature and width restored
-            return (lines.subList(0, e1 + 1) + listOf("G1 X%.3f Y101 F6000".format(java.util.Locale.ROOT, gx), ";TYPE:Outer wall", ";WIDTH:0.44",
-                "G1 X%.3f Y109 E0.112".format(java.util.Locale.ROOT, gx), "G1 X${coord(lines[e1], 'X')} Y${coord(lines[e1], 'Y')} F6000", type, width) +
+            return (lines.subList(0, e1 + 1) + listOf("G1 X%.3f Y101 F6000".format(java.util.Locale.ROOT, gx), ";TYPE:Outer wall", ";WIDTH:0.44") +
+                moves("%.3f".format(java.util.Locale.ROOT, gx)) + listOf("G1 X${coord(lines[e1], 'X')} Y${coord(lines[e1], 'Y')} F6000", type, width) +
                 lines.subList(e1 + 1, lines.size)).joinToString("\n")
         }
         // in the wedge (0.6 mm wide), its middle 0.2 mm in from the wedge's front: both tool rules refuse it
@@ -194,6 +196,15 @@ class ExposedSliverTest : StringSpec({
         println("planted at the block's face: $edge")
         edge.any { "printed by the wrong tool" in it } shouldBe false
         edge.any { "surface laid by the wrong tool" in it } shouldBe true
+        // the same line, [wide] mm wide over [short] mm of 0.02 mm moves, and [rest] over long ones before and after
+        fun e(w: Double, mm: Double) = "%.6f".format(java.util.Locale.ROOT, 0.08 * (w - 0.08 * (1 - Math.PI / 4)) / 2.405 * mm)
+        fun fine(short: Double, rest: Double) = { x: String -> val n = Math.round(short / 0.02).toInt(); val a = 105 - short / 2
+            listOf("G1 X$x Y%.3f E${e(rest, a - 101)}".format(java.util.Locale.ROOT, a)) + (1..n).map { "G1 X$x Y%.3f E${e(0.44, 0.02)}".format(java.util.Locale.ROOT, a + 0.02 * it) } + "G1 X$x Y109 E${e(rest, a - 101)}" }
+        fun laid(short: Double, rest: Double) = problems(own, plant(0.2, fine(short, rest)) { face(it) - 0.05 }).filter { "surface laid by the wrong tool" in it }
+        println("in moves of 0.02 mm: ${laid(7.8, 0.44)}; 2 mm of them that wide: ${laid(2.0, 0.2)}; 0.4 mm: ${laid(0.4, 0.2)}")
+        laid(7.8, 0.44).size shouldBe 1
+        laid(2.0, 0.2).size shouldBe 1
+        laid(0.4, 0.2).shouldBeEmpty()
     }
 
     "a buried sliver still goes to its neighbor; control: a fin wide enough for a line stays its own" {

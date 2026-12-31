@@ -20,6 +20,10 @@ import io.kotest.matchers.string.shouldNotContain
  *
  * Controls: the same reading finds support too near where the gaps set are smaller (0.2 mm beside, which is where the
  * interface lies when its lines run to the edge of an area the gap away; two layers of 0.08 mm over; one under).
+ *
+ * The pre-print check's warning, from the settings to the printed line (SliceSession, as `slice` runs it): a file sliced with
+ * smaller gaps and read by the bundled ones prints it; controls: each file read by its own. With a fuzzy skin as thick as the
+ * side gap the slice prints that the gap beside the model was not checked, and why.
  */
 class SupportClearanceTest : StringSpec({
     val b = SupportRegionBench("support-clearance")
@@ -115,6 +119,28 @@ class SupportClearanceTest : StringSpec({
         r.over shouldBeLessThan NEED - 0.03
         r.shortOver shouldBeGreaterThan 0.5
         slice("standing", "fine", "gap.bottom.value = \"0.08 mm\"").first.under shouldBeLessThan NEED - 0.1
+    }
+
+    "a file whose support is nearer than the config's gaps is warned of in the slice's output, through the check slice runs; controls: its own config's file is not, and a skin as thick as the gap is noted" {
+        fun product(vararg cfs: String) = Product(plymeld.config.ConfigStack.load(listOf("fine.toml", "on.toml", *cfs), emptyList(), b.d), listOf(b.d.resolve("sloped.stl")), null) { }
+        b.put("near.toml", "[plan]\nsupport.gap.side = \"0.2 mm\"\nsupport.gap.top.value = \"0.16 mm\"\n")
+        b.put("skin.toml", "[plan]\nfaces.side.technique = \"fuzzy_skin\"\ntechnique.fuzzy_skin.thickness = \"0.2 mm\"\nsupport.gap.side = \"0.2 mm\"\n")
+        /** What `slice`'s check prints of the file sliced with [with], read by the config of [by]. */
+        fun printed(with: Array<String>, by: Array<String>): List<String> { val said = ArrayList<String>(); val w = SliceSession(keepSlicers = false).write(product(*with), b.d.resolve("printed.gcode"), { })
+            val pr = product(*by); val plan = pr.decide()
+            SliceSession(keepSlicers = false).check(pr, plan, pr.result.setup, w.output, w.text, w.partTools, { said += it }); return said.filter { "support" in it } }
+        val near = printed(arrayOf("near.toml"), emptyArray())
+        println("SupportClearanceTest printed: $near")
+        near.single { "laid closer to the model than its gaps" in it }.let { l ->
+            l.startsWith("warning: check: support: laid closer to the model than its gaps, so it may not come off cleanly: of its ") shouldBe true
+            l shouldContain "less than 0.400 mm beside the model, edge to edge (on "
+            l shouldContain "mm of empty layers between it and the model over it (on "
+            l shouldContain "(reported, not refused; a picture of the layer in " }
+        printed(emptyArray(), emptyArray()).filter { "laid closer" in it || "not checked" in it } shouldBe emptyList()
+        printed(arrayOf("near.toml"), arrayOf("near.toml")).filter { "laid closer" in it } shouldBe emptyList()
+        // and through the command: what the check could not read of the support is printed too
+        b.slice("skin.gcode", "sloped.stl", "fine.toml", "on.toml", "skin.toml").lines().single { "was not checked" in it }.let { l ->
+            println(l); l.startsWith("note: check: support: its gap of 0.200 mm beside the model was not checked: the model's lines may lie up to 0.2") shouldBe true }
     }
 
     "0 lays support touching, and the check does not judge it" {

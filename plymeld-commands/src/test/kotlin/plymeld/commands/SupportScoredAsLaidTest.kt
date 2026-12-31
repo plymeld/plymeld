@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.doubles.plusOrMinus
+import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -21,6 +22,9 @@ import plymeld.core.decide.TechniqueExplain
  *    as it does with support off, and no scar. Control: further from the slope the face is held, and all three say so.
  *  - Where support stands under a part of it, the summary, the file, the score, and the slice of the file say the same area held
  *    and the same area not, the two making up the face, and the g-code lays support. The wider the valley, the more is held.
+ *    Read from the g-code's own beads by the test, the share held is less than is said, by 0.06 to 0.08 of the face: the
+ *    statement counts roof by its area, not by the lines laid in it. Where the whole face is said to be held the beads hold it
+ *    whole; control: without the upper layers' lines they do not.
  *  - What lays such a face is the planner's own reading, in the plan and in the slice of its file alike: with wave overhangs
  *    on, none of it where each layer steps out by less than they are grown over, part of it where one step is wide enough;
  *    the g-code holds wave lines over that much. Control: with waves off they are not named.
@@ -71,6 +75,41 @@ class SupportScoredAsLaidTest : StringSpec({
         b.text("held.toml").let { file -> held.find(file)!!.groupValues[1] shouldBe "1"; file shouldContain "support.spot." }
     }
 
+    /**
+     * What share of the leaning block's underside (SupportRegionBench.valley, [apart]) the slice [n]'s support holds, seen from
+     * below, read here from its beads alone at points 0.05 mm apart. The face is 5 mm wide: level for 0.6 mm at z 2.4, then
+     * 3.3 mm out and 1.76 up. On each layer what steps out past the layer below, by more than [step], is held where a bead of support
+     * lies under it within [step] of its edge, on the first or second layer from the top gap (0.2 mm) down; or, in the side gap (0.4 mm) of
+     * the block at that height, where one lies beside it no further than twice that. [drop]: read without the support over z 3.
+     */
+    fun heldOf(n: String, apart: Double, step: Double, drop: Boolean = false): Double {
+        val beads = b.beads(n).filter { !drop || !it.support || it.z < 3.0 }; val sup = beads.filter { it.support }.groupBy { Math.round(it.z * 1000) }
+        val layers = beads.map { Math.round(it.z * 1000) to Math.round((it.z - it.h) * 1000) }.distinct().sortedBy { it.first }
+        /** The block's side at height [z], x in the model's frame. */
+        fun side(z: Double) = if (z < 2.4) 10.6 + apart else 10 + apart - (z - 2.4) * 3.3 / 1.76
+        var held = 0.0; var all = 0.0
+        for ((k, l) in layers.withIndex()) {
+            if (k == 0) continue
+            val mid = (l.first + l.second) / 2000.0; val below = (layers[k - 1].first + layers[k - 1].second) / 2000.0
+            if (mid < 2.4 || below > 4.16) continue
+            val x0 = side(minOf(mid, 4.16)); val x1 = side(below)
+            if (x1 - x0 <= step) continue
+            val under = layers.map { it.first }.filter { it <= l.second - 200 }.takeLast(2)
+            val right = side((under.last() / 1000.0).coerceAtMost(4.16) - 0.04)
+            val near = under.flatMap { sup[it].orEmpty() }
+            val beside = layers.map { it.first }.filter { it in under.last()..under.last() + 400 }.flatMap { sup[it].orEmpty() }
+            val nx = maxOf(1, Math.ceil((x1 - x0) / 0.05).toInt())
+            for (i in 0 until nx) for (j in 0 until 100) {
+                val x = x0 + (x1 - x0) * (i + 0.5) / nx; val y = (j + 0.5) * 0.05
+                val mm2 = (x1 - x0) / nx * 0.05
+                all += mm2
+                // (the bench's beads lie from the bed's middle, where the middle of the model's box stands: x 9, y 2.5)
+                if (near.any { it.from(x - 9, y - 2.5) <= it.w / 2 + step } || x > right - 0.4 && beside.any { it.from(x - 9, y - 2.5) <= it.w / 2 + 0.8 }) held += mm2
+            }
+        }
+        return held / all
+    }
+
     "a face held in part: the plan's summary, file, score, and slice say the same area held and the same not; the wider the valley, the more" {
         val part = Regex("1 face\\(s\\) are held up in part: support holds up ([0-9.]+) mm² of the ([0-9.]+) mm² of the face at z 2\\.40 mm, .*?; instead, ([0-9.]+) mm² is laid over the air")
         val shares = listOf(1.4, 1.7).map { apart -> withClue("$apart mm apart") {
@@ -93,9 +132,25 @@ class SupportScoredAsLaidTest : StringSpec({
             b.text("part.toml").let { file -> held.find(file)!!.groupValues.drop(3) shouldBe listOf(up, all); part.find(file)!!.groupValues.drop(1) shouldBe said }
             part.find(b.slice("part.gcode", "valley.stl", *base, "part.toml"))!!.groupValues.drop(1) shouldBe said
             b.beads("part.gcode").filter { it.support }.shouldNotBeEmpty()
+            // and by the g-code's own beads, which hold less than is said: roof is counted as held by its area, and an area narrower
+            // than its lines lie apart can fall between two of them (one layer's strip of roof here, 0.11 mm wide, has no line at
+            // all) or take one well inside its edge. Measured, as a share of the face: 0.258 said and 0.178 laid 1.4 mm apart, 0.770 said and 0.711 laid at 1.7
+            val laid = heldOf("part.gcode", apart, STEP)
+            println("SupportScoredAsLaidTest part $apart: %.3f of the face said to be held, %.3f by the g-code".format(up.toDouble() / all.toDouble(), laid))
+            (up.toDouble() / all.toDouble() - laid) shouldBe ((if (apart < 1.5) 0.080 else 0.059) plusOrMinus SHARE)
             up.toDouble() / all.toDouble()
         } }
         (shares[1] > shares[0] + 0.2) shouldBe true
+        // the reading's own measure: where all of it is said to be held, the g-code holds all of it, to what the points and the beads' round ends leave out
+        for (apart in listOf(2.0, 2.4)) withClue("$apart mm apart") {
+            valley(apart); held.find(why(decide(*base)))!!.groupValues.let { it[3] shouldBe it[4] }
+            b.plan("whole.toml", "valley.stl", *base); b.slice("whole.gcode", "valley.stl", *base, "whole.toml")
+            val laid = heldOf("whole.gcode", apart, STEP)
+            println("SupportScoredAsLaidTest whole $apart: %.3f of the face by the g-code; without the support over z 3, %.3f".format(laid, heldOf("whole.gcode", apart, STEP, drop = true)))
+            laid shouldBe (1.0 plusOrMinus SHARE)
+            // control: without the support over z 3 it does not
+            heldOf("whole.gcode", apart, STEP, drop = true) shouldBeLessThan 0.8
+        }
     }
 
     "the plan and the slice of its file say what lays a face no support can stand under, as the g-code has it: walls, or part waves" {
@@ -126,10 +181,18 @@ class SupportScoredAsLaidTest : StringSpec({
         both("waves.toml").let { (plan, slice) ->
             val laid = Regex("wave overhangs lay ([0-9.]+) mm², ([0-9.]+) mm² \\Q$air\\E").find(plan)!!.groupValues
             (laid[2].toDouble() > 0.5) shouldBe true
-            // each line covers its spacing, 0.35 mm, the first one's overlap with its supported side included
+            // each line covers its spacing, 0.35 mm, the first one's overlap with its supported side included: 5.03 mm² by the g-code,
+            // 4.9 said (to 0.1), 2.5 % less
             val area = waves("plan.gcode").sumOf { it.length } * 0.35
-            withClue("the g-code's lines cover %.1f mm²".format(area)) { laid[1].toDouble() shouldBe (area plusOrMinus 0.35 * area) }
+            withClue("the g-code's lines cover %.1f mm²".format(area)) { laid[1].toDouble() shouldBe (area plusOrMinus 0.04 * area) }
             slice shouldContain "its fronts will be grown from its supported side"
             slice shouldContain "but wave overhangs do not hold it up whole" }
     }
-})
+}) {
+    companion object {
+        /** The filament's overhang step here: 30 % (step.toml) of the outer wall's 0.44 mm line (mm). */
+        const val STEP = 0.132
+        /** How near the g-code's reading of a held share comes to it, a share of the face: it leaves 0.012 of a face held whole. */
+        const val SHARE = 0.015
+    }
+}

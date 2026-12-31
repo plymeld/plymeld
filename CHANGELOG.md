@@ -198,7 +198,8 @@ section the release's version and date.
   written before keeps its spots, and planning again names them anew.
 - The pre-print check warns of support laid closer to the model than its gaps: how much of it, over, beside, or under the
   model, and the nearest place, one line per object. It reads a line of varying width as wide as it is at each place, also where it is
-  widest over very short moves alone, and no wider where a wide move meets a narrower one.
+  widest over very short moves alone, and no wider where a wide move meets a narrower one. Where it cannot judge a gap, a note says so:
+  with curved layers or a lifted bridge, and beside the model with a fuzzy skin as thick as the gap.
 - Support standing on the model keeps the same gap under it as on top: one layer, but never less than
   `plan.support.gap.bottom.min` (new; 0.2 mm bundled, as `plan.support.gap.top.min`, and following it unless set). It was
   one layer whatever the layer height, so at thin layers support was laid as close as 0.08 mm over the model's surface,

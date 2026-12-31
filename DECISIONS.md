@@ -5675,7 +5675,12 @@ air.
   moves 0.05 mm long together, not from single moves that long: a line widest over shorter moves alone was read too wide
   everywhere else. Each move is as wide as its own plastic over its own length and no further; a line is round where it
   begins and ends, and on the outside of a turn by the narrower of the two moves that meet there. A round end on every move
-  put a wide move's width over the narrower one that follows it.
+  put a wide move's width over the narrower one that follows it. The same widest place feeds two other rules, the one on lines laid
+  twice and the one on another tool's line showing at the surface; both are tested on lines of 0.02 mm moves (DoubledCheckTest,
+  ExposedSliverTest), beside the same lines in long moves and beside a wide place too short to count.
+- What the support-clearance rule cannot judge it says (`SupportClearanceCheck.unjudged`), as a note with the slice: an object read in
+  warped space (curved layers, a lifted bridge), and the gap beside the model where its lines may lie as far off the outline as that gap (a
+  fuzzy skin as thick). Before, both were passed over in silence.
 
 **Rejected.** The interface laid on the model across the gap, with no body: its lines have nothing under them. The gaps made
 smaller where the room is short: the support fuses to the face, the surface under it, or both; the gaps are settings, to be lowered by who
@@ -5737,6 +5742,9 @@ A part that reaches round another has such a box and no surface there.
   part, narrower than a column of support, or stepping out by no more than holds itself; and what lays its faces instead.
 - A requirement of the search's own yields where no support can stand: the plan drops the spot and says that nothing but support
   can lay the face, why none stands, and what lays it instead. A region's or a plan file's is the user's, and is refused.
+  Before, such a spot stayed in the plan and the pre-print check (`SupportCheck`) refused the file for having no support printed in it. The
+  spot is the search's own finding, made before anything was known of what stands there, so nobody can meet it by changing the job;
+  and with the spot gone, the plan, its score, and the slice say the same. The check still refuses a file missing support in a spot the plan keeps.
 - The search scores support as it is laid (`PoseDecision.decideWithTechnique`). It asks the generator, on the candidate's own
   layers in its pose, for the candidates that could decide: the leader of every round, each finalist, the as-given pose's
   best, and every candidate that would be among them were one of its spots, or all of them, laid nowhere: ranked behind with the cost
@@ -5786,7 +5794,18 @@ rising from a plate tells of its lowest strip, a few layers over the plate: too 
 A piece of a layer support holds in part is not waved over its rest: the walls and lines lay it.
 Still open: the pre-print check reports support standing on a slope steeper than about 25 degrees as resting on nothing, all of it, since the side
 gap keeps its foot further from the slope than the check's reach; and an interface line whose middle is within the step of a body's edge, its outer
-edge up to half a line further.
+edge up to half a line further. The area said to be held counts roof by its area, not by the lines laid in it: an area narrower than
+the interface's lines lie apart can fall between two of them, so where a face is held in part the g-code holds less than is said
+(5.6 of 21.7 mm² said and 3.9 laid, 16.7 said and 15.4 laid, in SupportScoredAsLaidTest's two valleys). The foot of a body's first line on
+a slope of 69 degrees has the outer 0.15 mm of its bead past the side gap from the model. And under a strip of a face no wider than
+the side gap and half a line, the roof is a layer lower than the top gap where the layers are 0.2 mm: no line's middle runs nearer.
+
+The reference that reads whether support stands (`SupportStanding`) and the generator share no rule. Each has its own of what a bridge between
+two held ends is, and of the ground beside the model where no support is due: the reference's is the outline grown by the side gap,
+the generator's where no line's middle may run. With one rule for both, a mistake in it would read as right. On whole
+models a mistake in a bridge rule still hardly shows, the feet's reach covering what a bridge would, so SupportBridgeRuleTest holds each of the
+two to the same pieces by hand. A face whose
+whole footprint lies in the side gap has no share held, and the reference says that (null), not a number.
 Tests: SupportClearanceCheckTest (a valley beside a rising face at four widths, held in part, the more the wider, no strip leaning on
 its neighbor; control: strips that do, laid by hand, are found; wider, or its hill flatter, held whole; the strip in a wall's side gap not counted;
 a wall leaning back 9 degrees, bare, and 21, laid; the same walls beside an open column, whose support runs on over nothing beside
@@ -5795,5 +5814,6 @@ undercut under a part of a ledge's roof), SupportTechniqueTest (each reason a sp
 found out and chosen; control: where its support stands it stays behind; the mark under a face half its box and a face half held), SupportAsLaidTest (a side stepping out 0.6 mm and leaning out
 close over a slope, too close for a body, and held in part: chosen, with the switch on, and locked;
 control: further from it), SupportScoredAsLaidTest (the same side: the summary, the plan file, the score, and the slice agree on what is held
-and what is not, and what lays it; controls: further from it, and with waves off), SupportPlasticTest (a T on a block within 15 % of its g-code;
+and what is not, and what lays it, and the area held by the g-code's own beads beside it; controls: further from it, and with waves off),
+SupportClearanceTest (a file sliced with smaller gaps, checked by the config's: the warning as the slice prints it), SupportPlasticTest (a T on a block within 15 % of its g-code;
 control: the same T as high over the bed is not), SupportSpotNameTest.

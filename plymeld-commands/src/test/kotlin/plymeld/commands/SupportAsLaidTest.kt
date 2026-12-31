@@ -16,10 +16,12 @@ import java.nio.file.Files
  * Support beside the model as it is laid, not as it is outlined, and support where there is hardly room for it, from the
  * config to the g-code at 0.08 mm layers (Beyond, Supports.generated, IncrementalSlicer.supportReading):
  *
- *  - Fins 0.2 mm thin under a supported slab, each laid as one wider line: the pre-print check finds no support nearer than
- *    the gaps. (That the check finds such support is SupportClearanceCheckTest's.)
- *  - A waved face a layer or more higher than a supported one beside it: no support line within the side gap of a wave bead,
- *    round and hanging under its layer; control: the same wave lines half a millimeter nearer are found.
+ *  - Fins 0.2 mm thin under a supported slab, each laid as one line 0.3 mm wide or more: support stands beside the one and
+ *    under the other, the gap from the line as laid, and so further than the gap from the fin's outline; control: the same
+ *    support moved back to the gap from the outline is nearer the line than the gap. The pre-print check says nothing.
+ *  - A waved face one, two, or three layers higher than a supported one beside it: no support line within the side gap of a
+ *    wave bead, round and hanging under its layer (which one layer up reaches into support's), nor under one with less than
+ *    the top gap between them; control: the same wave lines half a millimeter nearer are found at each height.
  *  - An object of two parts, support locked under both: no wave overhang in either part's share; control: without the region, both are waved.
  *  - A face 0.56 and 0.64 mm over a surface (support there needs 0.72): locked, refused with the room and what lays the face
  *    without the rule, by a region or a plan file's spot; with the switch on, or chosen by the search, nothing laid and the
@@ -44,9 +46,31 @@ class SupportAsLaidTest : StringSpec({
         val said = b.slice("fin.gcode", "fin.stl", "m.toml", "on.toml")
         println(said.lines().filter { "ms ->" in it || "check: support" in it }.joinToString("\n"))
         said shouldNotContain closer
-        b.beads("fin.gcode").filter { it.support }.shouldNotBeEmpty()
+        val all = b.beads("fin.gcode"); val sup = all.filter { it.support }
+        sup.shouldNotBeEmpty()
         // the fin is there, a line wider than its 0.2 mm
-        b.beads("fin.gcode").filter { it.feature == "Outer wall" && it.z in 4.6..4.8 && Math.abs(it.y0 - 4.6) < 0.05 && it.w > 0.25 }.shouldNotBeEmpty()
+        val low = all.filter { it.feature == "Outer wall" && it.z in 4.6..4.81 && Math.abs(it.y0 - 4.6) < 0.05 && Math.abs(it.y1 - 4.6) < 0.05 }
+        low.map { Math.round(it.z * 100) } shouldBe listOf(464L, 472L, 480L); low.all { it.w > 0.25 } shouldBe true
+        /** From the middle of [f] to the nearest of [s] (mm), at points a twentieth of its length apart. */
+        fun apart(f: SupportRegionBench.Bead, s: SupportRegionBench.Bead) = (0..20).minOf { i -> f.from(s.x0 + (s.x1 - s.x0) * i / 20, s.y0 + (s.y1 - s.y0) * i / 20) }
+        // beside the lower fin, on its first three layers: how far support's bead stands from the line's, and from the outline, 0.1 mm from its middle
+        for (f in low) {
+            /** From the fin's middle to the nearest support bead's edge, support's lines moved [by] mm toward the fin (it runs along x). */
+            fun edge(by: Double) = sup.filter { Math.abs(it.z - f.z) < 1e-6 }.minOf { s -> val d = if ((s.y0 + s.y1) / 2 > f.y0) by else -by
+                (0..20).minOf { i -> f.from(s.x0 + (s.x1 - s.x0) * i / 20, s.y0 + (s.y1 - s.y0) * i / 20 - d) } - s.w / 2 }
+            val gap = edge(0.0) - f.w / 2; val past = edge(0.0) - 0.1 - 0.4; val moved = edge(past) - f.w / 2
+            println("SupportAsLaidTest fin z %.2f: a line %.2f mm wide, support %.3f mm from it, %.3f from the outline; moved to 0.4 from the outline, %.3f from the line".format(f.z, f.w, gap, edge(0.0) - 0.1, moved))
+            (gap in 0.39..0.42) shouldBe true
+            // control: the same lines at the gap from the outline are found too near the line
+            (moved in 0.34..0.36) shouldBe true }
+        // under the higher one, begun on the layer from z 4.88: three empty layers, and no bead nearer in height reaching under it further than
+        // the file rounds and the slicing tolerance (0.0175 mm)
+        val high = all.filter { !it.support && Math.abs(it.z - 4.96) < 1e-6 && Math.abs(it.x0 - 4.6) < 0.05 && Math.abs(it.x1 - 4.6) < 0.05 && Math.abs(it.y1 - it.y0) > 1 }
+        high.shouldNotBeEmpty()
+        sup.any { Math.abs(it.z - 4.64) < 1e-6 && high.any { f -> apart(f, it) < f.w / 2 } } shouldBe true
+        val nearer = sup.filter { it.z in 4.69..4.88 }.minOf { s -> high.minOf { f -> apart(f, s) - f.w / 2 - s.w / 2 } }
+        println("SupportAsLaidTest fin over support: a bead nearer than the top gap ends %.4f mm from the line's side".format(nearer))
+        (nearer > -0.0175) shouldBe true
     }
 
     "support keeps the side gap from a wave overhang's round beads beside it, hanging under their layer; control: the waves moved nearer" {
@@ -57,11 +81,12 @@ class SupportAsLaidTest : StringSpec({
             val said = b.slice("ledges.gcode", "ledges.stl", "m.toml", "ledges_r.toml")
             val sup = b.beads("ledges.gcode").filter { it.support }; val wave = waves("ledges.gcode")
             sup.shouldNotBeEmpty(); wave.shouldNotBeEmpty()
-            fun near(by: Double) = wave.sumOf { w -> val x = (w.x0 + w.x1) / 2; val y = (w.y0 + w.y1) / 2 - by
-                if (sup.any { s -> s.z <= w.z + 1e-6 && s.z > w.z - thick + 0.005 && s.from(x, y) < 0.4 + s.w / 2 + thick / 2 - 0.02 }) w.length else 0.0 }
+            // beside support on a layer the bead hangs into, or over it with less than the top gap under the bead
+            fun near(by: Double) = wave.sumOf { w -> val x = (w.x0 + w.x1) / 2; val y = (w.y0 + w.y1) / 2 - by; val under = w.z - thick
+                if (sup.any { s -> s.z <= w.z + 1e-6 && s.from(x, y) - s.w / 2 - thick / 2 < (if (under < s.z - 0.005) 0.38 else if (under - s.z < 0.195) -0.02 else return@any false) }) w.length else 0.0 }
             println("SupportAsLaidTest ledges $up: %.1f mm of wave line, %.1f too near support; moved 0.5 mm nearer: %.1f".format(wave.sumOf { it.length }, near(0.0), near(0.5)))
             near(0.0) shouldBe 0.0
-            if (up < 0.1) (near(0.5) > 1.0) shouldBe true
+            (near(0.5) > 10.0) shouldBe true
             said shouldNotContain closer
         }
     }

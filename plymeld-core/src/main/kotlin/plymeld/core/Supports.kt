@@ -726,7 +726,7 @@ object Supports {
      * What of the support [laid] rests on nothing, by layer, read from the bed up over what is found held: laid neither within the
      * step of support held on the layer below (what lies on support that rests on nothing rests on nothing too) or of the
      * model across the bottom gap, nor by a line of the body with its foot on the model ([Feet]: read by its middle), nor
-     * as a bridge no longer than the body's spacing ([SupportStanding.bridged]). Edges no wider than twice [EDGE_UM] are not told.
+     * as a bridge no longer than the body's spacing ([bridged]). Edges no wider than twice [EDGE_UM] are not told.
      */
     private fun floating(laid: List<Laid>, away: Array<List<Polygon>>, p: Params, clear: Clearance): List<List<Polygon>> {
         val span = maxOf(0L, p.grid.pitchUm - p.lineWidthUm)
@@ -738,7 +738,7 @@ object Supports {
             val edge = if (itf.isEmpty() || clear.middles(j).isEmpty()) emptyList() else
                 Booleans.intersection(Booleans.intersection(Offset.offset(Booleans.unionPositive(itf), w / 2), clear.middles(j)), laid[j].all)
                     .let { if (it.isEmpty() || away[j].isEmpty()) it else Booleans.difference(it, away[j]) }
-            val all = SupportStanding.laid(ls, w).let { if (edge.isEmpty()) it else Booleans.unionPositive(it + edge) }
+            val all = plastic(ls, w).let { if (edge.isEmpty()) it else Booleans.unionPositive(it + edge) }
             if (j == 0 || all.isEmpty()) { below = all; return@map emptyList() }
             val reach = ArrayList(holds(below, p.overhangStepUm))
             val model = clear.standsOn(j)
@@ -749,10 +749,73 @@ object Supports {
             }
             var held = if (reach.isEmpty()) reach else Booleans.intersection(all, Booleans.unionPositive(reach))
             var rest = if (held.isEmpty()) all else Booleans.difference(all, held)
-            if (rest.isNotEmpty() && held.isNotEmpty()) SupportStanding.bridged(rest, held, span).let { if (it.isNotEmpty()) { held = Booleans.unionPositive(held + it); rest = Booleans.difference(all, held) } }
+            if (rest.isNotEmpty() && held.isNotEmpty()) bridged(rest, held, span).let { if (it.isNotEmpty()) { held = Booleans.unionPositive(held + it); rest = Booleans.difference(all, held) } }
             below = held
             edgeless(rest)
         }
+    }
+
+    /**
+     * What layer support [ls] lays, its lines [w] wide: its loops grown by half a line, its body, its interfaces. The
+     * generator's own, like [bridged].
+     */
+    private fun plastic(ls: LayerSupport, w: Long): List<Polygon> {
+        val loops = if (ls.walls.isEmpty()) emptyList() else Offset.offset(ls.walls, w / 2, Offset.Join.ROUND)
+        val all = loops + ls.base + ls.interfaceTop + ls.interfaceBottom
+        return if (all.isEmpty()) all else Booleans.unionPositive(all)
+    }
+
+    /**
+     * The pieces of [unheld] that bridge between two places of [held] ([floating]): each piece touching held
+     * area (within [CONTACT_UM]) in two places whose nearest points lie at least as far apart as the piece reaches along
+     * the line through them, and no further than [spanUm]. The generator's own: [SupportStanding], which it is tested by, has another
+     * (SupportBridgeRuleTest holds each to the same pieces).
+     */
+    internal fun bridged(unheld: List<Polygon>, held: List<Polygon>, spanUm: Long): List<Polygon> {
+        val out = ArrayList<Polygon>()
+        for ((o, hs) in Polygons.group(unheld)) {
+            val piece = listOf(o) + hs
+            val near = Booleans.intersection(held, Offset.offset(piece, CONTACT_UM))
+            val contacts = Polygons.group(near).map { (co, chs) -> listOf(co) + chs }
+            if (contacts.size < 2) continue
+            var spans = false
+            loop@ for (a in contacts.indices) for (b in a + 1 until contacts.size) {
+                val q = nearest(contacts[a], contacts[b])
+                val d = Math.hypot(q[2] - q[0], q[3] - q[1])
+                if (d <= 0.0 || d > spanUm + 2 * CONTACT_UM) continue
+                val ux = (q[2] - q[0]) / d; val uy = (q[3] - q[1]) / d
+                var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE
+                for (pg in piece) for (i in 0 until pg.size) { val t = pg.x(i) * ux + pg.y(i) * uy; lo = minOf(lo, t); hi = maxOf(hi, t) }
+                val length = hi - lo
+                if (length <= spanUm && d >= length - 2 * CONTACT_UM) { spans = true; break@loop }
+            }
+            if (spans) out.addAll(piece)
+        }
+        return out
+    }
+
+    /** The nearest points of two polygon sets' boundaries: ax, ay, bx, by (µm). */
+    private fun nearest(a: List<Polygon>, b: List<Polygon>): DoubleArray {
+        var best = Double.MAX_VALUE; val r = DoubleArray(4)
+        fun from(s: List<Polygon>, t: List<Polygon>, swap: Boolean) {
+            for (p in s) for (i in 0 until p.size) {
+                val px = p.x(i).toDouble(); val py = p.y(i).toDouble()
+                for (q in t) for (k in 0 until q.size) {
+                    val ax = q.x(k).toDouble(); val ay = q.y(k).toDouble()
+                    val bx = q.x((k + 1) % q.size).toDouble(); val by = q.y((k + 1) % q.size).toDouble()
+                    val dx = bx - ax; val dy = by - ay; val l2 = dx * dx + dy * dy
+                    val u = if (l2 == 0.0) 0.0 else (((px - ax) * dx + (py - ay) * dy) / l2).coerceIn(0.0, 1.0)
+                    val cx = ax + u * dx; val cy = ay + u * dy
+                    val d = Math.hypot(px - cx, py - cy)
+                    if (d < best) {
+                        best = d
+                        if (swap) { r[0] = cx; r[1] = cy; r[2] = px; r[3] = py } else { r[0] = px; r[1] = py; r[2] = cx; r[3] = cy }
+                    }
+                }
+            }
+        }
+        from(a, b, false); from(b, a, true)
+        return r
     }
 
     /** Layer support [l] less [away] ([floating]): no bead of its lines, [w] wide, reaches into it. */
@@ -825,7 +888,7 @@ object Supports {
         private class Piece(val lines: List<Polygon>, val area: List<Polygon>, val reach: List<Polygon>)
         private val bodies: List<List<Piece>> = Parallel.map(laid.size) { j ->
             val ls = laid[j].support
-            val area = SupportStanding.laid(LayerSupport(ls.base, emptyList(), ls.interfaceBottom, ls.walls), clear.widthUm(j))
+            val area = plastic(LayerSupport(ls.base, emptyList(), ls.interfaceBottom, ls.walls), clear.widthUm(j))
             if (area.isEmpty()) emptyList() else {
                 val lines = Booleans.unionPositive(ls.walls + ls.interfaceBottom + ls.base)
                 Polygons.group(area).map { (o, hs) -> val a = listOf(o) + hs; Piece(Booleans.intersection(lines, a), a, holds(a, p.overhangStepUm)) }

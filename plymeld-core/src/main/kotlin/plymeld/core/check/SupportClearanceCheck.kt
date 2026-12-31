@@ -18,8 +18,11 @@ import java.util.Locale
  * A wave overhang's bead is round, as wide as it is thick, laid in the air: read as such ([SupportStandingCheck.Reach.waveThickMm]),
  * it hangs under its own layer, over support's bead by as much less, or, where it reaches down into support's layer, beside it.
  *
- * A gap set to 0 (support laid touching) is not judged. A layer read in warped space (a curved layer, a lifted bridge's
- * frame) is not judged, as by the support-standing rule.
+ * A gap set to 0 (support laid touching) is not judged. An object read in warped space (one with curved layers, a lifted
+ * bridge's frame) is not judged on any of its layers, as by the support-standing rule: a height there is not the print's. Nor is
+ * support judged beside the model where the model's lines may lie as far off its outline as the side gap (a fuzzy skin
+ * that thick): the gap is kept from the outline, and the lines cannot tell a gap kept from one that was not; over and under it is, where support's
+ * bead and the model's lie over each other by more than that. What is not judged is said ([unjudged]).
  *
  * Reported ([ModelCheck.Result.said], one line for the file it reads), not refused: such a file prints, its support only harder to
  * take off, and a value set in the config (a line wider than its outline, say) can bring the two closer than the planner
@@ -50,7 +53,7 @@ object SupportClearanceCheck {
     private class Lines(val grid: ModelCheck.Grid, val half: DoubleArray, val ends: DoubleArray) { val widest = half.max() }
 
     /**
-     * [sf]'s support lines read against [r]'s gaps; null when it lays none, or is read in warped space. [moveMm]: how far
+     * [sf]'s support lines read against [r]'s gaps; null when it lays none, or is read in warped space ([unjudged]). [moveMm]: how far
      * the model's lines may lie outside the outline support was kept from (the slicing tolerance, fuzzy skin), mm.
      */
     internal fun read(sf: ModelCheck.Surface, r: SupportStandingCheck.Reach, moveMm: Double): Reading? {
@@ -133,6 +136,18 @@ object SupportClearanceCheck {
             return per[worst]!!.let { Side(on.sumOf { k -> per[k]!!.short[i] }, on.size, it.near[i], it.at[i][0], it.at[i][1], layers[worst].z) }
         }
         return Reading(layers.sumOf { l -> l.support.sumOf { Math.hypot(it.x1 - it.x0, it.y1 - it.y0) } }, side(BESIDE), side(OVER), side(UNDER))
+    }
+
+    /**
+     * What of the rule was not read for [sf]'s support, and why, in the words the check says it by; null where all of it was, or no
+     * support is laid. [r] and [moveMm] as [read] takes them.
+     */
+    internal fun unjudged(sf: ModelCheck.Surface, r: SupportStandingCheck.Reach, moveMm: Double): String? = when {
+        sf.layerLines.none { it.support.isNotEmpty() } -> null
+        sf.thickness != null -> "support: what it rests on and its gaps from the model were not checked: with curved layers or a lifted bridge the object is read in warped space, where a height is not the print's"
+        r.sideGapMm > 0 && r.sideGapMm <= ROUND_MM + moveMm -> "support: its gap of ${f(r.sideGapMm, 3)} mm beside the model was not checked: the model's lines may lie up to " +
+            "${f(moveMm, 3)} mm off its outline (the fuzzy skin's thickness and the slicing tolerance), as far as the gap; over and under the model it was, where the two lie over each other by more than that"
+        else -> null
     }
 
     /** The rule's words for [reading] by [r], or null when nothing is too close. */

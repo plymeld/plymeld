@@ -2,6 +2,7 @@ package plymeld.check
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import plymeld.core.check.DoubledCheck
 import plymeld.core.check.ModelCheck
@@ -23,6 +24,9 @@ import java.util.Locale
  *    without stopping; not found: a ring of one turn, its end on its start; rings joined into one path, a step from each to
  *    the next; a spiral, its turns a line apart; a line run out and back; and a scarf seam, the loop's first 2 mm laid as a
  *    ramp under the layer's top, its plastic rising, and again at the loop's end, its plastic falling;
+ *  - a line written in moves of 0.02 mm, as a curve is, is as wide as the file says: laid over another it is found as in long
+ *    moves; and where only its short moves are that wide and its long ones half as wide, it is found along the short ones alone;
+ *    control: that wide throughout, all along;
  *  - the switch: with REFUSES off, a file with a spot laid twice passes the check, the spot in its measure; the measure's
  *    words name the spots, their area, the layers, and the widest;
  *  - a layer laid twice over more than the rule keeps (two solid fills over the whole box, over 62.5 mm2): its reading is
@@ -125,6 +129,26 @@ class DoubledCheckTest : StringSpec({
         spots(turn(1.8) + turn(2.2) + turn(2.6) + turn(3.0)).shouldBeEmpty()
         spots(turn(1.0, 5.0, grow = 0.4)).shouldBeEmpty()
         spots(listOf(doubleArrayOf(102.0, 105.0), doubleArrayOf(108.0, 105.0), doubleArrayOf(102.0, 105.0))).shouldBeEmpty()
+    }
+    "a line in moves shorter than 0.05 mm laid over another is found as in long ones, and only where it is wide enough; control: that wide throughout" {
+        /** A run through stretches of [x], y [y]: each to an x, in moves [step] mm long, as wide as given; 0.88 mm the stated width where it is the widest. */
+        fun run(feature: String, wide: Double, y: Double, x: Double, vararg to: Triple<Double, Double, Double>): String = buildString {
+            append("G1 E-0.8 F2400\nG1 X${f(x)} Y${f(y)} F18000\nG1 E0.8 F2400\n; FEATURE: $feature\n; LINE_WIDTH: $wide\nG1 F3000\n")
+            var at = x
+            for ((end, step, w) in to) { val n = Math.round((end - at) / step).toInt(); val from = at
+                for (k in 1..n) { at = from + (end - from) * k / n; append("G1 X${f(at)} E${String.format(Locale.ROOT, "%.6f", 0.2 * (w - 0.2 * (1 - Math.PI / 4)) / 2.405 * (end - from) / n)}\n") } }
+        }
+        fun area(extra: String) = found(check(file(layer(0.4, extra = extra)))).map { it.second }
+        // over the infill line at y 105.2, along it
+        val short = area(run("Inner wall", 0.44, 105.2, 103.0, Triple(107.0, 0.02, 0.44))).single(); val long = area(run("Inner wall", 0.44, 105.2, 103.0, Triple(107.0, 4.0, 0.44))).single()
+        println("over infill in short moves ${short.areaMm2} mm2, in long ones ${long.areaMm2}")
+        short.areaMm2 shouldBe (long.areaMm2 plusOrMinus 0.01 * long.areaMm2)
+        // 0.38 mm beside it: 0.88 mm wide it lies over the line's side by 0.28 mm, 0.22 of it more than lines overlap by; 0.44 mm wide by 0.06, as lines do
+        val part = area(run("Inner wall", 0.88, 105.58, 102.5, Triple(104.5, 0.02, 0.88), Triple(107.5, 3.0, 0.44))).single()
+        val all = area(run("Inner wall", 0.88, 105.58, 102.5, Triple(104.5, 0.02, 0.88), Triple(107.5, 3.0, 0.88))).single()
+        println("beside infill, wide over short moves alone: ${part.areaMm2} mm2 at ${part.x}; throughout: ${all.areaMm2}")
+        part.areaMm2 shouldBe (0.217 * 2.0 plusOrMinus 0.1); (part.x in 102.4..104.9) shouldBe true
+        all.areaMm2 shouldBe (0.217 * 5.0 plusOrMinus 0.1)
     }
     "the switch: the rule reports and does not refuse (DoubledCheck.REFUSES off); a spot laid twice is in the measure, not among the problems" {
         // flipping REFUSES to true (when the catalog, the regression cases and the slow suite's models read zero spots)
