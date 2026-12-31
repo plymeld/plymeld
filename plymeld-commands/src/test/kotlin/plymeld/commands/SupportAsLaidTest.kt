@@ -122,12 +122,7 @@ class SupportAsLaidTest : StringSpec({
         }
     }
 
-    /**
-     * A hill falling 0.08 mm in 0.13 mm to the right, and beside it a block whose side steps out 0.6 mm toward it at z 2.4 and leans out by 0.15 mm in 0.08 mm from there to
-     * 4.16, [apart] mm from the hill at z 2.4: between them a valley narrowing slowly upward.
-     */
-    fun valley(apart: Double) = b.put("valley.stl", stl(b.sideways(listOf(-2.0 to 0.0, 13.9 to 0.0, 2.2 to 7.2, -2.0 to 7.2), 0.0, 5.0) +
-        b.sideways(listOf(20.0 to 7.2, 6.7 + apart to 7.2, 6.7 + apart to 4.16, 10 + apart to 2.4, 10.6 + apart to 2.4, 10.6 + apart to 0.0, 20.0 to 0.0), 0.0, 5.0)))
+    fun valley(apart: Double) = b.put("valley.stl", b.valley(apart))
     // a step the leaning side is past
     b.put("step.toml", "[hardware.filament.pla-generic]\noverhang.share = \"30%\"\n")
     b.put("valley_r.toml", b.region("lean", "7 -1 2.3 mm", "12 6 4.3 mm", "always", "valley.stl"))

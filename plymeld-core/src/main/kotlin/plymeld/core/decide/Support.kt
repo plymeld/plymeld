@@ -165,6 +165,20 @@ class SupportRoom(val bottomMm: Double, val layerMm: Double, val interfaceMm: Do
         fun of(s: plymeld.model.SliceSettings): SupportRoom { val h = s.layerHeightUm
             return SupportRoom(Supports.Gap.bottom(s).layers(h) * h / 1000.0, h / 1000.0, s.supportInterfaceTop * h / 1000.0, Supports.Gap.top(s).layers(h) * h / 1000.0) }
 
+        /**
+         * What lays [areaMm2] of face with no support under it, [waveMm2] of it wave overhangs (the planner's own reading;
+         * null: they are not on): on, they may lay all of it, part, or none, as where each layer steps out by less than the
+         * narrowest area they are grown over.
+         */
+        fun laidWords(areaMm2: Double, waveMm2: Double?): String {
+            fun mm2(v: Double) = "%.1f mm²".format(Locale.ROOT, v)
+            val waves = waveMm2 ?: 0.0; val rest = areaMm2 - waves
+            val air = "over the air as the object's own walls and lines, with nothing under it"
+            // (as the words round: less than 0.05 mm² is none)
+            return if (waves < 0.05) "${mm2(areaMm2)} is laid $air" + (if (waveMm2 == null) "" else " (wave overhangs, plan.faces.under.technique, lay none of it)")
+                else if (rest < 0.05) "wave overhangs lay ${mm2(waves)}" else "wave overhangs lay ${mm2(waves)}, ${mm2(rest)} is laid $air"
+        }
+
         /** Why [faces] get no support, and what lays them [then] ("instead", or "without the rule"); empty where no face is known. */
         fun words(faces: List<plymeld.core.IncrementalSlicer.BareFace>, need: SupportRoom, then: String): String {
             if (faces.isEmpty()) return ""
@@ -173,10 +187,7 @@ class SupportRoom(val bottomMm: Double, val layerMm: Double, val interfaceMm: Do
                 if (low.isNotEmpty() || part.isNotEmpty()) null else "nothing under its %.1f mm² of faces is wide enough and clear of the model's side".format(Locale.ROOT, faces.sumOf { it.areaMm2 }),
                 if (low.isEmpty()) null else low.joinToString(", ") { "the face at z %.2f mm (%.1f mm²) lies ".format(Locale.ROOT, it.region.fromMm, it.areaMm2) + (it.roomMm?.let { r -> "%.2f mm over the model".format(Locale.ROOT, r) } ?: "low over the model") } +
                     ", and support there needs %.2f mm: %.2f under it, one layer of body (%.2f), %.2f of interface, and %.2f over it".format(Locale.ROOT, need.mm, need.bottomMm, need.layerMm, need.interfaceMm, need.topMm)).joinToString("; ")
-            val waves = faces.filter { it.waves }.sumOf { it.areaMm2 }; val rest = faces.filter { !it.waves }.sumOf { it.areaMm2 }
-            val instead = listOfNotNull(if (waves > 0) "wave overhangs lay %.1f mm²".format(Locale.ROOT, waves) else null,
-                if (rest > 0) "%.1f mm² is laid over the air as the object's own walls and lines, with nothing under it".format(Locale.ROOT, rest) else null).joinToString(", ")
-            return ": $why; $then, $instead"
+            return ": $why; $then, " + laidWords(faces.sumOf { it.areaMm2 }, if (faces.all { it.waveMm2 == null }) null else faces.sumOf { it.waveMm2 ?: 0.0 })
         }
     }
 }

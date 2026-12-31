@@ -1,6 +1,7 @@
 package plymeld.check
 
 import io.kotest.assertions.throwables.shouldThrow
+import plymeld.core.IncrementalSlicer
 import plymeld.core.Supports
 import plymeld.core.decide.Metric
 import io.kotest.core.spec.style.StringSpec
@@ -26,6 +27,8 @@ import plymeld.model.Overhang
  * - With the switch unset the search decides per overhang. The bar's undersides are CANTILEVERS (10 mm over air, anchored
  *   on one side), which nothing but support can lay, so their support is a requirement whatever the weights:
  *   material-heavy weights support both as well, and the explain says why.
+ * - A wing the generator lays no support under, though it was required, is not in the plan and is scored as drooping, and so
+ *   is a face left bare in a spot that stays.
  * - A locked spot is a requirement: under the weights that choose none, the spot is supported anyway (control: without
  *   it, none). A spot with nothing to support in it is refused with the reason.
  * - A support column's print order is searched: finished first where it saves travel and the head clears it, else
@@ -127,6 +130,32 @@ class SupportTechniqueTest : StringSpec({
         (thrifty.technique.value.support?.chosen.orEmpty()).size shouldBe 2
         thrifty.explain.text() shouldContain "a cantilever: its lowest layer reaches 10.0 mm over air, anchored on one side only, which nothing but support can lay: required"
         (decide(facts("quality=1")).technique.value.support?.chosen.orEmpty()).size shouldBe 2
+    }
+
+    "support is scored as the generator lays it: a wing it lays none under droops, and so does a face left bare in a kept spot; control: laid, both are held" {
+        fun reading(dropped: List<plymeld.core.decide.SupportPlan.Spot>, bare: List<IncrementalSlicer.BareFace>) = IncrementalSlicer.SupportReading(emptyList(), emptyList(), dropped, bare)
+        var asked = 0
+        fun ran(lays: (plymeld.core.decide.TechniquePlan) -> IncrementalSlicer.SupportReading) = PoseDecision.decideWithTechnique(listOf(soup), facts("quality=1,unsupported_area=50"), flat, Pose.asGiven(),
+            heights = FlatLayers.Heights.ONE, stands = { _, plan -> asked++; lays(plan) })
+        fun droop(d: PoseDecision.Posed) = d.explain.candidates.single { it.chosen }.outcomes.single { it.metric == Metric.UNSUPPORTED_AREA }.value
+        val all = ran { reading(emptyList(), emptyList()) }
+        (asked > 0) shouldBe true
+        all.technique.value.support!!.chosen.size shouldBe 2; droop(all) shouldBe 0.0; all.dropped shouldBe emptyList()
+        all.technique.why shouldContain "support under 2 spot(s)"; all.technique.why shouldContain "(200.0 of 200.0 mm² held up)"
+        // none under the left wing: a cantilever, its support required, yields; what droops is that wing, half of both
+        val one = ran { plan -> reading(plan.support!!.chosen.filter { it.region.x0 < 1 }, emptyList()) }
+        one.technique.value.support!!.chosen.single().region.x0 shouldBe (20.0 plusOrMinus 1e-6)
+        one.dropped.single().spot.region.x0 shouldBe (0.0 plusOrMinus 1e-6)
+        one.technique.why shouldContain "support under 1 spot(s)"; one.technique.why shouldContain "(100.0 of 200.0 mm² held up)"
+        val none = ran { plan -> reading(plan.support!!.chosen, emptyList()) }
+        none.technique.value.support shouldBe null; none.dropped.size shouldBe 2
+        none.technique.why shouldContain "support under 0 spot(s)"
+        droop(one) shouldBe (droop(none) / 2 plusOrMinus 0.02)
+        // a face left bare in the right wing's spot, one of its two triangles: the spot stays, that face is not held
+        val half = ran { reading(emptyList(), listOf(IncrementalSlicer.BareFace(Coordination.Volume.Region(10.0, 10.2, 20.0, 30.0, 0.0, 10.0), 50.0, null, Supports.Why.PART, null, 0.2) { x, _, _ -> x > 25 })) }
+        half.technique.value.support!!.chosen.size shouldBe 2; half.dropped shouldBe emptyList()
+        half.technique.why shouldContain "(150.0 of 200.0 mm² held up)"
+        droop(half) shouldBe (droop(none) / 4 plusOrMinus 0.02)
     }
 
     "a locked spot is supported under the weights that choose none (control: without it, none); the switch locked off refuses it" {

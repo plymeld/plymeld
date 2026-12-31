@@ -183,7 +183,9 @@ section the release's version and date.
   What hangs in the air beside support that stands is left out too.
   A cantilever the search supports whatever the weights is no exception. A region of `support = "always"` or `"where_needed"` in which nothing can stand is refused by
   the plan with the room there is, the room support needs, and what lays the face without the rule; elsewhere the face gets
-  no support, and the plan says so and what lays it instead.
+  no support, and the plan says so and what lays it instead. The search scores such a face as laid over the air, and the
+  plan's summary (`support under N spot(s)`) counts only support that is laid. With wave overhangs on, the plan and the
+  warning for support switched off no longer say they lay a face they are not grown over.
 - The search counts support standing on the model from the model's surface under it. It counted every column down to the bed, so
   support a few millimeters over a part of the model was weighed, and shown (`support ~N mm³`), as several times the plastic
   it is; a plan may now choose support, or a pose, it passed over for that.

@@ -441,6 +441,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             val bondsOf = ArrayList<Double?>()
             // each object's curved islands decision (null: not made)
             val islandDecisionsOf = ArrayList<Decision<*>?>()
+            // each object's spots the search chose and no support stands in
+            val droppedOf = ArrayList<List<PoseDecision.Dropped>>()
             // what the regions' support rules alone refuse, before any object's search
             for ((k, ob) in objects.withIndex()) {
                 val locksK = o.objects.getOrNull(k) ?: continue
@@ -536,9 +538,20 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                         FullPrediction(p.timeS, fil, p.why, p.seamScar?.scarMm2, p.strings?.stringMm, p.strings?.restartStarvedMm)
                     }
                 }
+                // what the generator lays of a candidate's support, on the candidate's own layers in its pose
+                fun slicerOf(pose: Pose, plan: TechniquePlan): Pair<plymeld.core.IncrementalSlicer, Setup> {
+                    val posedParts = parts.map(pose::apply); val bs = posedParts.map { it.bounds() }
+                    val bounds = doubleArrayOf(bs.minOf { it[0] }, bs.minOf { it[1] }, bs.minOf { it[2] }, bs.maxOf { it[3] }, bs.maxOf { it[4] }, bs.maxOf { it[5] })
+                    // (with the inserts and the regions support is kept off, which take it away)
+                    val dressed = plan.withInserts(pfk.inserts.map { it.posed(pose, bounds) }).withRegions(pfk.blocked.map { it.posed(pose, bounds) })
+                    return plymeld.core.IncrementalSlicer(posedParts, "plan", name, k, dressed) to
+                        withLayerHeights(setup, objects.indices.map { if (it == k) plan.layerHeightMm else null }, "decided: the plan's flat layer height")
+                }
                 val tSearch = System.nanoTime()
                 val d = PoseDecision.decideWithTechnique(parts, pfk, screened, locks?.pose ?: o.pose, o.technique, deadline, locks?.techniques,
-                    locks?.flatHeights ?: o.flatHeights, predictFinalist, o.clock).let { PoseDecision.Posed(it.pose.took((System.nanoTime() - tSearch) / 1e9), it.technique, it.explain, it.surfaceTechniques, it.weakestBondMm2) }
+                    locks?.flatHeights ?: o.flatHeights, predictFinalist, { pose, plan -> slicerOf(pose, plan).let { (sl, st) -> sl.supportReading(st) } }, o.clock)
+                    .let { PoseDecision.Posed(it.pose.took((System.nanoTime() - tSearch) / 1e9), it.technique, it.explain, it.surfaceTechniques, it.weakestBondMm2, it.dropped) }
+                droppedOf += d.dropped
                 explains += d.explain.named(name)
                 if (d.explain.decision.cutShort.isNotEmpty()) cutShort += "'$name': the search for a plan was cut short by the time limit (method.search.time.max, %s s): %s. Another run or another machine may choose a different plan; unset the limit for a plan that repeats"
                     .format(Locale.ROOT, Control.fmt(limitS ?: 0.0), d.explain.decision.cutShort.joinToString("; "))
@@ -546,7 +559,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 bondsOf += d.weakestBondMm2
                 // support locked off: what only support could lay, said
                 val waveK = Resolver.resolveOrNull(setup, "plan.faces.under.wave_overhang", plymeld.model.Context(k))?.value == true
-                PoseDecision.unheldWithSupportOff(parts, d.pose.value, d.technique.value, pfk, waveK).forEach { warnings += "'$name': $it" }
+                val bareSlicer by lazy { slicerOf(d.pose.value, d.technique.value) }
+                PoseDecision.unheldWithSupportOff(parts, d.pose.value, d.technique.value, pfk, if (!waveK) null else { r -> bareSlicer.let { (sl, st) -> sl.wavesOver(st, r) } }).forEach { warnings += "'$name': $it" }
                 if (logOn) SearchLog.append(logFile ?: "", d.stop.logLine(SearchLog.now(), name))?.let { notes += it }
                 // curved islands: weighed on the chosen pose and
                 // flat plan, for a lone object whose plan locks none (a plate's objects are read flat by the pre-print check yet).
@@ -688,7 +702,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                         d.alternatives, d.standIns, d.overridden)
                 }
             }
-            // support read on the layers and the pose chosen, before anything is sliced for the print (supportReading): a locked
+            // support read on the layers and the pose chosen, before anything is sliced for the print (supportReading; the search
+            // read it so for what it chose, and left out the spots none stands in, said here): a locked
             // spot, a region's or a plan file's, is a requirement, so where no line of support can be laid under its faces the plan is refused here, not by the
             // pre-print check once the object is sliced; a region of support = "where_needed" that holds no face needing it, a
             // spot chosen here no support can stand in (one required because nothing else lays it too), and a face with no body under most of its roof get none, and the
@@ -696,8 +711,11 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
             val techniques = techniques3.mapIndexed { k, d ->
                 val st = withLayerHeights(setup, objects.indices.map { if (it == k) d.value.layerHeightMm else null }, "decided: the plan's flat layer height")
                 val s = plymeld.model.SliceSettings.of(st, plymeld.model.Context(k, record = false))
-                if (!(s.enableSupport ?: (d.value.support?.any == true))) return@mapIndexed d
-                val read = plymeld.core.IncrementalSlicer(posed[k].second, "plan", objects[k].first, k, d.value).supportReading(st)
+                val before = droppedOf[k]
+                val on = s.enableSupport ?: (d.value.support?.any == true)
+                if (!on && before.isEmpty()) return@mapIndexed d
+                val read = if (!on) plymeld.core.IncrementalSlicer.SupportReading(emptyList(), emptyList(), emptyList(), emptyList())
+                    else plymeld.core.IncrementalSlicer(posed[k].second, "plan", objects[k].first, k, d.value).supportReading(st)
                 val need = SupportRoom.of(s)
                 // the spots a plan file gives are its locks; one that holds no face wanting support is left as given
                 val given = o.objects.getOrNull(k)?.supportSpots != null
@@ -718,8 +736,8 @@ class Plan(/** Every decision, in the order made: each object's pose and techniq
                 // what a chosen spot leaves is not the plan's support any more: the slice lays none there, and the check wants none
                 val kept = d.value.support?.spots.orEmpty().filter { sp -> gone.none { it === sp } }.map { it.needing(none = it.locked && it.id in none) }
                 val notNeeded = if (none.isEmpty()) null else "no face in " + read.notNeeded.joinToString { "region '${it.id}'" } + " needs support, so none is laid there"
-                val dropped = gone.map { "no support can stand under ${it.id} (${it.region.words}), so none is laid there" +
-                    (if (it.required) ", though nothing but support can lay it (it was required, by the search's own rule, which yields where no support stands)" else "") + SupportRoom.words(read.facesOf(it), need, "instead") }
+                val dropped = (before + gone.map { PoseDecision.Dropped(it, read.facesOf(it)) }).map { dr -> val it = dr.spot; "no support can stand under ${it.id} (${it.region.words}), so none is laid there" +
+                    (if (it.required) ", though nothing but support can lay it (it was required, by the search's own rule, which yields where no support stands)" else "") + SupportRoom.words(dr.faces, need, "instead") }
                 fun left(why: plymeld.core.Supports.Why, what: String) = read.bare.filter { f -> f.why == why && gone.none { f.of(it.region) } }
                     .let { if (it.isEmpty()) null else "${it.size} face(s) $what get none" + SupportRoom.words(it, need, "instead") }
                 val faces = listOfNotNull(left(plymeld.core.Supports.Why.LOW, "too low over the model for support"), left(plymeld.core.Supports.Why.PART, "support could stand under less than half of"))

@@ -1675,10 +1675,12 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
     /**
      * A face support was wanted under and is not laid under ([Supports.Bare]), in words' terms: its box from the posed
      * object's corner (mm), its area, the room under it down to the model ([roomMm]; null: down to the bed), why nothing is
-     * laid, and whether wave overhangs lay it instead ([waves]; else its own walls and lines, over the air). [layerMm]: the
-     * thickness of its lowest layer.
+     * laid, and how much of it wave overhangs lay instead ([waveMm2], by the planner's own reading, [Planner.waveArea]; the
+     * rest its own walls and lines, over the air), null where they are not on. [layerMm]: the thickness of its lowest layer.
+     * [holds]: whether (x, y, z) in the box's frame lies on it.
      */
-    class BareFace(val region: plymeld.core.decide.Coordination.Volume.Region, val areaMm2: Double, val roomMm: Double?, val why: Supports.Why, val waves: Boolean, val layerMm: Double) {
+    class BareFace(val region: plymeld.core.decide.Coordination.Volume.Region, val areaMm2: Double, val roomMm: Double?, val why: Supports.Why, val waveMm2: Double?, val layerMm: Double,
+                   val holds: (Double, Double, Double) -> Boolean) {
         /** Whether it is a face of [r]: their boxes meet, its heights known to a layer (Supports.Box.spans). */
         fun of(r: plymeld.core.decide.Coordination.Volume.Region) = region.x0 < r.x1 && r.x0 < region.x1 && region.y0 < r.y1 && r.y0 < region.y1 &&
             region.fromMm - layerMm < r.toMm && r.fromMm < region.toMm
@@ -1735,13 +1737,38 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             val (k, piece) = f.pieces.entries.minBy { it.key }
             val b = f.bounds()
             val under = (k - 2 downTo 0).firstOrNull { outlines[it].isNotEmpty() && plymeld.geom.Booleans.intersection(piece, outlines[it]).isNotEmpty() }
+            val on = f.pieces.mapValues { (_, ps) -> plymeld.geom.PointLocator(ps) }
             BareFace(plymeld.core.decide.Coordination.Volume.Region((tops[k] - hs[k]) / 1000.0, tops[f.pieces.keys.max()] / 1000.0,
                 b[0] / 1000.0 - corner[0], b[2] / 1000.0 - corner[0], b[1] / 1000.0 - corner[1], b[3] / 1000.0 - corner[1]), f.areaMm2,
                 under?.let { (tops[k] - hs[k] - tops[it]) / 1000.0 }, f.why,
-                f.pieces.any { (i, ps) -> Planner.waveArea(st, outlines, topsN, covered, gen.faces[i], i).let { it.isNotEmpty() && plymeld.geom.Booleans.intersection(it, ps).isNotEmpty() } }, hs[k] / 1000.0)
+                if (!st.waveOverhang) null else f.pieces.entries.sumOf { (i, ps) -> areaMm2(Planner.waveArea(st, outlines, topsN, covered, gen.faces[i], i), ps) }, hs[k] / 1000.0) { x, y, z ->
+                    // the layer the point is laid in, or the one beside it: a sloped face's strip lies between two layers' sections
+                    val zUm = z * 1000; val xUm = Math.round((corner[0] + x) * 1000); val yUm = Math.round((corner[1] + y) * 1000)
+                    on.any { (i, at) -> zUm >= tops[i] - 2 * hs[i] - 1 && zUm <= tops[i] + hs[i] + 1 && at.contains(xUm, yUm) } }
         }
         val out = SupportReading(without.filter { it.locked }, spots.filterIndexed { k, _ -> idle[k] }, without.filter { !it.locked }, faces)
         return SupportReading(out.refused, out.notNeeded, out.dropped, faces.filter { f -> f.why != Supports.Why.NARROW || without.any { f.of(it.region) } })
+    }
+
+    /** The area (mm²) [a] and [b] share. */
+    private fun areaMm2(a: List<plymeld.geom.Polygon>, b: List<plymeld.geom.Polygon>): Double =
+        if (a.isEmpty() || b.isEmpty()) 0.0 else plymeld.geom.Booleans.intersection(a, b).sumOf { it.signedAreaMm2() }
+
+    /**
+     * How much of [region] (from the posed object's corner) the planner lays as wave overhangs where no support is laid (mm²,
+     * its layers' areas together): read as the slice reads it, on the object's own layers ([Planner.waveArea]).
+     */
+    fun wavesOver(setup: Setup, region: plymeld.core.decide.Coordination.Volume.Region): Double {
+        this.setup = setup
+        val st = SliceSettings.of(setup, ctx)
+        s = st
+        if (!st.waveOverhang) return 0.0
+        val (layers, tops) = sliceStage.get()
+        val hs = Planner.heights(tops); val c = soup.bounds()
+        fun um(v: Double) = Math.round(v * 1000)
+        val box = Supports.Box(um(c[0] + region.x0), um(c[0] + region.x1), um(c[1] + region.y0), um(c[1] + region.y1), um(region.fromMm), um(region.toMm))
+        val covered = Planner.coverAt(coverBoxes(), stripCovers(tops), tops); val outlines = plannedOutlines(layers, tops)
+        return tops.indices.filter { box.spans(tops[it] - hs[it], tops[it]) }.sumOf { areaMm2(Planner.waveArea(st, outlines, tops, covered, emptyList(), it), listOf(box.polygon())) }
     }
 
     fun planned(setup: Setup): List<LayerPlanOut> {

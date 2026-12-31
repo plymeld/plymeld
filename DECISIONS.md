@@ -5717,6 +5717,14 @@ A part that reaches round another has such a box and no surface there.
   against their whole roof, until nothing is taken away.
 - A requirement of the search's own yields where no support can stand: the plan drops the spot and says that nothing but support
   can lay the face, why none stands, and what lays it instead. A region's or a plan file's is the user's, and is refused.
+- The search scores support as it is laid (`PoseDecision.decideWithTechnique`). It asks the generator, on the candidate's own
+  layers in its pose, for the candidates that could decide: the leader of every round, each finalist, and the as-given pose's
+  best. A spot in which nothing stands is taken out of every candidate at those layers, a face left bare in another is not held,
+  their droop counts as it does without support (or as wave overhangs leave it, where they reach the region whole), and the candidates are ranked
+  again, until those that could decide hold up only what stands. So the summary, the written plan, and the score say the same.
+- What lays such a face is read from the planner (`Planner.waveArea`), by the plan's words and by the warning for support locked
+  off alike. Wave overhangs may be on and lay part of a face or none of it: one that steps out by less on each layer than the narrowest
+  area they are grown over is laid as the object's own walls and lines.
 - The estimate counts a face's column down to the model's surface under it, by rays from the face (its center, and for a face over 1 mm²
   three places more), less the gap under support; to the bed where there is none (`SupportPlastic.Columns`). A face no
   body can stand under is still counted as if one could: counted as nothing, support there would look free to the search.
@@ -5732,11 +5740,14 @@ strip's edge scars it for little. Taking away what floats and never judging the 
 reach from the model's side (`SupportStanding`, each bead's whole width within the side gap and the step) in taking away: it holds
 lines up beside an upright wall, and takes away the feet of columns on a slope past 69 degrees. The whole roof standing: the edge beside a wall seldom does. The check's own reading (each line's two edges near the
 model or held support) in the generator: it reads every column that stands on a slope steeper than about 25 degrees as standing on nothing. The search asking
-the generator for every spot it weighs: a support generation per candidate plan in every pose.
+the generator for every spot it weighs: a support generation per candidate plan in every pose. Leaving the score as if
+the support stood and mending only the words: a pose could win by a face it does not hold up.
 
 **Consequences.** Faces close over a slope lose support that hung in the air, and so does the part of a face's support that
-hangs beside the rest (133's open point: a strip too narrow for a body, off to the side and lower). The plan still chooses the pose and the spots before
-it reads whether support stands there, so a pose may be chosen for a spot that is then dropped; the plan says so. The estimate
+hangs beside the rest (133's open point: a strip too narrow for a body, off to the side and lower). A candidate that never
+leads keeps the score it has with its support taken to stand, so one whose requirement yields, and which would be better off without its support's
+scars, can be passed over; and with `plan.support.enabled = true` every face counts as held, a bare one among them. The search generates support
+a few times more, once for each leader's layers. The estimate
 is lower for support over the model, which can change a choice of pose or support; it is an upper bound where the room beside
 the model is short of a line. A mesh whose faces needing support are many casts a ray for each, once a pose.
 Still open: the pre-print check reports support standing on a slope steeper than about 25 degrees as resting on nothing, all of it, since the side
@@ -5745,5 +5756,6 @@ Tests: SupportClearanceCheckTest (a valley beside a rising face at two widths, b
 leaning back 9 degrees, bare, and 21, laid; the same walls beside an open column, whose support runs on over nothing beside
 the first and not beside the second; a fin leaning out 55 degrees over a plate, laid), SupportBodyTest (an undercut under a fifth of
 a ledge's roof), SupportAsLaidTest (a side stepping out 0.6 mm and leaning out close over a slope: chosen, with the switch on, and locked;
-control: further from it), SupportPlasticTest (a T on a block within 15 % of its g-code; control: the same T as high over the bed is
+control: further from it), SupportScoredAsLaidTest (the same side: the summary, the plan file, and the score of a face left bare, and what
+lays it; controls: further from it, and with waves off), SupportPlasticTest (a T on a block within 15 % of its g-code; control: the same T as high over the bed is
 not), SupportSpotNameTest. Those that leave a face or part of one bare, and the name's, are seen to fail on the rule before.
