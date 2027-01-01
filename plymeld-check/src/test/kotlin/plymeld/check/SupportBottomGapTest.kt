@@ -9,7 +9,7 @@ import plymeld.geom.Booleans
 import plymeld.geom.Polygon
 
 /**
- * The gap under support standing on the model (plan.support.gap.bottom: Supports.Gap, Supports.clearAboveModel): a slab
+ * The gap under support standing on the model (plan.support.gap.bottom: Supports.Gap, Supports.generated): a slab
  * carried by a pillar on a 20 x 20 block, support standing on the block's top (layer 39's top, 8.0 mm). With a 0.6 mm gap (three 0.2 mm layers) no support lies over the block on layers 40-42, the
  * next two layers there are bottom interface, then plain support; beside the block (on the bed) nothing changes.
  * Controls: without the gap, support lies on the block from layer 40.
@@ -25,8 +25,8 @@ class SupportBottomGapTest : StringSpec({
     val tops = LongArray(n) { (it + 1) * h }
     val block = sq(-10.0, -10.0, 10.0, 10.0)
     val model = List(n) { j -> if (j < 40) listOf(block) else if (j < 80) listOf(sq(-2.0, -2.0, 2.0, 2.0)) else listOf(sq(-15.0, -15.0, 15.0, 15.0)) }
-    val p = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapLayers = 1, interfaceTopLayers = 2, interfaceBottomLayers = 2,
-        onPlateOnly = false, lineWidthUm = 420, grid = Supports.Grid(0.0, 2000 + 420))
+    fun p(bottomGapUm: Long) = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapUm = h, interfaceTopLayers = 2, interfaceBottomLayers = 2,
+        onPlateOnly = false, lineWidthUm = 420, grid = Supports.Grid(0.0, 2000 + 420), bottomGapUm = bottomGapUm)
     fun all(ls: LayerSupport) = ls.base + ls.interfaceTop + ls.interfaceBottom + ls.walls
     fun over(set: List<Polygon>) = if (set.isEmpty()) 0.0 else area(Booleans.intersection(Booleans.unionPositive(set), listOf(block)))
     fun beside(set: List<Polygon>) = if (set.isEmpty()) 0.0 else area(Booleans.difference(Booleans.unionPositive(set), listOf(block)))
@@ -72,7 +72,7 @@ class SupportBottomGapTest : StringSpec({
     }
 
     // by hand: unset, the fewest whole layers, one at least, that reach the least; set, the nearest whole layers; and as a
-    // height, what clearAboveModel leaves out of a stack of such layers is that many of them
+    // height, what the generator leaves out of a stack of such layers is that many of them
     "one rule for both gaps: one layer but at least the least, or as set in whole layers" {
         val cases = listOf(Triple(null, 80L, 3), Triple(null, 100L, 2), Triple(null, 200L, 1), Triple(null, 280L, 1),
             Triple(80L, 80L, 1), Triple(200L, 80L, 3), Triple(100L, 80L, 1), Triple(400L, 200L, 2), Triple(0L, 80L, 0))
@@ -89,8 +89,8 @@ class SupportBottomGapTest : StringSpec({
     }
 
     "the generator: the same clearance over the block; control: the body rests on it without the gap" {
-        val gen = Supports.generate(model, LongArray(n) { h }, p)
-        val gap = Supports.clearAboveModel(gen, model, tops, 600, interfaceBottom = 2)
+        val gen = Supports.generate(model, LongArray(n) { h }, p(0), tops)
+        val gap = Supports.generate(model, LongArray(n) { h }, p(600), tops)
         val restsOn = (40..60).sumOf { over(all(gen[it])) }
         println("support over the block, layers 40-60: without %.0f mm2, with %.0f mm2 (layers 40-42 with: %.0f)".format(restsOn, (40..60).sumOf { over(all(gap[it])) }, (40..42).sumOf { over(all(gap[it])) }))
         (restsOn > 1.0) shouldBe true                                 // control: the body rests on the block

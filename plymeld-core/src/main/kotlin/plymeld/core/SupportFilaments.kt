@@ -70,11 +70,11 @@ object SupportFilaments {
      * An object's support ([support]) and interface ([iface]) paths per layer split into the spools that lay them: each
      * column's paths go to the spool [assign] gives the spool it holds up most, support then interface on each layer; where
      * it gives none, they stay with the support laid as without the setting ([Split.support], [Split.iface]).
-     * [areas]: each spool's areas of the object per layer (several units on one spool count together); [gapLayers]: the
-     * layers between support's top and the object (Planner.supportTopGapLayers). A column holding up nothing of the object
+     * [areas]: each spool's areas of the object per layer (several units on one spool count together); [over]: by layer, the
+     * lowest layer clear of support's top there by the top gap (Supports.overRoof; what it holds up lies no higher). A column holding up nothing of the object
      * (standing on it, under no face) is laid as one holding up [fallback]; equal areas go to the spool first in [order].
      */
-    fun split(support: List<List<ToolPath>>, iface: List<List<ToolPath>>, areas: List<Pair<String, List<List<Polygon>>>>, gapLayers: Int,
+    fun split(support: List<List<ToolPath>>, iface: List<List<ToolPath>>, areas: List<Pair<String, List<List<Polygon>>>>, over: (Int) -> Int,
               assign: Assign, fallback: String, order: List<String>): Split {
         val n = maxOf(support.size, iface.size)
         val paths = List(n) { i -> support.getOrNull(i).orEmpty() + iface.getOrNull(i).orEmpty() }
@@ -86,7 +86,7 @@ object SupportFilaments {
         for (i in 0 until n) for ((k, p) in paths[i].withIndex()) {
             val c = column[i][k]
             sample(p) { x, y, mm2 ->
-                for (j in i + 1..minOf(n - 1, i + gapLayers + 1)) {
+                for (j in i + 1..minOf(n - 1, over(i))) {
                     val sp = regions.entries.firstOrNull { (_, r) -> r[j].inside(x, y) }?.key ?: continue
                     held.getOrPut(c) { HashMap() }.merge(sp, mm2, Double::plus)
                     break

@@ -28,6 +28,10 @@ import plymeld.geom.Polygons
  *
  * [holding]: per face chosen for support (Supports.Faces), the share of its footprint with held interface under it (read
  * less the side gap of the model, where support is kept off by rule, when the outlines are given).
+ *
+ * A reference for the generator (Supports), so it shares none of its rules with it: what is laid, the bridge rule, and the
+ * zone kept clear of the model are read here from the settings alone, and the generator has its own of each. Where the two
+ * disagree, one of them is wrong, and a test that reads one by the other shows it.
  */
 object SupportStanding {
     /**
@@ -35,7 +39,7 @@ object SupportStanding {
      * [sideGapUm]: the gap kept between support and the model's side (plan.support.gap.side); [lineWidthUm]: the support's
      * line width (plan.support.line.width); [spacingUm]: the body's line spacing (plan.support.spacing), the longest
      * piece read as a bridge; [bottomGapUm]: the gap kept between support and the model's top it stands on
-     * (Supports.Gap.bottom, its height; 0: support stands on the model's layer right below it).
+     * (Supports.Gap.bottom, its keptUm; 0: support stands on the model's layer right below it).
      */
     class Params(val stepUm: Long, val sideGapUm: Long, val lineWidthUm: Long, val spacingUm: Long, val bottomGapUm: Long = 0)
 
@@ -111,7 +115,7 @@ object SupportStanding {
      * area (within [CONTACT_UM]) in two places whose nearest points lie at least as far apart as the piece reaches along
      * the line through them, and no further than [spanUm].
      */
-    private fun bridged(unheld: List<Polygon>, held: List<Polygon>, spanUm: Long): List<Polygon> {
+    internal fun bridged(unheld: List<Polygon>, held: List<Polygon>, spanUm: Long): List<Polygon> {
         val out = ArrayList<Polygon>()
         for ((o, hs) in Polygons.group(unheld)) {
             val piece = listOf(o) + hs
@@ -173,25 +177,26 @@ object SupportStanding {
     /**
      * How much of each face is held: for each face of [faces] (by its id, Supports.Faces.find), the share of its footprint
      * (its overhang pieces, every layer's) with held top interface under it at the top gap: under a piece of layer k's
-     * overhang, on layer k - 1 - [topGapLayers], the roof's top layer, the part of [support]'s top interface [reading]
-     * finds held. With the model's [outlines] given, the footprint is read less the model on the roof's top layer grown
-     * by [sideGapUm] (plan.support.gap.side), where support is kept off by rule: the first strip of an underside rising
-     * from a wall lies within the side gap of the wall under it, and no support may be laid there (without the outlines,
-     * that strip reads unheld).
+     * overhang, on layer [roofUnder] (k), the highest the top gap leaves it (-1: none), the beads of the part of [support]'s
+     * top interface [reading] finds held: its lines' middles run to its area's edge, so its beads lie half of [lineWidthUm]
+     * past it. With the model's [outlines] given, the footprint is read less the model on that layer grown by [sideGapUm]
+     * (plan.support.gap.side), where support is kept off by rule: the first strip of an underside rising from a wall lies
+     * within the side gap of the wall under it, and no support may be laid there (without the outlines, that strip reads
+     * unheld). Null: nothing of the face's footprint is left to read, so nothing is said of how much of it is held.
      */
-    fun holding(faces: Supports.Faces, layers: Int, support: List<LayerSupport>, reading: List<Layer>, topGapLayers: Int,
-                outlines: List<List<Polygon>>? = null, sideGapUm: Long = 0): Map<Int, Double> {
+    fun holding(faces: Supports.Faces, layers: Int, support: List<LayerSupport>, reading: List<Layer>, lineWidthUm: Long, roofUnder: (Int) -> Int,
+                outlines: List<List<Polygon>>? = null, sideGapUm: Long = 0): Map<Int, Double?> {
         val area = HashMap<Int, Double>(); val held = HashMap<Int, Double>()
         for (k in 0 until layers) for ((i, piece) in faces.pieces(k).withIndex()) {
             val face = faces.find(faces.id(k, i))
-            val t = k - 1 - topGapLayers
+            val t = roofUnder(k)
             val pc = if (outlines == null || t < 0 || outlines[t].isEmpty()) piece else Booleans.difference(piece, Offset.offset(outlines[t], sideGapUm))
             area.merge(face, if (pc.isEmpty()) 0.0 else areaMm2(pc), Double::plus)
-            val under = if (t < 0 || pc.isEmpty() || support[t].interfaceTop.isEmpty() || reading[t].held.isEmpty()) 0.0
-                else areaMm2(Booleans.intersection(Booleans.intersection(pc, support[t].interfaceTop), reading[t].held))
-            held.merge(face, under, Double::plus)
+            val roof = if (t < 0 || pc.isEmpty() || support[t].interfaceTop.isEmpty() || reading[t].held.isEmpty()) emptyList()
+                else Booleans.intersection(support[t].interfaceTop, reading[t].held)
+            held.merge(face, if (roof.isEmpty()) 0.0 else areaMm2(Booleans.intersection(pc, Offset.offset(roof, lineWidthUm / 2, Offset.Join.ROUND))), Double::plus)
         }
-        return area.keys.sorted().associateWith { f -> val a = area.getValue(f); if (a <= 0.0) 0.0 else held.getValue(f) / a }
+        return area.keys.sorted().associateWith { f -> val a = area.getValue(f); if (a <= 0.0) null else held.getValue(f) / a }
     }
 
     private fun areaMm2(set: List<Polygon>) = set.sumOf { it.signedAreaMm2() }

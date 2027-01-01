@@ -180,16 +180,16 @@ class SupportFilamentMappingTest : StringSpec({
             "spool 2" to List(8) { i -> if (i >= 6) listOf(sq(split, 10_000)) else emptyList() })
         val assign = SupportFilaments.Assign(mapOf("spool 1" to "spool 3", "spool 2" to "spool 2"), mapOf("spool 1" to "spool 3", "spool 2" to "spool 2"))
         val order = listOf("spool 1", "spool 2", "spool 3")
-        val mostlyA = SupportFilaments.split(support, iface, areas(8_000), 1, assign, "spool 1", order)
+        val mostlyA = SupportFilaments.split(support, iface, areas(8_000), { it + 2 }, assign, "spool 1", order)
         mostlyA.by.keys shouldBe setOf("spool 3")
         // control: the areas swapped, the column holds up B most and stays in B's filament
-        val mostlyB = SupportFilaments.split(support, iface, areas(2_000), 1, assign, "spool 1", order)
+        val mostlyB = SupportFilaments.split(support, iface, areas(2_000), { it + 2 }, assign, "spool 1", order)
         mostlyB.by.keys shouldBe setOf("spool 2")
         // and two columns apart, each under one filament, go their own ways (the column, not the object, decides)
         val apart = List(5) { (0..10).map { k -> line(k * 1000L) } + listOf(ToolPath(Feature.SUPPORT, longArrayOf(30_000, 5000, 40_000, 5000), false, 400, 200)) } + List(3) { emptyList() }
         val split2 = listOf("spool 1" to List(8) { i -> if (i >= 6) listOf(sq(0, 10_000)) else emptyList() },
             "spool 2" to List(8) { i -> if (i >= 6) listOf(sq(29_000, 41_000)) else emptyList() })
-        SupportFilaments.split(apart, iface, split2, 1, assign, "spool 1", order).by.keys shouldBe setOf("spool 3", "spool 2")
+        SupportFilaments.split(apart, iface, split2, { it + 2 }, assign, "spool 1", order).by.keys shouldBe setOf("spool 3", "spool 2")
     }
 
     "a support filament not loaded, or a filament key the config lacks, is refused" {

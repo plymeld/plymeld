@@ -219,7 +219,7 @@ spacing = "= 5 * tool.bore"
 line.width = "= tool.bore"
 angle = "0 deg"
 from_bed_only = "false"
-# the gap on top of support: one layer, but never less than this (a thinner gap fuses the support to the model);
+# the gap on top of support, to every part of the model over it: one layer, but never less than this (a thinner gap fuses the support to the model);
 # gap.top.value set = exactly that, in whole layers. The gap under support standing on the model follows the same rule for
 # the same reason, its least the top's unless set: gap.bottom.min, gap.bottom.value
 gap.top.min = "0.2 mm"

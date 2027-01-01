@@ -33,7 +33,7 @@ class LockedSteepUndersideTest : StringSpec({
     fun ramp(step: Double) = List(n) { j -> listOf(sq(0.0, 0.0, 10.0 + step * (j - from + 1).coerceIn(0, to - from), 10.0)) }
     fun ledge(width: Double) = List(n) { j -> listOf(sq(0.0, 0.0, if (j < from) 10.0 else 10.0 + width, 10.0)) }
     val spot = Supports.Box(u(9.0), u(16.0), u(-1.0), u(11.0), tops[from - 1] - 2 * h, tops[to] + h)
-    fun params(regions: Supports.Regions?, sideGap: Long = 400) = Supports.Params(overhangStepUm = 140, xyGapUm = sideGap, topGapLayers = 3, interfaceTopLayers = 2, interfaceBottomLayers = 0,
+    fun params(regions: Supports.Regions?, sideGap: Long = 400) = Supports.Params(overhangStepUm = 140, xyGapUm = sideGap, topGapUm = 3 * h, interfaceTopLayers = 2, interfaceBottomLayers = 0,
         onPlateOnly = false, lineWidthUm = 400, regions = regions, minWidthUm = 800, grid = Supports.Grid(0.0, 2000 + 400))
     fun gen(model: List<List<Polygon>>, regions: Supports.Regions?, sideGap: Long = 400) = Supports.generate(model, LongArray(n) { h }, params(regions, sideGap), tops)
     val locked = Supports.Regions(emptyList(), listOf(spot))

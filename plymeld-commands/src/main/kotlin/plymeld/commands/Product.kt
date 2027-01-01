@@ -419,7 +419,8 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
 
     /**
      * The keys the plan writes object [k]'s support spots under: the locked ones' region keys ([locked]), then, for each of the
-     * others ([regions]), the part whose box, as placed, holds the spot's top center, where the object has several parts; else the box's rounded
+     * others ([regions]), where the object has several parts, the part most of the spot is the underside of (the largest area
+     * facing down in the spot's box, seen from below, less what another part covers; the first of two alike); else the box's rounded
      * center, `at_x<x>_y<y>_z<z>` (whole mm, in the spot's own frame: x, y from the posed object's corner, z from its bottom).
      * Two spots alike get `_2`, `_3`. A name that is not a bare TOML key is quoted. The box stays the spot's identity
      * (a kept spot is found by its box, never by its name): the name is for reading.
@@ -431,15 +432,27 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
         val ox = bounds?.minOf { it[0] } ?: 0.0; val oy = bounds?.minOf { it[1] } ?: 0.0; val oz = bounds?.minOf { it[2] } ?: 0.0
         fun key(name: String) = Config.safeKey(name).let { if (Regex("[A-Za-z0-9_-]+").matches(it)) it else "\"${it.replace("\"", "'")}\"" }
         val out = ArrayList<String>(locked.map(::key))
-        for (r in regions) {
-            val cx = (r.x0 + r.x1) / 2; val cy = (r.y0 + r.y1) / 2; val cz = r.toMm
-            var name: String? = null
-            if (bounds != null && bounds.size > 1 && names.size == bounds.size) {
-                val hit = bounds.indices.filter { i -> val b = bounds[i]
-                    cx >= b[0] - ox - 1e-6 && cx <= b[3] - ox + 1e-6 && cy >= b[1] - oy - 1e-6 && cy <= b[4] - oy + 1e-6 && cz >= b[2] - oz - 0.5 && cz <= b[5] - oz + 0.5 }
-                    .minByOrNull { i -> val b = bounds[i]; (b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2]) }
-                if (hit != null) name = key(names[hit])
+        // how much of each region is each part's underside (mm²)
+        val undersides = if (regions.isEmpty() || placed == null || placed.parts.size < 2 || names.size != placed.parts.size) null else {
+            val all = plymeld.core.decide.PoseDecision.merged(placed.parts)
+            val covered = plymeld.core.decide.Cavities.manifoldShells(all).takeIf { it.toSet().size > 1 }?.let { plymeld.core.decide.Cavities.coveredShare(all, it) }
+            val sums = Array(regions.size) { DoubleArray(placed.parts.size) }
+            val near = 0.01    // mm: the part's coordinates are rounded where it was placed, and a level underside's box has no height
+            val c = all.coords; var part = 0; var end = placed.parts[0].count
+            for (i in 0 until all.count) {
+                while (i >= end) end += placed.parts[++part].count
+                val o = 9 * i
+                val seen = -((c[o + 3] - c[o]).toDouble() * (c[o + 7] - c[o + 1]) - (c[o + 4] - c[o + 1]).toDouble() * (c[o + 6] - c[o])) / 2
+                if (seen <= 0) continue
+                val x = (c[o].toDouble() + c[o + 3] + c[o + 6]) / 3 - ox; val y = (c[o + 1].toDouble() + c[o + 4] + c[o + 7]) / 3 - oy; val z = (c[o + 2].toDouble() + c[o + 5] + c[o + 8]) / 3 - oz
+                for ((q, r) in regions.withIndex()) if (x > r.x0 - near && x < r.x1 + near && y > r.y0 - near && y < r.y1 + near && z > r.fromMm - near && z < r.toMm + near)
+                    sums[q][part] += seen * (1 - (covered?.get(i) ?: 0f))
             }
+            sums
+        }
+        for ((q, r) in regions.withIndex()) {
+            val cx = (r.x0 + r.x1) / 2; val cy = (r.y0 + r.y1) / 2; val cz = r.toMm
+            var name = undersides?.get(q)?.let { s -> s.indices.maxBy { s[it] }.takeIf { s[it] > 0 } }?.let { key(names[it]) }
             if (name == null) name = "at_x%d_y%d_z%d".format(Locale.ROOT, Math.round(cx), Math.round(cy), Math.round(cz))
             var unique = name; var n = 2
             while (unique in out) { unique = if (name.endsWith("\"")) name.dropLast(1) + "_$n\"" else "${name}_$n"; n++ }
@@ -759,8 +772,8 @@ class Product(given: ConfigStack, modelFiles: List<Path>, machine: String? = nul
                         (if (locked.isEmpty()) "" else "${locked.size} locked spot(s) (a region's support = \"always\" or \"where_needed\", under the region's name: every downward face in its box, or the faces needing support there, as long as the job has the region) and ") +
                         "${chosen.size} spot(s) ${if (decidedHere) "chosen" else "locked"} (the faces needing support within its box), each with its box " +
                         "(x, y from the posed object's corner, z from its bottom) and its column's print order beside the model's layers") + "\n")
-                    // a locked spot under its region's name; the others named by what they hold up: the part whose box holds the
-                    // spot's top center, when the object has several parts; else the box's rounded center. The box stays the
+                    // a locked spot under its region's name; the others named by what they hold up: the part most of the spot is
+                    // the underside of, when the object has several parts; else the box's rounded center. The box stays the
                     // spot's identity (keeps, re-plans)
                     val names = spotNames(p, k, locked.map { it.id }, chosen.map { it.region })
                     for ((i, sp) in (locked + chosen).withIndex()) {

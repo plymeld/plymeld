@@ -459,8 +459,8 @@ object Planner {
             coverInners = whole.w.walls.map { it.inner }, topAt = shells?.top, bottomAt = shells?.bottom, topUnderParts = s.topUnderParts, selfCover = selfCover,
             topLineUm = s.topWidthUm, progress = progress, settingsKey = settingsKey, cores = cores))
 
-    /** The layers between support's top and the object at the settings' layer height (Supports.Laying.topGapLayers). */
-    fun supportTopGapLayers(s: SliceSettings): Int = Supports.Laying.of(s).topGapLayers(s.layerHeightUm)
+    /** The gap kept over support (µm of empty layers, whatever their heights: Supports.Gap.top, Supports.Gap.keptUm). */
+    fun supportTopGapUm(s: SliceSettings): Long = Supports.Gap.top(s).keptUm(s.layerHeightUm)
 
     /**
      * What a layer is laid onto besides the layer below, by the layer: a planned insert's cover ([covers], boxes whose z0 is
@@ -476,29 +476,96 @@ object Planner {
     /**
      * The object's support by the settings, one per layer: a roof of interface under each face and a sparse body straight
      * down under it, plymeld's one style (Supports.generate), kept off the model it stands on. [printed]: the object's
-     * layers; [regions]: where support goes (null = everywhere it is needed); [covered]: [coverAt]. What the slice lays,
-     * and what the plan reads a locked spot by (IncrementalSlicer.bareLockedSpots).
+     * layers; [regions]: where support goes (null = everywhere it is needed); [covered]: [coverAt]. [walls]: every part's
+     * walls, whose lines may reach past the outline, and [wavesUnder] the first layer no wave overhang is laid on; where
+     * support comes too near what the model lays outside its outlines, it is made again clear of it ([Beyond]). Without
+     * [walls] their lines are not read (the plan, before there are any). What the slice lays, and what the plan reads the
+     * spots by (IncrementalSlicer.supportReading).
      */
-    fun supportOf(s: SliceSettings, printed: List<List<Polygon>>, layerTopsUm: LongArray, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): List<LayerSupport> {
-        val sp = supportParams(s, regions, covered)
-        // support standing on the model kept off it by the gap under it (Supports.Gap.bottom); set to 0, laid onto it
-        val gapUm = Supports.Gap.bottom(s).heightUm(s.layerHeightUm)
-        return Supports.generate(printed, heights(layerTopsUm), sp, layerTopsUm)
-            .let { gen -> if (gapUm > 0) Supports.clearAboveModel(gen, printed, layerTopsUm, gapUm, s.supportInterfaceBottom) else gen }
+    fun supportOf(s: SliceSettings, printed: List<List<Polygon>>, layerTopsUm: LongArray, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>,
+                  walls: List<WallsOut> = emptyList(), wavesUnder: Int = Int.MAX_VALUE): Supports.Generated {
+        val hs = heights(layerTopsUm)
+        var beyond: Map<Int, List<Polygon>> = emptyMap()
+        while (true) {
+            val sp = supportParams(s, regions, covered, beyond)
+            val gen = Supports.generated(printed, hs, sp, layerTopsUm)
+            beyond = Beyond.near(gen, printed, layerTopsUm, sp, { Beyond.waveThickUm(s) }, walls.map { it.walls }) { i ->
+                if (i >= wavesUnder) emptyList() else waveArea(s, printed, layerTopsUm, covered, gen.faces[i], i) } ?: return gen
+        }
+    }
+
+    /** The object's support where its settings and [support] (the plan's spots) want any ([supportRegions], [supportOf]); null: none is laid. */
+    fun objectSupport(s: SliceSettings, support: Supports.Regions?, printed: List<List<Polygon>>, layerTopsUm: LongArray, covered: Map<Int, List<Polygon>>,
+                      walls: List<WallsOut>, wavesUnder: Int = Int.MAX_VALUE): Supports.Generated? =
+        if (!supportOn(s, support)) null else supportOf(s, printed, layerTopsUm, supportRegions(s, support), covered, walls, wavesUnder)
+
+    /** Whether support is laid: the switch (plan.support.enabled, a lock), or, unset, the plan's spots ([support]). */
+    fun supportOn(s: SliceSettings, support: Supports.Regions?): Boolean = s.enableSupport ?: (support?.any == true)
+
+    /**
+     * Where support goes. The switch is a lock: on = everywhere (and every downward face of a locked box), off = nowhere,
+     * unset = the plan's spots: the chosen boxes, and the locked ones (a region's support = "always", or "where_needed":
+     * the overhang in it alone); never in a blocked box (a region's support = "never"). null = everywhere.
+     */
+    fun supportRegions(s: SliceSettings, support: Supports.Regions?): Supports.Regions? = when {
+        support == null -> null
+        s.enableSupport == true -> if (support.locked.isEmpty() && support.blocked.isEmpty() && support.needed.isEmpty()) null else Supports.Regions(null, support.locked, support.blocked, support.needed)
+        else -> support
+    }
+
+    /** Whether layer [i]'s undersides over air may be grown as wave overhangs: the technique on, in its heights. */
+    private fun wavesAt(s: SliceSettings, layerTopsUm: LongArray, hUm: Long, i: Int) = s.waveOverhang && i > 0 && (s.undersideFromUm.let { it == null || layerTopsUm[i] > it + 1 }) &&
+        (s.undersideToUm.let { it == null || layerTopsUm[i] - hUm < it - 1 })
+
+    /**
+     * Wave overhang, support, or nothing: of [area] on a layer [hUm] thick, what lies over air (beyond [anchor], what is
+     * printed under it, and [cover]) and is grown as waves. A piece support holds up ([held]: the faces it is laid under) is
+     * the support's; a span (every bridge line landing on what is printed at both ends: between two pillars, a hole's roof)
+     * stays a bridge; only what hangs off one side is grown as waves.
+     */
+    private fun wavePieces(s: SliceSettings, area: List<Polygon>, anchor: List<Polygon>, cover: List<Polygon>?, held: List<Polygon>, hUm: Long): List<Polygon> {
+        var overAir = Booleans.difference(area, anchor)
+        cover?.let { overAir = Booleans.difference(overAir, it) }
+        if (overAir.isEmpty()) return overAir
+        val bw0 = s.nozzleDiameterUm
+        val under = plymeld.geom.PointLocator(anchor)
+        return Polygons.group(overAir).filter { (o, hs0) ->
+            val piece = listOf(o) + hs0
+            (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, under, Walls.spacing(bw0, hUm), bw0)
+        }.flatMap { (o, hs0) -> listOf(o) + hs0 }
+    }
+
+    /**
+     * The area layer [i]'s wave overhangs' beads cover, on the whole object's layers ([wavePieces]), as wide as they are thick
+     * ([Beyond]), the first one's overlap with the material it grows from included; empty: none is laid.
+     */
+    fun waveArea(s: SliceSettings, printed: List<List<Polygon>>, layerTopsUm: LongArray, covered: Map<Int, List<Polygon>>, held: List<Polygon>, i: Int): List<Polygon> {
+        val h = layerTopsUm[i] - (if (i > 0) layerTopsUm[i - 1] else 0L)
+        if (printed[i].isEmpty() || !wavesAt(s, layerTopsUm, h, i)) return emptyList()
+        val pieces = wavePieces(s, printed[i], printed[i - 1], covered[i], held, h)
+        if (pieces.isEmpty()) return pieces
+        val r = WaveFronts.region(pieces, WaveFronts.overhangParams(s))
+        if (r.isEmpty()) return r
+        val wider = maxOf(0L, Beyond.waveThickUm(s) - s.nozzleDiameterUm) / 2
+        val over = Booleans.intersection(Offset.offset(r, wider + s.waveOverlapUm), printed[i - 1])
+        return Offset.offset(r, wider).let { if (over.isEmpty()) it else Booleans.union(it, over) }
     }
 
     /** What the generator reads support by ([supportOf]), from the settings. */
-    fun supportParams(s: SliceSettings, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>): Supports.Params =
+    fun supportParams(s: SliceSettings, regions: Supports.Regions?, covered: Map<Int, List<Polygon>>, beyond: Map<Int, List<Polygon>> = emptyMap(),
+                      /** The narrowest face supported: plan.support.column.width, unset two support lines. */
+                      minWidthUm: Long = s.supportMinWidthUm ?: (2 * s.supportWidthUm)): Supports.Params =
         Supports.Params(
             // plymeld's rules: one support line clear of the object to the
-            // side, so a line of support never fuses to the wall it runs along (plan.support.gap.side when set); the gap
-            // under the object, Supports.Gap.top
+            // side, so a line of support never fuses to the wall it runs along (plan.support.gap.side when set); the gaps
+            // over support and under it (Supports.Gap); how they are kept, Supports.Clearance
             Math.round(s.overhang.stepMm * 1000), supportSideGapUm(s),
-            supportTopGapLayers(s),
+            supportTopGapUm(s),
             s.supportInterfaceTop, s.supportInterfaceBottom, s.supportOnPlateOnly, s.supportWidthUm, regions, covered,
             // plymeld's rule (Supports.dropSpecks): nothing narrower than a column, two support lines (the narrowest
             // body whose loop closes with room inside it), is supported; plan.support.column.width when set
-            minWidthUm = s.supportMinWidthUm ?: 2 * s.supportWidthUm, grid = Supports.Laying.of(s).grid(s.supportAngleDeg))
+            minWidthUm = minWidthUm, grid = Supports.Laying.of(s).grid(s.supportAngleDeg),
+            bottomGapUm = Supports.Gap.bottom(s).keptUm(s.layerHeightUm), firstLineWidthUm = s.firstLayerWidthUm, beyond = beyond, interfaceSpacingUm = s.supportInterfaceSpacingUm)
 
     /** The gap kept between support and the model's side (µm): plan.support.gap.side, unset one support line. */
     fun supportSideGapUm(s: SliceSettings): Long = s.supportXyUm ?: s.supportWidthUm
@@ -527,9 +594,9 @@ object Planner {
         // interface: a solid layer for the object to rest on, lines at bead contact like any solid
         // fill, across the body's; plan.support.interface.spacing when set
         val itfPitch = laying.interfacePitchUm(w, h)
-        val across = { r: List<Polygon> -> Hatch.indexed(r, grid.angleDeg + 90, itfPitch) }
-        lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, itfPitch, across)
-        lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, itfPitch, across)
+        // (the roof's with one more line in each strip those miss: what the generator reads it to hold)
+        lines(sup.interfaceTop, Feature.SUPPORT_INTERFACE, itfPitch) { r -> Supports.interfaceLines(r, grid.angleDeg + 90, itfPitch, w) }
+        lines(sup.interfaceBottom, Feature.SUPPORT_INTERFACE, itfPitch) { r -> Hatch.indexed(r, grid.angleDeg + 90, itfPitch) }
         return paths
     }
 
@@ -596,6 +663,11 @@ object Planner {
                * ([near]). Null: none (an object of one part).
                */
               otherParts: ((Int) -> List<Polygon>)? = null,
+              /**
+               * For one part of several ([whole]): the object's support, made once for all of them ([objectSupport]): laid with
+               * the [objectWide] part's paths, and read by every part for what it holds up. Null: made here where [objectWide].
+               */
+              objectSupport: Supports.Generated? = null,
               /** The settings this stage reads, as text (IncrementalSlicer's PATH_KEYS): the layer cache's settings part. */
               settingsKey: String = s.key()): List<LayerPlanOut> {
         val n = outlines.size
@@ -646,23 +718,15 @@ object Planner {
         val allEff = whole?.w?.effOutlines ?: effOutlines
         val allSparse: List<List<Polygon>> = if (whole == null) regions.map { it.sparse } else requireNotNull(whole.sparse) { "the whole object's printed sparse infill is needed" }
         val out = ArrayList<LayerPlanOut>(n)
-        // the support switch is a lock: on = everywhere (and every downward face of a locked
-        // box), off = nowhere, unset = the plan's spots: the chosen boxes, and the locked ones (a region's support = "always",
-        // or "where_needed": the overhang in it alone); never in a blocked box (a
-        // region's support = "never"); one style of support (Supports.generate)
-        val supportOn = s.enableSupport ?: (support?.any == true)
-        val supportRegions: Supports.Regions? = when {
-            support == null -> null
-            s.enableSupport == true -> if (support.locked.isEmpty() && support.blocked.isEmpty() && support.needed.isEmpty()) null else Supports.Regions(null, support.locked, support.blocked, support.needed)
-            else -> support
-        }
-        val supportTopGap = supportTopGapLayers(s)
         // the body's lines (plan.support.angle, plan.support.spacing plus the line's width): laid by it below, and the body's
         // edge beside its roof kept on one of them (Supports.generate); read only where support is laid, so a job without
         // support does not list these settings as used
         val supportLaying by lazy { Supports.Laying.of(s) }
         val supportGrid by lazy { supportLaying.grid(s.supportAngleDeg) }
-        val supports: List<LayerSupport>? = if (!supportOn || !objectWide) null else supportOf(s, allPrinted, layerTopsUm, supportRegions, coverAt)
+        // the support, and the faces it holds up, which no wave overhang is laid over
+        val made = objectSupport ?: if (!objectWide) null else objectSupport(s, support, allPrinted, layerTopsUm, coverAt, listOf(w), bridgeAnchors.keys.minOrNull() ?: Int.MAX_VALUE)
+        val supports: List<LayerSupport>? = if (objectWide) made?.layers else null
+        fun heldFaces(i: Int): List<Polygon> = made?.faces?.get(i).orEmpty()
         var endX = 0L; var endY = 0L
         val hs = heights(layerTopsUm)
         // the sparse patterns laid out from the object's middle (the whole object's for one filament's areas)
@@ -744,28 +808,13 @@ object Planner {
             // and a start another part covers as the point seam it is laid as
             coveredOf = if (rampUm > 0) { i -> coveredAt[i].value } else null)
         /** Whether layer [i]'s undersides over air are grown as wave overhangs: the technique on, in its heights, below a lifted bridge's layers. */
-        fun wavesOn(i: Int) = s.waveOverhang && i > 0 && (s.undersideFromUm.let { it == null || layerTopsUm[i] > it + 1 }) &&
-            (s.undersideToUm.let { it == null || layerTopsUm[i] - hs[i] < it - 1 }) && (bridgeAnchors.isEmpty() || i < bridgeAnchors.keys.min())
-        /** The support that holds up what lies over air on layer [i]: in the support's top gap, or on the layer below. */
-        fun heldUnder(i: Int) = (maxOf(0, i - 1 - supportTopGap) until i).flatMap { j -> supports?.get(j)?.let { it.base + it.interfaceTop + it.walls }.orEmpty() }
+        fun wavesOn(i: Int) = wavesAt(s, layerTopsUm, hs[i], i) && (bridgeAnchors.isEmpty() || i < bridgeAnchors.keys.min())
         // each layer's wave overhangs (a lifted bridge's waved first layer is laid by its own rules, below), read by the layer
         // itself and by the one over it, which covers them (WaveCover): null where it has none
         val wavedAt: List<Lazy<WavePaths.Laid?>> = List(n) { i -> lazy {
             if (!wavesOn(i)) return@lazy null
             val anchor = allPrinted[i - 1]
-            var overAir = Booleans.difference(effOutlines[i], anchor)
-            coverAt[i]?.let { overAir = Booleans.difference(overAir, it) }
-            if (overAir.isEmpty()) return@lazy null
-            // wave overhang, support, or nothing: an area over air with support under it (in the support's
-            // top gap, or the layer below) is the support's; a span (every bridge line landing on what is printed at both
-            // ends: between two pillars, a hole's roof) stays a bridge; only what hangs off one side is grown as waves
-            val held = heldUnder(i)
-            val bw0 = s.nozzleDiameterUm
-            val under = plymeld.geom.PointLocator(anchor)
-            overAir = Polygons.group(overAir).filter { (o, hs0) ->
-                val piece = listOf(o) + hs0
-                (held.isEmpty() || Booleans.intersection(piece, held).isEmpty()) && !Bridges.spanned(piece, under, Walls.spacing(bw0, hs[i]), bw0)
-            }.flatMap { (o, hs0) -> listOf(o) + hs0 }
+            val overAir = wavePieces(s, effOutlines[i], anchor, coverAt[i], heldFaces(i), hs[i])
             // the one generator (the filament plate's waved shelves are laid with it too)
             if (overAir.isEmpty()) null else WavePaths.lay(overAir, anchor, WaveFronts.overhangParams(s)).takeIf { it.beads.isNotEmpty() }
         } }
@@ -791,14 +840,13 @@ object Planner {
             }
             if (i + 1 < n) kb.polys(allEff[i + 1])
             supports?.get(i)?.let { sup -> kb.text("sup").polys(sup.base).polys(sup.interfaceTop).polys(sup.interfaceBottom).polys(sup.walls) } ?: kb.text("nosup")
-            // and the support of the layers below that a wave overhang's area over air is held by (the support's top gap and the
-            // layer below), which decides whether the area is the support's or the waves'
-            for (j in maxOf(0, i - 1 - supportTopGap) until i) supports?.get(j)?.let { sup -> kb.text("held$j").polys(sup.base).polys(sup.interfaceTop).polys(sup.walls) }
+            // and the faces on it that support holds up, which decide whether an area over air is the support's or the waves'
+            heldFaces(i).let { if (it.isNotEmpty()) kb.text("held").polys(it) }
             coverAt[i]?.let { kb.text("cover").polys(it) }
             if (!waveCover) kb.text("no wave cover")
             // and what the layer below's wave overhangs are grown from, whose beads this layer covers
             if (i > 1 && wavesOn(i - 1)) {
-                kb.text("waves below").polys(effOutlines[i - 1]).polys(allPrinted[i - 2]).polys(heldUnder(i - 1))
+                kb.text("waves below").polys(effOutlines[i - 1]).polys(allPrinted[i - 2]).polys(heldFaces(i - 1))
                 coverAt[i - 1]?.let { kb.text("insert").polys(it) }
             }
             bridgeAnchors[i]?.let { kb.text("anchor").polys(it) }

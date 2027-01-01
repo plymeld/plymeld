@@ -16,18 +16,21 @@ import java.nio.file.Path
  * plastic the slice lays: every support and support interface move's filament in the g-code `plymeld slice` writes for the
  * same job, x the filament's cross-section (1.75 mm, flow 100 %: set here, so the reference reads no value of the code
  * under test). Support is locked on and the undersides laid as laid (wave overhangs, the bundled underside technique, would
- * lay the shelf and the T's bar, within their reach, without support); three synthetic models, each standing on the bed:
+ * lay the shelf and the T's bar, within their reach, without support); four synthetic models, the first three's support standing on the bed:
  *
  * - a T: a 10 x 10 x 10 mm post under a 30 x 10 x 4 mm bar (two level undersides 10 mm up);
  * - a ramp: a block 20 x 10 x 9 mm whose underside rises from the bed 3 mm in to 4.6 mm at the far end (15 degrees from
  *   level, flatter than any layer height holds);
- * - a shelf: a 10 x 10 mm shelf 4 mm thick off the top of a 6 x 10 x 20 mm wall (a level underside 16 mm up).
+ * - a shelf: a 10 x 10 mm shelf 4 mm thick off the top of a 6 x 10 x 20 mm wall (a level underside 16 mm up);
+ * - the T on a 34 x 14 x 10 mm block (its undersides 20 mm up, 10 mm over the block): its support stands on the model.
  *
  * The bound: the estimate within [TOLERANCE] of what is laid. Claude's choice, for these reasons: the estimate leaves out
  * the gap kept beside the model (0.4 mm of a 10 mm wide region here, 4 %), the lines' links along the body's edge, and
  * the first layer's wider lines, each a few percent on these models; the estimate read 0.98 to 1.08 of the slice when
  * the bound was set. The air column under the faces, the estimate before (worked here from the models' shapes), is 2.5 to
- * 4 times the plastic, so the bound refuses it: the control. Arcs are off, so every line is a G1 move.
+ * 4 times the plastic, so the bound refuses it: the control. Of the T on the block a second one: the estimate of the same T
+ * on a post from the bed, as high up, is the estimate its columns counted down to the bed would be, and outside the bound.
+ * Arcs are off, so every line is a G1 move.
  */
 class SupportPlasticTest : StringSpec({
     val root = Path.of("..").toAbsolutePath().normalize()
@@ -49,7 +52,9 @@ class SupportPlasticTest : StringSpec({
         // the underside 17 x 10 mm, rising 0 to 4.6 mm: its mean height 2.3 mm (the column under its area seen from above)
         Model("ramp", sideways(listOf(0.0 to 0.0, 3.0 to 0.0, 20.0 to 4.6, 20.0 to 9.0, 0.0 to 9.0), 0.0, 10.0), 17.0 * 10 * 2.3),
         // a 10 x 10 mm underside 16 mm up
-        Model("shelf", box(0.0, 0.0, 0.0, 6.0, 10.0, 20.0) + box(6.0, 0.0, 16.0, 16.0, 10.0, 20.0), 100.0 * 16))
+        Model("shelf", box(0.0, 0.0, 0.0, 6.0, 10.0, 20.0) + box(6.0, 0.0, 16.0, 16.0, 10.0, 20.0), 100.0 * 16),
+        // the T's undersides 10 mm over the block's top
+        Model("on a block", box(-17.0, -7.0, 0.0, 17.0, 7.0, 10.0) + box(-5.0, -5.0, 10.0, 5.0, 5.0, 20.0) + box(-15.0, -5.0, 20.0, 15.0, 5.0, 24.0), 2 * 100.0 * 10))
 
     /** The slice's estimate (mm³) and the support and interface plastic its g-code lays (mm³). */
     fun slice(m: Model): Pair<Double, Double> {
@@ -80,6 +85,13 @@ class SupportPlasticTest : StringSpec({
         laid shouldBeGreaterThan 0.0
         Math.abs(estimate / laid - 1) shouldBeLessThan TOLERANCE
         Math.abs(m.airColumnMm3 / laid - 1) shouldBeGreaterThan TOLERANCE
+    }
+
+    "a column on the model is counted from the model's surface; control: the same underside as high over the bed" {
+        val (_, laid) = slice(models.last())
+        val (toBed, _) = slice(Model("as high", box(-5.0, -5.0, 0.0, 5.0, 5.0, 20.0) + box(-15.0, -5.0, 20.0, 15.0, 5.0, 24.0), 2 * 100.0 * 20))
+        println("on a block: laid $laid mm³, the estimate to the bed $toBed mm³")
+        Math.abs(toBed / laid - 1) shouldBeGreaterThan TOLERANCE
     }
 }) {
     companion object {

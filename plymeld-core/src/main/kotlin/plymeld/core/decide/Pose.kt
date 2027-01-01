@@ -461,7 +461,9 @@ object PoseDecision {
                     * search's first round, whose candidates hold no chosen support, ranks without them; a pose is surveyed when it
                     * is detailed ([decideWithTechnique]).
                     */
-                   surveyNow: Boolean = true): List<Measure> {
+                   surveyNow: Boolean = true,
+                   /** By plan, the faces, and parts of faces, its support does not hold up, nothing standing under them (Supports.generated): not held, whatever spot they are in. */
+                   bareOf: (TechniquePlan) -> List<plymeld.core.IncrementalSlicer.BareFace> = { emptyList() }): List<Measure> {
         val p = pose.apply(s)
         val b = p.bounds()
         val zMin = b[2]
@@ -524,6 +526,9 @@ object PoseDecision {
         val seenOf = if (wavesOn) DoubleArray(p.count) else null
         val spotsOfK = Array(techniques.size) { k -> (techniques[k].support?.chosen.orEmpty()) + f?.supportSpotsLocked.orEmpty() }
         fun spotsOf(k: Int): List<SupportPlan.Spot> = spotsOfK[k]
+        val bareK = techniques.map(bareOf)
+        // by plan, the area held of the faces held in part
+        val supOn = if (bareK.all { it.isEmpty() }) null else Array(techniques.size) { HashMap<Int, Double>() }
         /** The height of the layer of [t] that holds z (the last layer above the model's top); a pose thinner than one layer has none: the model's height. */
         fun heightAt(t: DoubleArray, z: Double): Double {
             if (t.isEmpty()) return maxOf(b[5] - zMin, 1e-6)
@@ -650,7 +655,12 @@ object PoseDecision {
                             if (lockedAt < 0 && neededAt < 0) { needsOf?.get(k)?.set(i, true); sevOfK?.get(k)?.set(i, sev)
                                 // how far the face's layer steps out past the one below: the layer's height over its slope
                                 advOfK?.get(k)?.set(i, h * down / Math.sqrt(maxOf(1e-12, 1 - down * down))) }
-                            if (lockedAt >= 0 || neededAt >= 0 || (decided && spotsOf(k).any { it.region.contains(cx, cy, cz) })) { held[k] += a; heldVis[k] += a * seenDir; heldSev[k] += a * sev * seenDir; cats?.set(k, SUPPORT_HELD) }
+                            if ((lockedAt >= 0 || neededAt >= 0 || (decided && spotsOf(k).any { it.region.contains(cx, cy, cz) }))) {
+                                // what of it nothing stands under droops as without support (the part another part covers is on none)
+                                val on = if (bareK[k].isEmpty()) a else maxOf(0.0, a - area * plymeld.core.IncrementalSlicer.BareFace.shareOf(bareK[k], c, o, b[0], b[1], zMin))
+                                held[k] += on; heldVis[k] += on * seenDir; heldSev[k] += on * sev * seenDir
+                                if (on < a) supOn!![k][i] = on
+                                cats?.set(k, if (on > 0) SUPPORT_HELD else SUPPORT_UNHELD) }
                             else cats?.set(k, SUPPORT_UNHELD)
                         }
                     } else if (lockedAt >= 0) { extra[k] += a; extraVis[k] += a * seenDir; cats?.set(k, SUPPORT_EXTRA) }
@@ -659,7 +669,8 @@ object PoseDecision {
             }
         }
         // support's plastic under plan k's faces [faces] (SupportPlastic), each face at plan k's layer height there
-        fun plastic(k: Int, faces: IntArray): Double = SupportPlastic.mm3(p, zMin, faces, supArea::getValue, { z -> layerAt(k, z) }, f?.supportLaying)
+        val columns = SupportPlastic.Columns(p, zMin)
+        fun plastic(k: Int, faces: IntArray): Double = SupportPlastic.mm3(p, zMin, faces, { supOn?.get(k)?.get(it) ?: supArea.getValue(it) }, { z -> layerAt(k, z) }, f?.supportLaying, columns)
         fun facesOf(k: Int, vararg cats: Byte): IntArray = supFaces.indices.filter { supCats[it][k] in cats }.map { supFaces[it] }.toIntArray()
         // every face needing support; with the switch on, those outside the blocked regions and the locked spots' faces;
         // decided per spot, those the plan's spots hold and the locked spots' faces
@@ -702,13 +713,16 @@ object PoseDecision {
         // (one of support = "where_needed" holds what needs support under each plan's own layers)
         fun lockedStat(spot: LockedSpot, region: Coordination.Volume.Region, area: Double, plan: Int, faces: List<Int>): LockedStat {
             val so = if (area <= 0) null else Overhangs.standsOn(p, b[0] + (region.x0 + region.x1) / 2, b[1] + (region.y0 + region.y1) / 2, zMin + region.fromMm)?.let { it - zMin }
-            return LockedStat(spot, region, area, plastic(plan, faces.toIntArray()), so, if (spot.needed && area <= 0) 0.0 else Overhangs.baseArea(p, b, region, so, pose.label))
+            return LockedStat(spot, region, area, plastic(plan, faces.toIntArray()), so, if (spot.needed && area <= 0) 0.0 else Overhangs.baseArea(p, b, region, so, pose.label, faces))
         }
         val everyFace = lockedPosed.mapIndexed { j, (spot, region) -> if (spot.needed) null else lockedStat(spot, region, lockedArea[j], 0, lockedFaces[j]) }
         val lockedStats: List<List<LockedStat>?> = techniques.indices.map { k -> if (!anyLocked) null
             else lockedPosed.mapIndexed { j, (spot, region) -> everyFace[j] ?: lockedStat(spot, region, neededArea!![k][j], k, neededFaces!![k][j]) } }
-        // the support interface's bottoms: the model surface the held regions' columns stand on, and the locked spots'
-        val heldBase = DoubleArray(techniques.size) { k -> regionsOf[k]?.filter { r -> spotsOf(k).any { it.region == r.region } }?.sumOf { it.baseMm2 } ?: 0.0 }
+        // the support interface's bottoms: the model surface the held regions' columns stand on (of a region held in part, that
+        // part's share: no column stands under the rest), and the locked spots'
+        fun heldShare(k: Int, r: OverhangRegion): Double { val all = r.faces.sumOf { areaOf!![it] }
+            return if (all <= 0) 1.0 else r.faces.sumOf { supOn?.get(k)?.get(it) ?: areaOf!![it] } / all }
+        val heldBase = DoubleArray(techniques.size) { k -> regionsOf[k]?.filter { r -> spotsOf(k).any { it.region == r.region } }?.sumOf { it.baseMm2 * heldShare(k, it) } ?: 0.0 }
         /** Plan [k] with its regions of support = "where_needed" said to need none where no face in them does under its layers. */
         fun read(k: Int): TechniquePlan {
             val sp = techniques[k].support
@@ -1106,10 +1120,22 @@ object PoseDecision {
                 /** The surface techniques the search chose by weight, of those it was free to weigh (PoseFacts.weighSurfaceTechniques). */
                 val surfaceTechniques: Set<SurfaceTechnique> = emptySet(),
                 /** The weakest bond between layers of the chosen pose and plan as the search measured it (mm²); null when nothing was measured (a locked pose). */
-                val weakestBondMm2: Double? = null) {
+                val weakestBondMm2: Double? = null,
+                /** The spots the search chose, at the chosen pose and layers, in which no support stands, each with the faces it leaves bare: not in the plan, and scored as laid without support. */
+                val dropped: List<Dropped> = emptyList()) {
         /** How the search stopped, what the search log records. */
         val stop: TechniqueExplain.Stop get() = explain.decision.stop
     }
+
+    /** A [spot] the search chose in which the generator lays no support, and the [faces] in it that get none. */
+    class Dropped(val spot: SupportPlan.Spot, val faces: List<plymeld.core.IncrementalSlicer.BareFace>)
+
+    /**
+     * What the generator says of the support chosen in one pose under one plan's layers (the plan less its support): the
+     * spots [read], those in which none stands ([gone]), and every face left [bare].
+     */
+    private class Standing(val read: HashSet<Coordination.Volume.Region> = HashSet(), val gone: LinkedHashMap<Coordination.Volume.Region, Dropped> = LinkedHashMap(),
+                           val bare: ArrayList<plymeld.core.IncrementalSlicer.BareFace> = ArrayList())
 
     /** The stop record of a decision with nothing to search. */
     private fun lockedStop(what: String) = TechniqueExplain.Stop(TechniqueExplain.StopReason.LOCKED, 0.0, 0, emptyList(), what)
@@ -1128,7 +1154,9 @@ object PoseDecision {
                               val spotOf: HashMap<Coordination.Proposal, SupportPlan.Spot> = HashMap(),
                               val supportStats: HashMap<Coordination.Proposal, DoubleArray> = HashMap(),
                               /** Each support proposal's linearised cost, once costed (for its fate in the record). */
-                              val supportCost: HashMap<Coordination.Proposal, Double> = HashMap())
+                              val supportCost: HashMap<Coordination.Proposal, Double> = HashMap(),
+                              /** The support proposals a candidate was built with in which no support stands ([Standing.gone]). */
+                              val gone: HashSet<Coordination.Proposal> = HashSet())
 
     /**
      * The heap one unit of the search's parallel work (a pose measured, a plan's layers worked out) is allowed, in turned copies
@@ -1231,6 +1259,13 @@ object PoseDecision {
      * method.search.pose.keep_margin (per unit of weight in effect) while another pose leads, since within that margin it is
      * the one kept. With one candidate left, nothing is sliced: there is nothing to choose. Every decision records how it
      * stopped ([Posed.stop]).
+     *
+     * A candidate's support is scored as the generator lays it, read where it could decide ([stands]): the leader of every
+     * round, each finalist, and the as-given pose's best. A spot in which none stands is taken out of every candidate at
+     * those layers, and a face left bare in another is not held: both droop, or are the waves' where they reach them, and
+     * the candidates are ranked again, until those have only support that stands. A candidate that never leads keeps the
+     * score it would have if its support stood: reading each would generate support for every one. A locked spot's faces, a
+     * region's or a plan file's, are read the same way, also where the pose and the plan are locked and nothing is scored.
      */
     fun decideWithTechnique(parts: List<TriangleSoup>, f: PoseFacts, techniques: List<Pair<PrintTechnique, String?>>, override: Pose? = null,
                            overrideTechnique: PrintTechnique? = null, deadlineNanos: Long? = null,
@@ -1240,6 +1275,8 @@ object PoseDecision {
                            heights: FlatLayers.Heights? = null,
                            /** The full pipeline for a finalist: its pose, plan, and surface techniques to a prediction; null = the quick estimates decide. */
                            predict: ((Pose, TechniquePlan, Set<SurfaceTechnique>) -> FullPrediction)? = null,
+                           /** What the generator lays of a candidate's support, by its pose and plan (IncrementalSlicer.supportReading); null: taken to stand. */
+                           stands: ((Pose, TechniquePlan) -> plymeld.core.IncrementalSlicer.SupportReading)? = null,
                            /** The clock (ns) [deadlineNanos] is read on, and the times reported: the system's, or a test's own. */
                            clock: () -> Long = System::nanoTime): Posed {
         val soup = merged(parts)
@@ -1388,9 +1425,13 @@ object PoseDecision {
         fun lockedWithSupport(plan: TechniquePlan): Pair<TechniquePlan, Measure?> {
             val b = override!!.apply(soup).bounds()
             val base = baseSupport(override, b) ?: return plan to null
-            val m = measureAll(soup, override, f.overhang, null, Cavities.manifoldShells(soup).takeIf { ids -> ids.toSet().size > 1 }?.let { Cavities.coveredShare(soup, it) }, f,
-                withSections = false, plansFor = { _, _ -> listOf(plan.withSupport(base)) }, partTriangles = parts.map { it.count }.toIntArray()).single()
-            refuseUnsupportable(override, m)
+            val covered = Cavities.manifoldShells(soup).takeIf { ids -> ids.toSet().size > 1 }?.let { Cavities.coveredShare(soup, it) }
+            fun measured(bare: List<plymeld.core.IncrementalSlicer.BareFace>) = measureAll(soup, override, f.overhang, null, covered, f,
+                withSections = false, plansFor = { _, _ -> listOf(plan.withSupport(base)) }, partTriangles = parts.map { it.count }.toIntArray(), bareOf = { bare }).single()
+            val whole = measured(emptyList())
+            refuseUnsupportable(override, whole)
+            // a locked spot holds what the generator's lines hold, as a chosen one does ([asLaid]), not all its faces
+            val m = stands?.invoke(override, plan.withSupport(base))?.bare.orEmpty().let { if (it.isEmpty()) whole else measured(it) }
             val stats = m.lockedStats.orEmpty().associateBy { it.spot.key }
             val spots = base.spots.map { s -> stats[s.id]?.let { st -> SupportPlan.Spot(s.id, st.region, true, s.order, st.standsOn, st.columnMm, st.standsOnMm,
                 s.why.ifEmpty { "nothing searched (the pose and the plan are locked): the safe order" }, s.needed).needing(none = st.areaMm2 <= 0) } ?: s }
@@ -1562,7 +1603,7 @@ object PoseDecision {
                     val p = Coordination.Proposal("$id, ${order.id}" + (if (under.isEmpty()) "" else " ($under)"), PrintTechnique.SUPPORT, null, Coordination.Volume.Under(region, standsOn),
                         reason + "; ${order.words}" + (if (order == Coordination.Order.FIRST) "" else blocked?.let { ": $it" } ?: ""), by, rank = area, locked = locked, requirement = requirement, order = order)
                     co.proposals += p
-                    co.spotOf[p] = SupportPlan.Spot(if (locked) id.removePrefix("locked spot '").removeSuffix("'") else id, region, locked, order, standsOn, columnMm, standsOnMm, why, needed)
+                    co.spotOf[p] = SupportPlan.Spot(if (locked) id.removePrefix("locked spot '").removeSuffix("'") else id, region, locked, order, standsOn, columnMm, standsOnMm, why, needed, required = !locked && requirement != null, areaMm2 = area)
                     co.supportStats[p] = doubleArrayOf(area, vol, if (order == Coordination.Order.FIRST) saving ?: 0.0 else 0.0, base, sev, waveTimeS)
                     out += Coordination.Use(p, p.volume)
                 }
@@ -1694,7 +1735,6 @@ object PoseDecision {
         val weighIroning = ironingWeighed(f)
         /** The surface technique part of a candidate's label, where the flat tops' surface technique is weighed. */
         fun surfaceTechniqueWords(m: Measure) = if (!weighIroning) "" else if (SurfaceTechnique.IRONING in m.surfaceTechniques) " · ironing" else " · flat tops as laid"
-        fun label(p: Pose, m: Measure) = (if (several) "${p.label} · ${m.plan.label}" else p.label) + surfaceTechniqueWords(m)
         fun sealedNote(m: Measure) = if (m.sealedMm2 > 0.005) " (%.1f mm² of it inside a sealed cavity)".format(Locale.ROOT, m.sealedMm2) else ""
         // the hard check before the weights: an overhang region whose lowest layer (for one standing on the bed, a level face of
         // it higher up, Cantilever.readings) reaches past a line width over air and is anchored on one side only (a cantilever, Cantilever.reach) that no
@@ -1712,6 +1752,17 @@ object PoseDecision {
             }
             return m.plan.layerHeightMm ?: f.layerHeightMm ?: f.firstLayerMm ?: 0.0
         }
+        // whether support is read as laid: wherever the plan's spots say where it goes, chosen by the search or locked (the switch on or off, no spot does)
+        val readsLaid = stands != null && f.supportEnabled == null
+        // a plan file's own spots, which stay the plan's though nothing stands in one: such a plan is refused, by the plan's last reading
+        val given = f.supportSpotsLocked.orEmpty().map { it.region }.toSet()
+        // what the generator says of the plan's support, by pose and layers
+        val standing = HashMap<Pair<Pose, TechniquePlan>, Standing>()
+        fun standingOf(p: Pose, plan: TechniquePlan): Standing? = if (standing.isEmpty()) null else standing[p to plan.withSupport(null)]
+        /** Whether candidate [m] in [p] has support nobody has read as laid ([Standing]): it is said as proposed, never as standing. */
+        fun unread(p: Pose, m: Measure): Boolean = readsLaid && m.plan.support?.laid.orEmpty().let { ss -> ss.isNotEmpty() && !ss.all { it.region in standingOf(p, m.plan)?.read.orEmpty() } }
+        fun label(p: Pose, m: Measure) = (if (several) "${p.label} · ${m.plan.named(read = !unread(p, m))}" else p.label) + surfaceTechniqueWords(m)
+        fun bareIn(p: Pose): (TechniquePlan) -> List<plymeld.core.IncrementalSlicer.BareFace> = { plan -> standingOf(p, plan)?.bare.orEmpty() }
         fun cantilever(p: Pose, m: Measure): String? {
             // read where the search decides support (the switch on or off, or support locked by a plan, decides nothing: the
             // regions are surveyed there for wave overhangs alone)
@@ -1722,7 +1773,9 @@ object PoseDecision {
             val boxes = m.lockedStats.orEmpty().map { it.region }
             // a region wave overhangs lay is held up by them (WaveReach: anchored on one side, within their reach)
             val waved = m.waves.regions.map { it.index }.toSet()
-            val unheld = regions.filter { r -> r.index !in waved && held.none { it == r.region } && boxes.none { it.overlaps(r.region) } }
+            // support is a requirement where it can stand: where none does, the face is laid without it and its droop counts
+            val gone = standingOf(p, m.plan)?.gone.orEmpty()
+            val unheld = regions.filter { r -> r.index !in waved && r.region !in gone && held.none { it == r.region } && boxes.none { it.overlaps(r.region) } }
             // one sweep per layer height for every unheld region of this candidate
             for ((h, rs) in unheld.groupBy { Math.round(layerAtRegion(m, it, b[2]) * 1e4) }) reachAll(p, rs, h / 1e4)
             for (r in unheld) {
@@ -1823,7 +1876,7 @@ object PoseDecision {
                 }
             }
             if (fresh.isEmpty()) return
-            val measured = withSurfaceTechniqueVariants(sectioned(pose, measureAll(soup, pose, f.overhang, cavity, covered, f, withSections = false, plansFor = { _, _ -> fresh }, partTriangles = partTriangles)))
+            val measured = withSurfaceTechniqueVariants(sectioned(pose, measureAll(soup, pose, f.overhang, cavity, covered, f, withSections = false, plansFor = { _, _ -> fresh }, partTriangles = partTriangles, bareOf = bareIn(pose))))
             for (x in measured) { scored += pose to x; ms += x }
         }
         /**
@@ -1917,6 +1970,49 @@ object PoseDecision {
         var values = valuesFor(finalSet)
         var baseValues = baselineOf(values)
         var ranked = Scoring.rank(finalSet, values, f.weights, zero, baseValues)
+        fun rerank() {
+            finalSet = finalOf()
+            values = valuesFor(finalSet); baseValues = baselineOf(values)
+            ranked = Scoring.rank(finalSet, values, f.weights, zero, baseValues)
+        }
+        /** Every candidate at [p]'s layers [layers] with support, measured again with only what stands there ([st]), in the first one's place. */
+        fun measuredAsLaid(p: Pose, layers: TechniquePlan, st: Standing) {
+            val ms = detailed.getValue(p)
+            val old = ms.filter { it.plan.support?.any == true && it.plan.withSupport(null) == layers }
+            fun asLaid(plan: TechniquePlan) = plan.withSupport(plan.support!!.spots.filter { it.locked || it.region in given || it.region !in st.gone }.let { if (it.isEmpty()) null else SupportPlan(it) })
+            ms.removeAll { x -> old.any { it === x } }
+            scored.removeAll { (q, x) -> q === p && old.any { it === x } }
+            coordinated[p]?.let { co -> for (plan in old.map { it.plan }.distinct()) for (c in co.combos.remove(plan).orEmpty()) {
+                val (gone, kept) = c.uses.partition { u -> co.spotOf[u.proposal]?.let { !it.locked && it.region in st.gone } == true }
+                co.gone += gone.map { it.proposal }
+                if (kept.isNotEmpty()) co.combos.getOrPut(asLaid(plan)) { ArrayList() } += Coordination.Combination(kept)
+            } }
+            val plans = old.map { asLaid(it.plan) }.distinct().filter { plan -> ms.none { it.plan == plan } }
+            if (plans.isEmpty()) return
+            val again = withSurfaceTechniqueVariants(sectioned(p, measureAll(soup, p, f.overhang, cavity, covered, f, withSections = false, plansFor = { _, _ -> plans }, partTriangles = partTriangles, bareOf = bareIn(p))))
+            for (x in again) { scored += p to x; ms += x }
+        }
+        var standingRead = 0
+        /** Whether candidate [m] in [p] is measured with only support that stands; where not, it now is ([measuredAsLaid]), and the ranking is out of date. */
+        fun asLaid(p: Pose, m: Measure): Boolean {
+            val spots = m.plan.support?.laid.orEmpty()
+            if (stands == null || !readsLaid || spots.isEmpty()) return true
+            val layers = m.plan.withSupport(null)
+            val st = standing.getOrPut(p to layers) { Standing() }
+            if (spots.all { it.region in st.read }) return true
+            val r = stands(p, m.plan)
+            standingRead++
+            st.read += spots.map { it.region }
+            val bare = r.bare.filter { b -> st.bare.none { it.region == b.region } }
+            for (s in r.dropped) if (s.region !in given) st.gone[s.region] = Dropped(s, r.facesOf(s))
+            st.bare += bare
+            if (r.dropped.isEmpty() && bare.isEmpty()) return true
+            measuredAsLaid(p, layers, st)
+            return false
+        }
+        /** Ranks again until every one of [leaders] is measured with only support that stands. */
+        fun settle(leaders: () -> List<Pair<Pose, Measure>>) { while (!leaders().all { (p, m) -> asLaid(p, m) }) rerank() }
+        settle { listOf(ranked.first().item) }
         val scoresByRound = arrayListOf(ranked.first().total)
         var rounds = 1
         // Rounds: an unexplored interval between two tried heights of a pose can still win only if its
@@ -1975,14 +2071,13 @@ object PoseDecision {
             }
             val h = FlatLayers.micron((pick.a + pick.b) / 2)
             heightsTried.getValue(pick.pose) += h
-            val ms = withSurfaceTechniqueVariants(sectioned(pick.pose, measureAll(soup, pick.pose, f.overhang, cavity, covered, f, withSections = false, plansFor = plansFor(pick.pose, listOf(h)), partTriangles = partTriangles)))
+            val ms = withSurfaceTechniqueVariants(sectioned(pick.pose, measureAll(soup, pick.pose, f.overhang, cavity, covered, f, withSections = false, plansFor = plansFor(pick.pose, listOf(h)), partTriangles = partTriangles, bareOf = bareIn(pick.pose))))
             for (x in ms) scored += pick.pose to x
             detailed.getValue(pick.pose) += ms
             chooseAt(pick.pose, h)
             refined += pick.pose to h
-            finalSet = finalOf()
-            values = valuesFor(finalSet); baseValues = baselineOf(values)
-            ranked = Scoring.rank(finalSet, values, f.weights, zero, baseValues)
+            rerank()
+            settle { listOf(ranked.first().item) }
             rounds++; scoresByRound += ranked.first().total
             if (winnerOf(ranked.first()) == winnerOf(w)) unchanged++ else unchanged = 0
         }
@@ -1994,10 +2089,51 @@ object PoseDecision {
                 "${notReached.size} pose(s) not reached and ${posesOk - detailed.size - ruledOut.size} without the section estimates; the rounds over the rest: ${stop.what}")
         val baselineFact = if (baseValues == null) "baseline: none (${f.baselineWhat}): scored against the best candidate instead (at most 1 per measure)"
             else "baseline: flat layers %.2f mm = %s, %s: %s".format(Locale.ROOT, f.baselineLayerMm, f.baselineWhat,
-                if (override == null) "in the as-given pose (one baseline for every pose: plymeld's choice)" else "in the locked pose", Scoring.describeBaseline(baseValues))
+                if (override == null) "in the as-given pose (one baseline for every pose: plymeld's choice)" else "in the locked pose", Scoring.describeBaseline(baseValues!!))
         // The finalists through the full pipeline (see the function's doc): the best few different candidates by the exact
         // score are sliced and predicted (time, filament), the baseline too, and ranked on those numbers with the measured rest;
         // they decide when the baseline and at least two finalists could be predicted.
+        // (each of them, and the as-given pose's best, which may be kept instead, with only support that stands; and so every
+        // candidate that could be among them were a part of its support not to stand: one ranked behind with the cost of
+        // support that would not be laid is found out here, not left there)
+        /** The plans of [m] with one of its chosen spots left out, and with all of them. */
+        fun lesser(m: Measure): List<TechniquePlan> {
+            val sp = m.plan.support ?: return emptyList()
+            fun less(out: (SupportPlan.Spot) -> Boolean) = m.plan.withSupport(sp.spots.filter { it.locked || !out(it) }.let { if (it.isEmpty()) null else SupportPlan(it) })
+            return (listOf(less { true }) + sp.chosen.map { s -> less { it === s } }).distinct()
+        }
+        // those plans measured, for the bound alone: they are not candidates
+        val lesserOf = HashMap<Pair<Pose, TechniquePlan>, List<Measure>>()
+        /**
+         * The lowest score each of [set] could come to as laid: its own, or its score with one of its spots laid nowhere, or
+         * with all of them. Each measure support changes is scored on a curve that bends one way (Scoring's logarithms), so between a spot held whole and
+         * not at all no share of it scores below both; of three spots or more, pairs left out are not tried.
+         */
+        fun leastOf(set: List<Scoring.Scored<Pair<Pose, Measure>>>): List<Pair<Scoring.Scored<Pair<Pose, Measure>>, Double>> {
+            for ((p, ss) in set.groupBy { it.item.first }) {
+                val missing = ss.flatMap { lesser(it.item.second) }.distinct().filter { (p to it) !in lesserOf }
+                val have = detailed.getValue(p).groupBy { it.plan }
+                for (plan in missing) have[plan]?.let { lesserOf[p to plan] = it }
+                val plans = missing.filter { it !in have }
+                if (plans.isNotEmpty()) withSurfaceTechniqueVariants(sectioned(p, measureAll(soup, p, f.overhang, cavity, covered, f, withSections = false, plansFor = { _, _ -> plans }, partTriangles = partTriangles, bareOf = bareIn(p))))
+                    .groupBy { it.plan }.forEach { (plan, ms) -> lesserOf[p to plan] = ms }
+            }
+            return set.map { s -> val (p, m) = s.item
+                val others = lesser(m).flatMap { lesserOf[p to it].orEmpty() }.filter { it.surfaceTechniques == m.surfaceTechniques }.map { p to it }
+                s to minOf(s.total, if (others.isEmpty()) s.total else Scoring.rank(others, values, f.weights, zero, baseValues).first().total) }
+        }
+        fun asGivenBest() = ranked.firstOrNull { it.item.first.label.startsWith("as given") }
+        while (true) {
+            settle { ranked.distinctBy(::winnerOf).take(keep).map { it.item } + listOfNotNull(asGivenBest()?.item) }
+            val different = ranked.distinctBy(::winnerOf)
+            val left = different.filter { unread(it.item.first, it.item.second) }
+            if (left.isEmpty() || baseValues == null || late()) break
+            val bar = different.getOrNull(keep - 1)?.total ?: Double.POSITIVE_INFINITY
+            val barAsGiven = maxOf(bar, asGivenBest()?.total ?: bar)
+            val next = leastOf(left).filter { (s, least) -> least < (if (s.item.first.label.startsWith("as given")) barAsGiven else bar) - 1e-9 }.minByOrNull { it.second } ?: break
+            if (!asLaid(next.first.item.first, next.first.item.second)) rerank()
+        }
+        val unreadLeft = ranked.distinctBy(::winnerOf).count { unread(it.item.first, it.item.second) }
         var best = ranked.first().item
         var finalists: TechniqueExplain.Finalists? = null
         var finalRanked: List<Scoring.Scored<Pair<Pose, Measure>>> = ranked
@@ -2093,7 +2229,7 @@ object PoseDecision {
         // a locked spot that holds nothing in the chosen pose: support cannot be generated there (refuse, say why)
         refuseUnsupportable(best.first, best.second)
         val scoreOf = ranked.associate { Triple(it.item.first, it.item.second.plan, it.item.second.surfaceTechniques) to it }
-        fun est(m: Measure) = listOfNotNull(
+        fun est(p: Pose, m: Measure) = listOfNotNull(
             m.layerTops?.let { "${it.size} layers" },
             m.surfaceStepMm?.let { "stair-step %.3f mm".format(Locale.ROOT, it) },
             m.layerLinesMm?.let { "layer lines %.3f mm".format(Locale.ROOT, it) },
@@ -2102,10 +2238,22 @@ object PoseDecision {
             when (f.supportEnabled) {
                 true -> "support ~%.0f mm³".format(Locale.ROOT, supportVolumeFor(m, f)) + (f.supportDensity?.let { " (~%.2f g)".format(Locale.ROOT, supportVolumeFor(m, f) * it / 1000) } ?: "")
                 false -> null
-                null -> "support under ${m.plan.support?.laid?.size ?: 0} spot(s), ~%.0f mm³ (%.1f of %.1f mm² held up)".format(Locale.ROOT, supportVolumeFor(m, f), m.heldMm2 + m.lockedExtraMm2, m.needsSupportMm2 + m.lockedExtraMm2) +
+                null -> (if (unread(p, m)) "support proposed under ${m.plan.support!!.laid.size} spot(s), not checked to stand; if it does, " else "support under ${m.plan.support?.laid?.size ?: 0} spot(s), ") +
+                    "~%.0f mm³ (%.1f of %.1f mm² held up)".format(Locale.ROOT, supportVolumeFor(m, f), m.heldMm2 + m.lockedExtraMm2, m.needsSupportMm2 + m.lockedExtraMm2) +
                     (f.supportDensity?.let { " (~%.2f g)".format(Locale.ROOT, supportVolumeFor(m, f) * it / 1000) } ?: "")
             }).joinToString(", ")
         fun isBest(p: Pose, m: Measure) = p === best.first && m.same(best.second)
+        // what was read of the chosen support: the chosen plan's spots none stands in are each said with the reason and what
+        // lays them instead where the plan's support is ([Posed.dropped]); another candidate's are named here only
+        val standFact = if (standingRead == 0) null else {
+            val (own, others) = standing.entries.filter { it.value.gone.isNotEmpty() }.partition { (at, _) -> at.first === best.first && at.second == best.second.plan.withSupport(null) }
+            fun ids(st: Standing) = st.gone.values.joinToString { it.spot.id }
+            "chosen support read as the generator lays it, for $standingRead candidate(s), and scored so: those that led, and all that could be among the best $keep (method.search.finalists.max): " +
+                (listOfNotNull(if (own.isEmpty()) null else "none stands in ${own.joinToString { ids(it.value) }} on the chosen layers (why, and what lays it instead, is said with the plan's support)",
+                    if (others.isEmpty()) null else "of candidates not chosen, none stands in " + others.joinToString("; ") { (at, st) -> ids(st) + " in '${at.first.label}' (${at.second.short})" })
+                    .ifEmpty { listOf("it stands in every spot") }).joinToString("; ") +
+                (if (unreadLeft == 0) "" else "; the support of $unreadLeft more candidate(s) is said as proposed: not checked to stand" + (if (late()) ", the time limit (method.search.time.max) reached" else ", as they rank behind these with it or without"))
+        }
         /** The chosen candidate's full prediction, where the finalists decided (item 10): the number that decided, beside the quick estimate. */
         fun predictedWords(): String = finalists?.takeIf { it.decided }?.scored?.firstOrNull { it.rank == 1 }?.let { s ->
             val t = s.parts.firstOrNull { it.metric == Metric.TIME }?.plain ?: "?"
@@ -2120,7 +2268,7 @@ object PoseDecision {
             (detailed[p] ?: scored.filter { it.first === p }.map { it.second }).map { m ->
                 Alternative(label(p, m), "unsupported %.1f mm²%s, on bed %.1f mm², height %.1f mm, center of mass %s".format(Locale.ROOT, m.needsSupportMm2, sealedNote(m), m.contactMm2, m.heightMm,
                     if (m.stable) "over the contact" else if (m.tipOffsetMm.isInfinite()) "(no bed contact)" else "%.1f mm beyond the contact".format(Locale.ROOT, m.tipOffsetMm)) +
-                    est(m).let { if (it.isEmpty()) "" else "; $it" } +
+                    est(p, m).let { if (it.isEmpty()) "" else "; $it" } +
                     (scoreOf[Triple(p, m.plan, m.surfaceTechniques)]?.let { "; " + Scoring.explain(it) } ?: ""),
                     rejectedFinal(p, m) ?: if (partial && rejected(p, m) == null) (ruledOut[p] ?: "strength and time estimates not reached within the time limit (method.search.time.max)") else null, chosen = isBest(p, m))
             }
@@ -2141,7 +2289,7 @@ object PoseDecision {
                     when (f.supportEnabled) { true -> "gets support"; false -> "prints over air: support is off"
                         null -> "%.1f mm² of it gets support, decided per overhang".format(Locale.ROOT, m.heldMm2) }, m.contactMm2,
                     if (m.stable) "over the contact" else "%.1f mm beyond it (held by adhesion)".format(Locale.ROOT, m.tipOffsetMm)) +
-                    est(m).let { if (it.isEmpty()) "" else "; $it" } + predictedWords(),
+                    est(best.first, m).let { if (it.isEmpty()) "" else "; $it" } + predictedWords(),
                 facts + unmeasured.map { "goal '${it.id}' has weight but nothing this decision measures counts toward it" } + listOfNotNull(firstLookFact) + search + cut + listOfNotNull(finalistFact, marginNote, coolingNote(m), seenFact(m, f)) + baselineFact + zeroFact(zero, f) + listOfNotNull(Scoring.unscoredFact(ranked)),
                 alts, standIns)
         // the technique decision: the surveys' proposals in the chosen pose, every plan measured there,
@@ -2177,7 +2325,7 @@ object PoseDecision {
         // `ranked` once per round it survived (seen: the chosen plan five times): each distinct plan once,
         // chosen when any of its entries is
         val planAlts = ranked.filter { it.item.first === best.first }.map { s ->
-            Alternative(s.item.second.plan.label + surfaceTechniqueWords(s.item.second), "${est(s.item.second)}; ${Scoring.explain(s)}", null, chosen = s.item.second.same(m))
+            Alternative(s.item.second.plan.named(read = !unread(s.item.first, s.item.second)) + surfaceTechniqueWords(s.item.second), "${est(s.item.first, s.item.second)}; ${Scoring.explain(s)}", null, chosen = s.item.second.same(m))
         }.groupBy { it.label + "\u0000" + it.score }.values.map { same -> same.first().let { Alternative(it.label, it.score, it.rejected, chosen = same.any { a -> a.chosen }) } } +
             notTried { overrideTechnique != null && it != overrideTechnique }
         val techniqueDecision = Decision("technique", m.plan,
@@ -2185,12 +2333,12 @@ object PoseDecision {
                 locked -> ""
                 several -> " (weighted score, together with the pose)"
                 else -> " (the only usable technique)"
-            } + est(m).let { if (it.isEmpty()) "" else ": $it" },
-            techniqueFacts + rangeFacts + finishFacts + supportFacts + surveyFacts + (if (override == null) emptyList() else facts + search + cut) + listOfNotNull(finalistFact) + baselineFact + zeroFact(zero, f) + listOfNotNull(Scoring.unscoredFact(ranked)), planAlts, techniqueStandIns, overridden = locked)
+            } + est(best.first, m).let { if (it.isEmpty()) "" else ": $it" },
+            techniqueFacts + rangeFacts + finishFacts + supportFacts + listOfNotNull(standFact) + surveyFacts + (if (override == null) emptyList() else facts + search + cut) + listOfNotNull(finalistFact) + baselineFact + zeroFact(zero, f) + listOfNotNull(Scoring.unscoredFact(ranked)), planAlts, techniqueStandIns, overridden = locked)
         return Posed(poseDecision, techniqueDecision, explainOf(best.first, m, ranked, scored, detailed, coordinated[best.first], wholes, f, baseline,
             { p, x -> rejectedFinal(p, x) ?: if (p !in detailed) "strength and time estimates not reached within the time limit (method.search.time.max)" else null },
-            explainScreen, explainControls + finishFacts + f.supportControls.map { "support: " + it.describe() }, explainLocks, refined, notReached, posesOk - detailed.size - ruledOut.size, posesOk, stopFinal, finalists, ::surfaceTechniqueWords, supportOut(m)),
-            m.surfaceTechniques, m.weakestBondMm2)
+            explainScreen, explainControls + finishFacts + f.supportControls.map { "support: " + it.describe() }, explainLocks, refined, notReached, posesOk - detailed.size - ruledOut.size, posesOk, stopFinal, finalists, { p, x -> surfaceTechniqueWords(x) + if (unread(p, x)) " (support as proposed, not checked to stand)" else "" }, supportOut(m)),
+            m.surfaceTechniques, m.weakestBondMm2, standingOf(best.first, m.plan)?.gone?.values?.toList().orEmpty())
     }
 
     /**
@@ -2204,8 +2352,9 @@ object PoseDecision {
                           f: PoseFacts, baseline: Pair<Pose, Measure>?, rejectedWhy: (Pose, Measure) -> String?,
                           screen: List<TechniqueExplain.Screen>, controls: List<String>, locks: List<String>,
                           refined: List<Pair<Pose, Double>>, notReached: List<Pose>, notDetailed: Int, posesOk: Int, stop: TechniqueExplain.Stop,
-                          finalists: TechniqueExplain.Finalists?, surfaceTechniqueWords: (Measure) -> String, support: TechniqueExplain.SupportOut): TechniqueExplain {
-        fun full(p: Pose, x: Measure) = "${p.label} · ${x.plan.short}" + surfaceTechniqueWords(x)
+                          finalists: TechniqueExplain.Finalists?, after: (Pose, Measure) -> String, support: TechniqueExplain.SupportOut): TechniqueExplain {
+        /** A candidate's name: its pose, its plan, and what is said [after] it (its surface technique; support nobody read as laid). */
+        fun full(p: Pose, x: Measure) = "${p.label} · ${x.plan.short}" + after(p, x)
         val proposals = coordinated?.proposals ?: wholes
         val combos = coordinated?.combos ?: emptyMap()
         // the combinations that make [plan]; a height refined is flat layers' whole-object proposal at another point of its control
@@ -2230,14 +2379,15 @@ object PoseDecision {
                     val s = inPose.firstOrNull { c -> combosOf(c.item.second.plan).any { cb -> cb.uses.any { it.proposal === p } } }
                     val supportCost = coordinated?.supportCost?.get(p)
                     TechniqueExplain.ProposalOut(p, TechniqueExplain.Fate.REJECTED,
-                        if (s == null && p.technique == PrintTechnique.SUPPORT && supportCost != null)
+                        if (p in coordinated?.gone.orEmpty()) "taken by a leading candidate, but no support can stand there on its layers: the face is scored as laid without it"
+                        else if (s == null && p.technique == PrintTechnique.SUPPORT && supportCost != null)
                             "not taken by the dynamic program: its contribution linearised at the baseline is %.3f (scars, plastic, and time against the droop it prevents, at the weights' exchange rate)%s".format(Locale.ROOT, supportCost,
                                 if (p.locked) ": a requirement, but its other print order costs less" else if (supportCost >= -1e-9) ", not below none's 0: the droop costs no more than the scars under quality (the same area counts either way), so support wins only where the weights name unsupported_area or a spot is locked" else ", beaten by another order or set")
                         else if (s == null && p.technique == PrintTechnique.SUPPORT) "not weighed: no candidate was built with it"
                         else if (s == null && proposals.any { it.locked && it.technique != PrintTechnique.SUPPORT }) "dropped: the plan's locked bands take the object (requirements)"
                         else if (s == null) "no candidate kept it: nothing was left of it on its technique's trim, or it was not measured"
                         else "its best candidate, %s (score %.3f), lost to the winner, %s (score %.3f), on %s".format(Locale.ROOT,
-                            s.item.second.plan.short, s.total, m.plan.short, winner.total, lostOn(s)))
+                            s.item.second.plan.short + after(pose, s.item.second), s.total, m.plan.short, winner.total, lostOn(s)))
                 }
             }
         }
@@ -2433,9 +2583,10 @@ object PoseDecision {
      * cantilever reaching past a line width over air, anchored on one side only, or a bridge past the filament's span), one
      * warning each; a region wave overhangs lay whole ([WaveReach], [PoseFacts.waves]) is held up by them and not said.
      * Where support is decided per overhang such a region is a requirement and a candidate leaving it unheld
-     * is rejected; locked off, the plan stands and the region prints over air, so it is said, never refused.
+     * is rejected; locked off, the plan stands and the region prints over air, so it is said, never refused. [waveMm2]: how
+     * much of a region the planner lays as wave overhangs (IncrementalSlicer.wavesOver); null where they are not on.
      */
-    fun unheldWithSupportOff(parts: List<TriangleSoup>, pose: Pose, plan: TechniquePlan, f: PoseFacts, wave: Boolean = false): List<String> {
+    fun unheldWithSupportOff(parts: List<TriangleSoup>, pose: Pose, plan: TechniquePlan, f: PoseFacts, waveMm2: ((Coordination.Volume.Region) -> Double)? = null): List<String> {
         if (f.supportEnabled != false) return emptyList()
         val soup = merged(parts)
         val covered = Cavities.manifoldShells(soup).takeIf { ids -> ids.toSet().size > 1 }?.let { Cavities.coveredShare(soup, it) }
@@ -2467,14 +2618,16 @@ object PoseDecision {
             for ((r, gs) in reads) {
                 val reach = gs.mapNotNull { g -> Cantilever.reach(areaAt.getValue(Cantilever.layerZ(b, g, h)), areaAt.getValue(Cantilever.belowZ(b, g, h)), b, g) }
                     .firstOrNull { unheld(it) } ?: continue
-                out += "support is off (plan.support.enabled = false), and ${r.id} (${r.region.words}) has nothing under it: " +
+                out += "support is off (plan.support.enabled = false), and ${r.id} (${r.region.words}, %.1f mm² needing support) has nothing under it: ".format(Locale.ROOT, r.areaMm2) +
                     (if (!reach.bridged) "a cantilever, ${reach.layerWords(r.region)} reaching %.1f mm over air from one side only (at %.2f, %.2f)".format(Locale.ROOT, reach.reachMm, reach.x, reach.y)
                     else "a bridge spanning about %.0f mm, past the filament's bridging limit of %.0f mm (hardware.filament.bridge.span.max; at %.2f, %.2f)".format(Locale.ROOT, 2 * reach.reachMm, bridgeLimit!!, reach.x, reach.y)) +
-                    // a cantilever with wave overhangs on (wave overhang, support, or nothing) is grown from its supported side;
-                    // one they reach whole was left out above, so this one is past their reach or too narrow for them
-                    (if (!reach.bridged && wave) "; its fronts will be grown from its supported side (plan.faces.under.technique), with no support under it, " +
-                        "but wave overhangs do not hold it up whole (${r.wavesWords.removePrefix("wave overhangs do not reach it whole: ").ifEmpty { "not read" }})"
-                    else "; it will print over air (only support lays it)")
+                    // a cantilever wave overhangs reach whole was left out above, so this one is past their reach, or too narrow for
+                    // them on some of its layers or all: what the planner grows there is asked of it
+                    (if (reach.bridged || waveMm2 == null) "; it will print over air (only support lays it)" else {
+                        val why = r.wavesWords.removePrefix("wave overhangs do not reach it whole: ").ifEmpty { "not read" }
+                        if (waveMm2(r.region) < 0.05) "; it will print over air, as the object's own walls and lines: wave overhangs (plan.faces.under.technique) lay none of it ($why)"
+                        else "; its fronts will be grown from its supported side (plan.faces.under.technique), with no support under it, but wave overhangs do not hold it up whole ($why)"
+                    })
             }
         }
         return out

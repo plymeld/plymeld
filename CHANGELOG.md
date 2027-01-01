@@ -164,6 +164,44 @@ section the release's version and date.
   retractions and 0.18 m of travel where it took 53 and 0.68 m. The arcs themselves, whole rings (a round surface), and
   the other patterns are as before. Rings are laid from the middle out within a stretch, no longer over the
   whole surface at once, and neighboring arcs run opposite ways, which may catch the light differently.
+- Support keeps its gaps from every part of the model near it. Under a sloped, rounded, or stepped underside a strip of
+  support's roof reached half a line under the lower part of the face beside it, and there it had a layer or two less than
+  `plan.support.gap.top` over it; and an interface line ran half a line nearer to a wall than `plan.support.gap.side`. Both
+  gaps are now kept by the whole line, by the roof, the body, and support standing on the model alike: the top gap to
+  whatever part of the model lies over the line, the side gap from the line's edge to the model's side. The gap over
+  support is also counted on the layers as they are, so where layer heights vary (`plan.technique.flat.heights =
+  "follow"`) it is never thinner than the least. Support under level undersides changes only at its edges beside the
+  model; under slopes its roof is a little smaller there (2 to 6 % on small sloped, rounded, and stepped shapes), and the
+  parts of a face a line can no longer hold right at the gap are held a layer or more lower.
+  The model is read as it is laid: a line in a place thinner than itself, and a wave overhang's beads, which are round and hang
+  under their own layer, count where they reach. No wave overhang is laid over a face that support holds up, also where the
+  object has several parts.
+- Support is laid only where it stands: its interface on a body that itself stands on the bed or the model, or beside such a body
+  right over the model, never leaning on the strip of interface beside it. Over the model a body takes room for the gap under it, one
+  layer of body, the interface, and the gap over it (0.72 mm at 0.08 mm layers, bundled values); a face lower than that got its
+  interface alone, laid in the air, and a face close over a slope got a whole sheet of it wherever a scrap of body fitted somewhere
+  under it. What hangs in the air beside support that stands is left out too. A strip of interface narrower than its lines lie apart
+  gets one line along its middle; it could fall between two lines and get none. So a face may be held up in part: the plan says how much
+  of it, by the lines laid (`support holds up 5.6 mm² of the 21.7 mm² of the face at z 2.40 mm`), why the rest is not, and what lays that instead, and the
+  search scores the rest as laid over the air. A spot locked by a plan file or a region is counted the same way; its faces were
+  counted as held whole. The area in the support decision and the one in the plan's sentence are read with the object in the same place on the bed; they could differ. The plan's summary (`support under N spot(s)`) counts only what is held, and a
+  candidate whose support the search did not check to stand is listed with it as proposed. The mark support leaves on the model under
+  it is weighed as no larger than the face it holds; it was the whole of the model under the face's box.
+  A cantilever the search supports whatever the weights is no exception. A region of `support = "always"` or `"where_needed"` in which nothing can stand is refused by
+  the plan with the room there is, the room support needs, and what lays the face without the rule; elsewhere the face gets
+  no support, and the plan says so. Where nothing is laid in a chosen spot because its faces are narrower than a column of support, or
+  because each of its layers holds on the one below, the plan says that. The warning for support switched off gives the area. With wave overhangs on, the plan and the
+  warning for support switched off no longer say they lay a face they are not grown over.
+- The search counts support standing on the model from the model's surface under it. It counted every column down to the bed, so
+  support a few millimeters over a part of the model was weighed, and shown (`support ~N mm³`), as several times the plastic
+  it is; a plan may now choose support, or a pose, it passed over for that.
+- A support spot in a written plan is named for the part most of it is the underside of. In an object of several parts it was
+  named for the smallest part whose box surrounded it, which may have no surface there. The name is for reading: a plan file
+  written before keeps its spots, and planning again names them anew.
+- The pre-print check warns of support laid closer to the model than its gaps: how much of it, over, beside, or under the
+  model, and the nearest place, one line per object. It reads a line of varying width as wide as it is at each place, also where it is
+  widest over very short moves alone, and no wider where a wide move meets a narrower one. Where it cannot judge a gap, a note says so:
+  with curved layers or a lifted bridge, and beside the model with a fuzzy skin as thick as the gap.
 - Support standing on the model keeps the same gap under it as on top: one layer, but never less than
   `plan.support.gap.bottom.min` (new; 0.2 mm bundled, as `plan.support.gap.top.min`, and following it unless set). It was
   one layer whatever the layer height, so at thin layers support was laid as close as 0.08 mm over the model's surface,

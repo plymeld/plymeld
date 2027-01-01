@@ -59,13 +59,15 @@ class TechniquePlan(val bands: List<Banded>,
     val follows: Boolean get() = bands.any { it.follow }
     /** The technique when there is only one and every band uses it alike (null for flat bands of one height and following ones mixed). */
     val single: PrintTechnique? get() = techniques.singleOrNull()?.takeIf { bands.all { b -> b.same(bands[0]) } }
-    val label: String get() = (if (single != null) labelOf(bands[0]) else bands.joinToString("; ") { b ->
+    val label: String get() = named(read = true)
+    /** The plan's name; its support as proposed where nothing has read whether it stands (not [read]). */
+    fun named(read: Boolean): String = (if (single != null) labelOf(bands[0]) else bands.joinToString("; ") { b ->
         (if (b.hi.isInfinite()) "%.2f mm to the top".format(Locale.ROOT, b.lo) else "%.2f-%.2f mm".format(Locale.ROOT, b.lo, b.hi)) + " " + b.short
-    }) + heightNote + supportNote
+    }) + heightNote + supportNote(read)
     val short: String get() = (if (single != null) bands[0].short else bands.joinToString("+") { it.short }) + (layerHeightMm?.let { "@" + Control.fmt(it) } ?: "") + (support?.short ?: "")
     private val heightNote: String get() = if (layerHeightMm == null || followsThroughout) "" else ", flat layers ${Control.fmt(layerHeightMm)} mm"
-    private val supportNote: String get() = support?.let { s -> val laid = s.laid; val locked = laid.count { it.locked }
-        if (laid.isNotEmpty()) "; support under ${laid.size} spot(s)" + (if (locked > 0) " ($locked locked)" else "") else "; no support" } ?: ""
+    private fun supportNote(read: Boolean): String = support?.let { s -> val laid = s.laid; val locked = laid.count { it.locked }
+        if (laid.isNotEmpty()) "; support ${if (read) "" else "proposed "}under ${laid.size} spot(s)" + (if (locked > 0) " ($locked locked)" else "") + (if (read) "" else ", not checked to stand") else "; no support" } ?: ""
     /** The same bands with the flat bands of one height [h] mm thick (none when every band follows the surfaces: the height would mean nothing). */
     fun at(h: Double?) = TechniquePlan(bands, if (followsThroughout) null else h, curvedDepthAuto, support, inserts, islands, regions, waves)
     /** The same plan with support [s] beside it. */

@@ -38,9 +38,12 @@ private fun areaMm2(set: List<Polygon>) = if (set.isEmpty()) 0.0 else Booleans.u
  *    side gap (a narrow hole's rising ceiling) gets no roof and no body; control: the wide tunnel's has both.
  *  - A sloped face: the roof under it is the face's downward area, every sliver's step zone included (one ribbon a
  *    layer, no step-wide slits), and SupportStanding reads none of its interface unheld; control: the strips beyond the
- *    step alone leave out area the roof covers.
+ *    step alone leave out area the roof covers. At a side gap of a whole line the interface's area is less than that, no
+ *    line's middle running nearer the slope: its beads cover the roof but for a 0.04 mm strip on the slope's first and last
+ *    layer, and it stands; control: by the interface's area alone more than a tenth is not covered.
  *  - A ledge out from a straight wall gets a body from the bed; control: the wall without the ledge gets none. Over an
- *    undercut, the ledge's roof stands on the undercut's top.
+ *    undercut, the ledge's roof stands on the undercut's top, and only as far as a step past it; control: a wider undercut
+ *    holds more of it.
  *  - Each body line lies on a body line of the layer below (the lines the planner lays: on one phase, at the support's
  *    pitch); control: one layer's lines shifted half the pitch are found.
  *  - A face sloping along the lines faster than the step (the roof taking the body's edge a layer at a time): on every
@@ -54,7 +57,7 @@ class SupportBodyTest : StringSpec({
     val n = 100                                         // 20 mm tall
     val heights = LongArray(n) { h }
     // 45° at 0.2 mm layers: each layer may step out one layer height
-    fun params(plateOnly: Boolean, lineUm: Long = 420) = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapLayers = 1, interfaceTopLayers = 2,
+    fun params(plateOnly: Boolean, lineUm: Long = 420) = Supports.Params(overhangStepUm = h, xyGapUm = 300, topGapUm = h, interfaceTopLayers = 2,
         interfaceBottomLayers = 0, onPlateOnly = plateOnly, lineWidthUm = lineUm, grid = Supports.Grid(0.0, 2000 + lineUm))
     fun all(ls: LayerSupport) = ls.walls + ls.base + ls.interfaceTop + ls.interfaceBottom
     /** What layer [ls] lays: its loops grown by half a line, its interfaces. */
@@ -149,33 +152,55 @@ class SupportBodyTest : StringSpec({
     val fh = 80L
     val fn = 60
     val fineTops = LongArray(fn) { (it + 1) * fh }
-    val fine = Supports.Params(overhangStepUm = 140, xyGapUm = 420, topGapLayers = 1, interfaceTopLayers = 2, interfaceBottomLayers = 2,
+    val fine = Supports.Params(overhangStepUm = 140, xyGapUm = 420, topGapUm = fh, interfaceTopLayers = 2, interfaceBottomLayers = 2,
         onPlateOnly = false, lineWidthUm = 420, minWidthUm = 840, grid = Supports.Grid(0.0, 2000 + 420))
-    fun fineGen(model: List<List<Polygon>>) = Supports.generate(model, LongArray(fn) { fh }, fine, fineTops)
+    fun fineGen(model: List<List<Polygon>>, p: Supports.Params = fine) = Supports.generate(model, LongArray(fn) { fh }, p, fineTops)
     // a face advancing 0.23 mm a layer from layer 20 to 39: strips beyond the step 0.09 mm wide
     fun edge(j: Int) = 20.0 + 0.23 * (j - 19).coerceIn(0, 20)
     val wide = List(fn) { j -> listOf(sq(0.0, 0.0, edge(j), 20.0)) }
 
     "a sloped face's roof is its downward area, one ribbon a layer, and stands; control: the strips beyond the step leave slits" {
-        val s = fineGen(wide)
-        val strips = Supports.overhangs(wide, fine, fineTops)
+        // a side gap of half a line, so that a slope this steep has room for a line under each layer's strip right at the top gap
+        val near = Supports.Params(overhangStepUm = 140, xyGapUm = 210, topGapUm = fh, interfaceTopLayers = 2, interfaceBottomLayers = 2,
+            onPlateOnly = false, lineWidthUm = 420, minWidthUm = 840, grid = Supports.Grid(0.0, 2000 + 420))
+        val s = fineGen(wide, near)
+        val strips = Supports.overhangs(wide, near, fineTops)
         var slits = 0.0
         for (j in 17..37) {
-            // the downward areas of the two layers over the gap layer, less the wall grown by the side gap
+            // the downward areas of the two layers over the gap layer, less where a line's middle may not run: within the side
+            // gap and half a line of the wall, and within half a line of the gap layer's
+            val off = Booleans.union(Offset.offset(wide[j], 420), Offset.offset(wide[j + 1], 210))
             val down = (j + 2..j + 3).map { Booleans.difference(wide[it], wide[it - 1]) }.flatten()
-            val roof = Booleans.difference(Booleans.unionPositive(down), Offset.offset(wide[j], 420))
+            val roof = Booleans.difference(Booleans.unionPositive(down), off)
             areaMm2(Booleans.intersection(s[j].interfaceTop, roof)) shouldBe (areaMm2(roof) plusOrMinus 0.01 * areaMm2(roof))
-            val stripsOnly = Booleans.difference(Booleans.unionPositive((j + 2..j + 3).flatMap { strips[it] }), Offset.offset(wide[j], 420))
+            val stripsOnly = Booleans.difference(Booleans.unionPositive((j + 2..j + 3).flatMap { strips[it] }), off)
             slits += areaMm2(roof) - areaMm2(stripsOnly)
         }
         // control: the strips alone cover less, by a step-wide slit each
         slits shouldBeGreaterThan 21 * 0.1 * 20.0
-        val reading = SupportStanding.read(s, wide, fineTops, SupportStanding.Params(140, 420, 420, 2000))
+        val reading = SupportStanding.read(s, wide, fineTops, SupportStanding.Params(140, 210, 420, 2000))
         SupportStanding.interfaceUnheldShare(s, reading) shouldBeLessThan 1e-3
+
+        // at a side gap of a whole line no middle runs under a layer's own strip right at the top gap: a line under the next
+        // layer's strip reaches back under it, and the roof the beads lay is the same downward area, and stands
+        val far = fineGen(wide); val missed = java.util.TreeMap<Int, Double>(); var all = 0.0; var cut = 0.0
+        for (j in 17..37) {
+            val down = (j + 2..j + 3).map { Booleans.difference(wide[it], wide[it - 1]) }.flatten()
+            val roof = Booleans.difference(Booleans.unionPositive(down), Offset.offset(wide[j], 420))
+            fun left(set: List<Polygon>) = if (set.isEmpty()) areaMm2(roof) else areaMm2(Booleans.difference(roof, set))
+            all += areaMm2(roof); missed[j] = left(Offset.offset(far[j].interfaceTop, 210)); cut += left(far[j].interfaceTop)
+        }
+        val unheld = SupportStanding.interfaceUnheldShare(far, SupportStanding.read(far, wide, fineTops, SupportStanding.Params(140, 420, 420, 2000)))
+        println("SupportBodyTest slope at a one-line gap: roof %.2f mm2, not covered by its beads %.3f (by its area alone %.3f), interface %.2f mm2, unheld share %.5f".format(all, missed.values.sum(), cut, far.sumOf { areaMm2(it.interfaceTop) }, unheld))
+        unheld shouldBeLessThan 1e-3
+        // the beads cover the whole roof on every layer but the first and last of the slope, whose 0.04 mm strip past the side gap has no
+        // next layer's strip, and so no line, to reach back from: 0.04 x 20 mm on each, 1.6 of the roof's 98.8 mm2
+        for ((j, mm2) in missed) withClue("layer $j") { mm2 shouldBe ((if (j == 18 || j == 37) 0.8 else 0.0) plusOrMinus 0.01) }
+        cut shouldBeGreaterThan 0.1 * all
     }
 
-    "a ledge from a straight wall gets a body from the bed; over an undercut its roof stands on the undercut's top; control: no ledge, no support" {
-        // a ledge 1.2 x 2 mm out from a wall, from layer 30 to 34; the wall is undercut to 20.4 up to layer 26, 19.8 above
+    "a ledge from a straight wall gets a body from the bed; over an undercut its roof stands on the undercut's top; no further than a step past it; controls: no ledge, and a wider undercut's roof" {
+        // a ledge 1.2 x 2 mm out from a wall, from layer 30 to 34; the wall is undercut to 20.8 up to layer 26, 19.8 above
         val nub = sq(19.8, 9.0, 21.0, 11.0)
         fun model(low: Double, withNub: Boolean) = List(fn) { j ->
             val wall = sq(0.0, 0.0, if (j <= 26) low else 19.8, 20.0)
@@ -184,11 +209,15 @@ class SupportBodyTest : StringSpec({
         val under = listOf(sq(20.2, 7.0, 24.0, 13.0))
         fun body(gen: List<LayerSupport>) = gen.subList(0, 27).sumOf { l -> if (l.walls.isEmpty()) 0.0 else areaMm2(Booleans.intersection(laid(l), under)) }
         body(fineGen(model(19.8, true))) shouldBeGreaterThan 1.0
-        val undercut = model(20.4, true)
+        val undercut = model(20.8, true)
         val s = fineGen(undercut)
         areaMm2(s[28].interfaceTop) shouldBeGreaterThan 0.2
         freeRoofs(s, undercut).filter { it < 30 } shouldBe emptyList()
         fineGen(model(19.8, false)).all { all(it).isEmpty() } shouldBe true
+        // the roof's room is from 20.43 to 21: over an undercut to 20.4 it is laid to a step past that, 20.54
+        fun reaches(low: Double) = fineGen(model(low, true)).filter { it.interfaceTop.isNotEmpty() }.maxOf { l -> l.interfaceTop.maxOf { it.bounds()[2] } }
+        reaches(20.4).toDouble() shouldBe (20540.0 plusOrMinus 20.0)
+        reaches(20.6).toDouble() shouldBe (20740.0 plusOrMinus 20.0)
     }
 
     "each body line lies on a body line of the layer below; control: one layer's lines half a pitch off are found" {

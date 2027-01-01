@@ -4285,6 +4285,8 @@ reading. The catalog gains `support_unheld_mm` on its three cases with support; 
 
 ## 107. Support is a roof over a sparse body that goes straight down; a face is laid whole or not at all (2026-12-21)
 
+Amended by 134: a face is held as far as its roof stands, no longer whole or not at all.
+
 **Context.** Tree support stood its roof on tips at the points of a lattice, needles a line or two across, and laid the
 roof as the face's per-layer strips beyond the step. On a sloped face the roof was a sheet leaning with the slope, held
 only where a tip stood under it, and its lines between tips spanned air (decision 106's reading found it). Between tips
@@ -4430,7 +4432,7 @@ most of it about as many. Under the 10 x 10 mm wing 10 mm up below, laid at thos
 where the air column against its air unit read 25 (3.26), and the plastic against the air unit 7.3 (2.12). A decision
 weighing support is weighed with that support term, which can change whether support is taken, the pose, or the layer
 height chosen. What the estimate leaves out: the gap kept beside the model (the body less the model grown by the side
-gap), the first layer's wider lines, the lines' links along the body's edge, the speck filter, a face no body can stand under, and a column standing on the model (counted to the bed).
+gap), the first layer's wider lines, the lines' links along the body's edge, the speck filter, a face no body can stand under, and a column standing on the model (counted to the bed; amended by 134).
 SupportPlasticTest (plymeld-commands) slices a T (two 10 x 10 mm undersides 10 mm up), a ramp (an underside rising 15
 degrees from the bed to 4.6 mm), and a shelf (a 10 x 10 mm underside 16 mm up) with support on, and holds the estimate
 within 15 % of the support and interface plastic the g-code lays (the filament's E, its diameter and flow set by the
@@ -5068,7 +5070,7 @@ pre-print check found the empty spot, after the whole slice.
   side gap (a ledge narrower than the gap over a straight wall), or what is clear is too narrow for a line of support or
   stands on nothing that holds it. The plan then refuses, naming the region, the gap, and the line width: the spot's
   support is generated and its lines laid out on the plan's own layers, by the code the slice lays them by
-  (`IncrementalSlicer.bareLockedSpots`). It depends on the pose and the layer heights, so it is read once those are chosen,
+  (`IncrementalSlicer.supportReading`). It depends on the pose and the layer heights, so it is read once those are chosen,
   before the object order is weighed and before anything is written.
 - An `"always"` and a `"never"` region hold the same faces where their boxes share volume, or where they share only a
   height and a level face looking down over air lies on it. A side shared in x or y, or a height with no such face on it, is no
@@ -5530,7 +5532,7 @@ nearest whole layers, 0 laying support onto the model. The gap's layers are left
 - A locked spot the gaps leave no room in is refused by the plan as before; the refusal names the gap under support too.
 
 The search's estimate of support's plastic does not read this gap: it counts every column down to the bed (decision 108),
-where support has none.
+where support has none. Amended by 134: it counts down to the model's surface, less this gap.
 
 **Rejected.** One least for both gaps, in a single setting: the two surfaces are not always wanted alike (the surface
 support stands on faces up and is often in sight; the face it holds up is where its roof must hold), every other value of
@@ -5580,6 +5582,259 @@ sizes, three spacings, and both kinds of middle; in written files at two layer h
 middle twice at one place, and the check finds nothing; controls: a ring gone round twice, by geometry and by the check;
 both seen to fail on the code before), DoubledCheckTest (a ring of two turns and a loop's start laid again are found; one
 turn, joined rings, a spiral, a line out and back, and a scarf seam are not).
+
+## 132. Support keeps its gaps by the whole line, from every part of the model near it (2026-12-30)
+
+Amends 107 on where the roof lies, 118 on where a locked spot's roof starts, and 130 on how the gaps are counted.
+
+**Context.** A roof was laid under the area of the face it holds up, a top gap below it, less the model beside it grown by the
+side gap. The interface's lines run to the edge of that area, so their middles lay on it and half of each bead past it. Two
+things followed.
+
+- Under a face that steps out a layer at a time, the area ends right where the layers of the gap end: past the edge lies the
+  lower part of the same underside, a layer or more nearer. On small shapes at 0.08 mm layers (a slope, a round bowl,
+  and stairs 0.16 mm high; the gap 0.24 mm), 18, 24, and 14 % of the roof seen from above had 0.16, 0.16, and 0.08 mm of empty layers over
+  it.
+- Beside a wall, the interface passed it at the side gap less half a line: 0.2 mm where the gap is 0.4 mm. The body kept the
+  whole gap: its loop runs half a line inside its area.
+
+And the top gap was a number of layers worked out at the settings' layer height, so on layers of other heights it was as many
+layers of whatever thickness lay there: one of 0.16 mm for a least of 0.2 mm.
+
+**Decision.** One rule says how near support may lie to the model (`Supports.Clearance`), and the roof, the body, and the foot
+of support on the model all keep it, every line by its whole bead: beside it on its own layer the model is at least the side
+gap from its edge; over it, whichever part of the model that is, at least the top gap's empty layers; under it, at least the
+bottom gap's.
+
+- An area whose lines lie half a line inside it (the body, by its loop) is kept off the model by the gap; one whose lines run
+  to its edge (the interface) by half a line more. The interface's beads then reach the edge the body's do.
+- The gaps over and under are heights, read on the layers as they lie (`Gap.keptUm`): a roof starts on the highest layer whose
+  top is the gap under the face. Layers following a surface are fitted to its height and rounded, and come out a micrometer or
+  two under the thickness a gap was meant for; up to 5 µm short counts as the gap (`Gap.FIT_UM`, plymeld's choice, not a
+  measurement), or such a stack would leave a second layer out for it.
+- The first layer's lines are wider than support's others, and are kept off by their own width.
+- What is left too narrow for a line's middle is laid as body where a loop fits, or not at all; a face none of whose roof can
+  be laid, or stands, gets none, as before. In a locked spot the roof starts where a line of it is clear, not where its edge
+  touches the gap.
+- The search's estimate of support's plastic leaves out the half line along a sloped face's contours.
+
+The pre-print check reads the same from the file's lines alone (`SupportClearanceCheck`): the length of support with less than a
+gap over it, beside it, or under it, and the nearest place. It warns, one line per object, as the support-standing rule does:
+the file prints, and its support is only harder to take off.
+
+**Rejected.** The roof kept off the layers over it by the whole area of its beads, and the side gap left as it was: two
+measures of one gap, the wall beside a roof as fused as the face over it. A side gap half a line wider for everything: the
+body, which keeps the gap already, would move off the model for the interface's sake. Interface laid with a loop round it, as
+the body is: a loop along every strip of a slope, one or two lines wide, in place of short lines across it that come off
+easily. The side gap kept to the layers over support too, so no face lies diagonally near it: a slope's roof would lose the
+side gap's width on every layer, and most slopes their roof. Fewer empty layers where one layer nearly reaches the least (0.19
+of 0.2 mm): the least is a setting, to be lowered there.
+
+**Consequences.** On those shapes no roof is nearer than the gap and no line nearer than 0.4 mm to a wall. The roof seen from above
+is 2, 6, and 6 % smaller (344.7 of 351.1 mm², 75.4 of 80.0, 166.9 of 178.2), and where a layer steps out by less than a line, more of the face
+is held a layer or more lower than right at the gap: on the slope 54 % of the roof under the model has just the gap over it, where
+61 % had, and 30 % one layer more, where 9 % had. A face stepping out so little a layer that within the gap and the interface's
+layers it does not get past the side gap and half a line gets no support (outside a locked spot), where before the side gap alone
+decided it. SupportClearanceTest reads the distances from the written g-code on a slope, a bowl, stairs, and support standing on a slope, at
+0.08 mm layers and at heights following the surface, and as controls with smaller gaps set; SupportClearanceCheckTest holds
+the generator's areas to the rule on stacks of outlines, with the roof as it was as the control, and the check to lines written by hand.
+
+## 133. Support keeps its gaps from the model as laid, and none is laid without a body under its roof (2026-12-30)
+
+Amends 132 on what the gaps are kept from, and 107, 118, and 130 on when a face gets no support.
+
+**Context.** Decision 132 keeps the gaps from the model's outlines. Two kinds of the model's lines lie outside them. A place
+thinner than the narrowest line is laid as one line of that width, its bead past the outline on both sides. A wave
+overhang's beads are laid in the air with nothing to squash them, so they are round, about as thick as they are wide
+(0.45 mm for the bundled section of 0.16 mm²): at 0.08 mm layers they hang more than four layers under their own. And
+waves were laid over faces support holds up, and beside them, wherever the part of the object laid was not the one the
+support is laid with.
+
+A second case: support standing on the model needs room for the gap under it, a layer of body, its interface, and the gap over
+it: 0.72 mm at 0.08 mm layers. A roof was held to stand where the model lay within the overhang step under it, and the
+bottom gap was cut out afterward, so a face lying lower than that got its interface alone, two layers of lines laid in the
+air.
+
+**Decision.**
+
+- What the model lays outside its outlines counts as the model (`Beyond`, `Supports.Params.beyond`): lines wider than their
+  place, of every part, and the wave beads, on their own layer and each one they hang into. Support is made from the outlines, and
+  where the edge of one of its beads comes too near one of these it is made again clear of them, until it comes near none. (The
+  beads' edges, not the area the lines' middles run in: a line reaching over the outer half of a roof's edge line alone counts.)
+- A face support holds up is support's: the generator says which faces it holds (`Supports.Generated`), and no wave
+  overhang is laid over them, in any part of the object. Before, the layers' areas were compared.
+- The bottom gap is cut before a roof is judged to stand, and across a gap a roof does not stand on the model: only on
+  body, on the bed, or, with a bottom gap of 0, on the model it touches. A face none of whose roof stands gets none, as before.
+  Amended by 134: on body that itself stands, and only what of the roof stands is laid.
+- The plan reads this on its own layers before the slice (`IncrementalSlicer.supportReading`), for every spot and not the locked
+  ones alone. A locked region in which nothing can be laid is refused, as one too narrow for a column is, with the room the
+  face has, the room support needs, and what lays the face without the rule; so is a spot a plan file locks. A spot the search chose is dropped, and with
+  `plan.support.enabled = true` the face is left out; the plan says so, why, and what lays the face instead: wave overhangs
+  where they reach it, else its own walls and lines over the air.
+- The pre-print check reads a wave bead as thick as it is, and takes a line's widest place from stretches of consecutive
+  moves 0.05 mm long together, not from single moves that long: a line widest over shorter moves alone was read too wide
+  everywhere else. Each move is as wide as its own plastic over its own length and no further; a line is round where it
+  begins and ends, and on the outside of a turn by the narrower of the two moves that meet there. A round end on every move
+  put a wide move's width over the narrower one that follows it. The same widest place feeds two other rules, the one on lines laid
+  twice and the one on another tool's line showing at the surface; both are tested on lines of 0.02 mm moves (DoubledCheckTest,
+  ExposedSliverTest), beside the same lines in long moves and beside a wide place too short to count.
+- What the support-clearance rule cannot judge it says (`SupportClearanceCheck.unjudged`), as a note with the slice: an object read in
+  warped space (curved layers, a lifted bridge), and the gap beside the model where its lines may lie as far off the outline as that gap (a
+  fuzzy skin as thick). Before, both were passed over in silence.
+
+**Rejected.** The interface laid on the model across the gap, with no body: its lines have nothing under them. The gaps made
+smaller where the room is short: the support fuses to the face, the surface under it, or both; the gaps are settings, to be lowered by who
+wants that. A locked region with no room laid as nothing, with a note: a requirement that is not met is refused, as decision
+118 does for one no column fits in. Reading every wide line and wave bead before the first support is made: most
+objects have none near support, and finding out costs a look at the lines beside it.
+
+**Consequences.** The plan's reading takes the outlines and the waves, not the walls, which are not made yet: a line wider than its place
+can still take support from a spot the plan counted, and the check after the slice then refuses the file, naming the spot.
+Reading chosen spots too costs the plan one slice of the object's outlines and one pass of the support generator.
+Still open: a face held anywhere is laid whole, so a strip of it too narrow for a body, off to the side of the rest and lower (the underside of a
+fin 0.2 mm thin under a supported slab), keeps its interface with nothing under it; the pre-print check reports it as resting
+on nothing. Amended by 134: it is taken away.
+SupportAsLaidTest slices a fin thinner than a line, a waved face beside a supported one, an object in two parts, and a face
+a few layers over a surface; SupportClearanceCheckTest holds the generator and the check to each by hand.
+
+## 134. Interface stands on a body that stands; support that cannot is not laid, and its plastic is counted from what it stands on (2026-12-31)
+
+Amends 133 on when a face gets no support, 107 on what holds a roof up, and 108 and 130 on where the estimate of a column ends.
+
+**Context.** A face's roof was laid whole where any piece of it reached any body laid below, or interface that did, a step out at
+a time. Nothing asked whether that body stood itself, or how much of the roof it held. Beside and over a slope the side gap
+cuts the column to a wedge: a line of body fits here and there, a fraction of a millimeter long, starting in the air. From
+one such scrap each layer's strip of interface was held by the strip beside it, and the whole face got its interface: a leaning
+sheet two layers thick with nothing under it. The rule is as old as the roof (107); keeping support clear by the whole line
+(132), which cuts the column and not what the cut leaves without a foot, made it befall faces whose support had stood,
+nearer to the model than the gaps. A cantilever's support is a requirement of the search's own, so such a face was
+"required" and got the sheet.
+
+The estimate of support's plastic counted every column down to the bed. Under a face high above the bed and close
+over the model it read several times the column there is.
+
+And a written plan named a spot, in an object of several parts, for the smallest part whose box held the middle of the spot's top.
+A part that reaches round another has such a box and no surface there.
+
+**Decision.**
+
+- A body holds a roof up only where it stands, read bottom up (`Supports.Feet`): on the bed, within the overhang step of a body that
+  stands on the layer below, or with its foot on the model: the middle of its lowest line within the side gap and the step of
+  the model across the bottom gap. By a slope that is as near as the side gap lets a foot come; by a wall steeper than
+  that a body beginning in the air, where the room first takes a line, stands on nothing.
+- Only the roof that stands is laid. A strip of it stands within the overhang step of such a body, as a line of the model over the
+  one below, or straight over the model across the bottom gap (nothing is bonded across a gap, so nothing hangs past it). The
+  interface over it stands within that same footing's reach (`Supports.Footing`), never by leaning on the strip beside it. What does
+  not stand is not laid, nor the body under it. Interface over the model across the gap counts for a face a body stands under
+  somewhere: the near side of a face leaning out from a wall, too low for a body there, one further out. A face with no body
+  under any of it still gets none (133).
+- What of the support still rests on nothing is taken away, with what lies on it, read from the bed up
+  (`Supports.floating`): each layer's part further than the step from what is held below and from the model across the gap, but
+  for a line of body with its foot there and a bridge no longer than the body's spacing. The roof is then read again on what is
+  left, until nothing is taken away.
+- So no share decides whether a face is laid: each part of it is held or not by what stands under it (`Supports.told`), by the
+  planner's own rule for a layer over what is below. It is held within the overhang step of the beads of the roof's lines, or of the
+  model or the bed no further under it than the gap a roof keeps. The lines are the ones laid (`Supports.interfaceLines`, which the
+  planner lays the roof by), not the area they are laid in: roof with no line in it holds nothing, is not reported as roof, and the
+  face over it is unheld. Where `plan.support.interface.spacing` is set, what lies between two lines side by side is held by both, as
+  a bridge. The rest is told, scored, and laid as any face over air is: its droop
+  counts, the plan says how much of the face is held and what lays the rest, and wave overhangs may take a layer's piece no support holds any of.
+- A strip of roof the interface's lines miss gets one line through its middle. The lines lie at the pitch's places on the plate, so
+  whether a strip narrower than the pitch had one depended on where the object stands. The area is where a line's middle may run, so
+  one fits along any strip of it. No number is added: it is laid only where it is at least as long as a line is wide, and not within the
+  pitch of another line. A sliver too short for that keeps none. It is drawn in the roof as it is left once all that does not stand is
+  taken away, so it stands by the rule every line of the roof does: its middle within the step of what holds it.
+- The strip of a face along a wall, which the side gap keeps support from, is not support's to hold: it spans from the wall to
+  the nearest line of the roof beside it, no further than twice the gap, and is not counted against the face. With no roof beside it, it is.
+- A spot the search chose and nothing is laid in always says why (`IncrementalSlicer.supportReading`): no room, too low, held up in
+  part, narrower than a column of support, or stepping out by no more than holds itself; and what lays its faces instead.
+- A requirement of the search's own yields where no support can stand: the plan drops the spot and says that nothing but support
+  can lay the face, why none stands, and what lays it instead. A region's or a plan file's is the user's, and is refused.
+  Before, such a spot stayed in the plan and the pre-print check (`SupportCheck`) refused the file for having no support printed in it. The
+  spot is the search's own finding, made before anything was known of what stands there, so nobody can meet it by changing the job;
+  and with the spot gone, the plan, its score, and the slice say the same. The check still refuses a file missing support in a spot the plan keeps.
+- The search scores support as it is laid (`PoseDecision.decideWithTechnique`). It asks the generator, on the candidate's own
+  layers in its pose, for the candidates that could decide: the leader of every round, each finalist, the as-given pose's
+  best, and every candidate that would be among them were one of its spots, or all of them, laid nowhere: ranked behind with the cost
+  of support that would not be laid, it is found out. A spot in which nothing stands is taken out of every candidate at those layers, a face, or the part of one, left bare in another is not held,
+  their droop counts as it does without support (or as wave overhangs leave it, where they reach the region whole), and the candidates are ranked
+  again, until those that could decide hold up only what stands. So the summary, the written plan, and the score say the same. The
+  support of any other candidate is named as proposed, not checked to stand, wherever it is listed.
+- A locked spot's faces, a region's or a plan file's, are read the same way, not counted whole: with the pose and the plan locked too,
+  where nothing is searched, and where the search weighs layers or poses round them. The spot stays the user's: one nothing stands in is refused.
+- The search and the plan's last reading read an object's support in the same place: where the object lies when it is alone on the plate, its own
+  place where that is kept, else the middle of the bed. The interface's lines lie at the pitch's places on the plate, so the same face read
+  in two places was said to be held by two areas. Among several objects one lies elsewhere, and what its lines reach there may differ
+  a little from what the plan says.
+- Each of the chosen plan's spots none stands in is said once, with why and what lays its faces instead. Another candidate's is
+  named in the search's one line on what it read, as a candidate's not chosen.
+- One area: what is said of a spot none stands in, in the plan, its sentence, and the warning for support switched off, is the area
+  the survey counts as needing support.
+- The mark support leaves on the model under it is no larger than the faces it holds seen from below, and of a region held in part
+  that part's share of it. It was all of the model under the region's box, also where no column comes down.
+- What lays such a face is read from the planner (`Planner.waveArea`), by the plan's words and by the warning for support locked
+  off alike. Wave overhangs may be on and lay part of a face or none of it: one that steps out by less on each layer than the narrowest
+  area they are grown over is laid as the object's own walls and lines.
+- The estimate counts a face's column down to the model's surface under it, by rays from the face (its center, and for a face over 1 mm²
+  three places more), less the gap under support; to the bed where there is none (`SupportPlastic.Columns`). A face no
+  body can stand under is still counted as if one could: counted as nothing, support there would look free to the search.
+- A spot is named for the part with the largest area facing down in its box, seen from below, less what another part covers.
+  The box stays the spot's identity: a plan file with an older name lays the same support, and planning again writes the
+  new one. No migration: nothing reads the name.
+
+**Rejected.** The interface's lines counted from the object, not the plate, so that they fall alike wherever it stands: it moves every
+line of support in every file, and with a line in each strip the valleys measured hold the same without it.
+A share of the roof that must stand for the face to be laid, any piece, half, or all of it, as a constant or a
+setting: a face just under it loses support that stands, one just over it keeps strips that hang, and no share is right for
+both. Half of the roof on body alone: a fin leaning out 55 degrees over a plate, its foot 3 mm under
+its top, then lost its support at 0.2 mm layers, though all of it lay on a body or on the plate across the gap. The model across the gap
+holding a roof within the step, as a body does: beside a slope each layer's strip then stood on the model a step out from under it, and the
+hanging sheet stayed whole. Taking away what floats and never reading the roof again: the scraps would stay. The area reading's
+reach from the model's side (`SupportStanding`, each bead's whole width within the side gap and the step) in taking away: it holds
+lines up beside an upright wall, and takes away the feet of columns on a slope past 69 degrees. The check's own reading (each line's two edges near the
+model or held support) in the generator: it reads every column that stands on a slope steeper than about 25 degrees as standing on nothing. The search asking
+the generator for every spot it weighs: a support generation per candidate plan in every pose. The pre-print check taking the generator's
+rule for a line past the edge of a body (its middle within the step, where the check wants both edges): the two would agree, on a
+check that no longer sees what the generator gets wrong. Leaving the score as if
+the support stood and mending only the words: a pose could win by a face it does not hold up.
+
+**Consequences.** Faces close over a slope lose support that hung in the air, and so does the part of a face's support that
+hangs beside the rest (133's open point: a strip too narrow for a body, off to the side and lower). A candidate with three spots or
+more, better off with just two of them laid nowhere, can still be passed over; and with `plan.support.enabled = true` every face counts as held, a bare
+one among them. A requirement binds a plan on whose layers a part of the face can be held and yields on layers where none can, so
+the two are weighed with different costs. The search generates support a few times more, once for each such candidate's layers. The estimate
+is lower for support over the model, which can change a choice of pose or support; it is an upper bound where the room beside
+the model is short of a line. A mesh whose faces needing support are many casts a ray for each, once a pose.
+A face held in part has an edge where its support ends, which may scar it, and the rest of it may droop beside that edge. A face
+rising from a plate tells of its lowest strip, a few layers over the plate: too high to lie on it as on a roof, too low for a body.
+A piece of a layer support holds in part is not waved over its rest: the walls and lines lay it.
+Still open: the pre-print check reports support standing on a slope steeper than about 25 degrees as resting on nothing, all of it, since the side
+gap keeps its foot further from the slope than the check's reach; and an interface line whose middle is within the step of a body's edge, its outer
+edge up to half a line further. The outer edge of a face can lie past the reach of the roof's last line, by up to half a support line less
+the overhang step: 0.04 mm with lines of 0.4 mm and a step of 0.14 mm, nothing at the bundled share of 50 %. It is told as not held, and since the lines lie at the plate's
+places, its area can differ a little between the search and the slice. The same holds of the strip along a wall where the side gap is
+set to less than a line. The foot of a body's first line on
+a slope of 69 degrees has the outer 0.15 mm of its bead past the side gap from the model. And under a strip of a face no wider than
+the side gap and half a line, the roof is a layer lower than the top gap where the layers are 0.2 mm: no line's middle runs nearer.
+
+The reference that reads whether support stands (`SupportStanding`) and the generator share no rule. Each has its own of what a bridge between
+two held ends is, and of the ground beside the model where no support is due: the reference's is the outline grown by the side gap,
+the generator's where no line's middle may run. With one rule for both, a mistake in it would read as right. On whole
+models a mistake in a bridge rule still hardly shows, the feet's reach covering what a bridge would, so SupportBridgeRuleTest holds each of the
+two to the same pieces by hand. A face whose
+whole footprint lies in the side gap has no share held, and the reference says that (null), not a number.
+Tests: SupportClearanceCheckTest (a valley beside a rising face at four widths, held in part, the more the wider, no strip leaning on
+its neighbor, and no roof without a line; control: strips that do, laid by hand, are found; wider, or its hill flatter, held whole; the strip in a wall's side gap not counted;
+a wall leaning back 9 degrees, bare, and 21, laid; the same walls beside an open column, whose support runs on over nothing beside
+the first and not beside the second; a fin leaning out 55 degrees over a plate, held but for its lowest strip; a strip between two of the interface's lines, by hand, given one; controls: too
+short, beside a line, and two nearer than the pitch; the same strip under a shelf, given its line over a body from the floor and none where the body would begin in the air; a shelf's edge past the last line's reach), SupportBodyTest (an
+undercut under a part of a ledge's roof), SupportTechniqueTest (each reason a spot gets nothing; a candidate that never led,
+found out and chosen; control: where its support stands it stays behind; the mark under a face half its box and a face half held), SupportAsLaidTest (a side stepping out 0.6 mm and leaning out
+close over a slope, too close for a body, and held in part: chosen, with the switch on, and locked;
+control: further from it), SupportScoredAsLaidTest (the same side: the summary, the plan file, the score, and the slice agree on what is held
+and what is not, and what lays it, and the g-code's own beads hold the share said, to 0.015 of the face: 0.258 said and 0.255 laid, 0.770 and 0.765; the same said of the spot locked, by the plan's file, alone, and by a region, whose area in the decision is the one the plan's sentence says; controls: further from it, and with waves off),
+SupportClearanceTest (a file sliced with smaller gaps, checked by the config's: the warning as the slice prints it), SupportPlasticTest (a T on a block within 15 % of its g-code;
+control: the same T as high over the bed is not), SupportSpotNameTest.
 
 ## 135. The narrow island's time is read once the virtual machine has stopped compiling, as the least of many readings in turn (2026-12-31)
 

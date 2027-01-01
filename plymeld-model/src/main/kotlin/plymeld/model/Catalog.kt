@@ -425,15 +425,15 @@ object Catalog {
         s("plan.technique.bridge.tack.rise", INTENT, LENGTH, "how far along the line a tack rises back to the layer")
         s("plan.technique.bridge.tack.spacing", INTENT, LENGTH, "how far apart tacked lines lie across the bridge (its outermost lines first)")
         s("plan.support.enabled", INTENT, BOOL, "support: true = only where nothing else lays a face too steep to hold itself up (an overhang wave overhangs reach gets them instead), false = never, unset = decided per overhang")
-        s("plan.support.gap.side", INTENT, LENGTH, "horizontal gap between support and object; unset = plymeld's rule, one support line")
-        s("plan.support.gap.top.value", INTENT, LENGTH, "vertical gap between support top and object, rounded to whole layers; unset = one layer, at least gap.top.min")
+        s("plan.support.gap.side", INTENT, LENGTH, "horizontal gap from a support line's edge to the object's side; unset = plymeld's rule, one support line")
+        s("plan.support.gap.top.value", INTENT, LENGTH, "vertical gap between support's top and the object over it (every part of it), rounded to whole layers; unset = one layer, at least gap.top.min; 0 = laid touching")
         s("plan.support.gap.top.min", INTENT, LENGTH, "the least gap between support's top and the object when gap.top.value is unset (one layer, at least this)",
             0.2, "one layer with a minimum; 0.2 mm the top gap that held in another slicer's print where 0.1 mm fused")
         s("plan.support.gap.bottom.value", INTENT, LENGTH, "vertical gap between support standing on the model and the model's top under it, rounded to whole layers (the support's lowest interface.bottom_layers above it bottom interface); unset = one layer, at least gap.bottom.min; 0 = laid onto it")
         s("plan.support.gap.bottom.min", INTENT, LENGTH, "the least gap between support standing on the model and the model's top under it when gap.bottom.value is unset (one layer, at least this)",
             0.2, "as gap.top.min: the same gap, between a line and the plastic it is laid over and must come off")
         s("plan.support.column.width", INTENT, LENGTH, "the narrowest column of support laid: the narrowest overhang that gets support, judged with the overhang within this height above and below it (a sloped face is a stack of thin strips); narrower = no support, a speck; unset = plymeld's rule, two support lines")
-        s("plan.support.interface.top_layers", INTENT, COUNT, "interface layers under the object, the roof the support's body holds up; a face no body can stand under (no body laid, interface below, or model within the filament's overhang step, under any of its parts) gets none")
+        s("plan.support.interface.top_layers", INTENT, COUNT, "interface layers under the object, the roof the support's body holds up; laid only where it stands: on a body that stands itself (within the filament's overhang step of it) or, beside one, straight over the model across plan.support.gap.bottom; a face, or the part of one, with neither under it gets none")
         s("plan.support.interface.bottom_layers", INTENT, COUNT, "interface layers on top of what support stands on")
         s("plan.support.spacing", INTENT, LENGTH, "gap between the lines of the support's body, laid inside its loop on one phase on every layer, so each line lies on the line below")
         s("plan.support.interface.spacing", INTENT, LENGTH, "gap between interface lines; unset = plymeld's rule, lines at bead contact")

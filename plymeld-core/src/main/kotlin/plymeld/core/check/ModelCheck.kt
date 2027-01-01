@@ -44,13 +44,17 @@ import java.util.Locale
  *    and interface line with nothing laid under it, read from the bed up (a line on unheld support is unheld), a short
  *    stretch held at both ends counting as a bridge; one line for the file, its total and the layer with the most.
  *    Reported ([Result.said]), not refused (a body narrowing across its lines lays its loop over a gap; the reading under-reads in places);
+ *  - support clearance (with the same, [SupportClearanceCheck]): the length of support and interface line closer to the
+ *    model's lines than support's gaps, beside it, over it, and under it; one line for the file. Reported ([Result.said]),
+ *    not refused (the file prints; its support is harder to take off). What of these two could not be read is said ([Result.unjudged]);
  *  - tool (when the config's part tools are given): the model's lines printed by the tool (the T command in force) the
  *    config's loadout assigns the part whose own cross-section holds them; and on the object's outer surface, no line's
  *    bead covering a stretch of the outline that belongs to another tool's part alone (a filament showing outside its own
  *    part).
  *
  * Support, brim, purge tower, and the start template's lines are not the model's and are not judged as the model's; support
- * is read for what it holds up (the held-bridge rule) and for what it stands on (the support-standing rule).
+ * is read for what it holds up (the held-bridge rule), for what it stands on (the support-standing rule), and for how near
+ * the model it lies (the support-clearance rule).
  */
 object ModelCheck {
     private val TOOL = Regex("T\\d+")
@@ -153,18 +157,21 @@ object ModelCheck {
      * The check's outcome: its [problems] (the file is refused on any), and the laid-twice rule's measure over every layer
      * ([DoubledCheck.Summary]: reported, and among the problems only when [DoubledCheck.REFUSES]), and what it [said]
      * without refusing: the held-bridge rule's findings ([bridgeProblems]), reported until the planner lays no such line,
-     * and the support-standing rule's line ([SupportStandingCheck]), reported while the planner lays support on nothing.
+     * the support-standing rule's line ([SupportStandingCheck]), reported while the planner lays support on nothing, and the
+     * support-clearance rule's ([SupportClearanceCheck]).
      * [unlisted]: the problems found past the first maxProblems, counted but not listed (problems.size + unlisted is all
      * of them). [support]: the support-standing rule's reading ([SupportStandingCheck]), null when it was not asked for or
-     * the file lays no support.
+     * the file lays no support; [clearance]: the support-clearance rule's ([SupportClearanceCheck]), null as [support] is;
+     * [unjudged]: what those two did not read, and why ([SupportClearanceCheck.unjudged]).
      */
     class Result(val problems: List<String>, val laidTwice: DoubledCheck.Summary, val said: List<String> = emptyList(), val unlisted: Int = 0,
-                 val support: SupportStandingCheck.Reading? = null)
+                 val support: SupportStandingCheck.Reading? = null, val clearance: SupportClearanceCheck.Reading? = null,
+                 val unjudged: List<String> = emptyList())
 
     /**
      * As [check], with the laid-twice rule's measure and the held-bridge rule's findings ([Result]); with [supportReach]
      * (what a support line may rest on: the filament's overhang step, the support's spacing and gaps), the support-standing
-     * rule's too ([SupportStandingCheck]; null: not judged).
+     * rule's too ([SupportStandingCheck]; null: not judged), and the support-clearance rule's, by the same gaps ([SupportClearanceCheck]).
      */
     fun checkAll(text: String, parts: List<TriangleSoup>, zBaseMm: Double, tolUm: Long = 100, maxProblems: Int = LISTED,
                  imagesDir: java.nio.file.Path? = null, surface: Surface? = null, partTools: List<Int>? = null, zaa: ZaaRule? = null,
@@ -201,9 +208,14 @@ object ModelCheck {
         val standing = supportReach?.let { SupportStandingCheck.read(sf, it) }
         val standingSaid = if (standing == null) null else SupportStandingCheck.said(standing, supportReach)
             ?.also { w -> if (imagesDir != null) SupportStandingCheck.picture(sf, standing, w, imagesDir) }
+        // the support-clearance rule: the model's lines lie off its outline by the slicing tolerance, and a fuzzy skin's by its own
+        val clearance = supportReach?.let { SupportClearanceCheck.read(sf, it, slicingTolMm + fuzzMm) }
+        val clearanceSaid = if (clearance == null) null else SupportClearanceCheck.said(clearance, supportReach)
+            ?.also { w -> if (imagesDir != null) SupportClearanceCheck.picture(sf, clearance, w, imagesDir) }
+        val unjudged = supportReach?.let { SupportClearanceCheck.unjudged(sf, it, slicingTolMm + fuzzMm) }
         return Result(all.take(maxProblems),
             DoubledCheck.Summary(per.indices.mapNotNull { k -> per[k].twice.takeIf { it.spots.isNotEmpty() || it.capped }?.let { DoubledCheck.Layer(layers[k].z, "", it) } }),
-            per.flatMap { it.said }.take(maxProblems) + listOfNotNull(standingSaid), unlisted = maxOf(0, all.size - maxProblems), support = standing)
+            per.flatMap { it.said }.take(maxProblems) + listOfNotNull(standingSaid, clearanceSaid), unlisted = maxOf(0, all.size - maxProblems), support = standing, clearance = clearance, unjudged = listOfNotNull(unjudged))
     }
 
     /**
@@ -1051,15 +1063,26 @@ object ModelCheck {
             if (path.isEmpty()) return
             // a scarf seam's ramp and the pass laid over it at the loop's end are one line ([scarfJoined])
             scarfJoined(path, z)?.let { r -> for (i in path.indices) path[i] = path[i].first to r[i] }
-            // the widest from segments long enough that the file's rounding of E does not set it
-            fun long(ps: List<Pair<Seg, Double>>) = ps.filter { (s, _) -> Math.hypot(s.x1 - s.x0, s.y1 - s.y0) >= 0.05 }.takeIf { it.isNotEmpty() }
+            // the widest, from stretches long enough that the file's rounding of E does not set it: from each segment on, as many
+            // as reach 0.05 mm (a path widest over a run of shorter segments alone is widest there, not at its widest long one),
+            // each stretch as the segments' plastic, length, and thickness times length ([t], by the segment's place in the path)
+            fun long(ps: List<Pair<Seg, Double>>, t: (Seg) -> Double): List<DoubleArray>? {
+                val len = DoubleArray(ps.size) { ps[it].first.let { s -> Math.hypot(s.x1 - s.x0, s.y1 - s.y0) } }
+                val out = ArrayList<DoubleArray>(); var b = 0; var l = 0.0
+                for (a in ps.indices) {
+                    while (b < ps.size && l < 0.05) l += len[b++]
+                    if (l < 0.05) break
+                    out += DoubleArray(3).also { o -> for (i in a until b) { o[0] += ps[i].second * len[i]; o[1] += len[i]; o[2] += t(ps[i].first) * len[i] } }
+                    l = if (b == a + 1) 0.0 else l - len[a]
+                }
+                return out.takeIf { it.isNotEmpty() }
+            }
             var along = pathSince
             val past = if (returnMm <= 0) path else path.filter { (s, _) -> val at = along; along += Math.hypot(s.x1 - s.x0, s.y1 - s.y0); at >= returnMm - 0.002 }
-            val long = long(past) ?: long(path) ?: path
             val ts = if (thickness == null || z.isNaN()) null else DoubleArray(path.size) { i -> val s = path[i].first
                 thickness.at(z, (s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2).let { t -> if (t.isNaN() || t <= 0) h else t } }
             if (ts == null) {
-                val top = long.maxOf { it.second }
+                val top = (long(past) { h } ?: long(path) { h })?.maxOf { it[0] / it[1] } ?: path.maxOf { it.second }
                 val flank = h * (1 - Math.PI / 4)
                 for ((s, rate) in path) { s.t = h; if (top > 0) s.bead = flank + (s.w - flank) * minOf(1.0, rate / top) }
             } else {
@@ -1068,10 +1091,11 @@ object ModelCheck {
                 // (on one thickness throughout, the reading above). A thinner stretch lays less plastic per mm at the same
                 // width: read on the layer's stated height, a curved island's walls 0.44 mm wide read 0.32 mm where the layer
                 // is two thirds as thick as where it is thickest
-                val from = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Seg, Boolean>()).also { f -> for (p in long) f += p.first }
+                val at = java.util.IdentityHashMap<Seg, Double>().also { m -> for ((i, p) in path.withIndex()) m[p.first] = ts[i] }
+                val w0 = path[0].first.w
                 var c = Double.MAX_VALUE
-                for ((i, p) in path.withIndex()) { val (s, rate) = p
-                    if (rate > 0 && s in from) c = minOf(c, (s.w - ts[i] * (1 - Math.PI / 4)) * ts[i] / rate) }
+                for (o in long(past) { at[it]!! } ?: long(path) { at[it]!! } ?: path.mapIndexed { i, p -> doubleArrayOf(p.second, 1.0, ts[i]) }) { val rate = o[0] / o[1]; val t = o[2] / o[1]
+                    if (rate > 0) c = minOf(c, (w0 - t * (1 - Math.PI / 4)) * t / rate) }
                 if (c < Double.MAX_VALUE) for ((i, p) in path.withIndex()) { val (s, rate) = p; val t = ts[i]
                     s.bead = minOf(s.w, c * rate / t + t * (1 - Math.PI / 4)) }
                 for ((i, p) in path.withIndex()) p.first.t = ts[i]
@@ -1288,6 +1312,40 @@ object ModelCheck {
                 while (k < cellIds.size && cellIds[k] <= last) {
                     for (j in cellAt[k] until cellAt[k + 1]) { val i = cellSegs[j]; val q = 4 * i
                         best = minOf(best, pointSeg(px, py, s[q], s[q + 1], s[q + 2], s[q + 3]) - (less?.get(i) ?: 0.0)) }
+                    k++
+                }
+            }
+            return best
+        }
+        /**
+         * The distance to the nearest line's plastic (below 0: within it), searched within [r] of the segments: each as wide as its
+         * own half width [half] over its own length and no further, a move's plastic lying along it, and round at its two ends
+         * ([ends]: six numbers a segment, for its start and then its end the radius there and the direction, x and y, in which the
+         * line carries on from there; 0, 0: it ends there). Where the line carries on, the round only fills the outside of a
+         * turn, past both moves: put right round, a wide move's would reach over a narrower one's place.
+         */
+        fun nearestPlastic(px: Double, py: Double, r: Double, half: DoubleArray, ends: DoubleArray): Double {
+            var best = Double.MAX_VALUE
+            val rc = Math.ceil(r / cell).toInt(); val cx = cellOf(px); val cy = cellOf(py)
+            val gx0 = maxOf(cx - rc, lx); val gx1 = minOf(cx + rc, lx + w - 1)
+            if (gx0 > gx1) return best
+            for (gy in maxOf(cy - rc, ly)..minOf(cy + rc, hy)) {
+                val base = (gy - ly) * w
+                var k = lowerBound(cellIds, base + gx0 - lx)
+                val last = base + gx1 - lx
+                while (k < cellIds.size && cellIds[k] <= last) {
+                    for (j in cellAt[k] until cellAt[k + 1]) { val i = cellSegs[j]; val q = 4 * i
+                        val dx = s[q + 2] - s[q]; val dy = s[q + 3] - s[q + 1]; val l = Math.hypot(dx, dy)
+                        val fromX = px - s[q]; val fromY = py - s[q + 1]
+                        if (l < 1e-9) { best = minOf(best, Math.hypot(fromX, fromY) - half[i]); continue }
+                        val along = (fromX * dx + fromY * dy) / l; val aside = Math.abs(fromX * dy - fromY * dx) / l
+                        val past = maxOf(-along, along - l)
+                        if (past <= 0) { best = minOf(best, aside - half[i]); continue }
+                        best = minOf(best, Math.hypot(past, maxOf(0.0, aside - half[i])))
+                        val e = 6 * i + if (along < 0) 0 else 3
+                        val onX = ends[e + 1]; val onY = ends[e + 2]
+                        val x = if (along < 0) fromX else px - s[q + 2]; val y = if (along < 0) fromY else py - s[q + 3]
+                        if (onX == 0.0 && onY == 0.0 || x * onX + y * onY <= 0) best = minOf(best, Math.hypot(past, aside) - ends[e]) }
                     k++
                 }
             }
