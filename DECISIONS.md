@@ -5878,7 +5878,8 @@ filament's overhang step), or it is laid as a bridge between places that do, by 
   slower of the bridge speed and the tower's. The purge itself is never a bridge: what a change lays as bridges comes after
   its whole purge, the floor of a later purge that reaches further (the same plastic on a thinner layer takes more lines).
 - In the compact layout, the layers a band is laid on between two changes are counted back from the upper change.
-- The pre-print check reads the tower from the file (TowerCheck): each line's thickness from its plastic, so what it
+- The pre-print check reads the tower from the file (TowerCheck): each line's thickness from its plastic, by the flow of
+  the filament that lays it, so what it
   should lie on is known where a layer was skipped. Any line over nothing is refused, however small a share of its layer.
   The one allowance is the reading's own: a line is read in pieces of at most 0.1 mm, so a stretch no longer than one
   cannot be told from none. A line's end the filament coasts over (`hardware.filament.<key>.retract.coast.distance`) is

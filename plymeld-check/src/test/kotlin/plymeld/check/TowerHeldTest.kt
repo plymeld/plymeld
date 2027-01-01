@@ -122,7 +122,11 @@ class TowerHeldTest : StringSpec({
         // the coasted end is the bridge's last reach onto the wall: read as laid only as far as the filament coasts
         val coasted = slice(2, "0.2 mm", 1f, "$re.coast.distance" to "0.6 mm", "$re2.coast.distance" to "0.6 mm")
         allHeld("coasted", coasted)
-        coasted.rule.let { r -> TowerCheck.check(coasted.text, TowerCheck.Rule(r.stepMm, r.spanMm, r.flow, r.bridgeFlow, r.filamentMm2)).size shouldBe 1 }
+        coasted.rule.let { r -> TowerCheck.check(coasted.text, TowerCheck.Rule(r.stepMm, r.spanMm, r.plastic.let { TowerCheck.Plastic(it.flow, it.bridgeFlow, it.filamentMm2) })).size shouldBe 1 }
+        // each line's thickness by its own filament's flow: one of them half the other's. By one flow for both, sound layers read as over nothing
+        val half = slice(2, "0.2 mm", 1f, "hardware.filament.test-pla-2.flow" to "50%")
+        allHeld("one filament at half the other's flow", half)
+        TowerCheck.check(half.text, TowerCheck.Rule(half.rule.stepMm, half.rule.spanMm, half.rule.plastic)).size shouldBe 1
         allHeld("density 5 %, 0.28 mm layers", slice(2, "0.28 mm", 1f, "plan.layer.infill.density" to "5%", "$pu.tower.side_share.min" to "2"))
     }
 
@@ -149,7 +153,7 @@ class TowerHeldTest : StringSpec({
     }
 
     // ---- towers written by hand: 20 mm square, 0.4 mm lines, 0.2 mm layers ----
-    val rule = TowerCheck.Rule(0.2, 40.0, 1.0, 1.0, Math.PI * 1.75 * 1.75 / 4)
+    val rule = TowerCheck.Rule(0.2, 40.0, TowerCheck.Plastic(1.0, 1.0, Math.PI * 1.75 * 1.75 / 4))
     class Hand {
         val out = StringBuilder(); var z = 0.0
         fun layer(dz: Double = 0.2) { z += dz; out.append("G1 Z%.3f\n".format(Locale.ROOT, z)) }
@@ -189,7 +193,7 @@ class TowerHeldTest : StringSpec({
         TowerCheck.check(fixed("Prime tower, bridge"), rule) shouldBe emptyList()
         // not laid as bridges, or spanning further than the filament bridges: refused
         TowerCheck.check(fixed("Prime tower"), rule).single() shouldContain "at z 1.600"
-        TowerCheck.check(fixed("Prime tower, bridge"), TowerCheck.Rule(0.2, 2.0, 1.0, 1.0, rule.filamentMm2)).single() shouldContain "at most 2 mm apart"
+        TowerCheck.check(fixed("Prime tower, bridge"), TowerCheck.Rule(0.2, 2.0, rule.plastic)).single() shouldContain "at most 2 mm apart"
     }
 
     "a change's whole purge is laid on plastic and never as a bridge, with what the next purge needs laid after it: three changes resuming after a long stretch without one, their purges unequal, on bands laid every third layer; control: a floor one line short is refused" {

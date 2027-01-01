@@ -1,10 +1,11 @@
 package plymeld.core.check
 
 import plymeld.core.Feature
+import plymeld.model.Context
+import plymeld.model.NozzleCone
 import plymeld.model.Setup
 import plymeld.model.SliceSettings
 import plymeld.model.bridgeSpanMm
-import plymeld.model.coastMm
 import java.util.Locale
 
 /**
@@ -14,7 +15,7 @@ import java.util.Locale
  *
  *  - a line's thickness is read from its plastic: what it pushes per mm (along most of what is laid without a stop, so a
  *    retraction's restore spread over its start does not count) is its cross-section, and with its stated width and
- *    the flow the config gives it, that is the height it is laid at (a tower layer may be thicker than the layer it is laid
+ *    the flow the config gives the filament of the tool that lays it, that is the height it is laid at (a tower layer may be thicker than the layer it is laid
  *    on, where the tower was left out of the layers before it). What lies under the line is the tower's lines topping nearest
  *    its bottom, within half its thickness, not the layer before it (a band laid every third layer, three times as thick,
  *    stands three layers down); none there, nothing is under it. The first layer lies on the bed;
@@ -24,7 +25,7 @@ import java.util.Locale
  *  - a line laid as a bridge ("Prime tower, bridge") is held over air too, where the stretch over air runs between two held
  *    places of it no further apart than the filament bridges ([Rule.spanMm]). A line not laid as one is not;
  *  - a line's end coasted over is laid (as the model's lines are read, ModelCheck.layers): moves that push nothing, going on
- *    from the line at its own feed rate for no longer than the filament coasts ([Rule.coastMm]) and followed by a retraction.
+ *    from the line at its own feed rate for no longer than the filament coasts ([Plastic.coastMm]) and followed by a retraction.
  *
  * Every line of the tower is held, or the file is refused ([check]). The one allowance is what this reading cannot tell: a
  * line is read in pieces at most [PIECE_MM] long, each as its middle point, so where a stretch over nothing starts and
@@ -32,20 +33,27 @@ import java.util.Locale
  */
 object TowerCheck {
     /**
+     * What a line's plastic is read by, its own filament's: [flow], the plastic pushed over the bead's own (the filament's flow
+     * ratio), and [bridgeFlow] times that for a bridge (plan.layer.bridge.flow); [filamentMm2], the filament's cross-section;
+     * [coastMm], how much of a line's end before a retraction is laid with no filament pushed, by the pressure left in the nozzle
+     * (hardware.filament.retract.coast.distance; 0: none).
+     */
+    class Plastic(val flow: Double, val bridgeFlow: Double, val filamentMm2: Double, val coastMm: Double = 0.0)
+
+    /**
      * What a tower line may rest on, and what its plastic is read by: [stepMm], the filament's overhang step
      * (plymeld.model.Overhang.stepMm); [spanMm], the longest span a bridge holds (hardware.filament.bridge.span.max, the
-     * least of the print's filaments'; null: none set, any span); [flow], the plastic pushed over the bead's own
-     * (the filament's flow ratio; one filament's for all, as what lies under a line is found within half its thickness, which a
-     * few percent of plastic do not change), and [bridgeFlow] times that for a bridge (plan.layer.bridge.flow); [filamentMm2], the filament's
-     * cross-section; [coastMm], how much of a line's end before a retraction is laid with no filament pushed, by the pressure left in
-     * the nozzle (hardware.filament.retract.coast.distance; 0: none).
+     * least of the print's filaments'; null: none set, any span); [byTool], each tool's filament (by the file's T number), and
+     * [plastic], that of a line laid before the file names a tool, or by one not in [byTool].
      */
-    class Rule(val stepMm: Double, val spanMm: Double?, val flow: Double, val bridgeFlow: Double, val filamentMm2: Double, val coastMm: Double = 0.0) {
+    class Rule(val stepMm: Double, val spanMm: Double?, val plastic: Plastic, val byTool: Map<Int, Plastic> = emptyMap()) {
         companion object {
             /** The rule [setup]'s values give. */
             fun of(setup: Setup): Rule {
-                val s = SliceSettings.of(setup)
-                return Rule(s.overhang.stepMm, setup.bridgeSpanMm(), s.flowRatio, s.bridgeFlow, Math.PI * s.filamentDiameterMm * s.filamentDiameterMm / 4, setup.coastMm())
+                fun plastic(c: Context) = SliceSettings.of(setup, c).let { Plastic(it.flowRatio, it.bridgeFlow, Math.PI * it.filamentDiameterMm * it.filamentDiameterMm / 4, it.coastMm ?: 0.0) }
+                val each = setup.objects.indices.flatMap { o -> listOf(Context(o)) + setup.objects[o].parts.indices.map { Context(o, it) } }
+                return Rule(SliceSettings.of(setup).overhang.stepMm, setup.bridgeSpanMm(), plastic(Context()),
+                    each.mapNotNull { c -> NozzleCone.toolOf(setup, c)?.let { it to c } }.distinctBy { it.first }.associate { (t, c) -> t to plastic(c) })
             }
         }
     }
@@ -159,18 +167,20 @@ object TowerCheck {
     }
 
     private val WORD = Regex("\\s+")
+    private val TOOL = Regex("T\\d+")
     private val LABELS = setOf(Feature.TOWER.label, Feature.TOWER_BRIDGE.label)
 
     /** The tower's moves as [text] lays them (arcs in chords, ModelCheck.arcChords), each with the thickness its plastic gives. */
     private fun moves(text: String, r: Rule): List<Move> {
         val out = ArrayList<Move>()
-        var x = Double.NaN; var y = Double.NaN; var z = Double.NaN; var w = 0.4; var feature = ""; var run = 0; var going = false
+        var x = Double.NaN; var y = Double.NaN; var z = Double.NaN; var w = 0.4; var feature = ""; var run = 0; var going = false; var p = r.plastic
         // the moves since the line just laid that push nothing: its coasted end, if a retraction comes before they are longer than one
         val dry = ArrayList<Move>()
         for ((i, raw) in text.lineSequence().withIndex()) {
             val l = raw.trim()
             if (l.startsWith(";TYPE:") || l.startsWith("; FEATURE:")) { feature = l.substringAfter(':').trim(); going = false; continue }
             if (l.startsWith(";WIDTH:") || l.startsWith("; LINE_WIDTH:")) { w = l.substringAfter(':').trim().toDouble(); going = false; continue }
+            if (TOOL.matches(l.substringBefore(';').trim())) { p = r.byTool[l.substringBefore(';').trim().substring(1).toInt()] ?: r.plastic; going = false; continue }
             if (!l.startsWith("G")) continue
             val c = l.substringBefore(';').trim().split(WORD)
             val arc = c[0] == "G2" || c[0] == "G3"
@@ -184,12 +194,12 @@ object TowerCheck {
                 dry.clear()
                 fun add(ax: Double, ay: Double, bx: Double, by: Double, h: Double) { if (ax != bx || ay != by) out += Move(ax, ay, bx, by, w, z, h, feature == Feature.TOWER_BRIDGE.label, run, i + 1) }
                 val len = if (!arc) Math.hypot(nx - x, ny - y) else ToolHeatCheck.arcMm(x, y, nx, ny, num('I') ?: 0.0, num('J') ?: 0.0, c[0] == "G2")
-                val h = thick(e * r.filamentMm2 / len / (r.flow * (if (feature == Feature.TOWER_BRIDGE.label) r.bridgeFlow else 1.0)), w)
+                val h = thick(e * p.filamentMm2 / len / (p.flow * (if (feature == Feature.TOWER_BRIDGE.label) p.bridgeFlow else 1.0)), w)
                 if (arc) ModelCheck.arcChords(x, y, nx, ny, x + (num('I') ?: 0.0), y + (num('J') ?: 0.0), c[0] == "G2") { ax, ay, bx, by -> add(ax, ay, bx, by, h) }
                 else add(x, y, nx, ny, h)
             } else {
-                if (e < 0) { if (dry.isNotEmpty() && dry.sumOf { it.len } <= r.coastMm + ROUND_MM) out += dry; dry.clear() }
-                else if (moved && e == 0.0 && !arc && num('F') == null && r.coastMm > 0 && (going || dry.isNotEmpty())) out.last().let { q -> dry += Move(x, y, nx, ny, q.w, q.z, q.h, q.bridge, q.run, i + 1) }
+                if (e < 0) { if (dry.isNotEmpty() && dry.sumOf { it.len } <= p.coastMm + ROUND_MM) out += dry; dry.clear() }
+                else if (moved && e == 0.0 && !arc && num('F') == null && p.coastMm > 0 && (going || dry.isNotEmpty())) out.last().let { q -> dry += Move(x, y, nx, ny, q.w, q.z, q.h, q.bridge, q.run, i + 1) }
                 else if (moved) dry.clear()
                 if (moved || e < 0) going = false
             }

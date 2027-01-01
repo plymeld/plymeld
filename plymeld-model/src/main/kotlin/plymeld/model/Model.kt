@@ -239,10 +239,6 @@ fun Setup.pressureAdvanceByTool(): Map<Int, Double> {
 fun Setup.bridgeSpanMm(): Double? = objects.indices.flatMap { o -> listOf(Context(o)) + objects[o].parts.indices.map { Context(o, it) } }
     .mapNotNull { (Resolver.resolveOrNull(this, "hardware.filament.bridge.span.max", it)?.value as Number?)?.toDouble() }.minOrNull()
 
-/** The most of a line's end any of the print's filaments coasts over (mm; hardware.filament.retract.coast.distance); 0 = none does. */
-fun Setup.coastMm(): Double = objects.indices.flatMap { o -> listOf(Context(o)) + objects[o].parts.indices.map { Context(o, it) } }
-    .maxOfOrNull { (Resolver.resolveOrNull(this, "hardware.filament.retract.coast.distance", it)?.value as Number?)?.toDouble() ?: 0.0 } ?: 0.0
-
 /** Whether the machine sets its own pressure advance (hardware.machine.firmware.own_pressure_advance): plymeld then writes none. */
 fun Setup.ownPressureAdvance(): Boolean = machine["hardware.machine.firmware.own_pressure_advance"]?.value == true
 
