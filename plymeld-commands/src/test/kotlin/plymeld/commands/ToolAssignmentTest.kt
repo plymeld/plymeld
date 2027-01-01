@@ -181,6 +181,29 @@ class ToolAssignmentTest : StringSpec({
         ModelCheck.check(g, plan.parts, plan.parts.minOf { it.bounds()[2] }, partTools = pr.partTools(plan)).shouldNotBeEmpty()
     }
 
+    "the slice's check reads the purge tower: an object of two filaments passes; control: some of the tower's layers left out, what is laid next over nothing is refused" {
+        val d = dir("hw.toml" to hardware, "lo.toml" to loadout("t3" to "pla-generic", "t4" to "red") + lock("duo", "duo_pa", 3) + lock("duo", "duo_pb", 4) +
+            "[plan]\npose = \"as-given\"\nplacement = \"as-given\"\ntechnique.flat.heights = \"one\"\ntechnique.flat.layer.height = \"0.2 mm\"\n")
+        val duo = d.resolve("duo.3mf").also { TechniqueSamples.threeMf(it, "duo", listOf("pa" to TechniqueSamples.box(100.0, 110.0, 0.0, 120.0, 130.0, 3.0), "pb" to TechniqueSamples.box(135.0, 110.0, 0.0, 155.0, 130.0, 3.0))) }
+        val cfs = listOf("hw.toml", "lo.toml"); val models = listOf(duo)
+        val g = slice(d, cfs, models, "tower.gcode")
+        problems(d, cfs, models, g).shouldBeEmpty()
+        // the tower's printing moves between z 1 and 1.9 mm left without plastic
+        val word = Regex(" E[0-9.]+"); var z = 0.0; var tower = false; var left = 0
+        val cut = g.lineSequence().map { l ->
+            if (l.startsWith("; FEATURE:") || l.startsWith(";TYPE:")) tower = "Prime tower" in l
+            if (l.startsWith("G1 ")) Regex(" Z([0-9.]+)").find(l)?.let { z = it.groupValues[1].toDouble() }
+            if (tower && z > 1.0 && z < 1.9 && l.startsWith("G1 ") && word.containsMatchIn(l)) { left++; l.replace(word, "") } else l
+        }.joinToString("\n")
+        (left > 10) shouldBe true
+        problems(d, cfs, models, cut).count { "the purge tower's layer at z" in it && "of line over nothing" in it } shouldBe 1
+        // what the slice says of it: held, and where the least of it is right over plastic; cut, the problem alone
+        val pr = Product(ConfigStack.load(cfs, emptyList(), d), models, null) { }; val plan = pr.decide()
+        fun said(text: String) = ArrayList<String>().also { s -> SliceSession(keepSlicers = false).check(pr, plan, pr.result.setup, d.resolve("check.gcode"), text, pr.partTools(plan), { s += it }) }.filter { it.startsWith("purge tower: ") }
+        said(g).single() shouldContain "layers is held, none over nothing"
+        said(cut).shouldBeEmpty()
+    }
+
     "two parts on filaments 3 and 4 print with T2 and T3, starting with the first one printed; control: the tools swapped is refused part by part" {
         var root = Path.of("").toAbsolutePath()
         while (!Files.isDirectory(root.resolve("test-models"))) root = root.parent ?: error("test-models/ not found")

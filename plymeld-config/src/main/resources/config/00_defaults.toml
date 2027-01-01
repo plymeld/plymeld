@@ -244,7 +244,7 @@ tower.gap = "5 mm"
 # the tower's first layer, its brim included, no faster than this: the object's first-layer speed unless set slower
 tower.first_layer.speed = "= plan.mechanism.motion.first_layer.speed"
 # the tower above its first layer: at the visible lines' speed, as the walls beside it, not the hidden lines' much faster
-# one; set faster where a tower is known to hold
+# one; set faster where a tower is known to hold. Its lines over its ribs keep to the bridge speed
 tower.speed = "= plan.mechanism.motion.visible.speed"
 # a brim around the tower's first layer whatever the object's (a tower's footprint is small for its height), twice as
 # wide as the object's brim would be; each side at least half the tower's height (a tall, thin tower sways).

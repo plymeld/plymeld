@@ -63,6 +63,42 @@ class PurgeTowerTest : StringSpec({
     val banded = PurgeTower(165_000, 204_365, 35_000, 30.0, 400, 4_070, changes8, tops8)
     fun bead(p: ToolPath) = p.heightUm / 1000.0 * (0.4 - p.heightUm / 1000.0 * (1 - Math.PI / 4))
 
+    "every purge lands on solid laid under it, and the lines over ribs are bridges; control: a layer of ribs is under some layer" {
+        for (layout in listOf(compact to changes8, banded to changes8, t to changes)) {
+            val (tower, ch) = layout
+            // by band (the depth shared by the most changes on a layer): how far from its front edge the last layer printed there is solid
+            val bands = ch.max(); val depth = (tower.depthUm - 800) / bands
+            val solid = LongArray(bands) { Long.MAX_VALUE / 2 }
+            var overRibs = 0
+            for (i in 0..tower.top) {
+                val l = tower.layer(i, ch[i])
+                fun ys(p: ToolPath) = (0 until p.xy.size / 2).map { p.xy[2 * it + 1] - 204_365 - 400 }
+                val now = HashMap<Int, Long>()
+                for (p in l.base + l.purges.flatten()) {
+                    if (p.closed) continue
+                    val k = ((ys(p).min() + ys(p).max()) / 2 / depth).toInt()
+                    val alongX = p.xy[1] == p.xy[3]
+                    if (alongX) {
+                        val reach = ys(p).max() - k * depth
+                        if (p.feature == plymeld.core.Feature.TOWER) (reach <= solid[k] + 200) shouldBe true else { overRibs++; (reach > solid[k]) shouldBe true }
+                        now[k] = maxOf(now[k] ?: 0, reach)
+                    } else now.putIfAbsent(k, 0)
+                }
+                for ((k, r) in now) solid[k] = r
+            }
+            (overRibs > 0) shouldBe true
+        }
+    }
+
+    "compact: between two changes the tower is laid as few times as the gap allows, the last of them as far under the next as it may be: a purge after a gap is thick and on few lines" {
+        // one change every 5th 0.08 mm layer, gaps up to 0.28 mm: one layer of ribs between, right over the purge, the next purge 0.24 mm or more thick
+        val c = IntArray(41) { if (it % 5 == 0) 1 else 0 }
+        val ts = LongArray(41) { 80L * (it + 1) }
+        val tw = PurgeTower(165_000, 204_365, 15_000, 20.0, 400, 2_000, c, ts, compact = true, maxGapUm = 280)
+        for (i in 5..40 step 5) tw.layer(i, 1).purges.single().first().heightUm shouldBe 240L
+        for (i in 1..40) (tw.layer(i, c[i]).let { it.base + it.purges.flatten() }.isNotEmpty()) shouldBe (i % 5 == 0 || i % 5 == 2)
+    }
+
     "compact: each change still purges its volume, counting the wall it prints first, at the height actually printed" {
         for (i in 0..compact.top) for (g in compact.layer(i, changes8[i]).purges) {
             val mm3 = g.sumOf { len(it) * bead(it) }
@@ -114,9 +150,9 @@ class PurgeTowerTest : StringSpec({
             (firstLines * 370L < t.depthUm - 2_000) shouldBe true            // the case: the purge alone leaves most of the band empty
             (widestGap(0) <= 400L) shouldBe true                             // first layer: no gap wider than a line, wall to wall
             val sparseAbove = PurgeTower.square(165_000, 165_000, 20.0, 400, 4_070, IntArray(60) { if (it == 0) 1 else 0 }.also { it[59] = 1 }, tops, compact = false)
-            val l1 = sparseAbove.layer(1, 0)                                   // control: a layer without a change is sparse, not solid
-            val ys = l1.base.filter { !it.closed }.flatMap { p -> (0 until p.xy.size / 2).map { p.xy[2 * it + 1] } }.distinct().sorted()
-            (ys.zipWithNext { a, b -> b - a }.max() > 400L) shouldBe true
+            val l1 = sparseAbove.layer(1, 0)                                   // control: a layer without a change is ribs along Y, not solid
+            val xs = l1.base.filter { !it.closed }.flatMap { p -> (0 until p.xy.size / 2).map { p.xy[2 * it] } }.distinct().sorted()
+            (xs.zipWithNext { a, b -> b - a }.max() > 400L) shouldBe true
         }
     }
 

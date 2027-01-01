@@ -7,8 +7,7 @@ import plymeld.core.PurgeTower
 
 /**
  * The purge tower's least side and its brim: a tower 40 mm tall whose purge alone makes it about 9 mm square is widened
- * and deepened to half its height (20 mm) with side_share.min 0.5, its bands' lines beyond the purge at the sparse
- * spacing; a brim 4.8 mm wide is laid on its first layer before the tower and counted in its footprint. Controls: no
+ * and deepened to half its height (20 mm) with side_share.min 0.5, its bands beyond the purge laid as ribs; a brim 4.8 mm wide is laid on its first layer before the tower and counted in its footprint. Controls: no
  * minimum leaves it as the purge makes it; no brim, no brim lines and the footprint the tower's own.
  */
 class PurgeTowerShapeTest : StringSpec({
@@ -23,13 +22,17 @@ class PurgeTowerShapeTest : StringSpec({
         val min = tower(0.5, 0)
         (plain.widthUm < 20_000 && plain.depthUm < 20_000) shouldBe true
         (min.widthUm >= 20_000 && min.depthUm >= 20_000) shouldBe true
-        // the deepened band: after a change's purge lines, the rest of its band at the sparse spacing (one more path than
-        // the plain tower's: its purge, that rest, and its wall), reaching to the band's far end
-        val paths = { t: PurgeTower -> t.layer(100, 1).purges.single() }
-        paths(min).size shouldBe paths(plain).size + 1
-        val rest = paths(min).last { !it.closed }
-        val ys = (0 until rest.xy.size / 2).map { rest.xy[2 * it + 1] }
-        (ys.max() > 100_000 + min.depthUm - 400 - 2_000) shouldBe true
+        // a change's band, deepened or not: its purge lines, ribs from there to the band's far end, and its wall
+        for (t in listOf(plain, min)) {
+            val (purge, ribs, wall) = t.layer(100, 1).purges.single().also { it.size shouldBe 3 }
+            wall.closed shouldBe true
+            fun ys(p: plymeld.core.ToolPath) = (0 until p.xy.size / 2).map { p.xy[2 * it + 1] }
+            ys(ribs).max() shouldBe 100_000 + t.depthUm - 400 - 200
+            (ys(ribs).min() in ys(purge).max() + 1..ys(purge).max() + 2 * 400) shouldBe true
+            // along Y, across the purge lines, no further apart than the spacing asked for
+            val xs = ribs.xy.filterIndexed { k, _ -> k % 2 == 0 }.distinct().sorted()
+            (xs.zipWithNext { a, b -> b - a }.max() <= 2_000) shouldBe true
+        }
     }
     "a brim on the first layer, laid first, and in the footprint; control: no brim, no brim lines, the footprint the tower's own" {
         val t = tower(0.0, 4_800)

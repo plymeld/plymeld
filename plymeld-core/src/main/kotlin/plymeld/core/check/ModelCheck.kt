@@ -52,7 +52,8 @@ import java.util.Locale
  *    bead covering a stretch of the outline that belongs to another tool's part alone (a filament showing outside its own
  *    part).
  *
- * Support, brim, purge tower, and the start template's lines are not the model's and are not judged as the model's; support
+ * Support, brim, purge tower, and the start template's lines are not the model's and are not judged as the model's (the
+ * tower is read for what it is laid on by a rule of its own, [TowerCheck]); support
  * is read for what it holds up (the held-bridge rule), for what it stands on (the support-standing rule), and for how near
  * the model it lies (the support-clearance rule).
  */

@@ -72,7 +72,7 @@ class InvestigateSliceCommand : CliktCommand(name = "slice") {
         val text = Files.readString(output)
         val changes = plymeld.core.Predict.toolChanges(text)
         if (changes > 0) {
-            val tower = plymeld.core.Predict.filamentByFeature(text)["Prime tower"] ?: 0.0
+            val tower = plymeld.core.Predict.filamentByFeature(text).let { (it["Prime tower"] ?: 0.0) + (it["Prime tower, bridge"] ?: 0.0) }
             echo("multi-color: %d tool changes; purge tower %.0f mm of filament (%.0f%% of the print)".format(java.util.Locale.ROOT, changes, tower, 100 * tower / p.filamentMm))
         }
         if (s.slowDownForCooling && s.slowDownLayerTimeS > 0) p.shortLayers(s.slowDownLayerTimeS)?.let {

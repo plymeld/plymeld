@@ -288,6 +288,10 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             plymeld.core.check.SupportCheck.check(text, sp.laid.map { s -> plymeld.core.check.SupportCheck.Spot(s.id, bx + s.region.x0, bx + s.region.x1, by + s.region.y0, by + s.region.y1) })
                 .map { "'${pl.name}': $it" }
         }
+        // the purge tower, as written: no line of it over nothing (TowerCheck)
+        val towerRule = plymeld.core.check.TowerCheck.Rule.of(setup)
+        val tower = plymeld.core.check.TowerCheck.read(text, towerRule)
+        val towerProblems = plymeld.core.check.TowerCheck.problems(tower, towerRule)
         // the model check: a lone object's whole file, or each of its frames; a plate's objects were read by PlateCheck
         val modelResults: List<plymeld.core.check.ModelCheck.Result> =
             if (plate != null) emptyList()
@@ -300,7 +304,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             else listOf(plymeld.core.check.ModelCheck.checkAll(checkText, checkParts, zBase, imagesDir = Path.of("$output.check"), surface = surface, partTools = checkTools, zaa = zaa, progress = progress,
                 handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                 slicingTolMm = slicingTol(0), endOverlap = endOverlap(0), supportReach = supportReach(0), topsLaid = topsLaid(0)))
-        val problems = spotProblems + (plate?.problems ?: emptyList()) + (curved?.problems ?: emptyList()) + gProblems + modelResults.flatMap { it.problems }
+        val problems = spotProblems + towerProblems + (plate?.problems ?: emptyList()) + (curved?.problems ?: emptyList()) + gProblems + modelResults.flatMap { it.problems }
         // the model check lists the first of each object's problems and counts the rest: the count is every one found
         val unlisted = (plate?.unlisted ?: 0) + modelResults.sumOf { it.unlisted }
         // plastic laid twice (DoubledCheck): measured on every layer, reported here; among the problems only when DoubledCheck.REFUSES
@@ -313,6 +317,8 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         for (s in plate?.unjudged.orEmpty() + modelResults.flatMap { it.unjudged }) echo("note: check: $s")
         echo("laid twice: ${laidTwice.words()}" + (if (laidTwice.spots == 0 || plymeld.core.check.DoubledCheck.REFUSES) "" else
             " (the pre-print check's laid-twice rule, reported, not refused; a picture of each layer with one in $output.check)"))
+        // a tower read and found held is said, so a pass is told from a check that did not run
+        plymeld.core.check.TowerCheck.words(tower, towerRule)?.let { echo(it) }
         val took = (System.nanoTime() - t1) / 1_000_000
         val times = "$took ms: model cut $tCut, g-code check $tG, model check ${took - tCut - tG}"
         if (problems.isEmpty()) { echo("check: the g-code reads back as the config and the model say ($times)"); return Checked(problems, null, laidTwice) }

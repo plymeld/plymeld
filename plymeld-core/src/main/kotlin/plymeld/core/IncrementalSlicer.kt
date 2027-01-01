@@ -8,6 +8,7 @@ import plymeld.mesh.Slicer
 import plymeld.mesh.TriangleSoup
 import plymeld.model.Resolver
 import plymeld.model.Setup
+import plymeld.model.bridgeSpanMm
 import plymeld.model.pressureAdvanceByTool
 import plymeld.model.withObjectOn
 import plymeld.model.SliceSettings
@@ -1195,8 +1196,9 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
 
     /**
      * The purge tower from the intent's tower settings (read only here: prints without filament
-     * changes never need them). Purge lines are the nozzle's width (as bridges); spare bands use the
-     * intent's own sparse spacing. The tower must stand on the bed clear of the object.
+     * changes never need them). Purge lines are the nozzle's width (as bridges); the ribs where nothing is purged lie at the
+     * intent's own sparse spacing, no further apart than the print's filaments bridge (hardware.filament.bridge.span.max),
+     * as the lines laid over them are bridges (PurgeTower). The tower must stand on the bed clear of the object.
      */
     fun purgeTower(setup: Setup, perLayer: IntArray, tops: LongArray,
                    /** The plate's other objects (Job): the tower stands beside all of them, clear of each. */
@@ -1205,7 +1207,9 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         require(r("plan.mechanism.purge.tower.enabled") as Boolean) { "this print changes filament ${perLayer.sum()} times but the purge tower is off (plan.mechanism.purge.tower.enabled); purging elsewhere is not implemented" }
         val st = s!!
         val um = { id: String -> Math.round((r(id) as Number).toDouble() * 1000) }
+        val spanUm = setup.bridgeSpanMm()?.let { Math.round(it * 1000) }
         val sparseSpacing = Math.round(Walls.spacing(st.sparseWidthUm, st.layerHeightUm) / st.sparseDensity * (if (st.sparsePattern == "grid") 2 else 1))
+            .let { if (spanUm == null) it else minOf(it, spanUm + st.nozzleDiameterUm) }
         val layout = r("plan.mechanism.purge.tower.layout") as String
         require(layout == "compact" || layout == "banded") { "plan.mechanism.purge.tower.layout '$layout' is not known (compact, banded)" }
         // the tower's gap between visits is bounded by the thickest layer the tools in use print

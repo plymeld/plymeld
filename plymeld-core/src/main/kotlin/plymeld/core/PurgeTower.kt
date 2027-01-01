@@ -14,24 +14,38 @@ import plymeld.geom.Polygon
  * [purgeMm3]; the band printed with the NEW filament. Layer 0 is solid (adhesion). The tower stops at
  * the last layer with a change.
  *
+ * Every line of the tower is held: it lies over the tower's plastic under it, or is laid as a bridge between places that
+ * are ([Feature.TOWER_BRIDGE]). A band is solid from its front edge as far as it needs to be, and ribs from there to its
+ * far edge:
+ * - the ribs run along Y, across the purge lines, at most [sparseSpacingUm] apart, at the same places on every layer, so each
+ *   stands on the rib under it (or on solid). They are joined at the band's far edge, always the same pairs, and at the near
+ *   end only where the joining line lies on solid or on the one under it;
+ * - a purge starts at the band's front edge on every layer, and the layer of the band before it is solid at least as far as
+ *   the purge reaches: a purge always lands on solid. Where what is under that solid is ribs, its lines over them are laid
+ *   as bridges, from rib to rib and from wall to wall. So the last layer before purging resumes over ribs is a roof on
+ *   them, laid by the filament in hand, and the purge comes on top of it;
+ * - a change lays what bridges last of all: its whole purge volume, the wall counted in it included, is on plastic before its
+ *   first line over a gap, as the plastic right after a change is uneven.
+ *
  * Two layouts:
- * - **banded** (the original): every layer up to the top prints the wall and every band; bands no
- *   change uses get sparse lines at [sparseSpacingUm] so a purge above never lands on air.
+ * - **banded**: every layer up to the top prints the wall and every band.
  * - **compact** (default): each band is a column with its own top. A column is printed only when a
- *   change purges into it, or when leaving it one more layer would open a gap taller than
- *   [maxGapUm] (the nozzle's max layer height); then it gets sparse filler. Anything printed over a
- *   gap is extruded at the gap's height. The wall is printed only on a layer the tower is visited;
+ *   change purges into it, and between two changes on as few layers as leave no gap taller than
+ *   [maxGapUm] (the nozzle's max layer height), counted back from the upper change. Anything printed over a
+ *   gap is extruded at the gap's height, so it lies on the column's layer before it. The wall is printed only on a layer the tower is visited;
  *   on a change the NEW filament lays it after its purge lines (its first plastic goes inside the tower, not on its
- *   edge), and it counts toward the purge volume. A layer without a change and without a filler due is not visited at all.
+ *   edge), and it counts toward the purge volume. A layer without a change and without a column due is not visited at all.
  *
  * Each side at least [minSideShare] of the tower's height (a tall, thin tower sways): a tower the purge alone would
- * leave narrower is widened, its bands deepened, and a band's lines beyond its purge laid at the sparse spacing. A brim
+ * leave narrower is widened, its bands deepened, and a band beyond its purge laid as ribs. A brim
  * [brimUm] wide around it on the first layer, laid before the tower, for its hold on the bed, its inner loop reaching
  * [brimOverlapUm] into the tower's outline so the two fuse.
  */
 class PurgeTower(
     val xUm: Long, val yUm: Long, val widthUm: Long, val purgeMm3: Double,
-    val lineUm: Long, val sparseSpacingUm: Long, private val changesPerLayer: IntArray, layerTopsUm: LongArray,
+    val lineUm: Long,
+    /** The most the ribs lie apart, center to center: the span the lines laid over them bridge, a line's width more. */
+    val sparseSpacingUm: Long, private val changesPerLayer: IntArray, layerTopsUm: LongArray,
     val compact: Boolean = false, val maxGapUm: Long = Long.MAX_VALUE,
     /** Each side at least this share of the tower's height (0 = no minimum). */
     val minSideShare: Double = 0.0,
@@ -67,14 +81,31 @@ class PurgeTower(
     private val bandH = Array(top + 1) { LongArray(bands) }
     private val wallH = LongArray(top + 1)
     init {
+        /**
+         * The layers band [k] is printed on in the compact layout: the first, its changes', and between two of those as few as
+         * keep every gap within [maxGapUm], counted back from the upper one. So a purge after a gap is as thick as it may
+         * be, on few lines, and the solid it needs under it is small and thin; counted up from the lower one, the purge would be
+         * what the gap leaves over, as thin as a layer, and need a wide floor under it a whole gap thick. Above the band's last
+         * change, where no purge follows, counted up.
+         */
+        fun printed(k: Int): BooleanArray {
+            val on = BooleanArray(top + 1) { it == 0 || k < changesPerLayer[it] }
+            var upper = top + 1
+            for (i in top downTo 0) {
+                if (!on[i]) continue
+                if (upper > top) { var at = i; for (j in i + 1 until top) if (layerTopsUm[j + 1] - layerTopsUm[at] > maxGapUm) { on[j] = true; at = j } }
+                else { var at = upper; for (j in upper - 1 downTo i + 1) if (layerTopsUm[at] - layerTopsUm[j - 1] > maxGapUm) { on[j] = true; at = j } }
+                upper = i
+            }
+            return on
+        }
+        val on = if (compact) List(bands, ::printed) else null
         val colTop = LongArray(bands); var wallTop = 0L
         for (i in 0..top) {
             val z = layerTopsUm[i]
             var visit = false
             for (k in 0 until bands) {
-                val print = !compact || i == 0 || k < changesPerLayer[i] ||
-                    (i < top && layerTopsUm[i + 1] - colTop[k] > maxGapUm)
-                if (print) {
+                if (on == null || on[k][i]) {
                     bandH[i][k] = z - colTop[k]
                     require(bandH[i][k] <= maxGapUm) { "purge tower: layer $i leaves a %.2f mm gap over column $k, above the %.2f mm limit".format(java.util.Locale.ROOT, bandH[i][k] / 1e3, maxGapUm / 1e3) }
                     colTop[k] = z; visit = true
@@ -95,8 +126,6 @@ class PurgeTower(
     val minSideUm: Long = if (top < 0) 0 else Math.round(minSideShare * layerTopsUm[top])
     /** Band depth: the purge's, deepened so the tower is at least [minSideUm] deep. */
     private val bandUm: Long = if (top < 0) 0 else maxOf(purgeBandUm, Math.ceil((minSideUm - 2 * lineUm).toDouble() / bands).toLong())
-    /** Bands deeper than their purge: each band's lines beyond its purge laid at the sparse spacing, so its top stays level. */
-    private val padded = bandUm > purgeBandUm
     val depthUm: Long = bands * bandUm + 2 * lineUm
 
     companion object {
@@ -135,65 +164,125 @@ class PurgeTower(
     /** [base]: printed by the tool in hand at the layer's first visit (before its first change) or at its end; [purges]: one group per change, in change order, printed by the NEW tool. */
     class Layer(val base: List<ToolPath>, val purges: List<List<ToolPath>>)
 
-    /**
-     * Layer [i] with [changes] changes. [needs]: what each change still has to purge here (mm³) after what went into the
-     * object's own infill (plan.mechanism.purge.into); null = the whole purge. A band whose purge takes fewer lines than
-     * the band holds gets the rest at the sparse spacing, so the band's top stays level for the next layer.
-     */
-    fun layer(i: Int, changes: Int, needs: List<Double>? = null): Layer {
+    /** Layer [i] as [plan] lays it with every change's whole purge in the tower; [changes]: its changes, the tower's own count. */
+    fun layer(i: Int, changes: Int): Layer {
         require(i in 0..top) { "layer $i is above the tower (top $top)" }
-        require(changes <= bands) { "$changes changes on layer $i, tower has $bands bands" }
-        require(needs == null || needs.size == changes) { "${needs?.size} purge needs for $changes changes on layer $i" }
-        val w = lineAt(i)
-        val half = w / 2
-        val wall = if (wallH[i] > 0) ToolPath(Feature.TOWER, longArrayOf(xUm + half, yUm + half, xUm + widthUm - half, yUm + half,
-            xUm + widthUm - half, yUm + depthUm - half, xUm + half, yUm + depthUm - half), true, w, wallH[i]) else null
-        val x0 = xUm + w; val x1 = xUm + widthUm - w
-        /** Lines across [yFrom, yTo] [step] apart, [count] at most; from [yFrom] up (or from [yTo] down with [down]), the first from the left (or the right with [fromRight]). */
-        fun zigzag(yFrom: Long, yTo: Long, step: Long, h: Long, count: Int? = null, down: Boolean = false, fromRight: Boolean = false): ToolPath? {
-            val pts = ArrayList<Long>()
-            var y = if (down) yTo - step / 2 else yFrom + step / 2; var k = 0; var leftToRight = !fromRight
-            while ((if (down) y > yFrom else y < yTo) && (count == null || k < count)) {
-                if (leftToRight) { pts += x0; pts += y; pts += x1; pts += y } else { pts += x1; pts += y; pts += x0; pts += y }
-                leftToRight = !leftToRight; y += if (down) -step else step; k++
+        require(changes == changesPerLayer[i]) { "$changes changes on layer $i, where the tower was sized for ${changesPerLayer[i]}" }
+        return whole.layer(i)
+    }
+    private val whole by lazy { plan() }
+
+    /**
+     * The tower's layers with what each change purges into it. [needs]: by layer, what each of its changes still has to purge here (mm³)
+     * after what went into the object's own infill (plan.mechanism.purge.into); null = the whole purge, every change.
+     * Every layer's at once: how far a layer is solid depends on the purge that comes after it.
+     */
+    fun plan(needs: List<List<Double>>? = null): Plan {
+        if (needs != null) for (i in 0..top) require(needs[i].size == changesPerLayer[i]) { "${needs[i].size} purge needs for ${changesPerLayer[i]} changes on layer $i" }
+        return Plan(needs)
+    }
+
+    /**
+     * One column's layer: its first [purge] lines the change's, [lines] in all [pitch] µm apart from the front edge, those from
+     * [bridgeFrom] on over ribs; solid as far as [solidUm]; the ribs beyond joined at their near ends too where [joined].
+     */
+    private class Band(val purge: Int, val lines: Int, val pitch: Double, val solidUm: Long) { var bridgeFrom = lines; var joined = true }
+
+    /** The tower's layers ([plan]). */
+    inner class Plan internal constructor(private val needs: List<List<Double>>?) {
+        private val columns: List<Array<Band?>> = (0 until (if (top < 0) 0 else bands)).map(::column)
+
+        /** The wall's own plastic on layer [i] (mm³). */
+        private fun wallMm3(i: Int): Double = lineAt(i).let { w -> if (wallH[i] <= 0) 0.0 else 2.0 * ((widthUm - w) + (depthUm - w)) / 1000.0 * bead(wallH[i], w) }
+
+        /** Column [k]'s layers: from the top down how far each is solid, then from the bed up what of that lies over ribs. */
+        private fun column(k: Int): Array<Band?> {
+            val out = arrayOfNulls<Band>(top + 1)
+            var next = 0.0                                          // how far the purge on the column's next layer reaches
+            for (i in top downTo 0) {
+                val h = bandH[i][k]
+                if (h <= 0) continue
+                val w = lineAt(i); val sp = spacing(h, w)
+                val n = if (k >= changesPerLayer[i]) 0 else {
+                    // the wall this change lays (compact: the first change on a layer) counts toward its purge
+                    val need = (needs?.get(i)?.get(k) ?: purgeMm3) - (if (compact && k == 0) wallMm3(i) else 0.0)
+                    linesFor(Math.max(0.0, need), h, w)
+                }
+                var lines = n; var pitch = sp.toDouble()
+                /** At least as far as [um]: whole lines a spacing apart, or where the last would pass the band's far edge, one fewer spread over the band. */
+                fun solid(um: Double) {
+                    lines = maxOf(n, Math.ceil(um / sp - 1e-6).toInt())
+                    if (lines * sp > bandUm) { lines = maxOf(n, 1, (bandUm / sp).toInt()); pitch = bandUm.toDouble() / lines }
+                }
+                // the first layer solid all over (the tower's hold on the bed); above it, as far as this purge and the next reach
+                solid(if (i == 0) bandUm.toDouble() else maxOf((n * sp).toDouble(), next))
+                // a strip left beyond it too short for a rib (one shorter than it is wide is a dab): solid too
+                if (lines > 0 && bandUm - lines * pitch < 2 * w) solid(bandUm.toDouble())
+                out[i] = Band(n, lines, pitch, Math.round(lines * pitch))
+                next = n * pitch
             }
-            return if (pts.size >= 4) ToolPath(Feature.TOWER, pts.toLongArray(), false, w, h) else null
-        }
-        val wallMm3 = if (wall == null) 0.0 else 2.0 * ((widthUm - w) + (depthUm - w)) / 1000.0 * bead(wallH[i], w)
-        val purges = (0 until changes).map { k ->
-            val h = bandH[i][k]
-            val y0 = yUm + lineUm + k * bandUm
-            val group = ArrayList<ToolPath>()
-            var need = needs?.get(k) ?: purgeMm3
-            // the wall this change lays (compact: the first change on a layer the tower is visited) counts toward its purge,
-            // but is laid LAST: a nozzle just back from the dock lays its first, uneven plastic inside the tower, not on its
-            // edge (every change starting the wall at one corner would pile a blob there each time)
-            val ownWall = compact && k == 0 && wall != null
-            if (ownWall) need = Math.max(0.0, need - wallMm3)
-            val n = if (compact || needs != null) linesFor(need, h, w) else purgeLines(i)
-            // where the change starts: one of the band's four corners, turning layer by layer and change by change, so the
-            // first plastic of a nozzle back from the dock does not land on one spot every time
-            val turn = (i + k) % 4
-            val down = turn >= 2; val fromRight = turn % 2 == 1
-            if (n > 0) zigzag(y0, y0 + bandUm, spacing(h, w), h, n, down, fromRight)?.let { group += it }
-            // the band's rest, where the purge took fewer lines than the band holds: on the first layer solid (the tower's
-            // hold on the bed, and the floor the next layers' purges land on, which may take more lines than a thicker
-            // first layer's), above it at the sparse spacing; on the side of the band the purge did not reach
-            val restStep = if (i == 0) spacing(h, w) else sparseSpacingUm
-            if (i == 0 || needs != null || padded) {
-                if (!down) { val yEnd = y0 + n * spacing(h, w); if (yEnd + restStep < y0 + bandUm) zigzag(yEnd, y0 + bandUm, restStep, h)?.let { group += it } }
-                else { val yEnd = y0 + bandUm - n * spacing(h, w); if (y0 + restStep < yEnd) zigzag(y0, yEnd, restStep, h, down = true)?.let { group += it } }
+            var below: Band? = null
+            for (i in 0..top) {
+                val b = out[i] ?: continue
+                below?.let { u ->
+                    b.bridgeFrom = (0 until b.lines).firstOrNull { (it + 1) * b.pitch > u.solidUm + 1 } ?: b.lines
+                    b.joined = b.solidUm + lineUm <= u.solidUm || b.solidUm == u.solidUm && u.joined
+                }
+                below = b
             }
-            if (ownWall) group += wall
-            group
+            return out
         }
-        val idle = (changes until bands).filter { bandH[i][it] > 0 }.mapNotNull { k ->
-            val h = bandH[i][k]; val y0 = yUm + lineUm + k * bandUm
-            zigzag(y0, y0 + bandUm, if (i == 0) spacing(h, w) else sparseSpacingUm, h)
+
+        fun layer(i: Int): Layer {
+            require(i in 0..top) { "layer $i is above the tower (top $top)" }
+            val w = lineAt(i)
+            val half = w / 2
+            val changes = changesPerLayer[i]
+            val wall = if (wallH[i] > 0) ToolPath(Feature.TOWER, longArrayOf(xUm + half, yUm + half, xUm + widthUm - half, yUm + half,
+                xUm + widthUm - half, yUm + depthUm - half, xUm + half, yUm + depthUm - half), true, w, wallH[i]) else null
+            val x0 = xUm + w; val x1 = xUm + widthUm - w
+            /** Column [k]'s lines from the [from]th up to the [to]th, back and forth; from the last down with [down], the first from the left (or the right with [fromRight]). */
+            fun lines(k: Int, b: Band, from: Int, to: Int, feature: Feature, down: Boolean = false, fromRight: Boolean = false): ToolPath? {
+                if (to <= from) return null
+                val y0 = yUm + lineUm + k * bandUm
+                val pts = LongArray(4 * (to - from))
+                for (j in 0 until to - from) {
+                    val y = y0 + Math.round(((if (down) to - 1 - j else from + j) + 0.5) * b.pitch)
+                    val right = (j % 2 == 0) != fromRight                       // laid from left to right
+                    pts[4 * j] = if (right) x0 else x1; pts[4 * j + 1] = y; pts[4 * j + 2] = if (right) x1 else x0; pts[4 * j + 3] = y
+                }
+                return ToolPath(feature, pts, false, w, bandH[i][k])
+            }
+            /** Column [k]'s ribs beyond its solid: one path back and forth, or pairs joined at the far edge alone. */
+            fun ribs(k: Int, b: Band): List<ToolPath> {
+                val near = yUm + lineUm + k * bandUm + b.solidUm + half; val far = yUm + lineUm + (k + 1) * bandUm - half
+                if (far <= near) return emptyList()
+                val inside = x1 - x0
+                val count = maxOf(1L, Math.ceil(inside.toDouble() / sparseSpacingUm).toLong()).toInt()
+                fun x(j: Int) = x0 + Math.round((j + 0.5) * inside / count)
+                return (0 until count).chunked(if (b.joined) count else 2).map { js ->
+                    ToolPath(Feature.TOWER, js.flatMap { j -> if (j % 2 == 0) listOf(x(j), near, x(j), far) else listOf(x(j), far, x(j), near) }.toLongArray(), false, w, bandH[i][k]) }
+            }
+            /** What column [k] gets on plastic beside its purge: the rest of its solid, and its ribs. */
+            fun held(k: Int, b: Band): List<ToolPath> = listOfNotNull(lines(k, b, b.purge, maxOf(b.purge, b.bridgeFrom), Feature.TOWER)) + ribs(k, b)
+            /** Its solid over ribs, as bridges: laid after everything else of the change. */
+            fun bridges(k: Int, b: Band): List<ToolPath> = listOfNotNull(lines(k, b, maxOf(b.purge, b.bridgeFrom), b.lines, Feature.TOWER_BRIDGE))
+            // the wall a change lays (compact: the first on a layer) is laid after all of the change's that lies on plastic: a nozzle
+            // just back from the dock lays its first, uneven plastic inside the tower, not on its edge (every change starting the wall at
+            // one corner would pile a blob there each time). And before its bridges: it is part of the purge, which ends before them
+            val wallInPurge = compact && changes > 0
+            val purges = (0 until changes).map { k ->
+                val b = columns[k][i]!!
+                // where the change starts: one of its purge's four corners, turning layer by layer and change by change, so the
+                // first plastic of a nozzle back from the dock does not land on one spot every time
+                val turn = (i + k) % 4
+                listOfNotNull(lines(k, b, 0, b.purge, Feature.TOWER, down = turn >= 2, fromRight = turn % 2 == 1)) + held(k, b) +
+                    (if (wallInPurge && k == 0) listOfNotNull(wall) else emptyList()) + bridges(k, b)
+            }
+            val idle = (changes until bands).flatMap { k -> columns[k][i]?.let { held(k, it) + bridges(k, it) }.orEmpty() }
+            // the brim, on the first layer before anything of the tower, innermost first
+            val brim = if (i == 0) brimLoops.map { ToolPath(Feature.BRIM, it.xy, true, brimLineUm, hs[0]) } else emptyList()
+            return Layer(brim + (if (wallInPurge) emptyList() else listOfNotNull(wall)) + idle, purges)
         }
-        val wallInBase = wall != null && !(compact && changes > 0)
-        // the brim, on the first layer before anything of the tower, innermost first
-        val brim = if (i == 0) brimLoops.map { ToolPath(Feature.BRIM, it.xy, true, brimLineUm, hs[0]) } else emptyList()
-        return Layer(brim + (if (wallInBase) listOfNotNull(wall) else emptyList()) + idle, purges)
     }
 }

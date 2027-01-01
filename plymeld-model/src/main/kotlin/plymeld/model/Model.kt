@@ -232,6 +232,13 @@ fun Setup.pressureAdvanceByTool(): Map<Int, Double> {
     return byTool.mapValues { it.value.second }
 }
 
+/**
+ * The longest span a bridge holds whichever of the print's filaments lays it (mm): the least of its objects' and parts'
+ * filaments' (hardware.filament.bridge.span.max); null = none of them sets one, any span.
+ */
+fun Setup.bridgeSpanMm(): Double? = objects.indices.flatMap { o -> listOf(Context(o)) + objects[o].parts.indices.map { Context(o, it) } }
+    .mapNotNull { (Resolver.resolveOrNull(this, "hardware.filament.bridge.span.max", it)?.value as Number?)?.toDouble() }.minOrNull()
+
 /** Whether the machine sets its own pressure advance (hardware.machine.firmware.own_pressure_advance): plymeld then writes none. */
 fun Setup.ownPressureAdvance(): Boolean = machine["hardware.machine.firmware.own_pressure_advance"]?.value == true
 

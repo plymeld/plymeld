@@ -95,7 +95,7 @@ class CurvedIslandLedgeTest : StringSpec({
     /** The island's lines: each against the part holding its middle (well inside one, by 0.1 mm), the wrong ones' length per tool. */
     fun wrongTool(round: Boolean, ls: List<Lay>): Map<String, Double> {
         val out = LinkedHashMap<String, Double>()
-        for (l in ls.filter { it.island }) for (s in l.lines.filter { it.feature != "Prime tower" }) {
+        for (l in ls.filter { it.island }) for (s in l.lines.filter { !it.feature.startsWith("Prime tower") }) {
             val d = intoInlay(round, (s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2)
             val want = if (d > 0.1) 1 else if (d < -0.1) 0 else continue
             if (s.tool != want) out.merge("T${s.tool} where T$want", Math.hypot(s.x1 - s.x0, s.y1 - s.y0), Double::plus)
@@ -115,7 +115,7 @@ class CurvedIslandLedgeTest : StringSpec({
             return Math.hypot(s.x0 + t * dx - px, s.y0 + t * dy - py)
         }
         for (l in ls) {
-            val block = l.lines.filter { it.tool == 0 && it.feature != "Prime tower" }
+            val block = l.lines.filter { it.tool == 0 && !it.feature.startsWith("Prime tower") }
             for (s in l.lines.filter { it.tool == 1 && it.feature == "Outer wall" }) {
                 val n = maxOf(1, (Math.hypot(s.x1 - s.x0, s.y1 - s.y0) / 0.1).toInt())
                 for (k in 0..n) {
@@ -131,7 +131,7 @@ class CurvedIslandLedgeTest : StringSpec({
 
     /** Each layer's tool changes against the fewest its filaments need (MultiFilament.layerOrder): the layers that change more. */
     fun extraChanges(ls: List<Lay>): List<String> = ls.withIndex().mapNotNull { (i, l) ->
-        val tools = l.lines.filter { it.feature != "Prime tower" }.map { it.tool }.distinct()
+        val tools = l.lines.filter { !it.feature.startsWith("Prime tower") }.map { it.tool }.distinct()
         val need = if (tools.isEmpty()) 0 else tools.size - (if (l.toolIn in tools) 1 else 0)
         if (l.changes.size > need) "layer ${i + 1} (z ${f(l.z)}${if (l.island) ", island" else ""}): ${l.changes.size} changes, tools ${tools.sorted()} after T${l.toolIn}" else null
     }
@@ -143,9 +143,9 @@ class CurvedIslandLedgeTest : StringSpec({
         val slab = -mid - 0.15..-mid + 0.15
         val win = TechniqueRender.Window(2.4..4.6, 4.9..6.5)
         TechniqueRender.render("The ledge ($name), cut across its middle (x = ${f(mid, 1)} mm)", TechniqueRender.View.SIDE, listOf(
-            TechniqueRender.Panel(listOf("curved island (its layers locked on the ledge)", "T0 the block, T1 the inlay; beads at their plastic's height"), pi, { it.layer >= 0 && it.feature != "Prime tower" },
+            TechniqueRender.Panel(listOf("curved island (its layers locked on the ledge)", "T0 the block, T1 the inlay; beads at their plastic's height"), pi, { it.layer >= 0 && !it.feature.startsWith("Prime tower") },
                 TechniqueRender.Coloring.TOOL, slab = slab, plasticHeight = true, lines = cut),
-            TechniqueRender.Panel(listOf("flat layers only (0.08 mm)", "the same model and machine"), pf, { it.layer >= 0 && it.feature != "Prime tower" },
+            TechniqueRender.Panel(listOf("flat layers only (0.08 mm)", "the same model and machine"), pf, { it.layer >= 0 && !it.feature.startsWith("Prime tower") },
                 TechniqueRender.Coloring.TOOL, slab = slab, plasticHeight = true, lines = cut)),
             reviewRender("curved-island-ledge-$name-cut.png"), along = Math.PI / 2, window = win)
         // the island's top layer, and the flat layer whose top is nearest it
@@ -158,9 +158,9 @@ class CurvedIslandLedgeTest : StringSpec({
         val edges = listOf(0.0, LedgeInlay.CHAMFER_MM, LedgeInlay.RECESS_MM).flatMap { LedgeInlay.edge(round, it) }
         val edgeWords = "black: the chamfer's edge on the face, the ledge's rim, its inner edge"
         TechniqueRender.render("The ledge ($name), the top layer over it", TechniqueRender.View.TOP, listOf(
-            TechniqueRender.Panel(listOf("curved island: its top layer (warped z ${f(topZ)} mm), by feature", edgeWords), pi, { it.layer == top && it.feature != "Prime tower" }, lines = edges),
-            TechniqueRender.Panel(listOf("the same layer by tool (T0 block, T1 inlay)", edgeWords), pi, { it.layer == top && it.feature != "Prime tower" }, TechniqueRender.Coloring.TOOL, lines = edges),
-            TechniqueRender.Panel(listOf("flat layers: the layer at z ${f(pf.layerZs[flatK])} mm, by feature", edgeWords), pf, { it.layer == flatK && it.feature != "Prime tower" }, lines = edges)),
+            TechniqueRender.Panel(listOf("curved island: its top layer (warped z ${f(topZ)} mm), by feature", edgeWords), pi, { it.layer == top && !it.feature.startsWith("Prime tower") }, lines = edges),
+            TechniqueRender.Panel(listOf("the same layer by tool (T0 block, T1 inlay)", edgeWords), pi, { it.layer == top && !it.feature.startsWith("Prime tower") }, TechniqueRender.Coloring.TOOL, lines = edges),
+            TechniqueRender.Panel(listOf("flat layers: the layer at z ${f(pf.layerZs[flatK])} mm, by feature", edgeWords), pf, { it.layer == flatK && !it.feature.startsWith("Prime tower") }, lines = edges)),
             reviewRender("curved-island-ledge-$name-top.png"), window = tw, lineShare = 1.0)
     }
 
@@ -173,7 +173,7 @@ class CurvedIslandLedgeTest : StringSpec({
             val hits = ls.mapNotNull { l ->
                 var best: Triple<Double, Double, Double>? = null
                 for (s in l.lines) {
-                    if (s.feature == "Prime tower") continue
+                    if (s.feature.startsWith("Prime tower")) continue
                     val dx = s.x1 - s.x0; val dy = s.y1 - s.y0; val l2 = dx * dx + dy * dy
                     val t = if (l2 == 0.0) 0.0 else (((p[0] - s.x0) * dx + (p[1] - s.y0) * dy) / l2).coerceIn(0.0, 1.0)
                     val d = Math.hypot(s.x0 + t * dx - p[0], s.y0 + t * dy - p[1])
@@ -214,7 +214,7 @@ class CurvedIslandLedgeTest : StringSpec({
             faceWalls("$label, $what", set, mid - 6.0, 0.0, band)
             faceWalls("$label, $what", set, mid, LedgeInlay.RECESS_MM, band)
         }
-        val beads = isl.flatMap { l -> l.lines.filter { it.feature != "Prime tower" && !it.h.isNaN() } }
+        val beads = isl.flatMap { l -> l.lines.filter { !it.feature.startsWith("Prime tower") && !it.h.isNaN() } }
         println("$label: island beads from their plastic: thinnest ${f(beads.minOf { it.h })} mm, thickest ${f(beads.maxOf { it.h })} mm, over ${beads.size} moves in ${isl.size} layers")
     }
 
@@ -226,7 +226,7 @@ class CurvedIslandLedgeTest : StringSpec({
         println("island layers ${isl.size}, z ${f(isl.minOf { it.z })}..${f(isl.maxOf { it.z })}; layers ${ls.size}")
         isl.size shouldBeGreaterThan 3
         // both filaments follow the island's layers, each by its own tool
-        val tools = isl.flatMap { l -> l.lines.filter { it.feature != "Prime tower" }.map { it.tool } }.toSet()
+        val tools = isl.flatMap { l -> l.lines.filter { !it.feature.startsWith("Prime tower") }.map { it.tool } }.toSet()
         tools shouldBe setOf(0, 1)
         val wrong = wrongTool(false, ls)
         withClue("island lines by the wrong tool (mm): $wrong") { wrong.values.sum() shouldBeLessThan 0.5 }
@@ -263,7 +263,7 @@ class CurvedIslandLedgeTest : StringSpec({
         val nI = ls.sumOf { it.changes.size }; val nF = fls.sumOf { it.changes.size }
         // the flat layers over the island's height: from its start as printed (its first layer's top less its height, 0.114 mm as the file says) to its top
         val flatIn = fls.filter { it.z > zIsl.start - 0.114 + 1e-6 && it.z <= zIsl.endInclusive + 1e-6 }
-        println("tool changes: $nI with the island, $nF in flat layers; over the island's height: island layers ${isl.sumOf { it.changes.size }} (${isl.count { l -> l.lines.map { it.tool }.distinct().size > 1 }} of ${isl.size} with both filaments), flat layers there ${flatIn.sumOf { it.changes.size }} (${flatIn.count { l -> l.lines.filter { it.feature != "Prime tower" }.map { it.tool }.distinct().size > 1 }} of ${flatIn.size} with both)")
+        println("tool changes: $nI with the island, $nF in flat layers; over the island's height: island layers ${isl.sumOf { it.changes.size }} (${isl.count { l -> l.lines.map { it.tool }.distinct().size > 1 }} of ${isl.size} with both filaments), flat layers there ${flatIn.sumOf { it.changes.size }} (${flatIn.count { l -> l.lines.filter { !it.feature.startsWith("Prime tower") }.map { it.tool }.distinct().size > 1 }} of ${flatIn.size} with both)")
         extraChanges(fls).shouldBeEmpty()
         alongLedge(ls, "level rim", fls)
         pictures("level-rim", false, w, flat)
@@ -275,7 +275,7 @@ class CurvedIslandLedgeTest : StringSpec({
         val isl = ls.filter { it.island }
         println("island layers ${isl.size}, z ${f(isl.minOf { it.z })}..${f(isl.maxOf { it.z })}")
         isl.size shouldBeGreaterThan 3
-        isl.flatMap { l -> l.lines.filter { it.feature != "Prime tower" }.map { it.tool } }.toSet() shouldBe setOf(0, 1)
+        isl.flatMap { l -> l.lines.filter { !it.feature.startsWith("Prime tower") }.map { it.tool } }.toSet() shouldBe setOf(0, 1)
         val wrong = wrongTool(true, ls)
         withClue("island lines by the wrong tool (mm): $wrong") { wrong.values.sum() shouldBeLessThan 0.5 }
         val clean = problems(w)
@@ -293,7 +293,7 @@ class CurvedIslandLedgeTest : StringSpec({
         val ls = layers(w.text)
         val isl = ls.filter { it.island }
         isl.size shouldBeGreaterThan 3
-        isl.flatMap { l -> l.lines.filter { it.feature != "Prime tower" }.map { it.tool } }.toSet() shouldBe setOf(0, 1)
+        isl.flatMap { l -> l.lines.filter { !it.feature.startsWith("Prime tower") }.map { it.tool } }.toSet() shouldBe setOf(0, 1)
         // the techniques are on: a scarf's ramp on some flat layer's outer wall (its Z under the layer's), the short walls slower
         withClue("a scarf ramp somewhere in the flat layers") { ls.filter { !it.island }.any { l -> l.lines.any { it.feature == "Outer wall" && minOf(it.z0, it.z1) < l.z - 1e-3 } } shouldBe true }
         val wrong = wrongTool(false, ls)

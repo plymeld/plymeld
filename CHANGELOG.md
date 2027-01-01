@@ -339,6 +339,19 @@ section the release's version and date.
 
 ### Fixed
 
+- The purge tower no longer lays purges over air, where it could break off partway up a print. Above a stretch of layers
+  with no tool change, where the tower is a wall and a few ribs, purging began along the ribs, most of its lines with
+  nothing under them, and the ribs themselves lay in different places from layer to layer. Now every line of the tower
+  lies on the tower's own plastic or is a bridge between its ribs: the ribs run across the purge lines, in the same places
+  on every layer, no further apart than the filament bridges (`hardware.filament.<key>.bridge.span.max`), and the layer
+  under a purge is solid as far as the purge reaches, its lines over ribs laid at the bridge speed and flow, so a purge
+  lands on a floor. The tower takes more plastic for it: about a tenth more where changes come in long runs of layers, more
+  than half more where they come every few layers (up to three quarters in the banded layout), and where filaments take turns in one place of the tower, purging
+  into the infill (`plan.mechanism.purge.into`) saves less of the tower. In the compact layout the layers the tower is
+  laid on between two changes are counted back from the next change, so a purge after a gap is thick and short.
+- The pre-print check reads the purge tower: a print with any tower line over nothing is refused, naming the
+  layer, the length and area with nothing under them, where the longest stretch is, and what lies under the layer; a tower that passes is said to
+  ("purge tower: every line of its ... layers is held"), with the layer that has the least of its line area on plastic. It did not read what the tower's lines lie on before.
 - A top or bottom in round rings (`concentric-inside-out`) no longer has a ring here and there laid twice, one path going
   round two full turns with twice the plastic, a raised ring. It took an area whose middle lies half way between two
   microns, so whether a model had one, and at which rings, hung on its size to the micron.
