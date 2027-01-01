@@ -1942,7 +1942,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "max": {
-                        "description": "the longest span it bridges cleanly between two anchors; a bridge longer than this needs support under its middle. The bundled value is a stand-in until measured — a length (mm); or a formula (= ...)",
+                        "description": "the longest span it bridges cleanly between two anchors; a bridge longer than this needs support under its middle. The purge tower's ribs stand no further apart. The bundled value is a stand-in until measured — a length (mm); or a formula (= ...)",
                         "type": [
                           "string",
                           "number"
@@ -5614,7 +5614,7 @@
                       ]
                     },
                     "layout": {
-                      "description": "INHERITED: visit the tower only on layers with a change, or every layer",
+                      "description": "INHERITED: compact = the tower is visited on layers with a change, and between them only as often as keeps its gaps no taller than the nozzle's tallest layer (hardware.tool.<key>.layer.height.max); banded = on every layer. In both, every line of it lies on the tower's own plastic or is a bridge between its ribs: where no change purges it is a wall and ribs, and the layer under a purge is solid as far as the purge reaches",
                       "enum": [
                         "compact",
                         "banded"
@@ -5642,7 +5642,7 @@
                       ]
                     },
                     "speed": {
-                      "description": "INHERITED: the purge tower's speed above its first layer, never faster than the machine prints (bundled: the visible lines' speed, plan.mechanism.motion.visible.speed) — a speed (mm/s); or a formula (= ...)",
+                      "description": "INHERITED: the purge tower's speed above its first layer, never faster than the machine prints (bundled: the visible lines' speed, plan.mechanism.motion.visible.speed). Its lines laid as bridges, where it is solid over its ribs, are no faster than the bridge speed (plan.mechanism.motion.bridge.speed) whatever this is — a speed (mm/s); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -5715,7 +5715,7 @@
                   }
                 },
                 "into": {
-                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left; infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
+                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left (it still lays what the next purge needs under it, so where filaments take turns in one place of the tower it saves less); infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
                   "enum": [
                     "tower",
                     "infill",
@@ -7717,7 +7717,7 @@
               "additionalProperties": false,
               "properties": {
                 "into": {
-                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left; infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
+                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left (it still lays what the next purge needs under it, so where filaments take turns in one place of the tower it saves less); infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
                   "enum": [
                     "tower",
                     "infill",
@@ -9960,7 +9960,7 @@
               "additionalProperties": false,
               "properties": {
                 "into": {
-                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left; infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
+                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left (it still lays what the next purge needs under it, so where filaments take turns in one place of the tower it saves less); infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
                   "enum": [
                     "tower",
                     "infill",

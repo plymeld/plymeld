@@ -5857,3 +5857,46 @@ of a hundred without waiting for the compiler: 3.0 to 3.4 with two processors. A
 
 **Consequences.** The test takes longer, on a busy machine 11 to 15 s with eighteen processors and 23 to 30 s with four.
 With the beads' code kept from being compiled the ratio reads 15, and the test fails.
+
+## 136. Every line of the purge tower is held: ribs on ribs, a floor of bridges under a purge that resumes over them (2027-01-01)
+
+**Context.** Where no change purges, the purge tower is a wall and a few lines, and nothing said what those had to hold.
+All its lines ran along X, purge lines and sparse ones alike. The sparse ones lay where the last purge had ended, from the
+band's front or its back as the purge's starting corner turned, and in the compact layout each band was laid at heights of
+its own: a sparse line often had no line under it. When changes resumed, the purge was laid straight on top, along the
+sparse lines and never across them. On small models with a long stretch without a change, 20 to 40 % of the first purge
+layers' line area had plastic under it, at 0.08 and 0.2 mm layers, in both layouts. The pre-print check did not read
+what the tower's lines lie on.
+
+**Decision.** A line of the tower lies over the tower's plastic under it, read as the model's lines are (within the
+filament's overhang step), or it is laid as a bridge between places that do, by the settings bridges have:
+
+- The ribs run along Y, across the purge lines, at the same places on every layer. They are as far apart as the
+  infill's spacing, and no further than the filaments bridge (`hardware.filament.<key>.bridge.span.max`).
+- A purge starts at its band's front edge on every layer. The layer of the band before it is solid at least as far as
+  the purge reaches. Where that solid comes over ribs its lines there are "Prime tower, bridge": the bridge flow, and the
+  slower of the bridge speed and the tower's. The purge itself is never a bridge.
+- In the compact layout, the layers a band is laid on between two changes are counted back from the upper change.
+- The pre-print check reads the tower from the file (TowerCheck): each line's thickness from its plastic, so what it
+  should lie on is known where a layer was skipped. A layer more than half over nothing is refused.
+
+**Rejected.**
+- The purge laid as the bridges, with no floor under it: no extra plastic, but the first plastic of a nozzle back from
+  the dock is uneven, and it would have to span the gaps.
+- Filling in over several layers, each with more ribs than the last: the same floor in the end, after more lines over air.
+- Ribs along X in fixed places: they hold each other, but a purge line between two of them has nothing under it.
+- A slower tower everywhere: a line over nothing is over nothing at any speed.
+- Counting the compact layers up from the lower change: as many of them, but the purge is then what the gap leaves over, as
+  thin as one layer and wide, over a floor as wide and a whole gap thick. With changes every few layers the tower took
+  4,839 mm3 so, 3,602 counted back.
+- Refusing any unheld line: a tower from another generator, or a file changed by hand, may have a line's end past its
+  support and hold. More than half is what "mostly" says, and no number of its own.
+
+**Consequences.** The tower takes more plastic: on four small models 9 to 14 % (4 % in the banded layout); on bare towers
+of 120 layers 2 to 14 % where changes come on every layer, every other, or in long runs, 57 % where they come at every
+fifth and seventh, and in the banded layout 74 % where they come on every other. Where filaments take turns in one band,
+a purge the infill shortened is followed by a longer one, which needs its floor: `plan.mechanism.purge.into` then saves
+little of the tower. A filament with no span set may bridge any distance the infill's spacing asks for. Whether the floor
+holds on a printer is not measured. Tests: TowerHeldTest (every layer held, on two to four tools; a tower written by hand
+with its ribs taking turns is refused), PurgeTowerTest, PurgeTowerShapeTest, PurgeIntoInfillTest, ToolAssignmentTest (the
+slice's own check refuses a tower with layers left out).

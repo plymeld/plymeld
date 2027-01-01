@@ -14,6 +14,8 @@ enum class Feature(val label: String) {
     OUTER_WALL("Outer wall"), INNER_WALL("Inner wall"), SPARSE("Sparse infill"),
     SOLID("Internal solid infill"), TOP("Top surface"), BOTTOM("Bottom surface"), BRIDGE("Bridge"), INTERNAL_BRIDGE("Internal Bridge"), BRIM("Brim"),
     SUPPORT("Support"), SUPPORT_INTERFACE("Support interface"), IRONING("Ironing"), TOWER("Prime tower"),
+    /** Tower lines laid across its ribs where what is under them is sparse ([PurgeTower]): a bridge, at a bridge's speed and flow. */
+    TOWER_BRIDGE("Prime tower, bridge"),
     /** An underside over air grown outward from its anchor, bead by bead (WaveFronts). */
     WAVE("Wave overhang"),
     /** The fill of the layer right over a wave overhang's beads, laid as over an unsupported sheet ([WaveCover]). */
@@ -2190,7 +2192,7 @@ object Planner {
     }
 
     /** Paths that belong to no island of the layer: a travel to or from them leaves the island. */
-    private val OUTSIDE_ISLANDS = setOf(Feature.BRIM, Feature.SUPPORT, Feature.SUPPORT_INTERFACE, Feature.TOWER)
+    private val OUTSIDE_ISLANDS = setOf(Feature.BRIM, Feature.SUPPORT, Feature.SUPPORT_INTERFACE, Feature.TOWER, Feature.TOWER_BRIDGE)
     /**
      * Surfaces seen from above: ooze from a travel leaving or reaching them would show (plymeld's choice); and a wave
      * overhang's cover, over which the nozzle is not dragged from one line's end back to the next one's start.

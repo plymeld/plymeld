@@ -181,6 +181,23 @@ class ToolAssignmentTest : StringSpec({
         ModelCheck.check(g, plan.parts, plan.parts.minOf { it.bounds()[2] }, partTools = pr.partTools(plan)).shouldNotBeEmpty()
     }
 
+    "the slice's check reads the purge tower: a plate of two filaments passes; control: some of the tower's layers left out, what is laid next over nothing is refused" {
+        val d = dir("hw.toml" to hardware, "lo.toml" to loadout("t3" to "pla-generic", "t4" to "red") + lock("a.stl", "part-1", 3) + lock("b.stl", "part-1", 4) +
+            "[plan.technique.flat]\nheights = \"one\"\nlayer.height = \"0.2 mm\"\n", "a.stl" to box(20.0, 20.0, 3.0), "b.stl" to box(15.0, 15.0, 3.0))
+        val cfs = listOf("hw.toml", "lo.toml"); val models = listOf(d.resolve("a.stl"), d.resolve("b.stl"))
+        val g = slice(d, cfs, models, "tower.gcode")
+        problems(d, cfs, models, g).shouldBeEmpty()
+        // the tower's printing moves between z 1 and 1.9 mm left without plastic
+        val word = Regex(" E[0-9.]+"); var z = 0.0; var tower = false; var left = 0
+        val cut = g.lineSequence().map { l ->
+            if (l.startsWith("; FEATURE:") || l.startsWith(";TYPE:")) tower = "Prime tower" in l
+            if (l.startsWith("G1 ")) Regex(" Z([0-9.]+)").find(l)?.let { z = it.groupValues[1].toDouble() }
+            if (tower && z > 1.0 && z < 1.9 && l.startsWith("G1 ") && word.containsMatchIn(l)) { left++; l.replace(word, "") } else l
+        }.joinToString("\n")
+        (left > 10) shouldBe true
+        problems(d, cfs, models, cut).count { "the purge tower's layer at z" in it && "laid mostly over air" in it } shouldBe 1
+    }
+
     "two parts on filaments 3 and 4 print with T2 and T3, starting with the first one printed; control: the tools swapped is refused part by part" {
         var root = Path.of("").toAbsolutePath()
         while (!Files.isDirectory(root.resolve("test-models"))) root = root.parent ?: error("test-models/ not found")

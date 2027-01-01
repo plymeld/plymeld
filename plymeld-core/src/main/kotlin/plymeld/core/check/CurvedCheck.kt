@@ -559,8 +559,8 @@ object CurvedCheck {
         val lastPrinted = printed.lastOrNull()?.idx ?: -1
         // an object laid per part: the purge tower's lines laid on an island layer (a tool change there) stand at the tower's own
         // flat height, not on the island's surface; read as a flat layer's (the head's rule), the island's rules for the rest
-        val towerOn = printed.filter { frame(it.layer) >= 0 && it.feature == TOWER_FEATURE }.groupBy { it.layer }
-        val byLayer = printed.filter { !(frame(it.layer) >= 0 && it.feature == TOWER_FEATURE) }.groupBy { it.layer }
+        val towerOn = printed.filter { frame(it.layer) >= 0 && it.feature in TOWER_FEATURES }.groupBy { it.layer }
+        val byLayer = printed.filter { !(frame(it.layer) >= 0 && it.feature in TOWER_FEATURES) }.groupBy { it.layer }
         // each island layer's warped height: the middle of its line ends' warped heights, not rounded to the file's step (each
         // end is already within half a step of its layer; rounding the middle again added another half to every thickness
         // read from it)
@@ -709,7 +709,7 @@ object CurvedCheck {
                 if (isLayer(l)) { layer++; towerZ = if (curved(layer)) flatBefore(layer) else Double.NaN; out.append(raw); continue }
                 if (l.startsWith(";TYPE:") || l.startsWith("; FEATURE:")) feat = l.substringAfter(':').trim()
                 // the purge tower's moves on an island layer at its own layer's height (judged above): read on the island layer's
-                val tm = if (layer >= 0 && curved(layer) && feat == TOWER_FEATURE && i >= firstLayer && i <= lastPrinted) move(l) else null
+                val tm = if (layer >= 0 && curved(layer) && feat in TOWER_FEATURES && i >= firstLayer && i <= lastPrinted) move(l) else null
                 if (tm != null && (tm.z ?: z).let { !it.isNaN() && Math.abs(it - towerZ) <= ON_SURFACE_MM }) {
                     out.append(if (tm.z != null || Math.abs(zwNow - onStep(lz(layer))) > 1e-9) withZ(raw, onStep(lz(layer))) else raw)
                     x = tm.x ?: x; y = tm.y ?: y; z = tm.z ?: z; zwNow = onStep(lz(layer)); continue
@@ -875,8 +875,8 @@ object CurvedCheck {
         }
         return out
     }
-    /** The purge tower's lines' feature. */
-    private val TOWER_FEATURE = plymeld.core.Feature.TOWER.label
+    /** The purge tower's lines' features. */
+    private val TOWER_FEATURES = setOf(plymeld.core.Feature.TOWER.label, plymeld.core.Feature.TOWER_BRIDGE.label)
     const val WALL_STEP_MM = 0.1
     const val WALL_ALONG_MM = 0.25
     /** Steep: the outline moves at most this far over half a step (0.05 mm), so the side is steeper than 45 deg. */

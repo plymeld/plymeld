@@ -17,7 +17,7 @@ import plymeld.program.ToolChange
  * (spool 1, tool 0) a 10 mm square, part B (spool 2, tool 1) a 30 mm square beside it, 12 layers of 0.2 mm, so every layer
  * changes tools once (to spool 2) and B's sparse infill is some 20 mm³ a layer. With "infill", B's sparse infill is printed
  * first after the change, inside an object block, and the tower's purge for the change is only what is left (a 40 mm³
- * purge: about half; a 10 mm³ purge: none, the band laid at the sparse spacing instead). Every sparse path is still laid
+ * purge: about half; a 10 mm³ purge: none, the band laid as ribs instead). Every sparse path is still laid
  * once. Control: with "tower" the tower's lines follow the change at once and take the whole purge.
  */
 class PurgeIntoInfillTest : StringSpec({
@@ -51,11 +51,11 @@ class PurgeIntoInfillTest : StringSpec({
         }
         return out
     }
-    /** Plastic (mm³) of the tower's lines laid between a change and the next object block that is not the purge into infill: the purge the tower took. */
-    fun towerPurgeMm3(steps: List<Step>): Double {
+    /** Plastic (mm³) of the tower's lines laid between a change and the next object block that is not the purge into infill: the purge the tower took, with what it lays for the next one to land on; after changes to [tool] alone, where given. */
+    fun towerPurgeMm3(steps: List<Step>, tool: Int? = null): Double {
         var sum = 0.0; var afterChange = false; var inObject = false
         for (st in steps) when (st) {
-            is ToolChange -> afterChange = true
+            is ToolChange -> afterChange = tool == null || st.tool == tool
             is ObjectStart -> inObject = true
             is ObjectEnd -> inObject = false
             is Extrude -> if (afterChange && !inObject && st.feature == Feature.TOWER.label) sum += mm3(st) else if (afterChange && inObject && st.feature != Feature.SPARSE.label && st.feature != Feature.SOLID.label) afterChange = false
@@ -82,8 +82,17 @@ class PurgeIntoInfillTest : StringSpec({
     "the tower takes only what the infill left: less than with the tower alone, and none when the infill holds the whole purge" {
         val full = towerPurgeMm3(steps("tower", 30.0)); val part = towerPurgeMm3(steps("infill", 30.0))
         println("tower purge over the print: tower alone %.1f mm3, after the infill %.1f mm3".format(java.util.Locale.ROOT, full, part))
-        (part < full * 0.7) shouldBe true
-        (towerPurgeMm3(steps("infill", 8.0)) < towerPurgeMm3(steps("tower", 8.0)) * 0.7) shouldBe true
+        // the filaments take turns in the tower's one band, and B's infill takes most of a purge where A's takes little: a purge of
+        // B's is short, but the band is solid under A's next one all the same
+        (part < full) shouldBe true
+        // both filaments changed to on every layer, in one order, each in a band of its own: B's band is laid less
+        val both = tops.indices.map { listOf("spool 1", "spool 2") }
+        val per = MultiFilament.changesPerLayer(both, tool, 0)
+        fun inB(into: String, mm3: Double) = towerPurgeMm3(MultiFilament.steps(r, both, tool, "obj", tops, 0,
+            PurgeTower.square(60_000, 0, mm3, 440, 2_000, per, tops, compact = false, maxGapUm = 300), purgeInto = into), tool = 1)
+        println("B's own band: tower alone %.1f mm3, after the infill %.1f mm3; a purge the infill holds: %.1f, %.1f".format(java.util.Locale.ROOT, inB("tower", 30.0), inB("infill", 30.0), inB("tower", 8.0), inB("infill", 8.0)))
+        (inB("infill", 30.0) < inB("tower", 30.0) * 0.7) shouldBe true
+        (inB("infill", 8.0) < inB("tower", 8.0) * 0.7) shouldBe true
     }
     "with the tower alone, the new filament's first line on the model after a change is its infill where it has any; its inner wall where it has none, and the same lines laid" {
         /** Per change, the feature of the first extrusion in an object block after it. */

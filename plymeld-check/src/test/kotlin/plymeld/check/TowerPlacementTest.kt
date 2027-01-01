@@ -64,7 +64,7 @@ class TowerPlacementTest : StringSpec({
             "plan.mechanism.adhesion.brim.enabled" to true), allLayers = true)
         val tower = beside.getValue("Prime tower")
         // the object: every extrusion that is not the tower's or a brim's
-        val model = beside.filterKeys { it != "Prime tower" && it != "Brim" }.values
+        val model = beside.filterKeys { !it.startsWith("Prime tower") && it != "Brim" }.values
         val mx0 = model.minOf { it.x0 }; val mx1 = model.maxOf { it.x1 }; val my0 = model.minOf { it.y0 }; val my1 = model.maxOf { it.y1 }
         // the gap between the tower's lines and the object's, along whichever side the tower stands
         val dx = maxOf(tower.x0 - mx1, mx0 - tower.x1); val dy = maxOf(tower.y0 - my1, my0 - tower.y1)

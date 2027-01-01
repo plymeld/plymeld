@@ -98,7 +98,7 @@ class SupportRegionBench(name: String) {
     }
     /** Every support line and every line of the model a slice lays. */
     fun beads(gcode: String): List<Bead> {
-        val notModel = setOf("", "Custom", "Prime line", "Skirt", "Brim", "Prime tower")
+        val notModel = setOf("", "Custom", "Prime line", "Skirt", "Brim", "Prime tower", "Prime tower, bridge")
         var x = Double.NaN; var y = Double.NaN; var z = 0.0; var h = 0.0; var w = 0.0; var feature = ""; val out = ArrayList<Bead>()
         for (l in Files.readString(d.resolve(gcode)).lines()) {
             when {

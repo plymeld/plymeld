@@ -288,6 +288,8 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             plymeld.core.check.SupportCheck.check(text, sp.laid.map { s -> plymeld.core.check.SupportCheck.Spot(s.id, bx + s.region.x0, bx + s.region.x1, by + s.region.y0, by + s.region.y1) })
                 .map { "'${pl.name}': $it" }
         }
+        // the purge tower, as written: no layer of it laid mostly over air (TowerCheck)
+        val towerProblems = plymeld.core.check.TowerCheck.check(text, plymeld.core.check.TowerCheck.Rule.of(setup))
         // the model check: a lone object's whole file, or each of its frames; a plate's objects were read by PlateCheck
         val modelResults: List<plymeld.core.check.ModelCheck.Result> =
             if (plate != null) emptyList()
@@ -300,7 +302,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             else listOf(plymeld.core.check.ModelCheck.checkAll(checkText, checkParts, zBase, imagesDir = Path.of("$output.check"), surface = surface, partTools = checkTools, zaa = zaa, progress = progress,
                 handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                 slicingTolMm = slicingTol(0), endOverlap = endOverlap(0), supportReach = supportReach(0), topsLaid = topsLaid(0)))
-        val problems = spotProblems + (plate?.problems ?: emptyList()) + (curved?.problems ?: emptyList()) + gProblems + modelResults.flatMap { it.problems }
+        val problems = spotProblems + towerProblems + (plate?.problems ?: emptyList()) + (curved?.problems ?: emptyList()) + gProblems + modelResults.flatMap { it.problems }
         // the model check lists the first of each object's problems and counts the rest: the count is every one found
         val unlisted = (plate?.unlisted ?: 0) + modelResults.sumOf { it.unlisted }
         // plastic laid twice (DoubledCheck): measured on every layer, reported here; among the problems only when DoubledCheck.REFUSES

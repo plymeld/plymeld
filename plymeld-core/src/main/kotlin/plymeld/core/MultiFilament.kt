@@ -722,28 +722,24 @@ object MultiFilament {
             val h = p.heightUm / 1000.0; val w = p.widthUm / 1000.0
             len * h * (w - h * (1 - Math.PI / 4))
         }
+        // what each change on each layer of the tower (every layer topping at its height) still purges into it after the new
+        // spool's own infill took its share
+        val needs: List<List<Double>>? = if (tower == null || purgeInto == "tower") null else List(perTower.size) { ArrayList<Double>() }.also { ns ->
+            var t0 = startTool; val held = HashMap(loadedOn)
+            for (j in layerTopsUm.indices) for (sp in order[j]) {
+                val t = toolOf(sp); val last = held[t]
+                if (t != t0 || (last != null && last != sp)) ns[towerOf[j]] += Math.max(0.0, tower.purgeMm3 - objects.indices.sumOf { o -> mm3(purgePaths(o, sp, j)) })
+                t0 = t; held[t] = sp
+            }
+        }
+        val towerPlan = tower?.plan(needs)
         var tl: PurgeTower.Layer? = null; var baseDone = true; var k = 0
         for (i in layerTopsUm.indices) {
             out += plymeld.program.LayerStart(i, layerTopsUm[i], hs[i], objectLayer = objectLayers?.get(i) ?: i, island = own?.island?.invoke(i),
                 open = byspool.flatMap { m -> m.values.flatten().flatMap { f -> f.layers.getOrNull(i)?.open.orEmpty().map { it.xy } } })
             val ti = towerOf[i]
             if (i == 0 || towerOf[i - 1] != ti) {
-                // what each change on this layer of the tower (every layer topping here) still purges into the tower after
-                // the new spool's own infill took its share
-                val needs: List<Double>? = if (tower == null || purgeInto == "tower") null else {
-                    var tl0 = tool; val held = HashMap(spoolOnTool); val ns = ArrayList<Double>()
-                    var j = i
-                    while (j < layerTopsUm.size && towerOf[j] == ti) {
-                        for (sp in order[j]) {
-                            val t = toolOf(sp); val last = held[t]
-                            if (t != tl0 || (last != null && last != sp)) ns += Math.max(0.0, tower.purgeMm3 - objects.indices.sumOf { o -> mm3(purgePaths(o, sp, j)) })
-                            tl0 = t; held[t] = sp
-                        }
-                        j++
-                    }
-                    ns
-                }
-                tl = if (tower != null && ti <= tower.top) tower.layer(ti, perTower[ti], needs) else null
+                tl = if (towerPlan != null && ti <= tower.top) towerPlan.layer(ti) else null
                 baseDone = tl == null; k = 0
             }
             val tlNow = tl

@@ -1453,13 +1453,13 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
 
     /** A feature's own extrusion multiplier, on top of the flow ratio. */
     private fun featureFlow(feature: String): Double = when (feature) {
-        "Bridge", "Internal Bridge", "Bridge tack" -> s.bridgeFlow
+        "Bridge", "Internal Bridge", "Bridge tack", "Prime tower, bridge" -> s.bridgeFlow
         else -> 1.0
     }
 
     /**
      * Speeds: the first layer at its own (adhesion), the purge tower at its own (plan.mechanism.purge.tower.speed), its
-     * first layer no faster than the first layer's; visible lines
+     * first layer no faster than the first layer's, its lines laid as bridges no faster than the bridge speed; visible lines
      * at the visible cap; inner walls at their own (plan.mechanism.motion.inner_walls.speed); bridges at the bridge speed (sag); support at its own (plan.support.speed; its interface at
      * plan.support.interface.speed, unset the bridge speed); everything else, hidden, at the machine's fastest move.
      * [ownSpeed] then caps each by the filament's melt rate, and [pathSpeed] by the rest.
@@ -1480,6 +1480,8 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
     private fun ownFeatureSpeed(s: SliceSettings, feature: String, first: Boolean): Double = when {
         // the tower's first layer holds to the bed like the model's (laid at the hidden speed, a first layer holds less well)
         feature == "Prime tower" -> if (first) Math.min(s.towerSpeed, s.firstLayerSpeed) else s.towerSpeed
+        // its lines across its ribs as any bridge, whatever speed the tower is set to, unless that is slower still
+        feature == "Prime tower, bridge" -> Math.min(s.towerSpeed, s.bridgeSpeed)
         feature == "Ironing" -> s.ironingSpeed
         // a bridge on the first layer (layers that follow an arch's underside: its first layer over the hollow is in the
         // air) prints as a bridge, not at the first layer's adhesion speed
@@ -1612,8 +1614,8 @@ private val RELATIVE_E = Regex("(?m)^\\s*M83\\b")
 private val VISIBLE = setOf("Outer wall", "Top surface", "Bottom surface")
 /** Lines inside the part, at the machine's print speed (inner walls, support, removed after printing, have speeds of their own). */
 private val HIDDEN = setOf("Sparse infill", "Internal solid infill")
-/** Lines the steady share does not cap ([KlipperWriter]'s lengthCap): purges, laid to push filament through at speeds of their own. */
-private val STEADY_EXEMPT = setOf("Prime tower", "Prime line")
+/** Lines the steady share does not cap ([KlipperWriter]'s lengthCap): purges, laid to push filament through, and the rest of their tower, at speeds of their own. */
+private val STEADY_EXEMPT = setOf("Prime tower", "Prime tower, bridge", "Prime line")
 
 /** The length of [p] as laid, seen from above (mm): a loop closed back to its start. */
 private fun laidMm(p: Extrude): Double {

@@ -33,7 +33,7 @@ class SteadyShareTest : StringSpec({
     val root = Path.of("..").toAbsolutePath().normalize()
     val cfs = Files.newDirectoryStream(root.resolve("test-models/config"), "0*.toml").use { it.map { p -> p.toString() }.sorted() }
     val block = root.resolve("test-models/holeblock.stl")
-    val exempt = setOf("Prime tower", "Prime line")
+    val exempt = setOf("Prime tower", "Prime tower, bridge", "Prime line")
 
     /** The slice's exit code, what it said, and its g-code's lines (empty when it wrote none). */
     fun slice(cf: List<String>, models: List<Path>, cv: List<String>): Triple<Int, String, List<String>> {
