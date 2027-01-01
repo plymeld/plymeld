@@ -27,6 +27,9 @@ import java.util.Locale
  *  - a line's end coasted over is laid (as the model's lines are read, ModelCheck.layers): moves that push nothing, going on
  *    from the line at its own feed rate for no longer than the filament coasts ([Plastic.coastMm]) and followed by a retraction.
  *
+ * What it cannot read is whether a change's purge is done before its first bridge: the file does not say how much a change
+ * purges, nor how much of that the object took.
+ *
  * Every line of the tower is held, or the file is refused ([check]). The one allowance is what this reading cannot tell: a
  * line is read in pieces at most [PIECE_MM] long, each as its middle point, so where a stretch over nothing starts and
  * where it ends are each known to half a piece, and a stretch is over nothing where it is longer than one.
@@ -143,14 +146,17 @@ object TowerCheck {
     fun check(text: String, r: Rule): List<String> = problems(read(text, r), r)
 
     /**
-     * What a check that found every line held says of the tower's [layers]: how many were read, and the one with the least of its lines
-     * right over the tower under it; null where there is no tower, or a line of it is over nothing ([problems] says so).
+     * What a check that found every line held says of the tower's [layers]: how many were read, and the one with the least of its line
+     * area (length times width, each line's whole) over the tower under it, its edges within [r]'s step of a bead there, with its longest bridge, measured along
+     * the line between the places so held (each up to a step past the edge of the plastic under it); null where there is no tower, or a line of it is over nothing ([problems] says so).
      */
-    fun words(layers: List<Layer>): String? {
+    fun words(layers: List<Layer>, r: Rule): String? {
         if (layers.isEmpty() || layers.any { it.unheld.isNotEmpty() }) return null
         val l = layers.minBy { it.overShare }
         return "purge tower: every line of its ${layers.size} layers is held, none over nothing; " +
-            if (l.bridgedMm2 == 0.0) "all of it lies on the tower under it" else "the layer with the least right over the tower under it is z ${f(l.z, 3)}: ${f(100 * l.overShare, 0)} % of its lines, the rest bridges between places that are, the longest ${f(l.bridgeMm, 1)} mm"
+            if (l.bridgedMm2 == 0.0) "all of it lies on the tower under it"
+            else "the layer with the least on the tower under it is z ${f(l.z, 3)}: ${f(100 * l.overShare, 0)} % of its line area (length times width) within the overhang step (${f(r.stepMm, 2)} mm) of plastic under it, " +
+                "the rest bridges, the longest ${f(l.bridgeMm, 1)} mm between the places so held (up to ${f(2 * r.stepMm, 2)} mm more between the edges of that plastic)"
     }
 
     /** The problems of a tower's [layers] ([read]), as [check] says them. */

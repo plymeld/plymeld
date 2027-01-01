@@ -23,7 +23,9 @@ import plymeld.geom.Polygon
  * - a purge starts at the band's front edge on every layer, and the layer of the band before it is solid at least as far as
  *   the purge reaches: a purge always lands on solid. Where what is under that solid is ribs, its lines over them are laid
  *   as bridges, from rib to rib and from wall to wall. So the last layer before purging resumes over ribs is a roof on
- *   them, laid by the filament in hand, and the purge comes on top of it.
+ *   them, laid by the filament in hand, and the purge comes on top of it;
+ * - a change lays what bridges last of all: its whole purge volume, the wall counted in it included, is on plastic before its
+ *   first line over a gap, as the plastic right after a change is uneven.
  *
  * Two layouts:
  * - **banded**: every layer up to the top prints the wall and every band.
@@ -261,23 +263,23 @@ class PurgeTower(
                 return (0 until count).chunked(if (b.joined) count else 2).map { js ->
                     ToolPath(Feature.TOWER, js.flatMap { j -> if (j % 2 == 0) listOf(x(j), near, x(j), far) else listOf(x(j), far, x(j), near) }.toLongArray(), false, w, bandH[i][k]) }
             }
-            /** What column [k] gets beside its purge: the rest of its solid, its lines over ribs as bridges, and its ribs. */
-            fun rest(k: Int, b: Band): List<ToolPath> {
-                val from = maxOf(b.purge, b.bridgeFrom)
-                return listOfNotNull(lines(k, b, b.purge, from, Feature.TOWER), lines(k, b, from, b.lines, Feature.TOWER_BRIDGE)) + ribs(k, b)
-            }
-            // the wall a change lays (compact: the first on a layer) is laid LAST: a nozzle just back from the dock lays its first,
-            // uneven plastic inside the tower, not on its edge (every change starting the wall at one corner would pile a blob there each time)
+            /** What column [k] gets on plastic beside its purge: the rest of its solid, and its ribs. */
+            fun held(k: Int, b: Band): List<ToolPath> = listOfNotNull(lines(k, b, b.purge, maxOf(b.purge, b.bridgeFrom), Feature.TOWER)) + ribs(k, b)
+            /** Its solid over ribs, as bridges: laid after everything else of the change. */
+            fun bridges(k: Int, b: Band): List<ToolPath> = listOfNotNull(lines(k, b, maxOf(b.purge, b.bridgeFrom), b.lines, Feature.TOWER_BRIDGE))
+            // the wall a change lays (compact: the first on a layer) is laid after all of the change's that lies on plastic: a nozzle
+            // just back from the dock lays its first, uneven plastic inside the tower, not on its edge (every change starting the wall at
+            // one corner would pile a blob there each time). And before its bridges: it is part of the purge, which ends before them
             val wallInPurge = compact && changes > 0
             val purges = (0 until changes).map { k ->
                 val b = columns[k][i]!!
                 // where the change starts: one of its purge's four corners, turning layer by layer and change by change, so the
                 // first plastic of a nozzle back from the dock does not land on one spot every time
                 val turn = (i + k) % 4
-                listOfNotNull(lines(k, b, 0, b.purge, Feature.TOWER, down = turn >= 2, fromRight = turn % 2 == 1)) + rest(k, b) +
-                    (if (wallInPurge && k == 0) listOfNotNull(wall) else emptyList())
+                listOfNotNull(lines(k, b, 0, b.purge, Feature.TOWER, down = turn >= 2, fromRight = turn % 2 == 1)) + held(k, b) +
+                    (if (wallInPurge && k == 0) listOfNotNull(wall) else emptyList()) + bridges(k, b)
             }
-            val idle = (changes until bands).flatMap { k -> columns[k][i]?.let { rest(k, it) }.orEmpty() }
+            val idle = (changes until bands).flatMap { k -> columns[k][i]?.let { held(k, it) + bridges(k, it) }.orEmpty() }
             // the brim, on the first layer before anything of the tower, innermost first
             val brim = if (i == 0) brimLoops.map { ToolPath(Feature.BRIM, it.xy, true, brimLineUm, hs[0]) } else emptyList()
             return Layer(brim + (if (wallInPurge) emptyList() else listOfNotNull(wall)) + idle, purges)

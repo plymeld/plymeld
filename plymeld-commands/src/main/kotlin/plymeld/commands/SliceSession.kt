@@ -318,7 +318,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
         echo("laid twice: ${laidTwice.words()}" + (if (laidTwice.spots == 0 || plymeld.core.check.DoubledCheck.REFUSES) "" else
             " (the pre-print check's laid-twice rule, reported, not refused; a picture of each layer with one in $output.check)"))
         // a tower read and found held is said, so a pass is told from a check that did not run
-        plymeld.core.check.TowerCheck.words(tower)?.let { echo(it) }
+        plymeld.core.check.TowerCheck.words(tower, towerRule)?.let { echo(it) }
         val took = (System.nanoTime() - t1) / 1_000_000
         val times = "$took ms: model cut $tCut, g-code check $tG, model check ${took - tCut - tG}"
         if (problems.isEmpty()) { echo("check: the g-code reads back as the config and the model say ($times)"); return Checked(problems, null, laidTwice) }

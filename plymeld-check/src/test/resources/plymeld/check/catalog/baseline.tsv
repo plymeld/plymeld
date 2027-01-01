@@ -680,12 +680,12 @@ exposed wedge	base	seams.point	59
 exposed wedge	base	seams.scar_mm2	1.411
 exposed wedge	base	seams.scarf	0
 exposed wedge	base	strings.restart_starved_mm	45.00
-exposed wedge	base	strings.retractions	140
-exposed wedge	base	strings.travel_mm	7670.77
+exposed wedge	base	strings.retractions	141
+exposed wedge	base	strings.travel_mm	7689.11
 exposed wedge	base	strings.unretracted_across_tops_mm	0.00
-exposed wedge	base	strings.unretracted_over_air_mm	0.88
-exposed wedge	base	strings.unretracted_shown_mm	0.88
-exposed wedge	base	strings.unretracted_travels	75
+exposed wedge	base	strings.unretracted_over_air_mm	0.46
+exposed wedge	base	strings.unretracted_shown_mm	0.46
+exposed wedge	base	strings.unretracted_travels	74
 exposed wedge	base	strings.visible_restarts	9
 exposed wedge	base	sweep.Bottom surface.lines	37
 exposed wedge	base	sweep.Bottom surface.reversed_lines	0
@@ -693,7 +693,7 @@ exposed wedge	base	sweep.Internal solid infill.lines	551
 exposed wedge	base	sweep.Internal solid infill.reversed_lines	0
 exposed wedge	base	sweep.Top surface.lines	60
 exposed wedge	base	sweep.Top surface.reversed_lines	0
-exposed wedge	base	time_s	343.9
+exposed wedge	base	time_s	344.1
 exposed wedge	sliver at the surface to its neighbor	check.problems	0
 exposed wedge	sliver at the surface to its neighbor	feature.Bottom surface.length_mm	325.25
 exposed wedge	sliver at the surface to its neighbor	feature.Bottom surface.paths	1
@@ -730,12 +730,12 @@ exposed wedge	sliver at the surface to its neighbor	seams.point	57
 exposed wedge	sliver at the surface to its neighbor	seams.scar_mm2	3.131
 exposed wedge	sliver at the surface to its neighbor	seams.scarf	0
 exposed wedge	sliver at the surface to its neighbor	strings.restart_starved_mm	45.00
-exposed wedge	sliver at the surface to its neighbor	strings.retractions	143
-exposed wedge	sliver at the surface to its neighbor	strings.travel_mm	7384.29
+exposed wedge	sliver at the surface to its neighbor	strings.retractions	144
+exposed wedge	sliver at the surface to its neighbor	strings.travel_mm	7408.98
 exposed wedge	sliver at the surface to its neighbor	strings.unretracted_across_tops_mm	0.00
-exposed wedge	sliver at the surface to its neighbor	strings.unretracted_over_air_mm	0.88
-exposed wedge	sliver at the surface to its neighbor	strings.unretracted_shown_mm	0.88
-exposed wedge	sliver at the surface to its neighbor	strings.unretracted_travels	69
+exposed wedge	sliver at the surface to its neighbor	strings.unretracted_over_air_mm	0.46
+exposed wedge	sliver at the surface to its neighbor	strings.unretracted_shown_mm	0.46
+exposed wedge	sliver at the surface to its neighbor	strings.unretracted_travels	68
 exposed wedge	sliver at the surface to its neighbor	strings.visible_restarts	9
 exposed wedge	sliver at the surface to its neighbor	sweep.Bottom surface.lines	37
 exposed wedge	sliver at the surface to its neighbor	sweep.Bottom surface.reversed_lines	0
@@ -743,7 +743,7 @@ exposed wedge	sliver at the surface to its neighbor	sweep.Internal solid infill.
 exposed wedge	sliver at the surface to its neighbor	sweep.Internal solid infill.reversed_lines	0
 exposed wedge	sliver at the surface to its neighbor	sweep.Top surface.lines	60
 exposed wedge	sliver at the surface to its neighbor	sweep.Top surface.reversed_lines	0
-exposed wedge	sliver at the surface to its neighbor	time_s	341.1
+exposed wedge	sliver at the surface to its neighbor	time_s	341.3
 finger inside a second part	base	check.problems	0
 finger inside a second part	base	feature.Bottom surface.length_mm	28.46
 finger inside a second part	base	feature.Bottom surface.paths	3
@@ -1092,7 +1092,7 @@ lens beside a second part	base	seams.scar_mm2	0.025
 lens beside a second part	base	seams.scarf	0
 lens beside a second part	base	strings.restart_starved_mm	45.00
 lens beside a second part	base	strings.retractions	81
-lens beside a second part	base	strings.travel_mm	2997.74
+lens beside a second part	base	strings.travel_mm	3011.12
 lens beside a second part	base	strings.unretracted_across_tops_mm	0.00
 lens beside a second part	base	strings.unretracted_over_air_mm	0.90
 lens beside a second part	base	strings.unretracted_shown_mm	0.90
@@ -1100,7 +1100,7 @@ lens beside a second part	base	strings.unretracted_travels	60
 lens beside a second part	base	strings.visible_restarts	9
 lens beside a second part	base	sweep.Internal solid infill.lines	21
 lens beside a second part	base	sweep.Internal solid infill.reversed_lines	0
-lens beside a second part	base	time_s	158.5
+lens beside a second part	base	time_s	158.6
 lens beside a second part	base	walls.doubled_mm2	0.6911
 lens beside a second part	base	walls.largest_shift_mm	0.038
 lens beside a second part	base	walls.layers	12
@@ -1308,12 +1308,12 @@ plate behind a leaning face	base	seams.point	98
 plate behind a leaning face	base	seams.scar_mm2	0.070
 plate behind a leaning face	base	seams.scarf	0
 plate behind a leaning face	base	strings.restart_starved_mm	135.00
-plate behind a leaning face	base	strings.retractions	205
-plate behind a leaning face	base	strings.travel_mm	6934.49
+plate behind a leaning face	base	strings.retractions	206
+plate behind a leaning face	base	strings.travel_mm	6962.96
 plate behind a leaning face	base	strings.unretracted_across_tops_mm	0.00
-plate behind a leaning face	base	strings.unretracted_over_air_mm	0.88
-plate behind a leaning face	base	strings.unretracted_shown_mm	0.88
-plate behind a leaning face	base	strings.unretracted_travels	226
+plate behind a leaning face	base	strings.unretracted_over_air_mm	0.46
+plate behind a leaning face	base	strings.unretracted_shown_mm	0.46
+plate behind a leaning face	base	strings.unretracted_travels	225
 plate behind a leaning face	base	strings.visible_restarts	27
 plate behind a leaning face	base	sweep.Bottom surface.lines	15
 plate behind a leaning face	base	sweep.Bottom surface.reversed_lines	0
@@ -1321,7 +1321,7 @@ plate behind a leaning face	base	sweep.Internal solid infill.lines	235
 plate behind a leaning face	base	sweep.Internal solid infill.reversed_lines	0
 plate behind a leaning face	base	sweep.Top surface.lines	26
 plate behind a leaning face	base	sweep.Top surface.reversed_lines	0
-plate behind a leaning face	base	time_s	450.2
+plate behind a leaning face	base	time_s	450.4
 plate behind a leaning face	base	walls.doubled_mm2	0.3242
 plate behind a leaning face	base	walls.largest_shift_mm	1.307
 plate behind a leaning face	base	walls.layers	5
@@ -1508,12 +1508,12 @@ ridge, dipped, beside a second part	base	seams.point	143
 ridge, dipped, beside a second part	base	seams.scar_mm2	4.972
 ridge, dipped, beside a second part	base	seams.scarf	0
 ridge, dipped, beside a second part	base	strings.restart_starved_mm	170.00
-ridge, dipped, beside a second part	base	strings.retractions	278
-ridge, dipped, beside a second part	base	strings.travel_mm	9888.39
+ridge, dipped, beside a second part	base	strings.retractions	279
+ridge, dipped, beside a second part	base	strings.travel_mm	9914.81
 ridge, dipped, beside a second part	base	strings.unretracted_across_tops_mm	1.20
-ridge, dipped, beside a second part	base	strings.unretracted_over_air_mm	1.03
-ridge, dipped, beside a second part	base	strings.unretracted_shown_mm	2.23
-ridge, dipped, beside a second part	base	strings.unretracted_travels	239
+ridge, dipped, beside a second part	base	strings.unretracted_over_air_mm	0.60
+ridge, dipped, beside a second part	base	strings.unretracted_shown_mm	1.80
+ridge, dipped, beside a second part	base	strings.unretracted_travels	238
 ridge, dipped, beside a second part	base	strings.visible_restarts	34
 ridge, dipped, beside a second part	base	sweep.Bottom surface.lines	23
 ridge, dipped, beside a second part	base	sweep.Bottom surface.reversed_lines	0
@@ -1521,7 +1521,7 @@ ridge, dipped, beside a second part	base	sweep.Internal solid infill.lines	310
 ridge, dipped, beside a second part	base	sweep.Internal solid infill.reversed_lines	0
 ridge, dipped, beside a second part	base	sweep.Top surface.lines	24
 ridge, dipped, beside a second part	base	sweep.Top surface.reversed_lines	0
-ridge, dipped, beside a second part	base	time_s	423.6
+ridge, dipped, beside a second part	base	time_s	423.9
 ridge, flat	base	check.problems	0
 ridge, flat	base	feature.Bottom surface.length_mm	74.74
 ridge, flat	base	feature.Bottom surface.paths	1
@@ -1601,12 +1601,12 @@ ridge, flat, beside a second part	base	seams.point	34
 ridge, flat, beside a second part	base	seams.scar_mm2	0.729
 ridge, flat, beside a second part	base	seams.scarf	0
 ridge, flat, beside a second part	base	strings.restart_starved_mm	20.00
-ridge, flat, beside a second part	base	strings.retractions	96
-ridge, flat, beside a second part	base	strings.travel_mm	4009.83
+ridge, flat, beside a second part	base	strings.retractions	97
+ridge, flat, beside a second part	base	strings.travel_mm	4035.96
 ridge, flat, beside a second part	base	strings.unretracted_across_tops_mm	1.41
-ridge, flat, beside a second part	base	strings.unretracted_over_air_mm	0.88
-ridge, flat, beside a second part	base	strings.unretracted_shown_mm	2.29
-ridge, flat, beside a second part	base	strings.unretracted_travels	46
+ridge, flat, beside a second part	base	strings.unretracted_over_air_mm	0.46
+ridge, flat, beside a second part	base	strings.unretracted_shown_mm	1.87
+ridge, flat, beside a second part	base	strings.unretracted_travels	45
 ridge, flat, beside a second part	base	strings.visible_restarts	4
 ridge, flat, beside a second part	base	sweep.Bottom surface.lines	15
 ridge, flat, beside a second part	base	sweep.Bottom surface.reversed_lines	0
@@ -1614,7 +1614,7 @@ ridge, flat, beside a second part	base	sweep.Internal solid infill.lines	168
 ridge, flat, beside a second part	base	sweep.Internal solid infill.reversed_lines	0
 ridge, flat, beside a second part	base	sweep.Top surface.lines	19
 ridge, flat, beside a second part	base	sweep.Top surface.reversed_lines	0
-ridge, flat, beside a second part	base	time_s	191.3
+ridge, flat, beside a second part	base	time_s	191.5
 ridge, pointed	base	check.problems	0
 ridge, pointed	base	feature.Bottom surface.length_mm	74.74
 ridge, pointed	base	feature.Bottom surface.paths	1
@@ -1788,12 +1788,12 @@ ridge, wobbly, beside a second part	base	seams.point	34
 ridge, wobbly, beside a second part	base	seams.scar_mm2	0.724
 ridge, wobbly, beside a second part	base	seams.scarf	0
 ridge, wobbly, beside a second part	base	strings.restart_starved_mm	30.00
-ridge, wobbly, beside a second part	base	strings.retractions	96
-ridge, wobbly, beside a second part	base	strings.travel_mm	4020.10
+ridge, wobbly, beside a second part	base	strings.retractions	97
+ridge, wobbly, beside a second part	base	strings.travel_mm	4046.22
 ridge, wobbly, beside a second part	base	strings.unretracted_across_tops_mm	0.40
-ridge, wobbly, beside a second part	base	strings.unretracted_over_air_mm	0.88
-ridge, wobbly, beside a second part	base	strings.unretracted_shown_mm	1.28
-ridge, wobbly, beside a second part	base	strings.unretracted_travels	47
+ridge, wobbly, beside a second part	base	strings.unretracted_over_air_mm	0.46
+ridge, wobbly, beside a second part	base	strings.unretracted_shown_mm	0.85
+ridge, wobbly, beside a second part	base	strings.unretracted_travels	46
 ridge, wobbly, beside a second part	base	strings.visible_restarts	6
 ridge, wobbly, beside a second part	base	sweep.Bottom surface.lines	15
 ridge, wobbly, beside a second part	base	sweep.Bottom surface.reversed_lines	0
@@ -1801,7 +1801,7 @@ ridge, wobbly, beside a second part	base	sweep.Internal solid infill.lines	168
 ridge, wobbly, beside a second part	base	sweep.Internal solid infill.reversed_lines	0
 ridge, wobbly, beside a second part	base	sweep.Top surface.lines	19
 ridge, wobbly, beside a second part	base	sweep.Top surface.reversed_lines	0
-ridge, wobbly, beside a second part	base	time_s	194.8
+ridge, wobbly, beside a second part	base	time_s	195.1
 ring	base	check.problems	0
 ring	base	feature.Brim.length_mm	206.60
 ring	base	feature.Brim.paths	10
@@ -2437,16 +2437,16 @@ teeth under a second part	base	seams.point	91
 teeth under a second part	base	seams.scar_mm2	0.921
 teeth under a second part	base	seams.scarf	0
 teeth under a second part	base	strings.restart_starved_mm	255.00
-teeth under a second part	base	strings.retractions	191
-teeth under a second part	base	strings.travel_mm	5108.91
+teeth under a second part	base	strings.retractions	192
+teeth under a second part	base	strings.travel_mm	5137.29
 teeth under a second part	base	strings.unretracted_across_tops_mm	0.00
-teeth under a second part	base	strings.unretracted_over_air_mm	0.88
-teeth under a second part	base	strings.unretracted_shown_mm	0.88
-teeth under a second part	base	strings.unretracted_travels	87
+teeth under a second part	base	strings.unretracted_over_air_mm	0.46
+teeth under a second part	base	strings.unretracted_shown_mm	0.46
+teeth under a second part	base	strings.unretracted_travels	86
 teeth under a second part	base	strings.visible_restarts	51
 teeth under a second part	base	sweep.Top surface.lines	29
 teeth under a second part	base	sweep.Top surface.reversed_lines	0
-teeth under a second part	base	time_s	290.9
+teeth under a second part	base	time_s	291.2
 teeth under a second part	scarf seams	check.problems	0
 teeth under a second part	scarf seams	feature.Inner wall.length_mm	1813.64
 teeth under a second part	scarf seams	feature.Inner wall.paths	63
@@ -2481,16 +2481,16 @@ teeth under a second part	scarf seams	seams.point	61
 teeth under a second part	scarf seams	seams.scar_mm2	0.921
 teeth under a second part	scarf seams	seams.scarf	30
 teeth under a second part	scarf seams	strings.restart_starved_mm	255.00
-teeth under a second part	scarf seams	strings.retractions	191
-teeth under a second part	scarf seams	strings.travel_mm	5311.48
+teeth under a second part	scarf seams	strings.retractions	192
+teeth under a second part	scarf seams	strings.travel_mm	5339.86
 teeth under a second part	scarf seams	strings.unretracted_across_tops_mm	0.00
-teeth under a second part	scarf seams	strings.unretracted_over_air_mm	0.88
-teeth under a second part	scarf seams	strings.unretracted_shown_mm	0.88
-teeth under a second part	scarf seams	strings.unretracted_travels	87
+teeth under a second part	scarf seams	strings.unretracted_over_air_mm	0.46
+teeth under a second part	scarf seams	strings.unretracted_shown_mm	0.46
+teeth under a second part	scarf seams	strings.unretracted_travels	86
 teeth under a second part	scarf seams	strings.visible_restarts	51
 teeth under a second part	scarf seams	sweep.Top surface.lines	29
 teeth under a second part	scarf seams	sweep.Top surface.reversed_lines	0
-teeth under a second part	scarf seams	time_s	292.8
+teeth under a second part	scarf seams	time_s	293.1
 tip inside a second part	base	check.problems	0
 tip inside a second part	base	feature.Bottom surface.length_mm	62.73
 tip inside a second part	base	feature.Bottom surface.paths	2
@@ -2722,7 +2722,7 @@ two-color piece	purge into infill	seams.scar_mm2	0.000
 two-color piece	purge into infill	seams.scarf	0
 two-color piece	purge into infill	strings.restart_starved_mm	15.00
 two-color piece	purge into infill	strings.retractions	75
-two-color piece	purge into infill	strings.travel_mm	3036.95
+two-color piece	purge into infill	strings.travel_mm	3050.99
 two-color piece	purge into infill	strings.unretracted_across_tops_mm	0.92
 two-color piece	purge into infill	strings.unretracted_over_air_mm	0.46
 two-color piece	purge into infill	strings.unretracted_shown_mm	1.38

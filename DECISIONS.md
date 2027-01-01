@@ -5877,6 +5877,8 @@ filament's overhang step), or it is laid as a bridge between places that do, by 
   the purge reaches. Where that solid comes over ribs its lines there are "Prime tower, bridge": the bridge flow, and the
   slower of the bridge speed and the tower's. The purge itself is never a bridge: what a change lays as bridges comes after
   its whole purge, the floor of a later purge that reaches further (the same plastic on a thinner layer takes more lines).
+  In the compact layout a layer's first change lays the wall, which counts as purge: its lines on plastic come first (the
+  uneven start of them inside the tower), then the wall, then the bridges, which so end on a wall already there.
 - In the compact layout, the layers a band is laid on between two changes are counted back from the upper change.
 - The pre-print check reads the tower from the file (TowerCheck): each line's thickness from its plastic, by the flow of
   the filament that lays it, so what it
@@ -5891,6 +5893,8 @@ filament's overhang step), or it is laid as a bridge between places that do, by 
   the dock is uneven, and it would have to span the gaps.
 - Filling in over several layers, each with more ribs than the last: the same floor in the end, after more lines over air.
 - Ribs along X in fixed places: they hold each other, but a purge line between two of them has nothing under it.
+- The wall after the bridges, not counted as purge: the wall's volume more plastic at each such change, for a wall laid from
+  no better plastic than the one on every layer without bridges, where it ends the purge.
 - A slower tower everywhere: a line over nothing is over nothing at any speed.
 - Counting the compact layers up from the lower change: as many of them, but the purge is then what the gap leaves over, as
   thin as one layer and wide, over a floor as wide and a whole gap thick. With changes every few layers the tower took
@@ -5909,7 +5913,8 @@ and 1,714 mm in all (banded: 705 to 884, of 1,463 and 1,642); with it on every o
 more). Where filaments take turns in one band,
 a purge the infill shortened is followed by a longer one, which needs its floor: `plan.mechanism.purge.into` then saves
 little of the tower. A filament with no span set may bridge any distance the infill's spacing asks for. Whether the floor
-holds on a printer is not measured. Tests: TowerHeldTest (every line held, on two to four tools; towers written by hand,
+holds on a printer is not measured. Tests: TowerHeldTest (every line held, on two to four tools, and every change's whole purge laid before its first bridge, which
+the check cannot read: the file does not say how much a change purges; towers written by hand,
 one with its ribs taking turns, one with a single line of 3 mm over nothing, and one with a floor a line short of the
 purge on it, are refused), PurgeTowerTest, PurgeTowerShapeTest, PurgeIntoInfillTest, ToolAssignmentTest (the
 slice's own check refuses a tower with layers left out).
