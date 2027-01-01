@@ -196,7 +196,12 @@ class ToolAssignmentTest : StringSpec({
             if (tower && z > 1.0 && z < 1.9 && l.startsWith("G1 ") && word.containsMatchIn(l)) { left++; l.replace(word, "") } else l
         }.joinToString("\n")
         (left > 10) shouldBe true
-        problems(d, cfs, models, cut).count { "the purge tower's layer at z" in it && "laid mostly over air" in it } shouldBe 1
+        problems(d, cfs, models, cut).count { "the purge tower's layer at z" in it && "of line over nothing" in it } shouldBe 1
+        // what the slice says of it: held, and where the least of it is right over plastic; cut, the problem alone
+        val pr = Product(ConfigStack.load(cfs, emptyList(), d), models, null) { }; val plan = pr.decide()
+        fun said(text: String) = ArrayList<String>().also { s -> SliceSession(keepSlicers = false).check(pr, plan, pr.result.setup, d.resolve("check.gcode"), text, pr.partTools(plan), { s += it }) }.filter { it.startsWith("purge tower: ") }
+        said(g).single() shouldContain "layers is held, none over nothing"
+        said(cut).shouldBeEmpty()
     }
 
     "two parts on filaments 3 and 4 print with T2 and T3, starting with the first one printed; control: the tools swapped is refused part by part" {

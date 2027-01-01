@@ -5875,10 +5875,15 @@ filament's overhang step), or it is laid as a bridge between places that do, by 
   infill's spacing, and no further than the filaments bridge (`hardware.filament.<key>.bridge.span.max`).
 - A purge starts at its band's front edge on every layer. The layer of the band before it is solid at least as far as
   the purge reaches. Where that solid comes over ribs its lines there are "Prime tower, bridge": the bridge flow, and the
-  slower of the bridge speed and the tower's. The purge itself is never a bridge.
+  slower of the bridge speed and the tower's. The purge itself is never a bridge: what a change lays as bridges comes after
+  its whole purge, the floor of a later purge that reaches further (the same plastic on a thinner layer takes more lines).
 - In the compact layout, the layers a band is laid on between two changes are counted back from the upper change.
 - The pre-print check reads the tower from the file (TowerCheck): each line's thickness from its plastic, so what it
-  should lie on is known where a layer was skipped. A layer more than half over nothing is refused.
+  should lie on is known where a layer was skipped. Any line over nothing is refused, however small a share of its layer.
+  The one allowance is the reading's own: a line is read in pieces of at most 0.1 mm, so a stretch no longer than one
+  cannot be told from none. A line's end the filament coasts over (`hardware.filament.<key>.retract.coast.distance`) is
+  read as laid, as the model's lines are. A tower that passes is said to, with the layer that has the least right over plastic, so a
+  pass is told from a check that did not run.
 
 **Rejected.**
 - The purge laid as the bridges, with no floor under it: no extra plastic, but the first plastic of a nozzle back from
@@ -5889,14 +5894,21 @@ filament's overhang step), or it is laid as a bridge between places that do, by 
 - Counting the compact layers up from the lower change: as many of them, but the purge is then what the gap leaves over, as
   thin as one layer and wide, over a floor as wide and a whole gap thick. With changes every few layers the tower took
   4,839 mm3 so, 3,602 counted back.
-- Refusing any unheld line: a tower from another generator, or a file changed by hand, may have a line's end past its
-  support and hold. More than half is what "mostly" says, and no number of its own.
+- Refusing only a layer mostly over nothing: how much is "mostly" is a number with no reason behind it, and the tower as
+  laid needs no such room.
+- Solid between two changes close together, where that would take less than ribs and a floor: it never does. A layer's
+  solid reaches as far as the next purge, and ribs take the rest of the band; solid all over is that same floor, with
+  solid in the ribs' place.
 
 **Consequences.** The tower takes more plastic: on four small models 9 to 14 % (4 % in the banded layout); on bare towers
 of 120 layers 2 to 14 % where changes come on every layer, every other, or in long runs, 57 % where they come at every
-fifth and seventh, and in the banded layout 74 % where they come on every other. Where filaments take turns in one band,
+fifth and seventh, and in the banded layout 74 % where they come on every other. On a whole print of 120 layers of 0.08 mm,
+a 20 mm square with a second filament on every fifth and seventh, the tower goes from 616 to 956 mm of filament, of 1,374
+and 1,714 mm in all (banded: 705 to 884, of 1,463 and 1,642); with it on every other layer, from 1,035 to 1,060 (banded: no
+more). Where filaments take turns in one band,
 a purge the infill shortened is followed by a longer one, which needs its floor: `plan.mechanism.purge.into` then saves
 little of the tower. A filament with no span set may bridge any distance the infill's spacing asks for. Whether the floor
-holds on a printer is not measured. Tests: TowerHeldTest (every layer held, on two to four tools; a tower written by hand
-with its ribs taking turns is refused), PurgeTowerTest, PurgeTowerShapeTest, PurgeIntoInfillTest, ToolAssignmentTest (the
+holds on a printer is not measured. Tests: TowerHeldTest (every line held, on two to four tools; towers written by hand,
+one with its ribs taking turns, one with a single line of 3 mm over nothing, and one with a floor a line short of the
+purge on it, are refused), PurgeTowerTest, PurgeTowerShapeTest, PurgeIntoInfillTest, ToolAssignmentTest (the
 slice's own check refuses a tower with layers left out).
