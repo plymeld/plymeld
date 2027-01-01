@@ -181,10 +181,11 @@ class ToolAssignmentTest : StringSpec({
         ModelCheck.check(g, plan.parts, plan.parts.minOf { it.bounds()[2] }, partTools = pr.partTools(plan)).shouldNotBeEmpty()
     }
 
-    "the slice's check reads the purge tower: a plate of two filaments passes; control: some of the tower's layers left out, what is laid next over nothing is refused" {
-        val d = dir("hw.toml" to hardware, "lo.toml" to loadout("t3" to "pla-generic", "t4" to "red") + lock("a.stl", "part-1", 3) + lock("b.stl", "part-1", 4) +
-            "[plan.technique.flat]\nheights = \"one\"\nlayer.height = \"0.2 mm\"\n", "a.stl" to box(20.0, 20.0, 3.0), "b.stl" to box(15.0, 15.0, 3.0))
-        val cfs = listOf("hw.toml", "lo.toml"); val models = listOf(d.resolve("a.stl"), d.resolve("b.stl"))
+    "the slice's check reads the purge tower: an object of two filaments passes; control: some of the tower's layers left out, what is laid next over nothing is refused" {
+        val d = dir("hw.toml" to hardware, "lo.toml" to loadout("t3" to "pla-generic", "t4" to "red") + lock("duo", "duo_pa", 3) + lock("duo", "duo_pb", 4) +
+            "[plan]\npose = \"as-given\"\nplacement = \"as-given\"\ntechnique.flat.heights = \"one\"\ntechnique.flat.layer.height = \"0.2 mm\"\n")
+        val duo = d.resolve("duo.3mf").also { TechniqueSamples.threeMf(it, "duo", listOf("pa" to TechniqueSamples.box(100.0, 110.0, 0.0, 120.0, 130.0, 3.0), "pb" to TechniqueSamples.box(135.0, 110.0, 0.0, 155.0, 130.0, 3.0))) }
+        val cfs = listOf("hw.toml", "lo.toml"); val models = listOf(duo)
         val g = slice(d, cfs, models, "tower.gcode")
         problems(d, cfs, models, g).shouldBeEmpty()
         // the tower's printing moves between z 1 and 1.9 mm left without plastic
