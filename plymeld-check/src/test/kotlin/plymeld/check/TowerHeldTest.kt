@@ -192,6 +192,56 @@ class TowerHeldTest : StringSpec({
         }
     }
 
+    /** Each tower visit right after a tool change: the lines it lays on that layer, in order, each a straight run (x0, y0, x1, y1, its z), the wall's and the bridges' not told apart. */
+    fun afterChanges(text: String): List<List<DoubleArray>> {
+        val out = ArrayList<ArrayList<DoubleArray>>(); var on: ArrayList<DoubleArray>? = null; var fresh = false
+        var x = 0.0; var y = 0.0; var z = 0.0; var feature = ""
+        for (l in text.lineSequence()) {
+            if (l.startsWith("; FEATURE:") || l.startsWith(";TYPE:")) { feature = l.substringAfter(':').trim(); continue }
+            val c = l.substringBefore(';').trim()
+            if (Regex("T\\d+").matches(c)) { fresh = true; on = null; continue }
+            if (!c.startsWith("G1 ") && !c.startsWith("G0 ")) continue
+            val w = c.split(' ').drop(1).associate { it[0] to it.substring(1).toDouble() }
+            val nx = w['X'] ?: x; val ny = w['Y'] ?: y; z = w['Z'] ?: z
+            if ((w['E'] ?: 0.0) > 0 && (nx != x || ny != y)) {
+                if (feature == "Prime tower") { if (fresh) { on = ArrayList(); out += on }; on?.takeIf { it.isEmpty() || it[0][4] == z }?.add(doubleArrayOf(x, y, nx, ny, z)) }
+                fresh = false
+            }
+            x = nx; y = ny
+        }
+        return out
+    }
+    "after every tool change the tower's first line is its band's longest, within a line's spacing, inside the wall, in either fill, on the first layer too; control: a solid tower's layers that follow no change start in a corner, on a short line" {
+        fun mm(m: DoubleArray) = Math.hypot(m[2] - m[0], m[3] - m[1])
+        for (f in listOf("solid", "sparse")) for ((tools, layer, unit) in listOf(Triple(3, "0.2 mm", 1f), Triple(2, "0.08 mm", 0.5f))) {
+            val s = slice(tools, layer, unit, fill to f)
+            TowerCheck.check(s.text, s.rule) shouldBe emptyList()
+            // the tower's outline, by its own lines: the wall's middle
+            val all = moves(s.text, "Prime tower"); val xs = all.flatMap { listOf(it[1], it[3]) }; val ys = all.flatMap { listOf(it[2], it[4]) }
+            fun inside(x: Double, y: Double) = x > xs.min() + 0.1 && x < xs.max() - 0.1 && y > ys.min() + 0.1 && y < ys.max() - 0.1
+            /** By how much the first line of [v], inside the wall, is shorter than the longest there (mm); sparse, than the longest the way it runs with a line beside it, which a rib has not. */
+            fun short(v: List<DoubleArray>): Double {
+                val lines = v.filter { inside(it[0], it[1]) && inside(it[2], it[3]) }; val a = lines[0].let { Math.atan2(it[3] - it[1], it[2] - it[0]) }
+                val along = lines.filter { f == "solid" || (Math.abs(Math.sin(Math.atan2(it[3] - it[1], it[2] - it[0]) - a)) < 0.02 && lines.count { o -> Math.abs((o[0] - it[0]) * Math.sin(a) - (o[1] - it[1]) * Math.cos(a)) in 0.2..0.5 } >= 1) }
+                return (along + listOf(lines[0])).maxOf(::mm) - mm(lines[0])
+            }
+            val visits = afterChanges(s.text)
+            println("$f, $tools tools, $layer: ${visits.size} changes, the first line ${visits.minOf { mm(it[0]) }} to ${visits.maxOf { mm(it[0]) }} mm, at most ${visits.maxOf(::short)} mm short of the longest")
+            (visits.size >= 10 && visits.any { it[0][4] < 0.3 }) shouldBe true
+            for (v in visits) {
+                // it starts inside the tower, not on its wall
+                inside(v[0][0], v[0][1]) shouldBe true
+                if (short(v) > 0.46) error("$f, $tools tools, $layer: at z ${v[0][4]} the first line after a change, from ${v[0][0]}, ${v[0][1]}, is ${mm(v[0])} mm, ${short(v)} mm short of the longest")
+            }
+            if (f == "solid") {
+                val changed = visits.map { it[0][4] }.toSet()
+                val still = all.filter { it[0] !in changed }.groupBy { it[0] }.values.map { ms -> ms.map { doubleArrayOf(it[1], it[2], it[3], it[4], it[0]) } }
+                println("  ${still.size} layers follow no change: their first line at least ${still.minOf(::short)} mm short")
+                (still.size >= 10 && still.all { short(it) > 2 }) shouldBe true
+            }
+        }
+    }
+
     "the tower's wall is laid right after its brim on the first layer, by the same tool, in either fill" {
         for (f in listOf("solid", "sparse")) {
             // each of the first layer's lines on the plate beside the model, in turn: what it is, its tool, and where

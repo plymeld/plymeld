@@ -354,6 +354,9 @@ section the release's version and date.
 - The purge tower's lines turn by 90 degrees from layer to layer, as solid infill does and in its directions
   (`plan.layer.infill.angle`). Nearly all of them ran along X on every layer, so the plastic shrank the same way all the
   way up. A sparse tower's ribs, and its lines laid as bridges between them, keep their directions.
+- After a tool change the purge starts on the longest line of its place in the tower and goes outward from it. A nozzle that was
+  parked can be short of its first plastic, and started in a corner, on the shortest lines, all of what was missing was
+  missing there.
 - A brim touches the object it goes round. With `plan.mechanism.adhesion.brim.gap` at 0 it was laid half a line from the
   model's outline while the first layer is drawn in from that outline (`hardware.plate.<key>.first_layer.squish`), which
   left a strip of bare plate between the two, as wide as the squish. Its first loop now lies as far

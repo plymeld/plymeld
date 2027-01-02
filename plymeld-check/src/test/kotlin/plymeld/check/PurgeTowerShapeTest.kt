@@ -25,12 +25,13 @@ class PurgeTowerShapeTest : StringSpec({
         // a change's band, deepened or not: its purge lines, ribs from there to the band's far end, and its wall
         for (t in listOf(plain, min)) {
             val g = t.layer(100, 1).purges.single()
-            val purge = g.first(); val wall = g.last(); val ribs = g.drop(1).dropLast(1)
+            // (the purge: from its longest line to one corner, and from that line's start to the other)
+            val purge = g.takeWhile { it.xy[0] == g[0].xy[0] && it.xy[1] == g[0].xy[1] }; val wall = g.last(); val ribs = g.drop(purge.size).dropLast(1)
             wall.closed shouldBe true
             fun ys(p: plymeld.core.ToolPath) = (0 until p.xy.size / 2).map { p.xy[2 * it + 1] }
             val sp = plymeld.core.Walls.spacing(400, 200)
             (ribs.flatMap(::ys).max() in 100_000 + t.depthUm - 201 - sp..100_000 + t.depthUm - 399) shouldBe true      // fused with the wall: a bead spacing from its middle, or an end on its inner edge
-            (ribs.flatMap(::ys).min() in ys(purge).max() + 1..ys(purge).max() + 400) shouldBe true
+            (ribs.flatMap(::ys).min() in purge.flatMap(::ys).max() + 1..purge.flatMap(::ys).max() + 400) shouldBe true
             // at 45 degrees, no further apart along the purge lines than the spacing asked for
             val us = ribs.flatMap { p -> (1 until p.xy.size / 2).filter { k -> p.xy[2 * k] - p.xy[2 * k - 2] == p.xy[2 * k + 1] - p.xy[2 * k - 1] }.map { p.xy[2 * it] - p.xy[2 * it + 1] } }.distinct().sorted()
             (us.size >= 3) shouldBe true
@@ -65,16 +66,16 @@ class PurgeTowerShapeTest : StringSpec({
             (x0 >= 100_000 + 400 && y0 >= 100_000 + 400) shouldBe true
         }
     }
-    "consecutive changes start their purge at different corners inside the tower, laying as much each time; control: within the wall" {
+    "consecutive changes start their purge at different places inside the tower, laying as much each time; control: within the wall" {
         val t = tower(0.0, 0)
         fun length(xy: LongArray) = (1 until xy.size / 2).sumOf { k -> Math.hypot((xy[2 * k] - xy[2 * k - 2]).toDouble(), (xy[2 * k + 1] - xy[2 * k - 1]).toDouble()) }
         for (from in listOf(1, 100)) {
             val groups = (from until from + 4).map { t.layer(it, 1).purges.single() }
             val starts = groups.map { it.first().xy[0] to it.first().xy[1] }
             println("starts from layer $from: $starts")
-            starts.toSet().size shouldBe 4                                       // four corners, not one point
+            starts.toSet().size shouldBe 4                                       // four places, not one point
             for ((x, y) in starts) (x >= 100_000 + 400 && x <= 100_000 + t.widthUm - 400 && y >= 100_000 + 400 && y <= 100_000 + t.depthUm - 400) shouldBe true
-            // the same purge each time, whichever corner it starts from (within a line's length of rounding)
+            // the same purge each time, wherever it starts (within a line's length of rounding)
             val purged = groups.map { g -> g.filter { !it.closed }.sumOf { length(it.xy) } }
             (purged.max() - purged.min() <= t.widthUm.toDouble()) shouldBe true
         }

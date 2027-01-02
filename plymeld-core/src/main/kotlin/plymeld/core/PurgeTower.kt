@@ -39,6 +39,7 @@ import plymeld.model.bridgeSpanMm
  *   as bridges, from rib to rib and from wall to wall, along X on every layer: what holds them sets their direction, as it does an
  *   object's bridges', and a slanted one would end in the air where the solid does. So the last layer before purging resumes over ribs is a roof on
  *   them, laid by the filament in hand, and the purge comes on top of it;
+ * - a change starts on its band's longest line and lays the rest outward from it, one side and then the other ([Fill.outward]);
  * - a change lays what bridges last of all: its whole purge volume, the wall counted in it included, is on plastic before its
  *   first line over a gap, as the plastic right after a change is uneven.
  *
@@ -148,14 +149,21 @@ class PurgeTower(
      */
     fun angleAt(i: Int, k: Int): Double = fillAngleDeg + 90.0 * (under[i][k] % 2)
 
-    /** Lines laid back and forth: the points (x, y, µm from the tower's corner), their width, and their volume (mm³). */
-    private class Fill(val pts: List<Double>, val widthUm: Long, val mm3: Double)
+    /**
+     * Lines laid back and forth: the points (x, y, µm from the tower's corner), their width, and their volume (mm³). [longest]: which
+     * point the first of the longest lines starts at.
+     */
+    private class Fill(val pts: List<Double>, val widthUm: Long, val mm3: Double, val longest: Int) {
+        /** The whole of it outward from its longest line: from there on to the end, then from there back over what is before it. */
+        fun outward(): List<List<Double>> = listOf(pts.drop(2 * longest), pts.take(2 * longest + 2).chunked(2).reversed().flatten()).filter { it.size >= 4 }
+    }
 
     /**
      * The part of a band from [n] to [f] (µm from the tower's front) filled with lines at [angleDeg], [w] wide and [hUm] high, a bead spacing
      * apart or the little more or less that fills it evenly, each as much wider or narrower; back and forth, one path. [front] and [back]: the
      * wall, or ribs, are beside that edge, not lines like these. Slanted, it starts in one corner of the part and ends in the
-     * opposite one, and a line turns or bends to either of the others, so all four are filled. [down]: from the last line to the first; [flip]: each from its other end.
+     * opposite one, and a line turns or bends to either of the others, so all four are filled. [down]: from the last line to the first; [flip]: each from its other end;
+     * slanted, the lines run so that the first of the longest starts at the end away from the corner beside it, whatever [flip] is.
      */
     private fun fill(n: Double, f: Double, hUm: Long, w: Long, angleDeg: Double, front: Boolean, back: Boolean, down: Boolean = false, flip: Boolean = false): Fill {
         val l = edgeUm.toDouble(); val r = (widthUm - edgeUm).toDouble(); val sp = spacing(hUm, w).toDouble()
@@ -180,14 +188,17 @@ class PurgeTower(
             // a line across a corner, shorter than it is wide, is a dab
             if (t1 > t0 && (!slanted || t1 - t0 >= w)) rows += doubleArrayOf(v, t0, t1)
         }
-        /** Whether the [q]th laid runs towards its higher end. */
-        fun ahead(q: Int) = (q % 2 == 0) != flip
         val pts = ArrayList<Double>()
         fun at(v: Double, t: Double) { pts += mx - s * v + c * t; pts += my + c * v + s * t }
         // the corners, as the lines: across, along. The first and the last, and between them the two by which a line turns into the next, or,
         // where the turn there is at the lines' other ends, to which the nearest line bends at its end
         val corners = if (!slanted) emptyList() else listOf(0 to 1, 2 to 1, 2 to 3, 0 to 3)
             .map { (p, o) -> doubleArrayOf(-s * (box[p] - mx) + c * (box[o] - my), c * (box[p] - mx) + s * (box[o] - my)) }.sortedBy { if (down) -it[0] else it[0] }
+        // the first of the longest (to the grid's step, as lines from edge to edge are all as long)
+        val most = rows.maxOfOrNull { it[2] - it[1] } ?: 0.0; val first = rows.indexOfFirst { it[2] - it[1] > most - 1 }
+        /** Whether the [q]th laid runs towards its higher end. */
+        fun ahead(q: Int) = if (!slanted || first < 0) (q % 2 == 0) != flip else ((q - first) % 2 == 0) == (corners[1][1] > (rows[first][1] + rows[first][2]) / 2)
+        var longest = 0
         val turns = HashMap<Int, DoubleArray>(); val bends = HashMap<Pair<Int, Boolean>, DoubleArray>()
         if (slanted) for (m in corners.subList(1, 3)) {
             val q = (0 until rows.size - 1).firstOrNull { (m[0] - rows[it][0]) * (m[0] - rows[it + 1][0]) < 0 } ?: continue
@@ -205,13 +216,15 @@ class PurgeTower(
                 at(v, if (high) t1 - back else t0 + back)
                 if (!leaving) at(m[0], m[1])
             }
-            end(!ahead(q), true); end(ahead(q), false)
+            end(!ahead(q), true)
+            if (q == first) longest = pts.size / 2 - 1
+            end(ahead(q), false)
             turns[q]?.let { at(it[0], it[1]) }
         }
         if (slanted && rows.isNotEmpty()) corners[3].let { at(it[0], it[1]) }
         val mm = (1 until pts.size / 2).sumOf { Math.hypot(pts[2 * it] - pts[2 * it - 2], pts[2 * it + 1] - pts[2 * it - 1]) } / 1000
         val width = w + Math.round(pitch - sp)
-        return Fill(pts, width, mm * bead(hUm, width))
+        return Fill(pts, width, mm * bead(hUm, width), longest)
     }
 
     private val depths = HashMap<List<Any>, Double>()
@@ -401,14 +414,18 @@ class PurgeTower(
             val changes = changesPerLayer[i]
             val wall = if (wallH[i] > 0) ToolPath(Feature.TOWER, longArrayOf(xUm + half, yUm + half, xUm + widthUm - half, yUm + half,
                 xUm + widthUm - half, yUm + depthUm - half, xUm + half, yUm + depthUm - half), true, w, wallH[i]) else null
-            /** Column [k]'s solid from [from] to [to], µm from its front edge; [turn]: which of its four corners it starts at. */
-            fun lines(k: Int, b: Band, from: Double, to: Double, feature: Feature, angleDeg: Double, turn: Int = 0): ToolPath? {
-                if (to <= from) return null
+            /**
+             * Column [k]'s solid from [from] to [to], µm from its front edge; [turn]: from which side of it, and which end of its lines. [changed]: right
+             * after a change, outward from its longest line, in two paths where that is not at its edge.
+             */
+            fun lines(k: Int, b: Band, from: Double, to: Double, feature: Feature, angleDeg: Double, turn: Int = 0, changed: Boolean = false): List<ToolPath> {
+                if (to <= from) return emptyList()
                 val y0 = (edgeUm + k * bandUm).toDouble()
                 // beside ribs it reaches past its edge as into a wall, so nothing between the two is left bare
                 val last = if (to >= bandUm) k == bands - 1 else to == b.solidUm
                 val fl = fill(y0 + from, y0 + to, bandH[i][k], w, angleDeg, front = k == 0 && from == 0.0, back = last, down = turn >= 2, flip = turn % 2 == 1)
-                return ToolPath(feature, LongArray(fl.pts.size) { Math.round(fl.pts[it]) + (if (it % 2 == 0) xUm else yUm) }, false, fl.widthUm, bandH[i][k])
+                return (if (changed) fl.outward() else listOf(fl.pts)).map { pts ->
+                    ToolPath(feature, LongArray(pts.size) { Math.round(pts[it]) + (if (it % 2 == 0) xUm else yUm) }, false, fl.widthUm, bandH[i][k]) }
             }
             /** Column [k]'s ribs beyond its solid: paths back and forth over the ones joined; an end not joined runs on to the inner edge of the line beside it. */
             fun ribs(k: Int, b: Band): List<ToolPath> {
@@ -430,21 +447,22 @@ class PurgeTower(
                 return out
             }
             /**
-             * What column [k] gets on plastic: its solid, a change's whole purge in it, and its ribs. It starts at one of the solid's four corners,
-             * turning layer by layer and change by change, so the first plastic of a nozzle back from the dock does not land on one spot every time.
+             * What column [k] gets on plastic: its solid, a change's whole purge in it, and its ribs. Right after a change ([changed]) it starts on the solid's
+             * longest line: a nozzle back from the dock may be short of its first plastic, which is then missing thinly along that line, not all in a corner,
+             * where the lines are shortest. Which line and which end of it takes turns layer by layer and change by change, so that is not in one place every time.
              */
-            fun held(k: Int, b: Band): List<ToolPath> = listOfNotNull(lines(k, b, 0.0, b.heldUm, Feature.TOWER, angleAt(i, k), (i + k) % 4)) + ribs(k, b)
+            fun held(k: Int, b: Band, changed: Boolean): List<ToolPath> = lines(k, b, 0.0, b.heldUm, Feature.TOWER, angleAt(i, k), (i + k) % 4, changed) + ribs(k, b)
             /** Its solid over ribs, as bridges: laid after everything else of the change. */
-            fun bridges(k: Int, b: Band): List<ToolPath> = listOfNotNull(lines(k, b, b.heldUm, b.solidUm, Feature.TOWER_BRIDGE, 0.0))
+            fun bridges(k: Int, b: Band): List<ToolPath> = lines(k, b, b.heldUm, b.solidUm, Feature.TOWER_BRIDGE, 0.0)
             // the wall a change lays (the first on a layer) is laid after all of the change's that lies on plastic: a nozzle
             // just back from the dock lays its first, uneven plastic inside the tower, not on its edge (every change starting the wall at
             // one corner would pile a blob there each time). And before its bridges: it is part of the purge, which ends before them
             val wallInPurge = wallInPurge(i)
             val purges = (0 until changes).map { k ->
                 val b = columns[k][i]!!
-                held(k, b) + (if (wallInPurge && k == 0) listOfNotNull(wall) else emptyList()) + bridges(k, b)
+                held(k, b, changed = true) + (if (wallInPurge && k == 0) listOfNotNull(wall) else emptyList()) + bridges(k, b)
             }
-            val idle = (changes until bands).flatMap { k -> columns[k][i]?.let { held(k, it) + bridges(k, it) }.orEmpty() }
+            val idle = (changes until bands).flatMap { k -> columns[k][i]?.let { held(k, it, changed = false) + bridges(k, it) }.orEmpty() }
             // the brim, on the first layer before anything of the tower, innermost first; then the wall, by the same tool at once
             val brim = if (i == 0) brimLoops.map { ToolPath(Feature.BRIM, it.xy, true, brimLineUm, hs[0]) } else emptyList()
             return Layer(brim + (if (wallInPurge) emptyList() else listOfNotNull(wall)) + idle, purges)

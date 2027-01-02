@@ -5958,6 +5958,11 @@ were 0.60 mm apart, where two walls are 0.44: bare plate between them, with no g
   object has. A line turns into the next at the edge; where the lines do not come out even they are laid that little wider or
   narrower. A sparse tower's lines over ribs run along X on every layer, from wall to wall: what holds a bridge sets
   its direction, and a slanted line would end in the air where the solid does.
+- After a tool change the purge starts on the longest line it has in its band and is laid outward from there: on to one corner, then
+  from that line's start to the other. A parked nozzle may come back short of its first plastic, by an amount nothing here
+  knows. Missing along a long line it leaves that line thin; missing where slanted lines start, in a corner, it leaves the
+  corner bare, on the first layer without its hold on the bed. It costs one more travel a change, inside the tower. Which of the
+  longest lines, and which end, takes turns. The whole purge is still laid before any line that bridges.
 - A brim, an object's or the tower's, is laid by one rule (Brim): against the first layer as laid, its loops a bead spacing apart, as
   walls and solid lines are. With no gap (`plan.mechanism.adhesion.brim.gap`, 0 bundled) the first loop lies a bead spacing from the first
   wall; a gap set is laid between the lines' edges.

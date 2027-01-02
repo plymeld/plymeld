@@ -41,7 +41,8 @@ class PurgeTowerTest : StringSpec({
                 (p.xy[2 * k] in 165_000L..200_000L) shouldBe true
                 (p.xy[2 * k + 1] in 204_365L..(204_365L + t.depthUm)) shouldBe true
             }
-            val ranges = (l.purges.flatten() + l.base.filter { !it.closed }).map { p -> (0 until p.xy.size / 2).minOf { p.xy[2 * it + 1] }..(0 until p.xy.size / 2).maxOf { p.xy[2 * it + 1] } }
+            // (a purge, one path or two, is one band's)
+            val ranges = (l.purges + l.base.filter { !it.closed }.map(::listOf)).map { g -> g.flatMap { p -> (0 until p.xy.size / 2).map { p.xy[2 * it + 1] } }.let { it.min()..it.max() } }
             for (a in ranges.indices) for (b in a + 1 until ranges.size) (ranges[a].last < ranges[b].first || ranges[b].last < ranges[a].first) shouldBe true
         }
     }
