@@ -464,7 +464,9 @@ object Catalog {
         s("plan.mechanism.purge.tower.enabled", INTENT, BOOL, "print a purge tower for filament changes")
         s("plan.mechanism.purge.into", INTENT, CHOICE, "where the purge after a tool change goes: tower; infill = the new filament's own sparse infill on the layer first, the tower taking what is left; infill_and_object = its sparse then its hidden solid infill first",
             "tower", "the behavior before the choice existed; a purge into infill shows through thin walls of a light part, so it is chosen per print or per part")
-        s("plan.mechanism.purge.tower.layout", INTENT, CHOICE, "compact: visit the tower only on layers with a change (or when a gap would exceed the nozzle's max layer height), wall counted in the purge; banded: wall and every band on every layer",
+        s("plan.mechanism.purge.tower.fill", INTENT, CHOICE, "what the purge tower lays where no change purges into it: solid = purge lines over the whole of it on every layer; sparse = its wall and ribs, a solid layer where purging resumes",
+            "solid", "a tower that falls ruins the whole print; sparse saves filament where many layers change nothing")
+        s("plan.mechanism.purge.tower.layout", INTENT, CHOICE, "how often a sparse purge tower is laid. compact: visit the tower only on layers with a change (or when a gap would exceed the nozzle's max layer height), wall counted in the purge; banded: wall and every band on every layer",
             "compact", "compact by default, overridable")
         s("plan.mechanism.purge.tower.x", INTENT, LENGTH, "purge tower position: X of its lower-left corner; unset (with y) = beside the object (plan.mechanism.purge.tower.gap)")
         s("plan.mechanism.purge.tower.y", INTENT, LENGTH, "purge tower position: Y of its lower-left corner; unset (with x) = beside the object (plan.mechanism.purge.tower.gap)")

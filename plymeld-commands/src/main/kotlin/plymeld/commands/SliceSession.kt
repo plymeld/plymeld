@@ -288,7 +288,9 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             plymeld.core.check.SupportCheck.check(text, sp.laid.map { s -> plymeld.core.check.SupportCheck.Spot(s.id, bx + s.region.x0, bx + s.region.x1, by + s.region.y0, by + s.region.y1) })
                 .map { "'${pl.name}': $it" }
         }
-        // the purge tower, as written: no line of it over nothing (TowerCheck)
+        // every line as written within what its filament melts (FlowCheck)
+        val flowProblems = plymeld.core.check.FlowCheck.check(text, plymeld.core.check.FlowCheck.Rule.of(setup))
+        // the purge tower, as written: no line of it over nothing, its wall braced (TowerCheck)
         val towerRule = plymeld.core.check.TowerCheck.Rule.of(setup)
         val tower = plymeld.core.check.TowerCheck.read(text, towerRule)
         val towerProblems = plymeld.core.check.TowerCheck.problems(tower, towerRule)
@@ -304,7 +306,7 @@ class SliceSession(private val keepSlicers: Boolean = true) {
             else listOf(plymeld.core.check.ModelCheck.checkAll(checkText, checkParts, zBase, imagesDir = Path.of("$output.check"), surface = surface, partTools = checkTools, zaa = zaa, progress = progress,
                 handOverMm = handOver(0), featureMinMm = featureMin(0), firstLayerInsetMm = firstInset(0), surfaceHandOverMm = surfaceHandOver(0), fuzzMm = fuzz(0), infillMinMm = infillMin(0),
                 slicingTolMm = slicingTol(0), endOverlap = endOverlap(0), supportReach = supportReach(0), topsLaid = topsLaid(0)))
-        val problems = spotProblems + towerProblems + (plate?.problems ?: emptyList()) + (curved?.problems ?: emptyList()) + gProblems + modelResults.flatMap { it.problems }
+        val problems = spotProblems + flowProblems + towerProblems + (plate?.problems ?: emptyList()) + (curved?.problems ?: emptyList()) + gProblems + modelResults.flatMap { it.problems }
         // the model check lists the first of each object's problems and counts the rest: the count is every one found
         val unlisted = (plate?.unlisted ?: 0) + modelResults.sumOf { it.unlisted }
         // plastic laid twice (DoubledCheck): measured on every layer, reported here; among the problems only when DoubledCheck.REFUSES

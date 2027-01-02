@@ -5613,8 +5613,15 @@
                         }
                       ]
                     },
+                    "fill": {
+                      "description": "INHERITED: what the purge tower lays where no change purges into it: solid = purge lines over the whole of it on every layer, whether a layer changes filament or not, nothing in it bridged or skipped; it holds best, and takes the most filament and time where many layers change nothing. sparse = its wall and ribs at 45 degrees, no further apart than the sparse infill's lines nor than the filament bridges (hardware.filament.<key>.bridge.span.max), each wall met by one that often, and a solid layer where purging resumes",
+                      "enum": [
+                        "solid",
+                        "sparse"
+                      ]
+                    },
                     "layout": {
-                      "description": "INHERITED: compact = the tower is visited on layers with a change, and between them only as often as keeps its gaps no taller than the nozzle's tallest layer (hardware.tool.<key>.layer.height.max); banded = on every layer. In both, every line of it lies on the tower's own plastic or is a bridge between its ribs: where no change purges it is a wall and ribs, and the layer under a purge is solid as far as the purge reaches",
+                      "description": "INHERITED: how often a sparse purge tower (plan.mechanism.purge.tower.fill; a solid one is laid on every layer) is laid. compact = the tower is visited on layers with a change, and between them only as often as keeps its gaps no taller than the nozzle's tallest layer (hardware.tool.<key>.layer.height.max); banded = on every layer. In both, every line of it lies on the tower's own plastic or is a bridge between its ribs: where no change purges it is a wall and ribs, and the layer under a purge is solid as far as the purge reaches",
                       "enum": [
                         "compact",
                         "banded"
@@ -5715,7 +5722,7 @@
                   }
                 },
                 "into": {
-                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left (it still lays what the next purge needs under it, so where filaments take turns in one place of the tower it saves less); infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
+                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left (a solid tower, plan.mechanism.purge.tower.fill, is laid whole all the same, so nothing of it is saved; a sparse one still lays what the next purge needs under it, so where filaments take turns in one place of it less is saved); infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
                   "enum": [
                     "tower",
                     "infill",
@@ -7717,7 +7724,7 @@
               "additionalProperties": false,
               "properties": {
                 "into": {
-                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left (it still lays what the next purge needs under it, so where filaments take turns in one place of the tower it saves less); infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
+                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left (a solid tower, plan.mechanism.purge.tower.fill, is laid whole all the same, so nothing of it is saved; a sparse one still lays what the next purge needs under it, so where filaments take turns in one place of it less is saved); infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
                   "enum": [
                     "tower",
                     "infill",
@@ -9960,7 +9967,7 @@
               "additionalProperties": false,
               "properties": {
                 "into": {
-                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left (it still lays what the next purge needs under it, so where filaments take turns in one place of the tower it saves less); infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
+                  "description": "where the new filament's purge goes after a tool change: tower = all of it into the tower; infill = first into that filament's own sparse infill on the layer (printed right after the change, the dirtiest plastic hidden), the tower taking what is left (a solid tower, plan.mechanism.purge.tower.fill, is laid whole all the same, so nothing of it is saved; a sparse one still lays what the next purge needs under it, so where filaments take turns in one place of it less is saved); infill_and_object = its sparse infill, then its hidden solid infill, then the tower. Per object or part (plan.object.<key>.mechanism.purge.into) where a light part must not take a dark purge behind thin walls",
                   "enum": [
                     "tower",
                     "infill",

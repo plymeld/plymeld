@@ -968,7 +968,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 // a lifted bridge's own print speed: exactly as set, no slow-down for layer time, no floor, no overhang grading,
                 // no cap by length (lengthCap); the melt cap stays (it lowers a speed only where the
                 // filament cannot melt fast enough)
-                val meltCap = s.maxVolumetric / (p.heightUm / 1000.0 * (p.widthUm / 1000.0 - p.heightUm / 1000.0 * (1 - Math.PI / 4)))
+                val meltCap = s.maxVolumetric / meltMm2(p, s)
                 // a path with its own speeds per segment (an arched bridge's layers: its slow speed over air only, ramping
                 // up layer by layer) takes them where given and the usual speed elsewhere; without them, every extrusion of the
                 // bridge's layers at its print speed, as before
@@ -1225,7 +1225,7 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
                 val base = pathSpeed(p, first = false); val from = OverhangSpeed.from(p.widthUm, p.heightUm)
                 val speeds = p.overhangShare?.takeIf { a -> a.any { it / 1000.0 > from } }?.let { a -> DoubleArray(if (p.closed) p.xy.size / 2 else p.xy.size / 2 - 1) { k -> overhangSpeed(plate, a[k], base, from) } }
                 val m = p.xy.size / 2; val count = if (p.closed) m else m - 1
-                val cap = minOf(plate.maxVolumetric / (p.heightUm / 1000.0 * (p.widthUm / 1000.0 - p.heightUm / 1000.0 * (1 - Math.PI / 4))), plate.speedMax ?: Double.POSITIVE_INFINITY)
+                val cap = minOf(plate.maxVolumetric / meltMm2(p, plate), plate.speedMax ?: Double.POSITIVE_INFINITY)
                 val own = p.segmentSpeeds?.let { a -> DoubleArray(count) { k -> if (a[k].isNaN()) speeds?.get(k) ?: base else minOf(scaled(plate, a[k]), cap) } }
                 LaidAt(own ?: speeds ?: doubleArrayOf(base), Math.round(capped(p.feature, plate)).toDouble(), if (p.ePerMmOverride != null) 1.0 else plate.flowRatio * featureFlow(p.feature) * (if (p.scarf) plate.scarfFlow else 1.0))
             }
@@ -1249,10 +1249,19 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
         return minOf(ownSpeed(p, ps, first), scarf, lengthCap(p, ps, first))
     }
 
-    /** [p]'s feature speed capped by the filament's melt rate for its bead (w, h) and by its object's speed cap (motion.speed.max). */
-    private fun ownSpeed(p: Extrude, ps: SliceSettings, first: Boolean): Double {
-        val area = p.heightUm / 1000.0 * (p.widthUm / 1000.0 - p.heightUm / 1000.0 * (1 - Math.PI / 4))   // mm²
-        return minOf(speedFor(ps, p.feature, first), ps.maxVolumetric / area, ps.speedMax ?: Double.POSITIVE_INFINITY)
+    /** [p]'s feature speed capped by the filament's melt rate for its bead ([meltMm2]) and by its object's speed cap (motion.speed.max). */
+    private fun ownSpeed(p: Extrude, ps: SliceSettings, first: Boolean): Double =
+        minOf(speedFor(ps, p.feature, first), ps.maxVolumetric / meltMm2(p, ps), ps.speedMax ?: Double.POSITIVE_INFINITY)
+
+    /**
+     * The plastic [p] asks for per mm (mm²), what its melt cap is read from: what it is laid with where its thickest, by its flow ratio, its
+     * feature's (a bridge's), a scarf seam's, or its own per mm; never less than its bead's own section, so a flow under
+     * 100 % does not raise a speed.
+     */
+    private fun meltMm2(p: Extrude, ps: SliceSettings): Double {
+        val bead = p.heightUm / 1000.0 * (p.widthUm / 1000.0 - p.heightUm / 1000.0 * (1 - Math.PI / 4))
+        val laid = p.ePerMmOverride?.let { it * filamentArea } ?: (bead * ps.flowRatio * featureFlow(p.feature) * (if (p.scarf) ps.scarfFlow else 1.0))
+        return maxOf(bead, laid * maxOf(1.0, p.flowShares?.max() ?: 1.0))
     }
 
     /**

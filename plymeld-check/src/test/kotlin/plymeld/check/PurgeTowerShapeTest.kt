@@ -24,14 +24,17 @@ class PurgeTowerShapeTest : StringSpec({
         (min.widthUm >= 20_000 && min.depthUm >= 20_000) shouldBe true
         // a change's band, deepened or not: its purge lines, ribs from there to the band's far end, and its wall
         for (t in listOf(plain, min)) {
-            val (purge, ribs, wall) = t.layer(100, 1).purges.single().also { it.size shouldBe 3 }
+            val g = t.layer(100, 1).purges.single()
+            val purge = g.first(); val wall = g.last(); val ribs = g.drop(1).dropLast(1)
             wall.closed shouldBe true
             fun ys(p: plymeld.core.ToolPath) = (0 until p.xy.size / 2).map { p.xy[2 * it + 1] }
-            ys(ribs).max() shouldBe 100_000 + t.depthUm - 400 - 200
-            (ys(ribs).min() in ys(purge).max() + 1..ys(purge).max() + 2 * 400) shouldBe true
-            // along Y, across the purge lines, no further apart than the spacing asked for
-            val xs = ribs.xy.filterIndexed { k, _ -> k % 2 == 0 }.distinct().sorted()
-            (xs.zipWithNext { a, b -> b - a }.max() <= 2_000) shouldBe true
+            val sp = plymeld.core.Walls.spacing(400, 200)
+            (ribs.flatMap(::ys).max() in 100_000 + t.depthUm - 201 - sp..100_000 + t.depthUm - 399) shouldBe true      // fused with the wall: a bead spacing from its middle, or an end on its inner edge
+            (ribs.flatMap(::ys).min() in ys(purge).max() + 1..ys(purge).max() + 400) shouldBe true
+            // at 45 degrees, no further apart along the purge lines than the spacing asked for
+            val us = ribs.flatMap { p -> (1 until p.xy.size / 2).filter { k -> p.xy[2 * k] - p.xy[2 * k - 2] == p.xy[2 * k + 1] - p.xy[2 * k - 1] }.map { p.xy[2 * it] - p.xy[2 * it + 1] } }.distinct().sorted()
+            (us.size >= 3) shouldBe true
+            (us.zipWithNext { a, b -> b - a }.max() <= 2_001) shouldBe true
         }
     }
     "a brim on the first layer, laid first, and in the footprint; control: no brim, no brim lines, the footprint the tower's own" {
@@ -47,9 +50,12 @@ class PurgeTowerShapeTest : StringSpec({
         none.layer(0, 1).base.none { it.feature == Feature.BRIM } shouldBe true
         size(none) shouldBe (none.widthUm to none.depthUm)
     }
-    "after a change the new filament lays its purge lines first and the tower's wall last, every layer; control: the same lines, the wall among them" {
+    "after a change the new filament lays its purge lines first and the tower's wall last, above the first layer; control: the same lines, the wall among them" {
         val t = tower(0.0, 0)
-        for (i in listOf(0, 1, 100, 199)) {
+        // the first layer's wall follows the brim instead, by the tool that lays the brim
+        t.layer(0, 1).let { l -> (l.base.single().closed && l.purges.single().none { it.closed }) shouldBe true }
+        tower(0.0, 4_800).layer(0, 1).base.let { b -> (b.last().feature == Feature.TOWER && b.last().closed && b.dropLast(1).all { it.feature == Feature.BRIM }) shouldBe true }
+        for (i in listOf(1, 2, 100, 199)) {
             val g = t.layer(i, 1).purges.single()
             g.first().closed shouldBe false                                      // inside the tower, not its edge
             g.last().closed shouldBe true                                        // the wall, by a nozzle already flowing

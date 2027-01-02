@@ -3,9 +3,11 @@ package plymeld.check
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldStartWith
 import plymeld.core.Feature
 import plymeld.core.PurgeTower
 import plymeld.core.ToolPath
+import plymeld.core.check.FlowCheck
 import plymeld.core.check.TowerCheck
 import plymeld.model.Entity
 import plymeld.model.ObjectSetup
@@ -17,17 +19,19 @@ import java.util.Locale
 /**
  * Every line of the purge tower is held, and the pre-print check's tower rule ([TowerCheck]), both from written g-code. The
  * model: a block in the first filament beside which a small one in each other filament stands at the bottom and again at
- * the top, so between them many layers change no tool and the tower is a wall and ribs, and purging resumes over those. At
- * 0.08 and 0.2 mm layers, on two, three, and four tools, in both layouts, at the purge's own size and widened by
- * side_share.min. Held: the whole of every tower layer's line area lies over the tower's plastic under it or is a bridge
- * between two places that do; the ribs stand on ribs; the purge itself is never a bridge.
+ * the top, so between them many layers change no tool. At 0.08 and 0.2 mm layers, on two, three, and four tools.
+ *
+ * Sparse (plan.mechanism.purge.tower.fill), in both layouts, at the purge's own size and widened by side_share.min: between the
+ * changes the tower is a wall and ribs, and purging resumes over those. Held: the whole of every tower layer's line area lies over the tower's plastic under it or is a bridge
+ * between two places that do; the ribs stand on ribs; the purge itself is never a bridge; every wall is met by a rib at the
+ * ribs' spacing. Solid: every layer up to the last change is the whole tower, at the layer's own height, with no bridge.
  *
  * Controls, a tower written by hand the way one that breaks is laid (ribs along X that take turns from layer to layer,
  * then a layer of purge lines along them): refused, naming the layer; the same lines across ribs in one place, as bridges,
  * pass; not laid as bridges, or past the filament's span, they are refused.
  */
 class TowerHeldTest : StringSpec({
-    class Sliced(val text: String, val rule: TowerCheck.Rule, val purgeMm3: Double)
+    class Sliced(val text: String, val rule: TowerCheck.Rule, val purgeMm3: Double, val flow: FlowCheck.Rule)
     /**
      * [tools] parts, one a tool: A 20 mm square and 10 [unit] tall, each other one a block beside it over the lowest 2 [unit]
      * and the highest 2; or with [on] (two tools, 0.08 mm layers over a 0.2 mm first), B on the layers it names alone, of 120.
@@ -41,7 +45,7 @@ class TowerHeldTest : StringSpec({
         val base = testSetup(
             "hardware.machine.tm.model" to "flashforge-c5", "hardware.machine.tm.build.x" to "256 mm", "hardware.machine.tm.build.y" to "256 mm",
             "hardware.machine.tm.build.z" to "256 mm", "hardware.machine.tm.gcode.start" to "G90", "hardware.machine.tm.firmware.exclude_object" to false,
-            "plan.mechanism.purge.tower.x" to Unset, "plan.mechanism.purge.tower.y" to Unset,
+            "plan.mechanism.purge.tower.x" to Unset, "plan.mechanism.purge.tower.y" to Unset, "plan.mechanism.purge.tower.fill" to "sparse",
             "plan.technique.flat.layer.height" to layer, *toolValues.toTypedArray(), *extra,
             models = listOf(plymeld.config.ModelObject("test", names, (1..tools).toList(), "stack.3mf")))
         val o = base.objects[0]
@@ -56,7 +60,7 @@ class TowerHeldTest : StringSpec({
             both(testBox(120f, y, 0f, 126f, y + 6, 2 * unit), testBox(120f, y, 8 * unit, 126f, y + 6, 10 * unit)) }
         val out = java.io.StringWriter()
         plymeld.core.IncrementalSlicer(parts, "test", "stack").slice(setup, out)
-        return Sliced(out.toString(), TowerCheck.Rule.of(setup), (plymeld.model.Resolver.resolve(setup, "hardware.filament.purge.volume", plymeld.model.Context()).value as Number).toDouble())
+        return Sliced(out.toString(), TowerCheck.Rule.of(setup), (plymeld.model.Resolver.resolve(setup, "hardware.filament.purge.volume", plymeld.model.Context()).value as Number).toDouble(), FlowCheck.Rule.of(setup))
     }
     /** The straight printing moves of [feature] in [text]: the layer's top, the ends, and the feed (mm/s). */
     fun moves(text: String, feature: String): List<DoubleArray> {
@@ -72,6 +76,7 @@ class TowerHeldTest : StringSpec({
         }
         return out
     }
+    fun diagonal(m: DoubleArray) = Math.abs(Math.abs(m[3] - m[1]) - Math.abs(m[4] - m[2])) < 0.003 && Math.abs(m[3] - m[1]) > 0.1
     /** What a tool laid on the tower after a change to it, on the layer of its first line there: before its first bridge (mm3, by the filament's own flow), and whether it laid one. */
     class Visit(val z: Double, val tool: Int, var mm3: Double = 0.0, var bridged: Boolean = false)
     fun visits(text: String, rule: TowerCheck.Rule): List<Visit> {
@@ -114,11 +119,13 @@ class TowerHeldTest : StringSpec({
         // the case is there: layers of ribs, and bridges over them where purging resumes
         (ls.minOf { it.areaMm2 } < ls.maxOf { it.areaMm2 } / 2) shouldBe true
         (ls.any { it.bridgedMm2 > 0 }) shouldBe true
-        // the ribs: lines along Y, the wall's two sides among them, at the same X on every layer without a change
-        val byLayer = moves(s.text, "Prime tower").filter { it[1] == it[3] && it[0] in sparse }.groupBy { it[0] }.mapValues { (_, v) -> v.map { it[1] }.toSortedSet().toList() }
+        // the ribs: lines at 45 degrees, in the same places (by x - y, to the file's rounding) on every layer without a change
+        val byLayer = moves(s.text, "Prime tower").filter { diagonal(it) && it[0] in sparse }.groupBy { it[0] }.mapValues { (_, v) -> v.map { Math.round((it[1] - it[2]) * 100) }.toSortedSet().toList() }
         (byLayer.size >= 5) shouldBe true
-        (byLayer.values.first().size >= 3) shouldBe true
-        byLayer.values.distinct().size shouldBe 1
+        (byLayer.values.first().size >= 2) shouldBe true
+        for (v in byLayer.values) { v.size shouldBe byLayer.values.first().size; for ((a, b) in v.zip(byLayer.values.first())) (Math.abs(a - b) <= 1) shouldBe true }
+        // and the wall is met as often as the ribs are apart
+        (ls.drop(1).maxOf { it.bare?.mm ?: 0.0 } in 0.5..s.rule.wallMm!!) shouldBe true
     }
 
     "every line of the tower is held, on models with a long stretch without a tool change; purging resumes over a layer of bridges" {
@@ -128,6 +135,83 @@ class TowerHeldTest : StringSpec({
         held("2 tools, 0.2 mm", slice(2, "0.2 mm", 1f), 2.7..7.5)
         held("4 tools, 0.2 mm, widened", slice(4, "0.2 mm", 1f, "plan.mechanism.purge.tower.side_share.min" to "3"), 2.7..7.5)
         held("4 tools, 0.2 mm, banded", slice(4, "0.2 mm", 1f, "plan.mechanism.purge.tower.layout" to "banded"), 2.7..7.5)
+    }
+
+    val fill = "plan.mechanism.purge.tower.fill"
+    "a solid tower is laid whole on every layer, with a change or without, in lines no thicker than the layer and none a bridge; control: a sparse one is not" {
+        fun layers(text: String) = Regex("(?m)^G1 Z([0-9.]+)$").findAll(text).map { it.groupValues[1].toDouble() }.toSet()
+        for ((tools, layer, unit) in listOf(Triple(2, "0.08 mm", 0.5f), Triple(3, "0.08 mm", 0.5f), Triple(4, "0.08 mm", 0.5f), Triple(2, "0.2 mm", 1f), Triple(3, "0.2 mm", 1f), Triple(4, "0.2 mm", 1f))) {
+            val s = slice(tools, layer, unit, fill to "solid")
+            val ls = TowerCheck.read(s.text, s.rule)
+            val said = TowerCheck.words(ls, s.rule)!!
+            println("$tools tools, $layer, solid: $said")
+            TowerCheck.check(s.text, s.rule) shouldBe emptyList()
+            FlowCheck.check(s.text, s.flow) shouldBe emptyList()
+            val h = layer.removeSuffix(" mm").toDouble()
+            // every layer there is, each a layer's height over the one before
+            for ((a, b) in ls.zipWithNext()) (Math.abs(b.z - a.z - h) < 0.0015) shouldBe true
+            (ls.size >= 50) shouldBe true
+            // all of its outline filled, on every layer
+            for (l in ls) (l.fillShare in 0.98..1.05) shouldBe true
+            moves(s.text, "Prime tower, bridge").size shouldBe 0
+            purgedFirst("$tools tools, $layer, solid", s) shouldBe 0
+            said shouldStartWith "purge tower, solid (plan.mechanism.purge.tower.fill): "
+            // control: the same model's sparse tower
+            val c = slice(tools, layer, unit); val cs = TowerCheck.read(c.text, c.rule)
+            (cs.minOf { it.fillShare } < 0.6) shouldBe true
+            (moves(c.text, "Prime tower, bridge").isNotEmpty()) shouldBe true
+            TowerCheck.words(cs, c.rule)!! shouldStartWith "purge tower, sparse (plan.mechanism.purge.tower.fill): "
+            FlowCheck.check(c.text, c.flow) shouldBe emptyList()
+        }
+    }
+
+    "the tower's wall is laid right after its brim on the first layer, by the same tool, in either fill" {
+        for (f in listOf("solid", "sparse")) {
+            // each of the first layer's lines on the plate beside the model, in turn: what it is, its tool, and where
+            class Line(val feature: String, val tool: String, val xy: MutableList<Pair<String, String>> = ArrayList())
+            val lines = ArrayList<Line>(); var tool = ""; var feature = ""; var last = ""
+            val s = slice(3, "0.2 mm", 1f, fill to f, "plan.mechanism.purge.tower.brim.enabled" to true)
+            for (l in s.text.substringBefore("G1 Z0.4\n").lineSequence()) {
+                if (Regex("T\\d").matches(l)) { tool = l; last = "" }
+                if (l.startsWith("; FEATURE:") || l.startsWith(";TYPE:")) { feature = l.substringAfter(':').trim(); last = "" }
+                val m = Regex("G1 X(\\S+) Y(\\S+)( E[0-9.]+)?.*").matchEntire(l) ?: continue
+                if (m.groupValues[3].isEmpty()) { last = ""; continue }
+                if (last.isEmpty()) lines += Line(feature, tool)
+                lines.last().xy += m.groupValues[1] to m.groupValues[2]; last = l
+            }
+            val brim = lines.indexOfLast { it.feature == "Brim" }
+            (brim >= 0) shouldBe true
+            val wall = lines[brim + 1]
+            wall.feature shouldBe "Prime tower"
+            wall.tool shouldBe lines[brim].tool
+            // four moves, a corner each: two places along X and two along Y
+            wall.xy.size shouldBe 4
+            (wall.xy.map { it.first }.distinct().size to wall.xy.map { it.second }.distinct().size) shouldBe (2 to 2)
+        }
+    }
+
+    "no line is laid faster than its filament melts, with its flow raised too; controls: one tower line, or one of the model's, sped up, or the limit a little lower, is refused" {
+        for (f in listOf("solid", "sparse")) {
+            // a filament that melts 6 mm3/s: every hidden line, and the tower's thick ones, are held to it, the flow ratio and a bridge's counted
+            val low = (listOf("") + listOf("-2", "-3")).flatMap { n -> listOf("hardware.filament.test-pla$n.melt.flow.max" to "6 mm3/s", "hardware.filament.test-pla$n.flow" to "120%") }
+            val s = slice(3, "0.08 mm", 0.5f, fill to f, "plan.mechanism.purge.tower.speed" to "300 mm/s", "plan.layer.bridge.flow" to "150%", *low.toTypedArray())
+            FlowCheck.check(s.text, s.flow) shouldBe emptyList()
+            TowerCheck.check(s.text, s.rule) shouldBe emptyList()
+            // what it is held to is what it is laid at
+            val tight = FlowCheck.Rule(FlowCheck.Limit(s.flow.plate.filamentMm2, s.flow.plate.mm3s * 0.99), s.flow.byTool.mapValues { (_, l) -> FlowCheck.Limit(l.filamentMm2, l.mm3s * 0.99) })
+            FlowCheck.check(s.text, tight).single().let { println(it); it shouldContain "of Prime tower" }
+            /** The file with the feed of the first lines of [feature] past the middle of it raised twenty times. */
+            fun faster(feature: String): String {
+                val ls = s.text.lines().toMutableList(); var on = false
+                for (i in ls.indices) {
+                    if (ls[i].startsWith("; FEATURE:") || ls[i].startsWith(";TYPE:")) on = ls[i].substringAfter(':').trim() == feature
+                    if (on && i > ls.size / 2 && Regex("G1 F\\d+").matches(ls[i])) { ls[i] = "G1 F${ls[i].substring(4).toInt() * 20}"; return ls.joinToString("\n") }
+                }
+                error("no feed of $feature")
+            }
+            for (feature in listOf("Prime tower", "Sparse infill", "Inner wall"))
+                FlowCheck.check(faster(feature), s.flow).single().let { println(it); it shouldContain "a line of $feature at z " }
+        }
     }
 
     /** B on the layers of every fifth and seventh, and on every other. */
@@ -176,7 +260,7 @@ class TowerHeldTest : StringSpec({
             val s = slice(2, "0.2 mm", 1f, "plan.layer.infill.density" to "3%", "hardware.filament.test-pla.bridge.span.max" to span,
                 "hardware.filament.test-pla-2.bridge.span.max" to span, "plan.mechanism.purge.tower.side_share.min" to "3")
             TowerCheck.check(s.text, s.rule) shouldBe emptyList()
-            return moves(s.text, "Prime tower").filter { it[1] == it[3] && it[0] in 4.9..5.1 }.map { it[1] }.distinct().size
+            return moves(s.text, "Prime tower").filter { diagonal(it) && it[0] in 4.9..5.1 }.map { Math.round((it[1] - it[2]) * 50) }.distinct().size
         }
         (ribs("3 mm") > ribs("40 mm")) shouldBe true
     }
@@ -190,7 +274,7 @@ class TowerHeldTest : StringSpec({
     }
 
     "the same slice twice is the same file, byte for byte" {
-        (slice(3, "0.08 mm", 0.5f).text == slice(3, "0.08 mm", 0.5f).text) shouldBe true
+        for (f in listOf("solid", "sparse")) (slice(3, "0.08 mm", 0.5f, fill to f).text == slice(3, "0.08 mm", 0.5f, fill to f).text) shouldBe true
     }
 
     // ---- towers written by hand: 20 mm square, 0.4 mm lines, 0.2 mm layers ----
@@ -310,6 +394,29 @@ class TowerHeldTest : StringSpec({
         TowerCheck.check(stray(0.3), rule).size shouldBe 1
         TowerCheck.check(stray(0.1), rule) shouldBe emptyList()
         TowerCheck.check(stray(3.0, x = 8.1), rule) shouldBe emptyList()
+    }
+
+    "a wall with nothing beside it for longer than the ribs are apart is refused, on any layer above the first; controls: met at that spacing it passes, and a line a bead spacing from it meets it where one a line's width away does not" {
+        val walls = TowerCheck.Rule(0.2, 40.0, rule.plastic, wallMm = 4.6)
+        /** Solid, then layers of a wall and [inside], then solid as bridges. */
+        fun tower(inside: Hand.() -> Unit) = Hand().apply {
+            layer(); wall(); along(dense)
+            repeat(4) { layer(); wall(); inside() }
+        }.out.toString()
+        // ribs from the front wall to the back one, the nearest 3.8 mm from the side walls: nothing beside those, 19.6 mm long
+        val p = TowerCheck.check(tower { across(listOf(4.0, 8.0, 12.0, 16.0)) }, walls).single()
+        println(p)
+        p shouldContain "the purge tower's wall at z 0.400 has no line beside it for 19.6 mm from X19.80 Y0.20, more than its ribs' spacing (4.6 mm)"
+        p shouldContain "4 of the tower's layers have such a wall, the last at z 1.000"
+        // the walls not read: every line of it is held
+        TowerCheck.check(tower { across(listOf(4.0, 8.0, 12.0, 16.0)) }, rule) shouldBe emptyList()
+        // and with lines met by the side walls as well, over the same lines each layer
+        val ys = listOf(4.0, 8.0, 12.0, 16.0)
+        TowerCheck.check(tower { across(ys); for (y in ys) { line("Prime tower", 0.2, 0.4, y, 3.8, y); line("Prime tower", 0.2, 16.2, y, 19.6, y) } }, walls) shouldBe emptyList()
+        // a line all along each wall: fused a bead spacing from it (0.357 mm), not fused a line's width from it
+        fun beside(d: Double) = tower { line("Prime tower", 0.2, 0.2 + d, 0.2 + d, 19.8 - d, 0.2 + d, 19.8 - d, 19.8 - d, 0.2 + d, 19.8 - d, 0.2 + d, 0.2 + d) }
+        TowerCheck.check(beside(0.357), walls) shouldBe emptyList()
+        TowerCheck.check(beside(0.4), walls).single() shouldContain "at z 0.400"
     }
 
     "a layer laid as thick as the gap under it lies on the layer before the gap; control: laid thinner, on nothing" {

@@ -1196,9 +1196,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
 
     /**
      * The purge tower from the intent's tower settings (read only here: prints without filament
-     * changes never need them). Purge lines are the nozzle's width (as bridges); the ribs where nothing is purged lie at the
-     * intent's own sparse spacing, no further apart than the print's filaments bridge (hardware.filament.bridge.span.max),
-     * as the lines laid over them are bridges (PurgeTower). The tower must stand on the bed clear of the object.
+     * changes never need them). Purge lines are the nozzle's width (as bridges); a sparse tower's ribs lie
+     * [PurgeTower.ribSpacingUm] apart. The tower must stand on the bed clear of the object.
      */
     fun purgeTower(setup: Setup, perLayer: IntArray, tops: LongArray,
                    /** The plate's other objects (Job): the tower stands beside all of them, clear of each. */
@@ -1207,9 +1206,9 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         require(r("plan.mechanism.purge.tower.enabled") as Boolean) { "this print changes filament ${perLayer.sum()} times but the purge tower is off (plan.mechanism.purge.tower.enabled); purging elsewhere is not implemented" }
         val st = s!!
         val um = { id: String -> Math.round((r(id) as Number).toDouble() * 1000) }
-        val spanUm = setup.bridgeSpanMm()?.let { Math.round(it * 1000) }
-        val sparseSpacing = Math.round(Walls.spacing(st.sparseWidthUm, st.layerHeightUm) / st.sparseDensity * (if (st.sparsePattern == "grid") 2 else 1))
-            .let { if (spanUm == null) it else minOf(it, spanUm + st.nozzleDiameterUm) }
+        val sparseSpacing = PurgeTower.ribSpacingUm(setup, st)
+        val fill = r("plan.mechanism.purge.tower.fill") as String
+        require(fill == "solid" || fill == "sparse") { "plan.mechanism.purge.tower.fill '$fill' is not known (solid, sparse)" }
         val layout = r("plan.mechanism.purge.tower.layout") as String
         require(layout == "compact" || layout == "banded") { "plan.mechanism.purge.tower.layout '$layout' is not known (compact, banded)" }
         // the tower's gap between visits is bounded by the thickest layer the tools in use print
@@ -1228,10 +1227,10 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
         val firstSpeed = (Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.first_layer.speed", ctx)?.value as Number?)?.toDouble()
         fun build(x: Long, y: Long) = if (towerW != null) PurgeTower(x, y, towerW, purge, st.nozzleDiameterUm, sparseSpacing, perLayer, tops,
                 compact = layout == "compact", maxGapUm = maxGap, minSideShare = minSide, brimUm = brim, brimLineUm = st.firstLayerWidthUm, brimOverlapUm = brimOverlap,
-                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed)
+                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed, solid = fill == "solid")
             else PurgeTower.square(x, y, purge, st.nozzleDiameterUm, sparseSpacing, perLayer, tops,
                 compact = layout == "compact", maxGapUm = maxGap, minSideShare = minSide, brimUm = brim, brimLineUm = st.firstLayerWidthUm, brimOverlapUm = brimOverlap,
-                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed)
+                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed, solid = fill == "solid")
         val bx = listOf("hardware.machine.build.left", "hardware.machine.build.front", "hardware.machine.build.right", "hardware.machine.build.back").map { um(it) }
         val hulls = (listOf(obj) + others).map { o -> plymeld.geom.Polygon(LongArray(o.footprint.size) { Math.round(o.footprint[it] * 1000) }).let { if (it.isCcw()) it else it.reversed() } }
         // beside the object; on a plate, beside the box round every object

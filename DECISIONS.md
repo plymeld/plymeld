@@ -5860,6 +5860,8 @@ With the beads' code kept from being compiled the ratio reads 15, and the test f
 
 ## 136. Every line of the purge tower is held: ribs on ribs, a floor of bridges under a purge that resumes over them (2027-01-01)
 
+Amended by 137: the ribs run at 45 degrees, and the tower is solid on every layer unless set sparse.
+
 **Context.** Where no change purges, the purge tower is a wall and a few lines, and nothing said what those had to hold.
 All its lines ran along X, purge lines and sparse ones alike. The sparse ones lay where the last purge had ended, from the
 band's front or its back as the purge's starting corner turned, and in the compact layout each band was laid at heights of
@@ -5918,3 +5920,67 @@ the check cannot read: the file does not say how much a change purges; towers wr
 one with its ribs taking turns, one with a single line of 3 mm over nothing, and one with a floor a line short of the
 purge on it, are refused), PurgeTowerTest, PurgeTowerShapeTest, PurgeIntoInfillTest, ToolAssignmentTest (the
 slice's own check refuses a tower with layers left out).
+
+## 137. The purge tower is solid on every layer unless set sparse, its wall braced on all four sides, and laid right after its brim (2027-01-01)
+
+Amends 136, whose ribs ran along Y.
+
+**Context.** Every line of a sparse tower lay on plastic, and its structure was still weak in three ways:
+
+- Its ribs ran from the front wall to the back one. The two side walls had no line nearer than 2.7 mm on a tower 31 mm
+  square, all along them, on every layer without a change. The ribs' ends at the other two lay a line's width (0.4 mm) from the
+  wall's middle, where two beads that thick fuse at 0.35. So each wall was a loop one line wide, standing on the loop
+  under it alone.
+- On the first layer the wall counted as the first change's purge, so another tool laid it after the change, against a
+  brim that had cooled meanwhile. An object's first wall follows its brim at once.
+- The pre-print check read what a line lies on, not what stands beside it.
+
+**Decision.**
+
+- `plan.mechanism.purge.tower.fill`: what the tower lays where no change purges. `"solid"`, the default, lays purge lines
+  over the whole tower on every layer up to the last change, at the layer's own height: no ribs, no bridges, no layer
+  skipped. `"sparse"` is the wall and ribs. Solid by default because a tower that falls ruins the whole print, whatever it
+  saved, and a sparse one is not shown to hold. `plan.mechanism.purge.tower.layout` says how often a sparse tower is laid; a solid
+  one is laid on every layer.
+- A sparse tower's ribs run at 45 degrees to the walls, as far apart along either direction as 136 allows, in the same
+  places on every layer, through all its bands. Each wall is met by one that often. Each rib is joined to the next by a
+  line a bead spacing from the wall, where two lines fuse. Its last layer is laid in every band.
+- The tower's lines lie a bead spacing from the wall, front and back, and where a band is not a whole number of
+  lines deep they are laid that much wider, so they fuse as closely.
+- On the first layer the tower's wall is laid right after its brim, by the tool that laid the brim, as an object's is. The
+  brim still reaches into the tower's outline (`plan.mechanism.purge.tower.brim.overlap`). An object's brim has a gap
+  instead (`plan.mechanism.adhesion.brim.gap`, 0 bundled), as it has to come off; the tower's does not.
+- A sparse tower's lines may be thicker than the layer, where the tower was left out of the layers between: no thicker than
+  the nozzle prints (`hardware.tool.<key>.layer.height.max`), and no faster than the filament melts.
+- The pre-print check refuses a tower whose wall, on any layer above the first, has no line fused to it for longer than the
+  ribs' spacing; and a file any line of which, the object's or the tower's, asks for more plastic a second than the
+  filament melts, less the buffer (FlowCheck). Nothing read that before. What the check says of a tower that passes names its fill.
+- The writer's cap by the melt rate counts what a line is laid with: the flow ratio, a bridge's flow, a scarf
+  seam's. It had read the bead alone, so a flow over 100 % could ask for that much more than the limit. A flow under 100 % does not
+  raise a speed.
+
+**Rejected.**
+- Ribs along X and along Y on every layer: each crossing is laid twice.
+- Ribs along X and along Y in turn, layer by layer: a rib then lies over air between the ribs under it.
+- The fill as a third value of `plan.mechanism.purge.tower.layout`: compact and banded say how often the tower is laid, not with what.
+- The object's brim rule for the tower's overlap too: a brim with no gap only touches, a weaker hold.
+- A solid tower sized down by what goes into the infill (`plan.mechanism.purge.into`): the tower is sized by its largest purge,
+  before which layers have infill to take one is known.
+
+**Consequences.** A solid tower costs filament and time where many layers change nothing. A 30 mm square 10 mm tall (0.08 mm
+layers) or 20 mm tall (0.2 mm), a small block in each other filament on its lowest and highest fifth, no change between; time by
+the print's estimate:
+
+| Tools, layer | Solid | Sparse | Sparse before |
+|---|---|---|---|
+| 2, 0.08 mm | 1,167 mm (42 %), 32.0 min | 608 mm (27 %), 29.7 min | 572 mm (26 %), 29.7 min |
+| 3, 0.08 mm | 2,258 mm (57 %), 49.5 min | 1,191 mm (41 %), 43.5 min | 1,125 mm (40 %), 43.3 min |
+| 4, 0.08 mm | 3,377 mm (66 %), 67.1 min | 1,762 mm (50 %), 57.5 min | 1,680 mm (49 %), 57.0 min |
+| 2, 0.2 mm | 1,001 mm (27 %), 24.6 min | 540 mm (17 %), 24.1 min | 505 mm (16 %), 24.0 min |
+| 3, 0.2 mm | 1,995 mm (42 %), 36.3 min | 1,069 mm (28 %), 34.3 min | 995 mm (27 %), 34.1 min |
+| 4, 0.2 mm | 2,901 mm (50 %), 47.3 min | 1,553 mm (35 %), 44.2 min | 1,439 mm (33 %), 44.0 min |
+
+(The tower's filament, its share of the print's, and the whole print's time.) `plan.mechanism.purge.into` saves nothing of a solid
+tower. Whether either holds on a printer is not measured. Tests: TowerHeldTest (both fills on two to four
+tools at 0.08 and 0.2 mm; the wall after the brim; a wall with nothing beside it refused, one with a line a bead spacing from it
+passed and one a line's width from it refused; a sped-up line of the tower and of the object refused), PurgeTowerShapeTest.
