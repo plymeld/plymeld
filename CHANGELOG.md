@@ -15,8 +15,7 @@ section the release's version and date.
   default, lays lines over the whole tower on every layer; `"sparse"` lays a wall and ribs there, as before.
   A tower that falls ruins the whole print, so it is solid unless you choose otherwise. Where many layers change nothing a
   solid tower takes about twice the filament of a sparse one, and up to a sixth more of the print's time on the small models
-  measured. `plan.mechanism.purge.tower.layout` now applies to a sparse tower alone, and `plan.mechanism.purge.into` saves
-  nothing of a solid one.
+  measured. `plan.mechanism.purge.into` saves nothing of a solid one.
 - A print is refused where the build plate named is not one its filament's first-layer settings are for. plymeld cannot see
   which plate is on the printer; it takes the one the config names (`hardware.machine.<key>.loadout.plate`), and where a
   filament that prints on the bed has first-layer settings for other plates (a first-layer window, or its own bed
@@ -349,8 +348,12 @@ section the release's version and date.
   with no tool change, where the tower is a wall and a few ribs, purging began along the ribs, most of its lines with
   nothing under them, and the ribs themselves lay in different places from layer to layer. Now every line of the tower
   lies on the tower's own plastic or, in a sparse tower, is a bridge between its ribs, and a purge lands on solid. A
-  sparse tower's ribs run at 45 degrees, in the same places on every layer, no further apart than the filament bridges, and
-  all four of its walls are met by one that often and fused with it; the ribs before stopped short of every wall.
+  sparse tower's ribs run along both diagonals on every layer, in the same places, no further apart than the filament bridges, so
+  they pull no one way as they shrink, and all four of its walls are met by one that often and fused with it; the ribs before stopped short of every wall.
+- A sparse purge tower is laid on every layer, at the layer's own height, and what it lays under a purge over its ribs is as thick
+  as a top over sparse infill (`plan.layer.top.thickness`). It was left out of most layers without a change and laid in thicker
+  lines on the others. This takes more time and some more filament. `plan.mechanism.purge.tower.layout`, which chose between the
+  two, is gone; a config that sets it reads with a note.
 - The purge tower's lines turn by 90 degrees from layer to layer, as solid infill does and in its directions
   (`plan.layer.infill.angle`). Nearly all of them ran along X on every layer, so the plastic shrank the same way all the
   way up. A sparse tower's ribs, and its lines laid as bridges between them, keep their directions.
@@ -363,12 +366,15 @@ section the release's version and date.
   from the first wall as two walls do from one another, and fuses with it. A gap you set is now the one laid: it is measured
   from the first layer as laid, so a brim with a gap lies closer than before by the squish. Set a gap for a
   brim that comes off more easily.
-- The purge tower's brim is laid no faster than the tower's first layer. `plan.mechanism.purge.tower.speed` held the tower's
-  first layer but not its brim, which went at the first layer's speed.
+- A brim's loops start spread evenly round it, none beside the next one's and none at a corner. They all started in a row at one
+  corner, a line for a brim to part along where it is pulled up hardest.
+- The purge tower's brim is its own first layer laid wider, one solid sheet with a wall round its outside, not loops round the
+  tower. A tower is thrown away, so nothing of it has to come off it, and a sheet has no loops to part from each other or from the tower.
+  `plan.mechanism.purge.tower.brim.enabled` and `brim.width` are as before; the sheet counts as the tower, not as a brim, in the
+  time by feature and in the window's picture, and is laid no faster than the tower's first layer.
+  `plan.mechanism.purge.tower.brim.overlap`, how far the loops reached into the tower, is gone; a config that sets it reads with a note.
 - The pre-print check says what it read of the flow of a file that passes: `flow: every line within what its filament melts;
   the most asked for is ...`, with the line's kind and height, and the limit. It said nothing.
-- The purge tower's wall is laid on the first layer right after its brim, by the same tool. Another tool laid it after a
-  change, against a brim that had cooled: a weaker hold.
 - A line whose flow is set above 100 % (the filament's `flow`, `plan.layer.bridge.flow`, `plan.technique.scarf_seam.flow`) is
   held to what the filament melts as it is laid. The limit was read from the line at 100 %, so it could ask for more.
 - The pre-print check reads the purge tower: a print with any tower line over nothing is refused, naming the

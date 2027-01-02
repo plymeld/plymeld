@@ -21,66 +21,54 @@ import plymeld.model.bridgeSpanMm
  * mostly line ends. The lines end at the wall as the object's infill does, reaching into it by [wallOverlap] of their width, and
  * the lines of two bands, which share an edge, by half of that each.
  *
- * Two fills (plan.mechanism.purge.tower.fill):
- * - **solid** ([solid]): every layer up to the top prints every band in lines over its whole depth, whether a change
- *   purges there or not, and the wall, all at the layer's own height. Nothing in it is bridged, skipped, or thicker than the layer.
- * - **sparse**: where nothing is purged, the wall and ribs, as follows.
+ * Two fills (plan.mechanism.purge.tower.fill), both with the wall and every band on every layer up to the top, all at the layer's own height:
+ * - **solid** ([solid]): every band in lines over its whole depth, whether a change purges there or not. Nothing in it is a bridge.
+ * - **sparse**: where nothing is purged, ribs, as follows.
  *
  * Every line of the tower is held: it lies over the tower's plastic under it, or is laid as a bridge between places that
- * are ([Feature.TOWER_BRIDGE]). A band is solid from its front edge as far as it needs to be, and ribs from there to its
- * far edge:
- * - the ribs run at 45 degrees to the walls, at most [sparseSpacingUm] apart along either direction, at the same places on every
- *   layer, so each stands on the rib under it (or on solid), and all four walls are met by one that often: a wall is one
- *   line wide, and with nothing beside it stands on its own line under it alone. Each rib is joined to the next by a line along
- *   the band's edge, one bead spacing from the wall or the lines beside it, so the two fuse; only where that line lies on solid or
- *   on the same one under it. An end not joined runs on to the wall's inner edge, as a purge line's does;
- * - a purge starts at the band's front edge on every layer, and the layer of the band before it is solid at least as far as
- *   the purge reaches: a purge always lands on solid. Where what is under that solid is ribs, its lines over them are laid
+ * are ([Feature.TOWER_BRIDGE]). A sparse tower's band is solid from its front edge as far as it needs to be, and ribs take the rest, up to the next solid:
+ * - the ribs are a diamond grid, both diagonals on every layer, so what they shrink by pulls neither way, and at the same places on every layer, so
+ *   each stands on the rib under it (or on solid). They are laid as rows of zigzags, one row's turns beside the next's, a bead spacing apart, where
+ *   the two fuse: no rib crosses another, which would be laid twice there. From row to row the path turns along the side walls, so a
+ *   layer of ribs is one path. Along every wall, and along either diagonal's rows, they meet at most [sparseSpacingUm] apart: a wall is one
+ *   line wide, and with nothing beside it stands on its own line under it alone. Along a solid's edge the path runs beside its last line from rib
+ *   to rib, where that stretch lies on solid or on the same one under it; else the ribs end at that line;
+ * - a purge starts at the band's front edge on every layer, and the layers under it are solid at least as far as the purge reaches, over the
+ *   thickness solid needs over ribs ([floorUm], the object's own rule for its top over sparse infill): a purge always lands on solid. Where what is under that solid is ribs, its lines over them are laid
  *   as bridges, from rib to rib and from wall to wall, along X on every layer: what holds them sets their direction, as it does an
- *   object's bridges', and a slanted one would end in the air where the solid does. So the last layer before purging resumes over ribs is a roof on
- *   them, laid by the filament in hand, and the purge comes on top of it;
+ *   object's bridges', and a slanted one would end in the air where the solid does. So before purging resumes over ribs comes a floor on
+ *   them, laid by the filament in hand, and the purge on top of it;
  * - a change starts on its band's longest line and lays the rest outward from it, one side and then the other ([Fill.outward]);
  * - a change lays what bridges last of all: its whole purge volume, the wall counted in it included, is on plastic before its
  *   first line over a gap, as the plastic right after a change is uneven.
  *
- * Two layouts of the sparse fill (a solid tower is laid on every layer):
- * - **banded**: every layer up to the top prints the wall and every band.
- * - **compact** (default): each band is a column with its own top. A column is printed only when a
- *   change purges into it, and between two changes on as few layers as leave no gap taller than
- *   [maxGapUm] (the nozzle's max layer height), counted back from the upper change. Anything printed over a
- *   gap is extruded at the gap's height, so it lies on the column's layer before it. The wall is printed only on a layer the tower is visited;
- *   on a change the NEW filament lays it after its purge lines (its first plastic goes inside the tower, not on its
- *   edge), and it counts toward the purge volume. A layer without a change and without a column due is not visited at all; the
- *   tower's last layer is laid in every column, so the wall there has something beside it. A solid tower's wall is laid the same way.
+ * On a layer with a change the NEW filament lays the wall, after its purge lines (its first plastic goes inside the tower, not on its
+ * edge), and it counts toward the purge volume.
  *
- * On the first layer, in either, the wall follows the brim at once, by the tool that laid it, as an object's does: it fuses with
- * a brim still warm, not with one that lay a tool change long.
+ * The first layer, in either, is the tower's hold on the plate: one solid sheet, [brimUm] wider than the tower on every side. A tower is thrown away, so nothing of it has to come off it, as an object's
+ * brim does from the object: no loops, no row of their starts, and no join between them and the tower's wall to part. The tool in hand lays it, a wall
+ * round its outside and the first layer's lines over all of it but what the layer's own changes purge into, which they then lay as on any layer; the tower's wall starts on the next layer, on it.
  *
  * Each side at least [minSideShare] of the tower's height (a tall, thin tower sways): a tower the purge alone would
- * leave narrower is widened, its bands deepened, and a band beyond its purge laid as ribs. A brim
- * [brimUm] wide around it on the first layer, laid before the tower, for its hold on the bed, its inner loop reaching
- * [brimOverlapUm] into the tower's outline so the two fuse.
+ * leave narrower is widened, its bands deepened, and a band beyond its purge laid as ribs.
  */
 class PurgeTower(
     val xUm: Long, val yUm: Long, val widthUm: Long, val purgeMm3: Double,
     val lineUm: Long,
     /** The most the ribs lie apart, center to center: the span the lines laid over them bridge, a line's width more. */
-    val sparseSpacingUm: Long, private val changesPerLayer: IntArray, layerTopsUm: LongArray,
-    val compact: Boolean = false, val maxGapUm: Long = Long.MAX_VALUE,
+    val sparseSpacingUm: Long, private val changesPerLayer: IntArray, private val layerTopsUm: LongArray,
+    /** How thick the solid under a purge is laid over ribs (plan.layer.top.thickness, as the object's over its sparse infill): at least this, in whole layers; 0 = one layer. */
+    val floorUm: Long = 0,
     /** Each side at least this share of the tower's height (0 = no minimum). */
     val minSideShare: Double = 0.0,
-    /** The brim around the tower's first layer, its width (0 = none). */
+    /** How much further than the tower its first layer reaches on every side (plan.mechanism.purge.tower.brim.width; 0 = no further). */
     val brimUm: Long = 0,
-    /** The brim's line width on the first layer. */
-    val brimLineUm: Long = lineUm,
-    /** How far the brim's inner loop reaches into the tower's outline, so the two fuse (0 = they only touch). */
-    val brimOverlapUm: Long = 0,
     /**
      * The line width of the tower's first layer: the first layer's, as the object's (its hold on the bed). At [lineUm] the
      * tower's first layer was laid narrower and with less plastic per millimeter than the object's beside it.
      */
     val firstLineUm: Long = lineUm,
-    /** The fastest the tower's first layer, its brim included, is laid (mm/s; plan.mechanism.purge.tower.first_layer.speed); null = no cap of its own. */
+    /** The fastest the tower's first layer is laid (mm/s; plan.mechanism.purge.tower.first_layer.speed); null = no cap of its own. */
     val firstLayerSpeed: Double? = null,
     /** Every band in lines over its whole depth on every layer (plan.mechanism.purge.tower.fill = solid); false: ribs where nothing is purged. */
     val solid: Boolean = false,
@@ -99,55 +87,14 @@ class PurgeTower(
     private fun bead(hUm: Long, wUm: Long = lineUm): Double { val h = hUm / 1000.0; val w = wUm / 1000.0; return h * (w - h * (1 - Math.PI / 4)) }
     private val bands: Int = Math.max(1, changesPerLayer.maxOrNull() ?: 0)
 
-    /** Per layer 0..top: the height each band is printed at (0 = not printed), and the wall's. */
-    private val bandH = Array(top + 1) { LongArray(bands) }
-    private val wallH = LongArray(top + 1)
-    /** How many layers of its own each band lies on (a compact column skips layers of the print): what its lines' direction goes by. */
-    private val under = Array(top + 1) { IntArray(bands) }
-    init {
-        /**
-         * The layers band [k] is printed on in the compact layout: the first, its changes', and between two of those as few as
-         * keep every gap within [maxGapUm], counted back from the upper one; and the tower's last. So a purge after a gap is as thick as it may
-         * be, on few lines, and the solid it needs under it is small and thin; counted up from the lower one, the purge would be
-         * what the gap leaves over, as thin as a layer, and need a wide floor under it a whole gap thick.
-         */
-        fun printed(k: Int): BooleanArray {
-            val on = BooleanArray(top + 1) { it == 0 || it == top || k < changesPerLayer[it] }
-            var upper = top
-            for (i in top - 1 downTo 0) {
-                if (!on[i]) continue
-                var at = upper; for (j in upper - 1 downTo i + 1) if (layerTopsUm[at] - layerTopsUm[j - 1] > maxGapUm) { on[j] = true; at = j }
-                upper = i
-            }
-            return on
-        }
-        val on = if (compact && !solid) List(bands, ::printed) else null
-        val colTop = LongArray(bands); var wallTop = 0L; val laid = IntArray(bands)
-        for (i in 0..top) {
-            val z = layerTopsUm[i]
-            var visit = false
-            for (k in 0 until bands) {
-                if (on == null || on[k][i]) {
-                    bandH[i][k] = z - colTop[k]
-                    require(bandH[i][k] <= maxGapUm) { "purge tower: layer $i leaves a %.2f mm gap over column $k, above the %.2f mm limit".format(java.util.Locale.ROOT, bandH[i][k] / 1e3, maxGapUm / 1e3) }
-                    colTop[k] = z; visit = true; under[i][k] = laid[k]++
-                }
-            }
-            if (visit) { wallH[i] = z - wallTop; wallTop = z }
-        }
-    }
-
     /**
      * From the tower's outline, front and back, to its bands: half a line (the wall's middle) and half a bead spacing, the least of
      * any layer's, so the line beside the wall lies a bead spacing from it or nearer, and fuses with it as with the line on its other side.
      */
-    val edgeUm: Long = if (top < 0) lineUm else (0..top).filter { wallH[it] > 0 }.minOf { i -> (lineAt(i) + spacing(maxOf(wallH[i], bandH[i].max()), lineAt(i))) / 2 }
+    val edgeUm: Long = if (top < 0) lineUm else (0..top).minOf { i -> (lineAt(i) + spacing(hs[i], lineAt(i))) / 2 }
 
-    /**
-     * The direction of band [k]'s lines on layer [i] (degrees from X): the object's solid infill's rule, [fillAngleDeg] and 90 degrees
-     * further on every other layer, counted over the layers the band is laid on, so what is laid always crosses what is under it.
-     */
-    fun angleAt(i: Int, k: Int): Double = fillAngleDeg + 90.0 * (under[i][k] % 2)
+    /** The direction of the lines of layer [i] (degrees from X): the object's solid infill's rule, [fillAngleDeg] and 90 degrees further on every other layer. */
+    fun angleAt(i: Int): Double = fillAngleDeg + 90.0 * (i % 2)
 
     /**
      * Lines laid back and forth: the points (x, y, µm from the tower's corner), their width, and their volume (mm³). [longest]: which
@@ -228,10 +175,10 @@ class PurgeTower(
     }
 
     private val depths = HashMap<List<Any>, Double>()
-    /** How deep a band's lines must reach from its front edge to hold [mm3] on layer [i] of band [k]: whole bead spacings, each more of them holding more. */
-    private fun purgeDepth(mm3: Double, i: Int, k: Int): Double {
+    /** How deep a band's lines must reach from its front edge to hold [mm3] on layer [i]: whole bead spacings, each more of them holding more. */
+    private fun purgeDepth(mm3: Double, i: Int): Double {
         if (mm3 <= 0) return 0.0
-        val h = bandH[i][k]; val w = lineAt(i); val angle = angleAt(i, k)
+        val h = hs[i]; val w = lineAt(i); val angle = angleAt(i)
         return depths.getOrPut(listOf(mm3, h, w, angle)) {
             val sp = spacing(h, w).toDouble()
             var m = Math.max(1, Math.floor(mm3 / (sp * (widthUm - 2 * edgeUm) * h / 1e9)).toInt())
@@ -243,7 +190,7 @@ class PurgeTower(
     /** Band depth for the purge alone: the most any purge needs (thinner prints need more lines). */
     private val purgeBandUm: Long = when {
         top < 0 -> 0
-        else -> Math.ceil((0..top).maxOf { i -> (0 until changesPerLayer[i]).maxOfOrNull { k -> purgeDepth(purgeMm3, i, k) } ?: 0.0 }).toLong()
+        else -> Math.ceil((0..top).maxOf { i -> if (changesPerLayer[i] > 0) purgeDepth(purgeMm3, i) else 0.0 }).toLong()
             .coerceAtLeast(spacing(hs[0], firstLineUm))
     }
     /** The least side ([minSideShare] of the tower's height). */
@@ -254,14 +201,13 @@ class PurgeTower(
 
     companion object {
         /**
-         * How far apart a sparse tower's ribs may lie, center to center, by [setup]'s settings ([st], the print's own): the sparse
-         * infill's spacing, no further than the print's filaments bridge (hardware.filament.bridge.span.max) and a line more, as
+         * How far apart a sparse tower's ribs may lie, by [setup]'s settings ([st], the print's own): each way, so far that both ways together are as dense as the
+         * sparse infill (plan.layer.infill.density), and no further than the print's filaments bridge (hardware.filament.bridge.span.max) and a line more, as
          * the lines laid over them are bridges.
          */
         fun ribSpacingUm(setup: plymeld.model.Setup, st: plymeld.model.SliceSettings): Long {
             val spanUm = setup.bridgeSpanMm()?.let { Math.round(it * 1000) }
-            return Math.round(Walls.spacing(st.sparseWidthUm, st.layerHeightUm) / st.sparseDensity * (if (st.sparsePattern == "grid") 2 else 1))
-                .let { if (spanUm == null) it else minOf(it, spanUm + st.nozzleDiameterUm) }
+            return Math.round(2 * Walls.spacing(st.sparseWidthUm, st.layerHeightUm) / st.sparseDensity).let { if (spanUm == null) it else minOf(it, spanUm + st.nozzleDiameterUm) }
         }
 
         /**
@@ -271,10 +217,10 @@ class PurgeTower(
          * wall, and is the least slender across its narrowest side, where a tall tower would sway.
          */
         fun square(xUm: Long, yUm: Long, purgeMm3: Double, lineUm: Long, sparseSpacingUm: Long, changesPerLayer: IntArray, layerTopsUm: LongArray,
-                   compact: Boolean = false, maxGapUm: Long = Long.MAX_VALUE, minSideShare: Double = 0.0, brimUm: Long = 0, brimLineUm: Long = lineUm, brimOverlapUm: Long = 0,
+                   floorUm: Long = 0, minSideShare: Double = 0.0, brimUm: Long = 0,
                    firstLineUm: Long = lineUm, firstLayerSpeed: Double? = null, solid: Boolean = false,
                    fillAngleDeg: Double, wallOverlap: Double): PurgeTower {
-            fun at(w: Long) = PurgeTower(xUm, yUm, w, purgeMm3, lineUm, sparseSpacingUm, changesPerLayer, layerTopsUm, compact, maxGapUm, minSideShare, brimUm, brimLineUm, brimOverlapUm, firstLineUm, firstLayerSpeed, solid,
+            fun at(w: Long) = PurgeTower(xUm, yUm, w, purgeMm3, lineUm, sparseSpacingUm, changesPerLayer, layerTopsUm, floorUm, minSideShare, brimUm, firstLineUm, firstLayerSpeed, solid,
                 fillAngleDeg, wallOverlap)
             var lo = 3 * lineUm; var hi = lo
             while (at(hi).depthUm > hi) hi *= 2                 // the depth only falls as the width grows
@@ -284,15 +230,31 @@ class PurgeTower(
     }
     /** The tower's outline. */
     private val outline: Polygon = Polygon(longArrayOf(xUm, yUm, xUm + widthUm, yUm, xUm + widthUm, yUm + depthUm, xUm, yUm + depthUm))
-    /** The brim's loops, outermost last: a first-layer line each, one spacing apart, out to [brimUm]. */
-    private val brimLoops: List<Polygon> = if (brimUm <= 0 || top < 0) emptyList() else {
-        // the inner loop reaches [brimOverlapUm] into the tower's outline: a loop that only touches the tower's wall
-        // can hold the bed while the tower lifts off it
-        Brim.loops(listOf(outline), brimLineUm / 2 - brimOverlapUm, brimUm, brimLineUm, hs[0])
+    /** The outline [um] further out (further in, below 0), its corners round as far out. */
+    private fun grown(um: Long): Polygon = Offset.offset(listOf(outline), um, Offset.Join.ROUND).filter { it.isCcw() }.maxBy { it.signedArea() }
+    /** The tower's footprint, its first layer's (for collision and bed checks). */
+    val footprint: Polygon = if (brimUm <= 0) outline else grown(brimUm)
+
+    /**
+     * The first layer but for what its changes purge into: a wall round the outside of it, from the middle of its longest side, not a corner, where it is pulled up most; then its
+     * lines as the object's solid infill is laid (the same lines, linked and swept the same way), against the wall and against the purges' lines beside them alike.
+     */
+    private fun sheet(): List<ToolPath> {
+        val w = firstLineUm; val h = hs[0]; val sp = spacing(h, w)
+        val ring = grown(brimUm - w / 2)
+        val e = (0 until ring.size).maxBy { ((it + 1) % ring.size).let { j -> Math.hypot((ring.x(j) - ring.x(it)).toDouble(), (ring.y(j) - ring.y(it)).toDouble()) } }
+        val xy = LongArray(2 * ring.size + 2)
+        xy[0] = (ring.x(e) + ring.x((e + 1) % ring.size)) / 2; xy[1] = (ring.y(e) + ring.y((e + 1) % ring.size)) / 2
+        for (k in 1..ring.size) { val v = (e + k) % ring.size; xy[2 * k] = ring.x(v); xy[2 * k + 1] = ring.y(v) }
+        val purged = if (changesPerLayer[0] == 0) emptyList() else
+            listOf(Polygon(longArrayOf(xUm + edgeUm, yUm + edgeUm, xUm + widthUm - edgeUm, yUm + edgeUm, xUm + widthUm - edgeUm, yUm + edgeUm + changesPerLayer[0] * bandUm, xUm + edgeUm, yUm + edgeUm + changesPerLayer[0] * bandUm)))
+        val inside = plymeld.geom.Booleans.difference(listOf(grown(brimUm - w)), purged)
+        // nothing narrower than half a line, as in the object's fills
+        val area = Offset.offset(Offset.offset(inside, -w / 4), w / 4 + Math.round(wallOverlap * w) - Planner.contactInset(w, h))
+        val (segs, of) = plymeld.geom.Hatch.indexed(area, angleAt(0), sp).let { (s, k) -> plymeld.geom.Hatch.throughGrazes(s, k, area, w) }
+        val chains = plymeld.geom.Linker.link(segs, of, area, Planner.ANCHOR_SPACINGS * sp, breakAtSplits = true)
+        return listOf(ToolPath(Feature.TOWER, xy, true, w, h)) + Ordering.sweep(chains.map { ToolPath(Feature.TOWER, it, false, w, h) }, xy[0], xy[1])
     }
-    /** The tower's footprint, its brim included (for collision and bed checks). */
-    val footprint: Polygon = if (brimUm <= 0) outline else
-        Offset.offset(listOf(outline), brimUm, Offset.Join.ROUND).filter { it.isCcw() }.maxBy { it.signedArea() }
 
     /** [base]: printed by the tool in hand at the layer's first visit (before its first change) or at its end; [purges]: one group per change, in change order, printed by the NEW tool. */
     class Layer(val base: List<ToolPath>, val purges: List<List<ToolPath>>)
@@ -315,94 +277,142 @@ class PurgeTower(
         return Plan(needs)
     }
 
-    /**
-     * One column's layer, by depth from the band's front edge (µm): solid as far as [solidUm], on solid as far as [heldUm] and over ribs
-     * from there; the ribs beyond, each of [joined] joined to the next.
-     */
-    private class Band(val solidUm: Double) { var heldUm = solidUm; val joined = HashSet<Int>() }
+    /** One band's layer, by depth from the band's front edge (µm): solid as far as [solidUm], on solid as far as [heldUm] and over ribs from there; ribs beyond. */
+    private class Band(val solidUm: Double) { var heldUm = solidUm }
 
-    /** The ribs' spacing along either side: [sparseSpacingUm] or the little less that divides the width inside the walls evenly, so every purge line over them crosses as many. */
-    private val ribUm: Double = (widthUm - 2 * lineUm).let { it / maxOf(1.0, Math.ceil(it.toDouble() / sparseSpacingUm)) }
+    // the grid the ribs lie on, from wall to wall (their middles): [turns] half zigzags of [turnUm] each across the width, an odd number, so a row
+    // ends where the next one begins, and [rows] rows of [rowUm] each, as near 45 degrees as comes out even; along either a rib returns every two
+    private val turns: Int = Math.ceil(2.0 * (widthUm - lineUm) / sparseSpacingUm).toInt().let { it + 1 - it % 2 }
+    private val turnUm: Double = (widthUm - lineUm).toDouble() / turns
+    private val rows: Int = Math.max(1, Math.ceil((depthUm - lineUm) / turnUm - 1e-6).toInt())
+    private val rowUm: Double = (depthUm - lineUm).toDouble() / rows
+    /** Solid on every layer: asked for, or ribs so dense that their rows would lie a line apart and touch all along. */
+    private val whollySolid = solid || top >= 0 && minOf(turnUm, rowUm) < 2 * spacing(hs.minOrNull()!!)
 
     /**
-     * The ribs of a column's layer, within the rectangle [l]..[r] by [n]..[f] (µm from the tower's corner, each a bead spacing
-     * [sp] from the middle of the line beside it): rib j where x - y = [u] of j, from its entry, on the left or near edge, to its exit,
-     * on the right or far one. From one to the next the entries run down the left edge and along the near one, the exits along the far and down the right.
-     *
-     * A rib that would meet a side wall between this band and the next ends just short of the wall in either: one leaving by the far
-     * edge within a bead spacing of the right wall's turns into that corner, and one entering by the near edge beside the left
-     * wall out of the corner there, where the band has no solid ([low]) before it.
+     * Where a layer has ribs, from [n] to [f] (µm from the tower's front): where a path may run beside the wall, or the last line of the solid, at that edge.
+     * Laid by who lays band [owner]. [nearHeld], [farHeld]: a path may run along that edge from rib to rib, as what is under it there is solid or the same.
      */
-    private inner class Ribs(val l: Double, val r: Double, val n: Double, val f: Double, val sp: Double, val low: Boolean) {
-        private fun u(j: Int) = lineUm + (j + 0.5) * ribUm - depthUm / 2.0
-        private fun lo(j: Int) = maxOf(n, l - u(j))
-        private fun hi(j: Int) = minOf(f, r - u(j))
-        val on: List<Int> = if (r <= l || f <= n) emptyList() else
-            (Math.floor((l - f - u(0)) / ribUm).toInt()..Math.ceil((r - n - u(0)) / ribUm).toInt()).filter { hi(it) > lo(it) }
-        /** Rib [j] from its entry to its exit: x, y, x, y ... */
-        fun rib(j: Int): List<Double> {
-            val u = u(j); val a = lo(j); val b = hi(j); val back = minOf(sp, (b - a) / 2)
-            return (if (low && a == n && n + u - l < sp) listOf(l, n, a + back + u, a + back) else listOf(a + u, a)) +
-                (if (b == f && r - f - u < sp) listOf(b - back + u, b - back, r, f) else listOf(b + u, b))
+    private class Ribs(val owner: Int, val n: Double, val f: Double) { var nearHeld = true; var farHeld = true }
+
+    /**
+     * The paths of [r]'s ribs on a layer [h] high: the rows of zigzags back and forth, from one to the next along the side wall. Each turn is flat, half a bead spacing
+     * short of the line between its row and the next, or where the ribs' area ends; a flat there over nothing is left out, and the ribs run on to the edge of the line beside them.
+     */
+    private fun ribPaths(r: Ribs, h: Long): List<List<Double>> {
+        val w = lineUm; val sp = spacing(h, w).toDouble(); val half = w / 2.0
+        val xl = half + sp; val xr = widthUm - half - sp; val on = sp - half
+        val out = ArrayList<List<Double>>(); var pts = ArrayList<Double>()
+        fun end() { if ((1 until pts.size / 2).sumOf { q -> Math.hypot(pts[2 * q] - pts[2 * q - 2], pts[2 * q + 1] - pts[2 * q - 1]) } >= w) out += pts; pts = ArrayList() }      // one shorter than it is wide is a dab
+        fun lo(q: Int) = maxOf(half + q * rowUm + sp / 2, r.n)
+        fun hi(q: Int) = minOf(half + (q + 1) * rowUm - sp / 2, r.f)
+        // where a row meets the side wall, short of or past the line between it and the next: from there to there the path runs along the wall
+        val turn = sp * rowUm / turnUm
+        for (q in 0 until rows) {
+            val y0 = half + q * rowUm
+            val lo = lo(q); val hi = hi(q)
+            if (hi <= lo) { end(); continue }
+            // the row's points from the left wall to the right: each rib's ends, cut at the walls
+            val row = ArrayList<DoubleArray>()
+            for (p in 0 until turns) {
+                val x0 = half + p * turnUm; val up = (p + q) % 2 == 0
+                fun x(y: Double) = x0 + (if (up) y - y0 else y0 + rowUm - y) * turnUm / rowUm
+                fun y(x: Double) = (x - x0).let { if (up) y0 + it * rowUm / turnUm else y0 + rowUm - it * rowUm / turnUm }
+                val a = if (up) lo else hi; val b = if (up) hi else lo
+                if (p == 0 && x(a) > xl) row += doubleArrayOf(xl, a)
+                // a rib all beyond the wall's line: the row meets the wall at the level it ends or starts at there
+                if (x(b) <= xl) { if (p == 0) row += doubleArrayOf(xl, b); continue }
+                if (x(a) >= xr) { if (p == turns - 1) row += doubleArrayOf(xr, a); continue }
+                row += if (x(a) < xl) doubleArrayOf(xl, y(xl)) else doubleArrayOf(x(a), a)
+                row += if (x(b) > xr) doubleArrayOf(xr, y(xr)) else doubleArrayOf(x(b), b)
+                if (p == turns - 1 && x(b) < xr) row += doubleArrayOf(xr, b)
+            }
+            if (q % 2 == 1) row.reverse()
+            // beside a row that lies outside the ribs' area, as much of the run along the wall to it as lies within
+            if (q > 0 && hi(q - 1) <= lo(q - 1)) maxOf(r.n, y0 - turn).let { if (it < row[0][1]) row.add(0, doubleArrayOf(row[0][0], it)) }
+            if (q < rows - 1 && hi(q + 1) <= lo(q + 1)) minOf(r.f, y0 + rowUm + turn).let { if (it > row.last()[1]) row += doubleArrayOf(row.last()[0], it) }
+            for ((k, at) in row.withIndex()) {
+                val from = row.getOrNull(k - 1)
+                if (from != null && from[1] == at[1] && Math.abs(from[0] - at[0]) > w && (!r.nearHeld && at[1] == r.n || !r.farHeld && at[1] == r.f)) {
+                    // over nothing between the two ribs: each on to the edge of the line beside it
+                    val dy = if (at[1] == r.n) -on else on
+                    fun past(p: DoubleArray, inner: DoubleArray?) { if (inner != null && inner[1] != p[1]) { val t = dy / (p[1] - inner[1]); pts += p[0] + (p[0] - inner[0]) * t; pts += p[1] + dy } }
+                    past(from, row.getOrNull(k - 2)); end(); past(at, row.getOrNull(k + 1))
+                }
+                pts += at[0]; pts += at[1]
+            }
         }
-        /** From rib [j]'s end to the next's: at their exits where j is even, at their entries where it is odd; by the corner where they end on two edges. */
-        fun join(j: Int): List<Double> {
-            val exits = j % 2 == 0
-            val (a, b) = listOf(j, j + 1).map { q -> rib(q).let { if (exits) it.takeLast(2) else it.take(2) } }
-            return a + (if (exits && a[0] < r && b[1] < f) listOf(r, f) else if (!exits && a[1] > n && b[0] > l) listOf(l, n) else emptyList()) + b
-        }
-    }
-    /** Column [k]'s ribs beyond [solidUm] at height [hUm], laid [w] wide. */
-    private fun ribsOf(k: Int, solidUm: Double, hUm: Long, w: Long): Ribs {
-        val sp = spacing(hUm, w).toDouble(); val y0 = (edgeUm + k * bandUm).toDouble()
-        return Ribs(w / 2 + sp, widthUm - w / 2 - sp, y0 + solidUm + sp / 2, y0 + bandUm - sp / 2, sp, solidUm == 0.0)
+        end()
+        return out
     }
 
     /** The tower's layers ([plan]). */
     inner class Plan internal constructor(private val needs: List<List<Double>>?) {
-        private val columns: List<Array<Band?>> = (0 until (if (top < 0) 0 else bands)).map(::column)
+        private val columns: List<List<Band>> = (0 until (if (top < 0) 0 else bands)).map(::column)
+        private val ribs: List<List<Ribs>> = ribsByLayer()
 
-        /** Whether layer [i]'s first change lays the wall, in its purge: not on the first layer, where it follows the brim, nor in the banded layout. */
-        private fun wallInPurge(i: Int) = (compact || solid) && i > 0 && changesPerLayer[i] > 0
+        /** Whether layer [i]'s first change lays the wall, in its purge: not on the first layer, which has none of its own ([sheet]). */
+        private fun wallInPurge(i: Int) = i > 0 && changesPerLayer[i] > 0
 
         /** The wall's own plastic on layer [i] (mm³). */
-        private fun wallMm3(i: Int): Double = lineAt(i).let { w -> if (wallH[i] <= 0) 0.0 else 2.0 * ((widthUm - w) + (depthUm - w)) / 1000.0 * bead(wallH[i], w) }
+        private fun wallMm3(i: Int): Double = lineAt(i).let { w -> 2.0 * ((widthUm - w) + (depthUm - w)) / 1000.0 * bead(hs[i], w) }
 
-        /** Column [k]'s layers: from the top down how far each is solid, then from the bed up what of that lies over ribs. */
-        private fun column(k: Int): Array<Band?> {
-            val out = arrayOfNulls<Band>(top + 1)
-            var next = 0.0                                          // how far the purge on the column's next layer reaches
-            for (i in top downTo 0) {
-                val h = bandH[i][k]
-                if (h <= 0) continue
-                val w = lineAt(i); val sp = spacing(h, w)
-                val purge = if (k >= changesPerLayer[i]) 0.0 else
-                    // the wall this change lays counts toward its purge
-                    purgeDepth((needs?.get(i)?.get(k) ?: purgeMm3) - (if (wallInPurge(i) && k == 0) wallMm3(i) else 0.0), i, k)
-                // the first layer solid all over (the tower's hold on the bed), and a solid tower's every layer; else as far as this purge and the next reach, in
-                // whole lines; and a strip left beyond them too short for a rib (one shorter than it is wide is a dab) solid too
-                val deep = Math.ceil(maxOf(purge, next) / sp - 1e-6) * sp
-                out[i] = Band(if (i == 0 || solid || deep > 0 && bandUm - deep < 2 * w) bandUm.toDouble() else deep)
-                next = purge
-            }
-            var below: Band? = null
+        /** Band [k]'s layers: from the top down how far each is solid, then from the bed up what of that lies over ribs. */
+        private fun column(k: Int): List<Band> {
+            val purge = DoubleArray(top + 1) { i -> if (k >= changesPerLayer[i]) 0.0 else
+                // the wall this change lays counts toward its purge
+                purgeDepth((needs?.get(i)?.get(k) ?: purgeMm3) - (if (wallInPurge(i) && k == 0) wallMm3(i) else 0.0), i) }
+            val out = ArrayList<Band>()
             for (i in 0..top) {
-                val b = out[i] ?: continue
-                below?.let { u ->
-                    val sp = spacing(bandH[i][k], lineAt(i))
+                val sp = spacing(hs[i], lineAt(i)).toDouble()
+                // as far as this purge, and those this layer is the floor of: the next layer's, and any with less than a floor's thickness between
+                var reach = purge[i]; var j = i + 1
+                while (j <= top && (j == i + 1 || layerTopsUm[j - 1] - layerTopsUm[i] < floorUm)) reach = maxOf(reach, purge[j++])
+                // the first layer solid all over (the tower's hold on the bed), and a solid tower's every layer; else in whole lines, and a strip left
+                // beyond them too short for a rib (one shorter than it is wide is a dab) solid too
+                fun deep(um: Double) = if (i == 0 || whollySolid || um > 0 && bandUm - um < 2 * lineUm) bandUm.toDouble() else um
+                var solid = deep(Math.ceil(reach / sp - 1e-6) * sp)
+                val u = out.lastOrNull()
+                // the first layer of a floor a line further, so on the next the ribs' path along the solid's edge has solid under it
+                if (u != null && solid > u.solidUm + 1 && solid < bandUm) solid = deep(solid + sp)
+                out += Band(solid).also { b ->
                     // a line only part of which lies on the solid is a bridge
-                    if (b.solidUm > u.solidUm + 1) b.heldUm = Math.floor((u.solidUm + 1) / sp) * sp
-                    val s = ribsOf(k, b.solidUm, bandH[i][k], lineAt(i))
-                    val onSolid = edgeUm + k * bandUm + u.solidUm + 1 - sp / 2.0      // a line this far back or less lies on the solid under it
-                    for (j in s.on) if (j + 1 in s.on) {
-                        // the line joining them: on that solid, or on the same one under it; along the near edge, which moves with the
-                        // solid, the same only where the solid ends where it did
-                        val ys = s.join(j).filterIndexed { q, _ -> q % 2 == 1 }
-                        val near = j % 2 != 0 && ys.last() == s.n
-                        if (ys.max() <= onSolid || j in u.joined && (!near || s.n <= onSolid || Math.abs(b.solidUm - u.solidUm) < 1)) b.joined += j
-                    }
+                    if (u != null && solid > u.solidUm + 1) b.heldUm = Math.floor((u.solidUm + 1) / sp) * sp
                 }
-                below = b
+            }
+            return out
+        }
+
+        /** Every layer's solid, from and to (µm from the tower's front), bands solid up to the next one's as one; at the walls without an end. */
+        private fun solids(i: Int): List<DoubleArray> {
+            val out = ArrayList<DoubleArray>()
+            for (k in 0 until bands) columns[k][i].solidUm.takeIf { it > 0 }?.let { d ->
+                val y0 = (edgeUm + k * bandUm).toDouble(); val to = if (k == bands - 1 && d >= bandUm) Double.POSITIVE_INFINITY else y0 + d
+                if (out.isNotEmpty() && out.last()[1] >= y0 - 1) out.last()[1] = to else out += doubleArrayOf(if (k == 0) Double.NEGATIVE_INFINITY else y0, to)
+            }
+            return out
+        }
+
+        /** Every layer's ribs: between its solids, whatever bands those are of; laid with the band they begin in. */
+        private fun ribsByLayer(): List<List<Ribs>> {
+            val out = ArrayList<List<Ribs>>()
+            for (i in 0..top) {
+                val sp = spacing(hs[i], lineAt(i)).toDouble(); val here = ArrayList<Ribs>()
+                var n = lineUm / 2 + sp; var owner = 0; var open = columns[0][i].solidUm == 0.0
+                fun close(f: Double) { if (open && f > n) here += Ribs(owner, n, f); open = false }
+                for (k in 0 until bands) {
+                    val y0 = (edgeUm + k * bandUm).toDouble(); val d = columns[k][i].solidUm
+                    if (d > 0) close(y0 - sp / 2)
+                    if (d < bandUm && !open) { open = true; owner = k; if (k > 0 || d > 0) n = y0 + d + sp / 2 }
+                }
+                close(depthUm - lineUm / 2 - sp)
+                if (i > 0) { val solid = solids(i - 1); val under = out[i - 1]
+                    for (r in here) {
+                        fun on(y: Double) = solid.any { y >= it[0] + sp / 2 - 1 && y <= it[1] - sp / 2 + 1 }
+                        r.nearHeld = on(r.n) || under.any { Math.abs(it.n - r.n) < 1 && it.nearHeld }
+                        r.farHeld = on(r.f) || under.any { Math.abs(it.f - r.f) < 1 && it.farHeld }
+                    } }
+                out += here
             }
             return out
         }
@@ -412,46 +422,30 @@ class PurgeTower(
             val w = lineAt(i)
             val half = w / 2
             val changes = changesPerLayer[i]
-            val wall = if (wallH[i] > 0) ToolPath(Feature.TOWER, longArrayOf(xUm + half, yUm + half, xUm + widthUm - half, yUm + half,
-                xUm + widthUm - half, yUm + depthUm - half, xUm + half, yUm + depthUm - half), true, w, wallH[i]) else null
+            val wall = ToolPath(Feature.TOWER, longArrayOf(xUm + half, yUm + half, xUm + widthUm - half, yUm + half,
+                xUm + widthUm - half, yUm + depthUm - half, xUm + half, yUm + depthUm - half), true, w, hs[i])
             /**
-             * Column [k]'s solid from [from] to [to], µm from its front edge; [turn]: from which side of it, and which end of its lines. [changed]: right
+             * Band [k]'s solid from [from] to [to], µm from its front edge; [turn]: from which side of it, and which end of its lines. [changed]: right
              * after a change, outward from its longest line, in two paths where that is not at its edge.
              */
             fun lines(k: Int, b: Band, from: Double, to: Double, feature: Feature, angleDeg: Double, turn: Int = 0, changed: Boolean = false): List<ToolPath> {
                 if (to <= from) return emptyList()
                 val y0 = (edgeUm + k * bandUm).toDouble()
-                // beside ribs it reaches past its edge as into a wall, so nothing between the two is left bare
-                val last = if (to >= bandUm) k == bands - 1 else to == b.solidUm
-                val fl = fill(y0 + from, y0 + to, bandH[i][k], w, angleDeg, front = k == 0 && from == 0.0, back = last, down = turn >= 2, flip = turn % 2 == 1)
+                // beside ribs, and beside the sheet round the first layer's purges, it reaches past its edge as into a wall, so nothing between the two is left bare
+                val last = if (to >= bandUm) k == bands - 1 || i == 0 && k == changes - 1 else to == b.solidUm
+                val fl = fill(y0 + from, y0 + to, hs[i], w, angleDeg, front = k == 0 && from == 0.0, back = last, down = turn >= 2, flip = turn % 2 == 1)
                 return (if (changed) fl.outward() else listOf(fl.pts)).map { pts ->
-                    ToolPath(feature, LongArray(pts.size) { Math.round(pts[it]) + (if (it % 2 == 0) xUm else yUm) }, false, fl.widthUm, bandH[i][k]) }
+                    ToolPath(feature, LongArray(pts.size) { Math.round(pts[it]) + (if (it % 2 == 0) xUm else yUm) }, false, fl.widthUm, hs[i]) }
             }
-            /** Column [k]'s ribs beyond its solid: paths back and forth over the ones joined; an end not joined runs on to the inner edge of the line beside it. */
-            fun ribs(k: Int, b: Band): List<ToolPath> {
-                val s = ribsOf(k, b.solidUm, bandH[i][k], w)
-                val on = spacing(bandH[i][k], w) - half
-                val out = ArrayList<ToolPath>(); var pts = ArrayList<Double>()
-                for (j in s.on) {
-                    val rib = s.rib(j).chunked(2).let { if (j % 2 == 0) it else it.reversed() }
-                    val way = if (j % 2 == 0) 1 else -1                        // laid from its entry to its exit, or back
-                    fun past(p: List<Double>, by: Double) = listOf(p[0] + by, p[1] + by)
-                    if (pts.isEmpty()) pts += past(rib.first(), -way * on.toDouble()) else pts += rib.first()
-                    for (p in rib.subList(1, rib.size - 1)) pts += p
-                    if (j in b.joined) { pts += rib.last(); s.join(j).let { q -> pts += q.subList(2, q.size - 2) }; continue }
-                    pts += past(rib.last(), way * on.toDouble())
-                    val xy = LongArray(pts.size) { Math.round(pts[it]) + (if (it % 2 == 0) xUm else yUm) }; pts = ArrayList()
-                    // a rib across a corner, shorter than it is wide and joined to none, is a dab
-                    if ((1 until xy.size / 2).sumOf { q -> Math.hypot((xy[2 * q] - xy[2 * q - 2]).toDouble(), (xy[2 * q + 1] - xy[2 * q - 1]).toDouble()) } >= w) out += ToolPath(Feature.TOWER, xy, false, w, bandH[i][k])
-                }
-                return out
-            }
+            /** The ribs laid with band [k]. */
+            fun ribs(k: Int): List<ToolPath> = ribs[i].filter { it.owner == k }.flatMap { ribPaths(it, hs[i]) }
+                .map { pts -> ToolPath(Feature.TOWER, LongArray(pts.size) { Math.round(pts[it]) + (if (it % 2 == 0) xUm else yUm) }, false, w, hs[i]) }
             /**
-             * What column [k] gets on plastic: its solid, a change's whole purge in it, and its ribs. Right after a change ([changed]) it starts on the solid's
+             * What is laid with band [k] on plastic: its solid, a change's whole purge in it, and the ribs up to the next solid. Right after a change ([changed]) it starts on the solid's
              * longest line: a nozzle back from the dock may be short of its first plastic, which is then missing thinly along that line, not all in a corner,
              * where the lines are shortest. Which line and which end of it takes turns layer by layer and change by change, so that is not in one place every time.
              */
-            fun held(k: Int, b: Band, changed: Boolean): List<ToolPath> = lines(k, b, 0.0, b.heldUm, Feature.TOWER, angleAt(i, k), (i + k) % 4, changed) + ribs(k, b)
+            fun held(k: Int, b: Band, changed: Boolean): List<ToolPath> = lines(k, b, 0.0, b.heldUm, Feature.TOWER, angleAt(i), (i + k) % 4, changed) + ribs(k)
             /** Its solid over ribs, as bridges: laid after everything else of the change. */
             fun bridges(k: Int, b: Band): List<ToolPath> = lines(k, b, b.heldUm, b.solidUm, Feature.TOWER_BRIDGE, 0.0)
             // the wall a change lays (the first on a layer) is laid after all of the change's that lies on plastic: a nozzle
@@ -459,13 +453,12 @@ class PurgeTower(
             // one corner would pile a blob there each time). And before its bridges: it is part of the purge, which ends before them
             val wallInPurge = wallInPurge(i)
             val purges = (0 until changes).map { k ->
-                val b = columns[k][i]!!
-                held(k, b, changed = true) + (if (wallInPurge && k == 0) listOfNotNull(wall) else emptyList()) + bridges(k, b)
+                val b = columns[k][i]
+                held(k, b, changed = true) + (if (wallInPurge && k == 0) listOf(wall) else emptyList()) + bridges(k, b)
             }
-            val idle = (changes until bands).flatMap { k -> columns[k][i]?.let { held(k, it, changed = false) + bridges(k, it) }.orEmpty() }
-            // the brim, on the first layer before anything of the tower, innermost first; then the wall, by the same tool at once
-            val brim = if (i == 0) brimLoops.map { ToolPath(Feature.BRIM, it.xy, true, brimLineUm, hs[0]) } else emptyList()
-            return Layer(brim + (if (wallInPurge) emptyList() else listOfNotNull(wall)) + idle, purges)
+            if (i == 0) return Layer(sheet(), purges)
+            val idle = (changes until bands).flatMap { k -> columns[k][i].let { held(k, it, changed = false) + bridges(k, it) } }
+            return Layer((if (wallInPurge) emptyList() else listOf(wall)) + idle, purges)
         }
     }
 }

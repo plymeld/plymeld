@@ -39,6 +39,10 @@ object Migrations {
             "a fixed time ahead of each change became a reheat worked out per park from how the nozzle heats (heat.rate and heat.lag: `plymeld printer heat` measures them)"),
         Removed("hardware.model.<key>.toolhead.<key>.heat.time", "0.20261207.0",
             "a fixed time ahead of each change became a reheat worked out per park from how the nozzle heats (toolhead.<key>.heat.rate and heat.lag)"),
+        Removed("plan.mechanism.purge.tower.layout", "0.20261207.0",
+            "a sparse tower is laid on every layer at the layer's own height, so there is no choice left of laying its ribs on some of them alone, in thicker lines"),
+        Removed("plan.mechanism.purge.tower.brim.overlap", "0.20261207.0",
+            "the purge tower's brim became its own first layer laid wider, one sheet with it, so there are no loops left to reach into the tower"),
     ) + listOf("tip_spacing", "tip_diameter", "branch_diameter", "widening", "branch_angle").map {
         Removed("plan.support.tree.$it", "0.20261207.0",
             "tree support became a sparse body straight down under each face, which has no tips or branches to shape " +

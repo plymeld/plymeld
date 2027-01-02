@@ -79,6 +79,20 @@ class MigrationsTest : StringSpec({
         c.warnings.filter { "removed after plymeld" in it }.size shouldBe 1
     }
 
+    "the purge tower's layout and its brim's overlap are removed, left out with a note saying why; control: its fill and its brim's width read as written" {
+        for ((k, v, why) in listOf(Triple("layout", "banded", "on every layer"), Triple("brim.overlap", "0.1 mm", "one sheet")))
+            for (p in listOf("plan.mechanism.purge.tower.$k", "plan.object.box.mechanism.purge.tower.$k")) {
+                val r = Migrations.migrate(entry(p, v))
+                r.entry shouldBe null
+                r.note!! shouldContain "removed after plymeld 0.20261207.0"
+                r.note shouldContain why
+            }
+        for (kept in listOf(entry("plan.mechanism.purge.tower.fill", "sparse"), entry("plan.mechanism.purge.tower.brim.width", "4 mm"))) (Migrations.migrate(kept).entry === kept) shouldBe true
+        val c = Config(ConfigStack(ConfigFiles.bundled() + entry("plan.mechanism.purge.tower.layout", "compact")), emptyList())
+        ("plan.mechanism.purge.tower.layout" in c.values.keys) shouldBe false
+        c.warnings.filter { "removed after plymeld" in it }.size shouldBe 1
+    }
+
     "tree support's settings are removed, left out with a note naming the body's own; control: the body's spacing reads as written" {
         for (k in listOf("tip_spacing", "tip_diameter", "branch_diameter", "widening", "branch_angle")) {
             for (p in listOf("plan.support.tree.$k", "plan.object.box.support.tree.$k")) {

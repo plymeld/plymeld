@@ -21,10 +21,10 @@ import java.util.Locale
  * model: a block in the first filament beside which a small one in each other filament stands at the bottom and again at
  * the top, so between them many layers change no tool. At 0.08 and 0.2 mm layers, on two, three, and four tools.
  *
- * Sparse (plan.mechanism.purge.tower.fill), in both layouts, at the purge's own size and widened by side_share.min: between the
- * changes the tower is a wall and ribs, and purging resumes over those. Held: the whole of every tower layer's line area lies over the tower's plastic under it or is a bridge
- * between two places that do; the ribs stand on ribs; the purge itself is never a bridge; every wall is met by a rib at the
- * ribs' spacing. Solid: every layer up to the last change is the whole tower, at the layer's own height, with no bridge.
+ * Sparse (plan.mechanism.purge.tower.fill), at the purge's own size and widened by side_share.min: between the
+ * changes the tower is a wall and ribs, on every layer at its own height, and purging resumes over those. Held: the whole of every tower layer's line area lies over the tower's plastic under it or is a bridge
+ * between two places that do; the ribs stand on ribs, as much of them along one diagonal as along the other, none across another; the purge itself is never a bridge; every wall is met by a line at the
+ * ribs' spacing on every layer above the first. Solid: every layer up to the last change is the whole tower, at the layer's own height, with no bridge.
  *
  * Controls, a tower written by hand the way one that breaks is laid (ribs along X that take turns from layer to layer,
  * then a layer of purge lines along them): refused, naming the layer; the same lines across ribs in one place, as bridges,
@@ -76,7 +76,8 @@ class TowerHeldTest : StringSpec({
         }
         return out
     }
-    fun diagonal(m: DoubleArray) = Math.abs(Math.abs(m[3] - m[1]) - Math.abs(m[4] - m[2])) < 0.003 && Math.abs(m[3] - m[1]) > 0.1
+    /** A rib: as near 45 degrees as its grid comes out even in the tower. */
+    fun diagonal(m: DoubleArray) = Math.abs(m[4] - m[2]) > 0.1 && Math.abs(m[3] - m[1]) / Math.abs(m[4] - m[2]) in 0.8..1.25
     /** What a tool laid on the tower after a change to it, on the layer of its first line there: before its first bridge (mm3, by the filament's own flow), and whether it laid one. */
     class Visit(val z: Double, val tool: Int, var mm3: Double = 0.0, var bridged: Boolean = false)
     fun visits(text: String, rule: TowerCheck.Rule): List<Visit> {
@@ -129,15 +130,38 @@ class TowerHeldTest : StringSpec({
     }
 
     "every line of the tower is held, on models with a long stretch without a tool change; purging resumes over a layer of bridges" {
-        held("3 tools, 0.08 mm", slice(3, "0.08 mm", 0.5f), 1.4..3.6)
-        held("3 tools, 0.08 mm, widened", slice(3, "0.08 mm", 0.5f, "plan.mechanism.purge.tower.side_share.min" to "5"), 1.4..3.6)
-        held("3 tools, 0.08 mm, banded", slice(3, "0.08 mm", 0.5f, "plan.mechanism.purge.tower.layout" to "banded"), 1.4..3.6)
-        held("2 tools, 0.2 mm", slice(2, "0.2 mm", 1f), 2.7..7.5)
-        held("4 tools, 0.2 mm, widened", slice(4, "0.2 mm", 1f, "plan.mechanism.purge.tower.side_share.min" to "3"), 2.7..7.5)
-        held("4 tools, 0.2 mm, banded", slice(4, "0.2 mm", 1f, "plan.mechanism.purge.tower.layout" to "banded"), 2.7..7.5)
+        held("3 tools, 0.08 mm", slice(3, "0.08 mm", 0.5f), 1.4..3.1)
+        held("3 tools, 0.08 mm, widened", slice(3, "0.08 mm", 0.5f, "plan.mechanism.purge.tower.side_share.min" to "5"), 1.4..3.1)
+        held("2 tools, 0.2 mm", slice(2, "0.2 mm", 1f), 2.7..7.1)
+        held("4 tools, 0.2 mm, widened", slice(4, "0.2 mm", 1f, "plan.mechanism.purge.tower.side_share.min" to "3"), 2.7..7.1)
     }
 
     val fill = "plan.mechanism.purge.tower.fill"
+    "a sparse tower is on every layer at the layer's own height, its ribs as long along one diagonal as along the other and none across another; controls: one diagonal's ribs alone, and two ribs crossed" {
+        /** The share of the longer diagonal's length the other's has. */
+        fun balance(ms: List<DoubleArray>): Double { fun mm(up: Boolean) = ms.filter { diagonal(it) && ((it[3] - it[1]) * (it[4] - it[2]) > 0) == up }.sumOf { Math.hypot(it[3] - it[1], it[4] - it[2]) }
+            return minOf(mm(true), mm(false)) / maxOf(mm(true), mm(false)) }
+        /** Whether two of [ms] cross: the ends of each on both sides of the other. */
+        fun crossed(ms: List<DoubleArray>): Int { fun side(a: DoubleArray, x: Double, y: Double) = Math.signum((a[3] - a[1]) * (y - a[2]) - (a[4] - a[2]) * (x - a[1]))
+            return ms.indices.sumOf { i -> (i + 1 until ms.size).count { j -> val a = ms[i]; val b = ms[j]
+                side(a, b[1], b[2]) * side(a, b[3], b[4]) < 0 && side(b, a[1], a[2]) * side(b, a[3], a[4]) < 0 } } }
+        for ((tools, layer, unit) in listOf(Triple(3, "0.08 mm", 0.5f), Triple(2, "0.2 mm", 1f), Triple(4, "0.2 mm", 1f))) for (share in listOf("0", "3")) {
+            val s = slice(tools, layer, unit, "plan.mechanism.purge.tower.side_share.min" to share); val ls = TowerCheck.read(s.text, s.rule); val h = layer.removeSuffix(" mm").toDouble()
+            for ((a, b) in ls.zipWithNext()) (Math.abs(b.z - a.z - h) < 0.0015) shouldBe true
+            (ls.size >= 45) shouldBe true
+            // between the changes, below the floor of the purges that resume (0.8 mm, and its first layer)
+            val idle = moves(s.text, "Prime tower").filter { it[0] > 2.2 * unit && it[0] < 8 * unit - 1 }.groupBy { it[0] }
+            (idle.size >= 20) shouldBe true
+            println("$tools tools, $layer, side_share $share: ${ls.size} layers, diagonals ${idle.values.minOf(::balance)}, wall bare ${ls.drop(1).maxOf { it.bare?.mm ?: 0.0 }} of ${s.rule.wallMm} mm")
+            for (ms in idle.values) { (balance(ms) > 0.9) shouldBe true; crossed(ms) shouldBe 0 }
+            TowerCheck.check(s.text, s.rule) shouldBe emptyList()
+            FlowCheck.check(s.text, s.flow) shouldBe emptyList()
+            // controls
+            val one = idle.values.first().filter { diagonal(it) && (it[3] - it[1]) * (it[4] - it[2]) > 0 }
+            (balance(one) < 0.9) shouldBe true
+            crossed(listOf(doubleArrayOf(0.0, 0.0, 0.0, 4.0, 4.0), doubleArrayOf(0.0, 0.0, 4.0, 4.0, 0.0))) shouldBe 1
+        }
+    }
     "a solid tower is laid whole on every layer, with a change or without, in lines no thicker than the layer and none a bridge; control: a sparse one is not" {
         fun layers(text: String) = Regex("(?m)^G1 Z([0-9.]+)$").findAll(text).map { it.groupValues[1].toDouble() }.toSet()
         for ((tools, layer, unit) in listOf(Triple(2, "0.08 mm", 0.5f), Triple(3, "0.08 mm", 0.5f), Triple(4, "0.08 mm", 0.5f), Triple(2, "0.2 mm", 1f), Triple(3, "0.2 mm", 1f), Triple(4, "0.2 mm", 1f))) {
@@ -242,7 +266,7 @@ class TowerHeldTest : StringSpec({
         }
     }
 
-    "the tower's wall is laid right after its brim on the first layer, by the same tool, in either fill" {
+    "the tower's first layer is laid by the tool in hand, a wall round it, then its lines, before anything a change purges, no line of it a brim's, in either fill" {
         for (f in listOf("solid", "sparse")) {
             // each of the first layer's lines on the plate beside the model, in turn: what it is, its tool, and where
             class Line(val feature: String, val tool: String, val xy: MutableList<Pair<String, String>> = ArrayList())
@@ -256,14 +280,16 @@ class TowerHeldTest : StringSpec({
                 if (last.isEmpty()) lines += Line(feature, tool)
                 lines.last().xy += m.groupValues[1] to m.groupValues[2]; last = l
             }
-            val brim = lines.indexOfLast { it.feature == "Brim" }
-            (brim >= 0) shouldBe true
-            val wall = lines[brim + 1]
-            wall.feature shouldBe "Prime tower"
-            wall.tool shouldBe lines[brim].tool
-            // four moves, a corner each: two places along X and two along Y
-            wall.xy.size shouldBe 4
-            (wall.xy.map { it.first }.distinct().size to wall.xy.map { it.second }.distinct().size) shouldBe (2 to 2)
+            lines.none { it.feature == "Brim" } shouldBe true
+            val tower = lines.filter { it.feature == "Prime tower" }
+            val sheet = tower.takeWhile { it.tool == tower[0].tool }; val purges = tower.drop(sheet.size)
+            (purges.map { it.tool }.distinct().size to (sheet[0].tool in purges.map { it.tool })) shouldBe (2 to false)
+            fun xs(ls: List<Line>) = ls.flatMap { l -> l.xy.map { it.first.toDouble() } }
+            fun ys(ls: List<Line>) = ls.flatMap { l -> l.xy.map { it.second.toDouble() } }
+            // the wall goes round all of it, the purges lie inside it on every side by more than a line
+            val wall = listOf(sheet[0])
+            (xs(tower).min() == xs(wall).min() && xs(tower).max() == xs(wall).max() && ys(tower).min() == ys(wall).min() && ys(tower).max() == ys(wall).max()) shouldBe true
+            (xs(purges).min() - xs(wall).min() > 1 && xs(wall).max() - xs(purges).max() > 1 && ys(purges).min() - ys(wall).min() > 1 && ys(wall).max() - ys(purges).max() > 1) shouldBe true
         }
     }
 
@@ -308,13 +334,12 @@ class TowerHeldTest : StringSpec({
             TowerCheck.check(s.text, s.rule) shouldBe emptyList()
         }
         val pu = "plan.mechanism.purge"
-        for (layout in listOf("compact", "banded")) for ((share, on) in listOf("0" to fewApart, "3" to fewApart, "0" to everyOther))
-            slice(2, "0.08 mm", 1f, "$pu.tower.layout" to layout, "$pu.tower.side_share.min" to share, on = on).let { s ->
-                allHeld("changes few layers apart, $layout, side_share $share", s); purgedFirst("changes few layers apart, $layout, side_share $share", s) }
+        for ((share, on) in listOf("0" to fewApart, "3" to fewApart, "0" to everyOther))
+            slice(2, "0.08 mm", 1f, "$pu.tower.side_share.min" to share, on = on).let { s ->
+                allHeld("changes few layers apart, side_share $share", s); purgedFirst("changes few layers apart, side_share $share", s) }
         slice(4, "0.08 mm", 0.5f).let { s ->
             allHeld("three changes a layer after a long stretch", s)
-            // the layer's first change, which lays the wall, among those that bridge
-            (purgedFirst("three changes a layer after a long stretch", s) > 0) shouldBe true
+            purgedFirst("three changes a layer after a long stretch", s)
             // what the slice says of it: which share and which length are meant
             val said = TowerCheck.words(TowerCheck.read(s.text, s.rule), s.rule)!!
             println(said)
@@ -404,13 +429,13 @@ class TowerHeldTest : StringSpec({
         TowerCheck.check(fixed("Prime tower, bridge"), TowerCheck.Rule(0.2, 2.0, rule.plastic)).single() shouldContain "at most 2 mm apart"
     }
 
-    "a change's whole purge is laid on plastic and never as a bridge, with what the next purge needs laid after it: three changes resuming after a long stretch without one, their purges unequal, on bands laid every third layer; controls: the wall laid after the bridges leaves them part of the purge, and a floor one line short is refused" {
+    "a change's whole purge is laid on plastic and never as a bridge, with what the next purge needs laid after it: three changes resuming after a long stretch without one, their purges unequal; controls: the wall laid after the bridges leaves them part of the purge, and a floor two lines short is refused" {
         // 0.08 mm layers over a 0.2 mm first: three changes a layer on the lowest 13 and the highest 20 of 120, none between
         val n = 120; val tops = LongArray(n) { 200L + 80 * it }
         val changes = IntArray(n) { if (it < 13 || it >= 100) 3 else 0 }
         // what each change purges here, in turn: the infill took the rest
         val needs = List(n) { i -> List(changes[i]) { k -> listOf(30.0, 12.0, 21.0)[(i + k) % 3] } }
-        val t = PurgeTower.square(0, 0, 30.0, 400, 5000, changes, tops, compact = true, maxGapUm = 280, fillAngleDeg = 45.0, wallOverlap = 0.25)
+        val t = PurgeTower.square(0, 0, 30.0, 400, 5000, changes, tops, fillAngleDeg = 45.0, wallOverlap = 0.25)
         val plan = t.plan(needs); val layers = (0 until n).map { if (it <= t.top) plan.layer(it) else null }.filterNotNull()
         /** The tower as a file, the path [short] of layer [at] with its first [keep] lines alone. */
         fun text(at: Int = -1, short: ToolPath? = null, keep: Int = 0, order: (List<ToolPath>) -> List<ToolPath> = { it }) = Hand().apply {
@@ -433,19 +458,18 @@ class TowerHeldTest : StringSpec({
         val last = missing(text(order = { ps -> ps.filter { !it.closed } + ps.filter { it.closed } }))
         println("the wall last: up to ${last.max()} mm3 of a purge is bridged")
         (last.max() > 1.0) shouldBe true
-        // the case is there: bands three layers thick in the stretch, and on the first layer to purge again, and changes that lay bridges after their purge
-        layers[100].purges.all { p -> p.first().heightUm == 240L } shouldBe true
+        // the case is there: on the first layer to purge again, a change that lays bridges after its purge
         layers[100].purges[0].let { p -> p.any { it.closed } && p.any { it.feature == Feature.TOWER_BRIDGE } } shouldBe true
-        // the floor under each of the three, laid at z 7.96 and purged on three layers up: without the line under the purge's last
-        // one (a floor may reach part of a line past that), refused
+        // the floor under each of the three, laid at z 8.12 and purged on the layer after: without the lines under the purge's last
+        // two (a floor reaches a line past that), refused
         val at = (99 downTo 0).first { i -> layers[i].base.any { it.feature == Feature.TOWER_BRIDGE } }
-        at shouldBe 97
+        at shouldBe 99
         val floors = layers[at].base.filter { it.feature == Feature.TOWER_BRIDGE }
         floors.size shouldBe 3
         fun rows(p: ToolPath) = (0 until p.xy.size / 4).map { p.xy[4 * it + 1] }
-        for ((f, purge) in floors.zip(layers[100].purges.map { rows(it.first()).max() })) {
-            val keep = rows(f).count { it < purge - 200 }
-            (rows(f).size - keep in 1..2) shouldBe true
+        for ((f, purge) in floors.zip(layers[100].purges.map { g -> g.filter { !it.closed && it.feature == Feature.TOWER && it.xy[0] == g[0].xy[0] && it.xy[1] == g[0].xy[1] }.maxOf { p -> (0 until p.xy.size / 2).maxOf { p.xy[2 * it + 1] } } })) {
+            val keep = rows(f).count { it < purge - 560 }
+            (rows(f).size - keep in 2..4) shouldBe true
             TowerCheck.check(text(at, f, keep), rule).single() shouldContain "the purge tower's layer at z 8.200"
         }
     }
@@ -500,6 +524,13 @@ class TowerHeldTest : StringSpec({
         fun beside(d: Double) = tower { line("Prime tower", 0.2, 0.2 + d, 0.2 + d, 19.8 - d, 0.2 + d, 19.8 - d, 19.8 - d, 0.2 + d, 19.8 - d, 0.2 + d, 0.2 + d) }
         TowerCheck.check(beside(0.357), walls) shouldBe emptyList()
         TowerCheck.check(beside(0.4), walls).single() shouldContain "at z 0.400"
+        // the wall's back half met on its second layer by nothing but a line of the fourth, thick enough to reach down to it: refused for the second and third
+        fun later(thick: Double, own: Boolean) = Hand().apply {
+            layer(); wall(); along(dense)
+            repeat(3) { layer(0.08); wall(); along(dense.take(26), h = 0.08); if (it == 2 || own) along(dense.drop(26) + 19.443, h = if (own) 0.08 else thick) }
+        }.out.toString()
+        TowerCheck.check(later(0.24, false), walls).single().let { println(it); it shouldContain "the purge tower's wall at z 0.280 has no line beside it for"; it shouldContain "2 of the tower's layers have such a wall, the last at z 0.360" }
+        TowerCheck.check(later(0.08, true), walls) shouldBe emptyList()
     }
 
     "a layer laid as thick as the gap under it lies on the layer before the gap; control: laid thinner, on nothing" {

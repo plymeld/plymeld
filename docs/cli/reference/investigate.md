@@ -41,7 +41,7 @@ Options:
 - `--placement=<text>`: center: bottom on the bed, footprint centered; as-given: keep the model's own position (default: as-given with --pose as-given, else center)
 - `--plate=<int>`: which plate of a 3MF project to slice (needed when several have objects)
 - `--watch`: keep running: re-slice when a settings file or the model changes, re-running only affected stages
-- `--set=<text>`: override an intent setting for this slice: id=value, repeatable (e.g. --set plan.mechanism.purge.tower.layout=banded); a project's per-object overrides still win
+- `--set=<text>`: override an intent setting for this slice: id=value, repeatable (e.g. --set plan.mechanism.purge.tower.fill=sparse); a project's per-object overrides still win
 - `--pause-at-layer=<int>`: pause before layer N prints (the first layer is 1); repeatable
 - `--pause-at-z=<float>`: pause before the first layer whose top is at or above Z mm; repeatable
 - `--pause-before=<text>`: pause before the first layer an object or part (by name) prints on; repeatable

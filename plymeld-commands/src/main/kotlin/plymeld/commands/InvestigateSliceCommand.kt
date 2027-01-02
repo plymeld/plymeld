@@ -41,7 +41,7 @@ class InvestigateSliceCommand : CliktCommand(name = "slice") {
     private val placement by option("--placement", help = "center: bottom on the bed, footprint centered; as-given: keep the model's own position (default: as-given with --pose as-given, else center)")
     private val plate by option("--plate", help = "which plate of a 3MF project to slice (needed when several have objects)").int()
     private val watch by option("--watch", help = "keep running: re-slice when a settings file or the model changes, re-running only affected stages").flag()
-    private val sets by option("--set", help = "override an intent setting for this slice: id=value, repeatable (e.g. --set plan.mechanism.purge.tower.layout=banded); a project's per-object overrides still win").multiple()
+    private val sets by option("--set", help = "override an intent setting for this slice: id=value, repeatable (e.g. --set plan.mechanism.purge.tower.fill=sparse); a project's per-object overrides still win").multiple()
     private val pauseAtLayer by option("--pause-at-layer", help = "pause before layer N prints (the first layer is 1); repeatable").int().multiple()
     private val pauseAtZ by option("--pause-at-z", help = "pause before the first layer whose top is at or above Z mm; repeatable").double().multiple()
     private val pauseBefore by option("--pause-before", help = "pause before the first layer an object or part (by name) prints on; repeatable").multiple()

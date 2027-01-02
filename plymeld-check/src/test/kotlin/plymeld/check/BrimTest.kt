@@ -53,22 +53,67 @@ class BrimTest : StringSpec({
         }
     }
 
-    "the purge tower's brim: its loops as far apart as an object's walls, its first no further from the tower's wall; control: with no overlap asked for, a line's width from it" {
-        fun tower(vararg extra: Pair<String, Any>): Map<String, List<Double>> {
-            val setup = testSetup("hardware.machine.tm.firmware.arcs" to false, "plan.mechanism.purge.tower.brim.enabled" to true, "plan.mechanism.purge.tower.x" to "20 mm", "plan.mechanism.purge.tower.y" to "20 mm",
-                "plan.mechanism.purge.tower.brim.width" to "5 mm", *extra, slots = 2)
-            val tops = LongArray(3) { 200L * (it + 1) }
-            val t = plymeld.core.IncrementalSlicer(listOf(testBox(100f, 100f, 0f, 120f, 120f, 0.6f)), "test", "box").apply { slice(setup, java.io.StringWriter()) }.purgeTower(setup, IntArray(3) { 1 }, tops)
-            val b = t.layer(0, 1).base
-            fun x(p: plymeld.core.ToolPath) = (0 until p.xy.size / 2).minOf { p.xy[2 * it] } / 1000.0
-            return mapOf("Brim" to b.filter { it.feature == plymeld.core.Feature.BRIM }.map(::x).sorted(), "wall" to b.filter { it.feature == plymeld.core.Feature.TOWER && it.closed }.map(::x))
+    /** A file's brim loops in the order they are laid: each one's points (mm), the first where it starts. */
+    fun loops(text: String): List<List<DoubleArray>> {
+        val out = ArrayList<ArrayList<DoubleArray>>(); var x = 0.0; var y = 0.0; var on = false; var going = false
+        for (l in text.lineSequence()) {
+            if (l.startsWith("; FEATURE:") || l.startsWith(";TYPE:")) { on = l.substringAfter(':').trim() == "Brim"; going = false; continue }
+            if (!l.startsWith("G1 ") && !l.startsWith("G0 ")) continue
+            val w = l.substringBefore(';').trim().split(' ').drop(1).associate { it[0] to it.substring(1).toDouble() }
+            val nx = w['X'] ?: x; val ny = w['Y'] ?: y
+            if (nx != x || ny != y) {
+                if (on && (w['E'] ?: 0.0) > 0) { if (!going) out += arrayListOf(doubleArrayOf(x, y)); out.last() += doubleArrayOf(nx, ny); going = true } else going = false
+            }
+            x = nx; y = ny
         }
-        val walls = box().let { it.getValue("Inner wall").min() - it.getValue("Outer wall").min() }
-        val m = tower(); val brim = m.getValue("Brim"); val wall = m.getValue("wall").single()
-        println("tower: brim's nearest %.3f mm from its wall, ${brim.size} loops".format(Locale.ROOT, wall - brim.max()))
-        (wall - brim.max() <= walls + 0.0025) shouldBe true
-        (brim.size >= 10) shouldBe true
-        brim.zipWithNext { a, b -> b - a }.all { near(it, walls) } shouldBe true
-        tower("plan.mechanism.purge.tower.brim.overlap" to "0 mm").let { near(it.getValue("wall").single() - it.getValue("Brim").max(), 0.5) shouldBe true }
+        return out
+    }
+    /** What is wrong with where [starts] lie, each loop's in turn, round the box from [x0], [y0] to [x1], [y1]: a neighbor's start near it, a corner near it, or a side of the box with more or fewer than its share of them. */
+    fun inARow(starts: List<DoubleArray>, x0: Double, y0: Double, x1: Double, y1: Double): List<String> {
+        val share = 2 * (x1 - x0 + y1 - y0) / starts.size
+        fun beside(p: DoubleArray): Int? = (if (p[1] < y0 && p[0] in x0 + 0.5..x1 - 0.5) 0 else if (p[0] > x1 && p[1] in y0 + 0.5..y1 - 0.5) 1 else if (p[1] > y1 && p[0] in x0 + 0.5..x1 - 0.5) 2 else if (p[0] < x0 && p[1] in y0 + 0.5..y1 - 0.5) 3 else null)
+        return starts.zipWithNext().filter { (a, b) -> Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.45 * share }.map { (a, b) -> "starts at ${a.toList()} and ${b.toList()}" } +
+            starts.filter { beside(it) == null }.map { "a start at a corner, ${it.toList()}" } +
+            (0..3).filter { s -> starts.count { beside(it) == s } !in starts.size / 4 - 1..starts.size / 4 + 2 }.map { "side $it" }
+    }
+    "a brim's loops start spread round it, none beside the next one's nor at a corner; control: each at its back, as a loop starts unless told otherwise, is a row at a corner" {
+        val whole = testSetup("hardware.machine.tm.firmware.arcs" to false, "plan.mechanism.adhesion.prime.enabled" to false, "plan.mechanism.adhesion.brim.enabled" to true, gap to "0 mm")
+        val out = java.io.StringWriter()
+        plymeld.core.IncrementalSlicer(listOf(testBox(100f, 100f, 0f, 120f, 120f, 1f)), "test", "box").slice(whole, out)
+        val object1 = loops(out.toString())
+        for ((name, ls, box) in listOf(Triple("object", object1, listOf(100.0, 100.0, 120.0, 120.0)))) {
+            val starts = ls.map { it[0] }
+            println("$name: ${ls.size} loops, starts " + starts.joinToString { "%.1f %.1f".format(Locale.ROOT, it[0], it[1]) })
+            (ls.size >= 10) shouldBe true
+            inARow(starts, box[0], box[1], box[2], box[3]) shouldBe emptyList()
+            // control
+            val row = ls.map { l -> l.maxWith(compareBy<DoubleArray> { it[1] }.thenByDescending { it[0] }) }
+            (inARow(row, box[0], box[1], box[2], box[3]).size >= ls.size - 1) shouldBe true
+        }
+    }
+    "the loops' starts stay apart round an outline with an inside corner, where the brims of two pieces join, and round a circle; the loops are as they were, each from another point" {
+        fun rect(x0: Long, y0: Long, x1: Long, y1: Long) = plymeld.geom.Polygon(longArrayOf(x0, y0, x1, y0, x1, y1, x0, y1))
+        val shapes = mapOf(
+            "an L" to listOf(plymeld.geom.Polygon(longArrayOf(0, 0, 30_000, 0, 30_000, 8_000, 8_000, 8_000, 8_000, 30_000, 0, 30_000))),
+            "two pieces" to listOf(rect(0, 0, 10_000, 10_000), rect(14_000, 0, 24_000, 10_000)),
+            "a circle" to listOf(plymeld.geom.Polygon(LongArray(400) { val a = Math.PI * (it / 2) / 100; Math.round(10_000 * (if (it % 2 == 0) Math.cos(a) else Math.sin(a))) })),
+            "a 2 mm square" to listOf(rect(0, 0, 2_000, 2_000)))
+        for ((name, outline) in shapes) {
+            val first = plymeld.core.Brim.firstUm(0, 500, 200); val sp = plymeld.core.Walls.spacing(500, 200)
+            val ls = plymeld.core.Brim.loops(outline, first, 8_000, 500, 200, 40.0)
+            val rings = generateSequence(first) { it + sp }.takeWhile { it <= 8_000 - 250 }.map { plymeld.geom.Offset.offset(outline, it, plymeld.geom.Offset.Join.ROUND).filter { p -> p.isCcw() } }.toList()
+            ls.size shouldBe rings.sumOf { it.size }
+            var at = 0; var least = Double.MAX_VALUE; var before = emptyList<plymeld.geom.Polygon>()
+            for (ring in rings) {
+                val here = ls.subList(at, at + ring.size); at += ring.size
+                for ((a, b) in here.zip(ring)) {
+                    (Math.abs(a.signedAreaMm2() - b.signedAreaMm2()) < 0.02) shouldBe true
+                    before.minOfOrNull { Math.hypot((it.x(0) - a.x(0)).toDouble(), (it.y(0) - a.y(0)).toDouble()) }?.let { least = minOf(least, it / (b.perimeter() / rings.size)) }
+                }
+                before = here
+            }
+            println("$name: ${rings.size} rings, a start at least %.2f of an even share from any of the ring before".format(Locale.ROOT, least))
+            (least > 0.4) shouldBe true
+        }
     }
 })

@@ -9,7 +9,7 @@ import java.util.Locale
  * Where the purge tower stands, end to end on the two-color Benchy (a machine of the bundled `flashforge-c5` model, two
  * tools): with plan.mechanism.purge.tower.x and .y unset, beside the object, within a tower's width of it and at least
  * plan.mechanism.purge.tower.gap clear of it and its brim (its first layer where the object's holds, not at a far corner of
- * the bed). Control: with them set, where they say. And the tower's first layer, its brim included, no faster than
+ * the bed). Control: with them set, where they say. And the tower's first layer, as wide as its brim makes it, no faster than
  * plan.mechanism.purge.tower.first_layer.speed, the object's first layer at its own speed. Read back from the g-code TEXT.
  */
 class TowerPlacementTest : StringSpec({
@@ -71,16 +71,16 @@ class TowerPlacementTest : StringSpec({
         val gap = maxOf(dx, dy)
         println("  beside: object X %.1f..%.1f Y %.1f..%.1f; tower X %.1f..%.1f Y %.1f..%.1f; gap %.1f mm".format(Locale.ROOT,
             mx0, mx1, my0, my1, tower.x0, tower.x1, tower.y0, tower.y1, gap))
-        // clear of the object's brim (5.1 mm), the 5 mm gap and the tower's own brim (4 mm), line center to line center
-        (gap >= 5.1 + 5.0 + 4.0 - 0.5) shouldBe true
+        // clear of the object's brim (5.1 mm), and the 5 mm gap, from the tower's first layer, its widest (4 mm further out than the tower), line center to line center
+        (gap >= 5.1 + 5.0 - 0.5) shouldBe true
         // and beside it: no more than a line or two beyond that
-        (gap <= 5.1 + 5.0 + 4.0 + 1.5) shouldBe true
+        (gap <= 5.1 + 5.0 + 1.5) shouldBe true
         // the tower overlaps the object along that side (centered on it), not off at a corner
         val overlapX = minOf(tower.x1, mx1) - maxOf(tower.x0, mx0); val overlapY = minOf(tower.y1, my1) - maxOf(tower.y0, my0)
         (overlapX > 0 || overlapY > 0) shouldBe true
-        // control: set, at (165, 232) as the test plan says (the tower's own lines start a line inside its corner)
+        // control: set, at (165, 232) as the test plan says (its first layer 4 mm further out, the lines' middles half a line in)
         val set = boxes(slice(), allLayers = true).getValue("Prime tower")
-        (Math.abs(set.x0 - 165.0) < 1.0 && Math.abs(set.y0 - 232.0) < 1.0) shouldBe true
+        (Math.abs(set.x0 - 161.0) < 1.0 && Math.abs(set.y0 - 228.0) < 1.0) shouldBe true
     }
 
     "above its first layer the tower is laid at plan.mechanism.purge.tower.speed, by default the visible lines'; control: set slower, slower" {
@@ -108,7 +108,7 @@ class TowerPlacementTest : StringSpec({
         (Math.abs(byDefault - 50.0) < 1e-6) shouldBe true
         (slow <= 30.0 + 1e-6) shouldBe true
     }
-    "a brim is laid no faster than the first layer of what it goes round: the tower's held to the tower's speed, the object's to its first layer's; controls: the tower at its own speed, and the object's lines and brim past the tower's" {
+    "the tower's first layer, as wide as its brim makes it, is laid no faster than the tower's speed, and the object's brim no faster than the object's first layer; controls: the tower past the first layer's speed, and the object's lines and brim past the tower's" {
         /** The fastest feed (mm/s) of each feature's lines on the first layer. */
         fun first(vararg extra: Pair<String, Any>): Map<String, Double> {
             var layer = 0; var x = 0.0; var y = 0.0; var f = 0.0; var feature = ""; val max = HashMap<String, Double>()
@@ -124,46 +124,36 @@ class TowerPlacementTest : StringSpec({
             return max
         }
         val speed = "plan.mechanism.purge.tower.speed"; val none = "plan.mechanism.adhesion.brim.enabled" to false; val noPrime = "plan.mechanism.adhesion.prime.enabled" to false
-        // the object without a brim, so every brim line is the tower's
+        // the object without a brim: the tower's brim is its own first layer, with no line called a brim's
         val held = first(none, noPrime, speed to "30 mm/s")
         println("  first layer, tower.speed 30: $held")
         held.getValue("Prime tower") shouldBe 30.0
-        held.getValue("Brim") shouldBe 30.0
+        ("Brim" in held) shouldBe false
         // the speed factor counted, as it is for the tower's lines
-        first(none, noPrime, speed to "30 mm/s", "plan.mechanism.motion.speed.factor" to "50%").let { it.getValue("Prime tower") shouldBe 15.0; it.getValue("Brim") shouldBe 15.0 }
+        first(none, noPrime, speed to "30 mm/s", "plan.mechanism.motion.speed.factor" to "50%").let { it.getValue("Prime tower") shouldBe 15.0 }
         // control: the tower's speed past the first layer's, both at the first layer's 50
-        first(none, noPrime, speed to "100 mm/s").let { it.getValue("Prime tower") shouldBe 50.0; it.getValue("Brim") shouldBe 50.0 }
+        first(none, noPrime, speed to "100 mm/s").let { it.getValue("Prime tower") shouldBe 50.0 }
         // the object's brim at the object's own first-layer speed, whatever the tower's
         first("plan.mechanism.adhesion.brim.enabled" to true, noPrime, "plan.mechanism.purge.tower.brim.enabled" to false, speed to "30 mm/s").let { m ->
             m.getValue("Brim") shouldBe 50.0; m.getValue("Bottom surface") shouldBe 50.0; m.getValue("Prime tower") shouldBe 30.0 }
     }
-    "the tower's first layer, its brim included, no faster than its first-layer speed; control: the object's first layer at its own" {
+    "the tower's first layer, its brim a part of it, no faster than its first-layer speed; control: the object's first layer at its own" {
         val gcode = slice("plan.mechanism.purge.tower.first_layer.speed" to "20 mm/s")
         val first = boxes(gcode, allLayers = false)
         val tower = first.getValue("Prime tower")
-        // the tower's brim: the first layer's brim moves within its 4 mm (and a line) of the tower's lines
-        var layer = 0; var x = 0.0; var y = 0.0; var f = 0.0; var feature = ""; var towerBrimMax = 0.0; var towerBrimMoves = 0; var towerBrimArcs = 0
+        // its arcs: the round corners of its wall, as far out as its brim (4 mm)
+        var layer = 0; var feature = ""; var towerArcs = 0
         for (line in gcode.lineSequence()) {
             if (line.startsWith(";LAYER_CHANGE")) { layer++; if (layer > 1) break }
             if (line.startsWith(";TYPE:")) feature = line.substringAfter(":").trim()
             if (!(line.startsWith("G1 ") || line.startsWith("G2 ") || line.startsWith("G3 "))) continue
-            if (layer == 1 && feature == "Brim" && !line.startsWith("G1 ")) towerBrimArcs++
-            var nx = x; var ny = y; var e = 0.0
-            for (m in Regex("([XYEF])(-?[\\d.]+)").findAll(line.substringBefore(';'))) {
-                val v = m.groupValues[2].toDouble()
-                when (m.groupValues[1]) { "X" -> nx = v; "Y" -> ny = v; "E" -> e = v; "F" -> f = v }
-            }
-            val near = { px: Double, py: Double -> px in tower.x0 - 5..tower.x1 + 5 && py in tower.y0 - 5..tower.y1 + 5 }
-            if (layer == 1 && feature == "Brim" && e > 0 && (nx != x || ny != y) && near(x, y) && near(nx, ny)) { towerBrimMax = maxOf(towerBrimMax, f); towerBrimMoves++ }
-            x = nx; y = ny
+            if (layer == 1 && feature == "Prime tower" && !line.startsWith("G1 ")) towerArcs++
         }
-        println("  first layer: tower at most %.0f mm/s, its brim (%d moves) %.0f, bottom %.0f".format(Locale.ROOT, tower.fMax / 60, towerBrimMoves, towerBrimMax / 60, first.getValue("Bottom surface").fMax / 60))
+        println("  first layer: tower at most %.0f mm/s, bottom %.0f".format(Locale.ROOT, tower.fMax / 60, first.getValue("Bottom surface").fMax / 60))
         (tower.fMax <= 20 * 60 + 1e-6) shouldBe true
-        (towerBrimMoves > 0) shouldBe true
-        (towerBrimMax <= 20 * 60 + 1e-6) shouldBe true
-        // one cap on the whole path keeps it fitted to arcs (the brim's rounded corners as arcs, not chords)
-        println("  the brim's arcs on the first layer: $towerBrimArcs")
-        (towerBrimArcs > 0) shouldBe true
+        // one cap on the whole path keeps it fitted to arcs (the wall's rounded corners as arcs, not chords)
+        println("  the wall's arcs on the first layer: $towerArcs")
+        (towerArcs > 0) shouldBe true
         // the object's bottom keeps the first layer's 50 mm/s (the test plan's)
         (first.getValue("Bottom surface").fMax > 20 * 60 + 1) shouldBe true
     }

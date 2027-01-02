@@ -16,8 +16,8 @@ import java.util.Locale
  *
  *  - a line's thickness is read from its plastic: what it pushes per mm (along most of what is laid without a stop, so a
  *    retraction's restore spread over its start does not count) is its cross-section, and with its stated width and
- *    the flow the config gives the filament of the tool that lays it, that is the height it is laid at (a tower layer may be thicker than the layer it is laid
- *    on, where the tower was left out of the layers before it). What lies under the line is the tower's lines topping nearest
+ *    the flow the config gives the filament of the tool that lays it, that is the height it is laid at (plymeld lays a tower at the layer's own height; what the
+ *    file lays is read, not taken as said). What lies under the line is the tower's lines topping nearest
  *    its bottom, within half its thickness, not the layer before it (a band laid every third layer, three times as thick,
  *    stands three layers down); none there, nothing is under it. The first layer lies on the bed;
  *  - a point of a line is held where both edges of its bead, across the line, lie over a bead under it or within the
@@ -28,10 +28,9 @@ import java.util.Locale
  *  - a line's end coasted over is laid (as the model's lines are read, ModelCheck.layers): moves that push nothing, going on
  *    from the line at its own feed rate for no longer than the filament coasts ([Plastic.coastMm]) and followed by a retraction.
  *
- *  - its wall is braced: along each of its four sides, on every layer above the first, a stretch with no other line beside it is no
- *    longer than the ribs' spacing ([Rule.wallMm]). A line is beside the wall where the two fuse: their middles no further apart than
- *    a bead spacing (the bead model's, Walls.spacing), and both at one height for some of their thickness (the band beside the
- *    wall may be laid on a later layer, thicker). At a corner the next side holds it. A wall one line wide with nothing beside
+ *  - its wall is braced: along each of its four sides, on every layer above the first, a stretch with no other line of that layer beside it is no
+ *    longer than the ribs' spacing ([Rule.wallMm]): a line laid on a later layer holds nothing while this one's wall is laid and the next on it. A line is beside the wall where the two fuse: their middles no further apart than
+ *    a bead spacing (the bead model's, Walls.spacing). At a corner the next side holds it. A wall one line wide with nothing beside
  *    it stands on its own line under it alone.
  *
  * What it cannot read is whether a change's purge is done before its first bridge: the file does not say how much a change
@@ -104,7 +103,6 @@ object TowerCheck {
         val tops = byTop.keys.toLongArray()
         val grids = plymeld.core.Parallel.map(tops.size) { k -> val ms = byTop.getValue(tops[k])
             ModelCheck.Grid(ms.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) }) to DoubleArray(ms.size) { ms[it].w / 2 } }
-        val thickest = byTop.values.maxOfOrNull { ms -> ms.maxOf { it.h } } ?: 0.0
         val areas = tops.map { t -> byTop.getValue(t).sumOf { it.len * it.w } }
         /** The index of the tower layer whose top a line of thickness [h] topping at tops[[k]] is laid on; -1: the bed; null: nothing is there. */
         fun under(k: Int, h: Double): Int? {
@@ -125,9 +123,8 @@ object TowerCheck {
                 walls += on; sides += on.first() to alongX
             }
             val w = ms.maxOf { it.w }
-            val fill = ms.sumOf { it.len * (it.w - it.h * (1 - Math.PI / 4)) } / ((x1 - x0 + w) * (y1 - y0 + w))
-            // what lies at the wall's height: this layer's other lines, and later layers' thick enough to reach down past its top
-            val beside = (k until tops.size).takeWhile { j -> tops[j] / 1000.0 - thickest < tops[k] / 1000.0 }.flatMap { j -> if (j == k) ms.filter { it !in walls } else byTop.getValue(tops[j]).filter { tops[j] / 1000.0 - it.h < tops[k] / 1000.0 - ROUND_MM } }
+            val fill = ms.sumOf { it.len * (it.w - it.h * (1 - Math.PI / 4)) } / enclosed(ms, w)
+            val beside = ms.filter { it !in walls }
             for ((m, alongX) in sides) {
                 val at = if (alongX) m.y0 else m.x0; val from = if (alongX) x0 else y0; val to = if (alongX) x1 else y1
                 // each line's stretch along the wall where it is a bead spacing from it or less
@@ -239,6 +236,22 @@ object TowerCheck {
             (if (l.belowZ.isNaN()) "There is no tower under it" else "The tower's layer under it, at z ${f(l.belowZ, 3)}, holds ${f(l.belowMm2, 1)} mm2 of lines") +
             (if (bad.size > 1) ". ${bad.size} of the tower's layers have such a line, the last at z ${f(bad.last().z, 3)}" else "") +
             ". A tower laid so can break off while it prints"
+    }
+
+    /** The area (mm2) the lines [ms], [w] wide, enclose: the smallest outline bulging nowhere inward round their middles (a tower's first layer has round corners), half a line further out. */
+    private fun enclosed(ms: List<Move>, w: Double): Double {
+        val pts = ms.flatMap { listOf(it.x0 to it.y0, it.x1 to it.y1) }.distinct().sortedWith(compareBy({ it.first }, { it.second }))
+        fun side(ps: List<Pair<Double, Double>>): List<Pair<Double, Double>> {
+            val out = ArrayList<Pair<Double, Double>>()
+            for (p in ps) {
+                while (out.size >= 2 && out[out.size - 2].let { a -> val b = out.last(); (b.first - a.first) * (p.second - a.second) - (b.second - a.second) * (p.first - a.first) } <= 0) out.removeLast()
+                out += p
+            }
+            return out.dropLast(1)
+        }
+        val hull = side(pts) + side(pts.reversed())
+        val round = hull.indices.map { hull[it] to hull[(it + 1) % hull.size] }
+        return round.sumOf { (a, b) -> a.first * b.second - b.first * a.second } / 2 + round.sumOf { (a, b) -> Math.hypot(b.first - a.first, b.second - a.second) } * w / 2 + Math.PI * w * w / 4
     }
 
     private val WORD = Regex("\\s+")

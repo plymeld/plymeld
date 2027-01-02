@@ -874,8 +874,8 @@ object Planner {
                 // Brim around the OUTER boundaries only (holes excluded) of the whole object's first layer as it is laid: loops
                 // from the gap out to the brim width; printed before anything else.
                 val bw = s.firstLayerWidthUm
-                for (lp in Brim.loops((whole?.w?.effOutlines ?: effOutlines)[0], Brim.firstUm(s.brimGapUm, bw, h), s.brimGapUm + s.brimWidthUm, bw, h))
-                    paths.add(ToolPath(Feature.BRIM, seamAtBack(lp).xy, true, bw, h))
+                for (lp in Brim.loops((whole?.w?.effOutlines ?: effOutlines)[0], Brim.firstUm(s.brimGapUm, bw, h), s.brimGapUm + s.brimWidthUm, bw, h, s.seamCornerDeg))
+                    paths.add(ToolPath(Feature.BRIM, lp.xy, true, bw, h))
             }
             supports?.get(i)?.let { sup -> paths.addAll(supportPaths(s, sup, first, h, supportLaying, supportGrid)) }
             // Wave overhangs (plan.faces.under.technique = "wave_overhang"): the layer's area over air, the walls' band
