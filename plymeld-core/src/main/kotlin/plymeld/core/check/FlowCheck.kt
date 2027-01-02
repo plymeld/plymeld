@@ -43,10 +43,14 @@ object FlowCheck {
     private val WORD = Regex("\\s+")
     private val TOOL = Regex("T\\d+")
 
-    /** The problems of [text]'s lines by [r]: one, naming the line that asks for the most and how many do, by kind; none where every line is within its limit. */
-    fun check(text: String, r: Rule): List<String> {
-        class Over(val line: Int, val flow: Double, val limit: Double, val feature: String, val z: Double, val mm2: Double, val speed: Double)
-        val over = ArrayList<Over>()
+    /** A move of a line: [line] in the file, and the flow it asks for (mm³/s), read with the file's rounding in its favor, against its filament's [limit]. */
+    class Ask(val line: Int, val flow: Double, val limit: Double, val feature: String, val z: Double, val mm2: Double, val speed: Double)
+
+    /** What the file asks for: [most], the move nearest its filament's limit or furthest past it (null: no line in the file), and every move past it, [over]. */
+    class Reading(val most: Ask?, val over: List<Ask>)
+
+    fun read(text: String, r: Rule): Reading {
+        val over = ArrayList<Ask>(); var top: Ask? = null
         var x = Double.NaN; var y = Double.NaN; var z = Double.NaN; var f = 0.0; var feature: String? = null; var limit = r.plate; var owed = 0.0; var w = Double.NaN
         for ((i, raw) in text.lineSequence().withIndex()) {
             val l = raw.trim()
@@ -67,13 +71,31 @@ object FlowCheck {
             else if (e > 0 && feature != null && f > 0) {
                 // the most its time allows, read with the file's rounding in its favor; what is past it, less what a retraction is still owed
                 val most = limit.mm3s * (mm + XY_MM * Math.sqrt(2.0)) / ((f - F_MM_MIN / 2) / 60) / limit.filamentMm2
-                val past = e * (1 - if (w > 0) WIDTH_MM / 2 / w else 0.0) - E_MM / 2 - most
-                val returned = minOf(owed, maxOf(0.0, past)); owed -= returned
-                if (past - returned > 0) over += Over(i + 1, e * limit.filamentMm2 / mm * f / 60, limit.mm3s, feature, z, e * limit.filamentMm2 / mm, f / 60)
+                val fed = e * (1 - if (w > 0) WIDTH_MM / 2 / w else 0.0) - E_MM / 2
+                val returned = minOf(owed, maxOf(0.0, fed - most)); owed -= returned
+                val share = (fed - returned) / most; val t = top
+                if (share > 1 || t == null || share > t.flow / t.limit) {
+                    val ask = Ask(i + 1, share * limit.mm3s, limit.mm3s, feature, z, e * limit.filamentMm2 / mm, f / 60)
+                    if (t == null || share > t.flow / t.limit) top = ask
+                    if (share > 1) over += ask
+                }
             }
             x = nx; y = ny
         }
-        val o = over.maxByOrNull { it.flow / it.limit } ?: return emptyList()
+        return Reading(top, over)
+    }
+
+    /** What a file whose every line is within its limit asks for at most, for the check's summary; null where one is past it (a problem) or there is no line. */
+    fun words(got: Reading): String? = got.most?.takeIf { got.over.isEmpty() }?.let { m ->
+        "flow: every line within what its filament melts; the most asked for is ${n(m.flow, 1)} of ${n(m.limit, 1)} mm3/s (${m.feature} at z ${n(m.z, 2)})" }
+
+    /** The problems of [text]'s lines by [r] ([problems]). */
+    fun check(text: String, r: Rule): List<String> = problems(read(text, r))
+
+    /** One problem, naming the line that asks for the most and how many do, by kind; none where every line is within its limit. */
+    fun problems(got: Reading): List<String> {
+        val over = got.over
+        val o = got.most?.takeIf { over.isNotEmpty() } ?: return emptyList()
         return listOf("line ${o.line}: a line of ${o.feature} at z ${n(o.z, 3)} asks for ${n(o.flow, 2)} mm3/s (${n(o.mm2, 3)} mm2 at ${n(o.speed, 0)} mm/s), more than the ${n(o.limit, 2)} mm3/s its filament melts " +
             "(hardware.filament.<key>.melt.flow.max, less plan.mechanism.motion.melt.buffer)" + (if (over.size == 1) "" else
             ". ${over.size} moves do: " + over.groupBy { it.feature }.entries.sortedWith(compareBy({ -it.value.size }, { it.key })).joinToString { (k, v) -> "${v.size} of $k" }) +

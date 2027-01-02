@@ -16,7 +16,7 @@ private fun len(p: ToolPath): Double { var l = 0.0; val m = p.xy.size / 2; val s
 class PurgeTowerTest : StringSpec({
     val tops = LongArray(20) { 200L * (it + 1) }                    // 0.2 mm layers
     val changes = IntArray(20) { if (it < 15) (if (it % 3 == 0) 3 else 1) else 0 }.also { it[5] = 0 }
-    val t = PurgeTower(165_000, 204_365, 35_000, 30.0, 400, 4_070, changes, tops)
+    val t = PurgeTower(165_000, 204_365, 35_000, 30.0, 400, 4_070, changes, tops, fillAngleDeg = 45.0, wallOverlap = 0.25)
 
     "each change purges at least its volume: length >= volume / (width x height), and less than one line more than needed" {
         for (i in 0..t.top) {
@@ -30,7 +30,7 @@ class PurgeTowerTest : StringSpec({
                 (mm * bead - 30.0) shouldBeLessThan (35.0 - 0.8) * bead      // under one more line
             }
         }
-        println("  tower: %.1f x %.1f mm, top layer %d; one purge = %d lines".format(Locale.ROOT, 35.0, t.depthUm / 1000.0, t.top, t.purgeLines(1)))
+        println("  tower: %.1f x %.1f mm, top layer %d; one purge = %.0f mm".format(Locale.ROOT, 35.0, t.depthUm / 1000.0, t.top, len(t.layer(1, 1).purges[0].first())))
     }
 
     "every tower path stays inside the footprint, and bands do not overlap" {
@@ -59,8 +59,8 @@ class PurgeTowerTest : StringSpec({
     // ---- compact layout: 0.08 mm layers and a 0.28 mm max gap (TEST VALUES) ----
     val tops8 = LongArray(120) { 80L * (it + 1) }
     val changes8 = IntArray(120) { if (it % 7 == 0) 2 else if (it % 5 == 0) 1 else 0 }.also { it[119] = 1 }
-    val compact = PurgeTower(165_000, 204_365, 35_000, 30.0, 400, 4_070, changes8, tops8, compact = true, maxGapUm = 280)
-    val banded = PurgeTower(165_000, 204_365, 35_000, 30.0, 400, 4_070, changes8, tops8)
+    val compact = PurgeTower(165_000, 204_365, 35_000, 30.0, 400, 4_070, changes8, tops8, compact = true, maxGapUm = 280, fillAngleDeg = 45.0, wallOverlap = 0.25)
+    val banded = PurgeTower(165_000, 204_365, 35_000, 30.0, 400, 4_070, changes8, tops8, fillAngleDeg = 45.0, wallOverlap = 0.25)
     fun bead(p: ToolPath) = p.heightUm / 1000.0 * (0.4 - p.heightUm / 1000.0 * (1 - Math.PI / 4))
 
     "every purge lands on solid laid under it, and the lines over ribs are bridges; control: a layer of ribs is under some layer" {
@@ -77,8 +77,9 @@ class PurgeTowerTest : StringSpec({
                 for (p in l.base + l.purges.flatten()) {
                     if (p.closed) continue
                     val k = ((ys(p).min() + ys(p).max()) / 2 / depth).toInt()
-                    val alongX = p.xy[1] == p.xy[3]
-                    if (alongX) {
+                    // solid: lines beside one another, covering all of what they lie across; ribs cover a small part of it
+                    val wide = (0 until p.xy.size / 2).map { p.xy[2 * it] }.let { it.max() - it.min() } + p.widthUm
+                    if (len(p) * 1000 * p.widthUm > 0.7 * wide * (ys(p).max() - ys(p).min() + p.widthUm)) {
                         val reach = ys(p).max() - k * depth
                         if (p.feature == plymeld.core.Feature.TOWER) (reach <= solid[k] + 200) shouldBe true else { overRibs++; (reach > solid[k]) shouldBe true }
                         now[k] = maxOf(now[k] ?: 0, reach)
@@ -94,7 +95,7 @@ class PurgeTowerTest : StringSpec({
         // one change every 5th 0.08 mm layer, gaps up to 0.28 mm: one layer of ribs between, right over the purge, the next purge 0.24 mm or more thick
         val c = IntArray(41) { if (it % 5 == 0) 1 else 0 }
         val ts = LongArray(41) { 80L * (it + 1) }
-        val tw = PurgeTower(165_000, 204_365, 15_000, 20.0, 400, 2_000, c, ts, compact = true, maxGapUm = 280)
+        val tw = PurgeTower(165_000, 204_365, 15_000, 20.0, 400, 2_000, c, ts, compact = true, maxGapUm = 280, fillAngleDeg = 45.0, wallOverlap = 0.25)
         for (i in 5..40 step 5) tw.layer(i, 1).purges.single().first().heightUm shouldBe 240L
         for (i in 1..40) (tw.layer(i, c[i]).let { it.base + it.purges.flatten() }.isNotEmpty()) shouldBe (i % 5 == 0 || i % 5 == 2)
     }
@@ -142,24 +143,21 @@ class PurgeTowerTest : StringSpec({
         val tops = LongArray(60) { 280L + 80L * it }
         val changes = IntArray(60) { 1 }
         for (compactLayout in listOf(true, false)) {
-            val t = PurgeTower.square(165_000, 165_000, 20.0, 400, 4_070, changes, tops, compact = compactLayout, maxGapUm = 280)
-            fun lineYs(i: Int): List<Long> { val l = t.layer(i, changes[i]); return (l.base + l.purges.flatten()).filter { !it.closed }
-                .flatMap { p -> (0 until p.xy.size / 2).map { p.xy[2 * it + 1] } }.distinct().sorted() }
-            fun widestGap(i: Int): Long { val ys = listOf(165_000L + 400) + lineYs(i) + listOf(165_000L + t.depthUm - 400); return ys.zipWithNext { a, b -> b - a }.max() }
-            val firstLines = PurgeTower(165_000, 165_000, t.widthUm, 20.0, 400, 4_070, changes, tops, compact = compactLayout, maxGapUm = 280).purgeLines(0)
-            (firstLines * 370L < t.depthUm - 2_000) shouldBe true            // the case: the purge alone leaves most of the band empty
-            (widestGap(0) <= 400L) shouldBe true                             // first layer: no gap wider than a line, wall to wall
-            val sparseAbove = PurgeTower.square(165_000, 165_000, 20.0, 400, 4_070, IntArray(60) { if (it == 0) 1 else 0 }.also { it[59] = 1 }, tops, compact = false)
-            val l1 = sparseAbove.layer(1, 0)                                   // control: a layer without a change is ribs along Y, not solid
-            val xs = l1.base.filter { !it.closed }.flatMap { p -> (0 until p.xy.size / 2).map { p.xy[2 * it] } }.distinct().sorted()
-            (xs.zipWithNext { a, b -> b - a }.max() > 400L) shouldBe true
+            val t = PurgeTower.square(165_000, 165_000, 20.0, 400, 4_070, changes, tops, compact = compactLayout, maxGapUm = 280, fillAngleDeg = 45.0, wallOverlap = 0.25)
+            /** The share of the tower's outline its lines' plastic covers on layer [i]: their length times their spacing. */
+            fun filled(t: PurgeTower, i: Int, n: Int): Double = t.layer(i, n).let { l -> (l.base + l.purges.flatten()).sumOf { len(it) * (it.widthUm - it.heightUm * (1 - Math.PI / 4)) / 1000.0 } } / (t.widthUm / 1000.0 * t.depthUm / 1000.0)
+            println("  first layer: %.3f of the tower filled".format(Locale.ROOT, filled(t, 0, 1)))
+            (20.0 / 0.28 < 0.6 * t.widthUm / 1000.0 * t.depthUm / 1000.0) shouldBe true      // the case: the purge alone leaves much of the band empty
+            (filled(t, 0, 1) in 0.97..1.03) shouldBe true                                     // the first layer: wall to wall
+            val sparseAbove = PurgeTower.square(165_000, 165_000, 20.0, 400, 4_070, IntArray(60) { if (it == 0) 1 else 0 }.also { it[59] = 1 }, tops, compact = false, fillAngleDeg = 45.0, wallOverlap = 0.25)
+            (filled(sparseAbove, 1, 0) < 0.6) shouldBe true                                   // control: a layer without a change is ribs, not solid
         }
     }
 
     "square: the smallest width whose depth is no greater; control: the 35 mm setting is far from square" {
-        val sq = PurgeTower.square(165_000, 204_365, 30.0, 400, 4_070, changes8, tops8, compact = true, maxGapUm = 280)
+        val sq = PurgeTower.square(165_000, 204_365, 30.0, 400, 4_070, changes8, tops8, compact = true, maxGapUm = 280, fillAngleDeg = 45.0, wallOverlap = 0.25)
         (sq.depthUm <= sq.widthUm) shouldBe true
-        val narrower = PurgeTower(165_000, 204_365, sq.widthUm - 1, 30.0, 400, 4_070, changes8, tops8, compact = true, maxGapUm = 280)
+        val narrower = PurgeTower(165_000, 204_365, sq.widthUm - 1, 30.0, 400, 4_070, changes8, tops8, compact = true, maxGapUm = 280, fillAngleDeg = 45.0, wallOverlap = 0.25)
         (narrower.depthUm > narrower.widthUm) shouldBe true
         (sq.widthUm - sq.depthUm < 1_000) shouldBe true                 // within about two purge lines of square
         (Math.abs(compact.widthUm - compact.depthUm) > 5_000) shouldBe true

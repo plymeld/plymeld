@@ -12,7 +12,7 @@ section the release's version and date.
 ### Added
 
 - `plan.mechanism.purge.tower.fill`: what the purge tower lays on layers that change no filament. `"solid"`, the new
-  default, lays purge lines over the whole tower on every layer; `"sparse"` lays a wall and ribs there, as before.
+  default, lays lines over the whole tower on every layer; `"sparse"` lays a wall and ribs there, as before.
   A tower that falls ruins the whole print, so it is solid unless you choose otherwise. Where many layers change nothing a
   solid tower takes about twice the filament of a sparse one, and up to a sixth more of the print's time on the small models
   measured. `plan.mechanism.purge.tower.layout` now applies to a sparse tower alone, and `plan.mechanism.purge.into` saves
@@ -351,6 +351,19 @@ section the release's version and date.
   lies on the tower's own plastic or, in a sparse tower, is a bridge between its ribs, and a purge lands on solid. A
   sparse tower's ribs run at 45 degrees, in the same places on every layer, no further apart than the filament bridges, and
   all four of its walls are met by one that often and fused with it; the ribs before stopped short of every wall.
+- The purge tower's lines turn by 90 degrees from layer to layer, as solid infill does and in its directions
+  (`plan.layer.infill.angle`). Nearly all of them ran along X on every layer, so the plastic shrank the same way all the
+  way up. A sparse tower's ribs, and its lines laid as bridges between them, keep their directions.
+- A brim touches the object it goes round. With `plan.mechanism.adhesion.brim.gap` at 0 it was laid half a line from the
+  model's outline while the first layer is drawn in from that outline (`hardware.plate.<key>.first_layer.squish`), which
+  left a strip of bare plate between the two, as wide as the squish. Its first loop now lies as far
+  from the first wall as two walls do from one another, and fuses with it. A gap you set is now the one laid: it is measured
+  from the first layer as laid, so a brim with a gap lies closer than before by the squish. Set a gap for a
+  brim that comes off more easily.
+- The purge tower's brim is laid no faster than the tower's first layer. `plan.mechanism.purge.tower.speed` held the tower's
+  first layer but not its brim, which went at the first layer's speed.
+- The pre-print check says what it read of the flow of a file that passes: `flow: every line within what its filament melts;
+  the most asked for is ...`, with the line's kind and height, and the limit. It said nothing.
 - The purge tower's wall is laid on the first layer right after its brim, by the same tool. Another tool laid it after a
   change, against a brim that had cooled: a weaker hold.
 - A line whose flow is set above 100 % (the filament's `flow`, `plan.layer.bridge.flow`, `plan.technique.scarf_seam.flow`) is

@@ -1475,20 +1475,13 @@ class KlipperWriter(private val plate: SliceSettings, private val foreignVars: M
      */
     private fun speedFor(s: SliceSettings, feature: String, first: Boolean): Double = scaled(s, ownFeatureSpeed(s, feature, first))
 
-    /**
-     * [v] times the print-speed factor (plan.mechanism.motion.speed.factor): every printing speed plymeld decides, travels
-     * and retractions left as they are; a factor above 1 never past the machine's printing speed (or [v] where it was
-     * already over it). The melt cap, the minimum layer time and the time prediction then read the speed scaled.
-     */
-    private fun scaled(s: SliceSettings, v: Double): Double {
-        val k = s.speedFactor
-        return if (k <= 1.0) v * k else Math.min(v * k, Math.max(v, s.hiddenSpeed))
-    }
+    /** [v] times the print-speed factor ([SliceSettings.scaledSpeed]); the melt cap, the minimum layer time and the time prediction then read the speed scaled. */
+    private fun scaled(s: SliceSettings, v: Double): Double = s.scaledSpeed(v)
 
     /** A feature's own speed, before the print-speed factor ([speedFor]). */
     private fun ownFeatureSpeed(s: SliceSettings, feature: String, first: Boolean): Double = when {
         // the tower's first layer holds to the bed like the model's (laid at the hidden speed, a first layer holds less well)
-        feature == "Prime tower" -> if (first) Math.min(s.towerSpeed, s.firstLayerSpeed) else s.towerSpeed
+        feature == "Prime tower" -> if (first) s.towerFirstLayerSpeed else s.towerSpeed
         // its lines across its ribs as any bridge, whatever speed the tower is set to, unless that is slower still
         feature == "Prime tower, bridge" -> Math.min(s.towerSpeed, s.bridgeSpeed)
         feature == "Ironing" -> s.ironingSpeed

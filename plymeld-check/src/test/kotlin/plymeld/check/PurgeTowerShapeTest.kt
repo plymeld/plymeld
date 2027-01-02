@@ -14,7 +14,7 @@ class PurgeTowerShapeTest : StringSpec({
     val tops = LongArray(200) { (it + 1) * 200L }                  // 200 layers of 0.2 mm: 40 mm
     val changes = IntArray(200) { 1 }
     fun tower(share: Double, brim: Long) = PurgeTower.square(100_000, 100_000, 15.0, 400, 2_000, changes, tops, compact = true, maxGapUm = 300,
-        minSideShare = share, brimUm = brim, brimLineUm = 500)
+        minSideShare = share, brimUm = brim, brimLineUm = 500, fillAngleDeg = 45.0, wallOverlap = 0.25)
     fun size(t: PurgeTower) = t.footprint.bounds().let { b -> (b[2] - b[0]) to (b[3] - b[1]) }
 
     "each side at least half its 40 mm height; control: without the minimum, the purge alone makes it narrower" {
@@ -80,24 +80,26 @@ class PurgeTowerShapeTest : StringSpec({
         }
     }
     "the tower's first layer is laid at the first layer's line width and spacing, the layers above at its own; control: without it, at its own" {
-        fun first(firstLine: Long?) = (if (firstLine == null) PurgeTower.square(100_000, 100_000, 15.0, 400, 2_000, changes, tops, compact = true, maxGapUm = 300)
-            else PurgeTower.square(100_000, 100_000, 15.0, 400, 2_000, changes, tops, compact = true, maxGapUm = 300, firstLineUm = firstLine))
+        fun first(firstLine: Long?) = (if (firstLine == null) PurgeTower.square(100_000, 100_000, 15.0, 400, 2_000, changes, tops, compact = true, maxGapUm = 300, fillAngleDeg = 45.0, wallOverlap = 0.25)
+            else PurgeTower.square(100_000, 100_000, 15.0, 400, 2_000, changes, tops, compact = true, maxGapUm = 300, firstLineUm = firstLine, fillAngleDeg = 45.0, wallOverlap = 0.25))
         val t = first(500)
         val l0 = t.layer(0, 1).purges.single()
-        l0.all { it.widthUm == 500L } shouldBe true                              // purge, the band's rest, the wall
-        val purge = l0.first()
-        val ys = (0 until purge.xy.size / 2).map { purge.xy[2 * it + 1] }.distinct()
-        (ys.zipWithNext { a, b -> Math.abs(b - a) }.toSet()) shouldBe setOf(plymeld.core.Walls.spacing(500, 200))   // a first-layer line's spacing
-        t.layer(1, 1).purges.single().all { it.widthUm == 400L } shouldBe true
+        // (to the little a line is widened or narrowed by to fill the band evenly)
+        l0.all { it.widthUm in 490..510 } shouldBe true                          // the band's lines, the wall
+        // the lines lie a first-layer line's spacing apart: at 45 degrees, by y - x
+        val at = l0.first().xy.let { xy -> (1 until xy.size / 2).filter { Math.abs((xy[2 * it] - xy[2 * it - 2]) - (xy[2 * it + 1] - xy[2 * it - 1])) <= 2 && xy[2 * it] != xy[2 * it - 2] }.map { (xy[2 * it + 1] - xy[2 * it]) / Math.sqrt(2.0) } }
+        (at.size > 10) shouldBe true
+        at.zipWithNext { a, b -> Math.abs(b - a) }.all { Math.abs(it - plymeld.core.Walls.spacing(500, 200)) < 10 } shouldBe true
+        t.layer(1, 1).purges.single().all { it.widthUm in 390..410 } shouldBe true
         // the first layer's whole band laid solid: as much plastic across it at 0.5 mm lines as at 0.4 (within a line)
         fun mm3(g: List<plymeld.core.ToolPath>) = g.filter { !it.closed }.sumOf { p -> (1 until p.xy.size / 2).sumOf { k -> Math.hypot((p.xy[2 * k] - p.xy[2 * k - 2]).toDouble(), (p.xy[2 * k + 1] - p.xy[2 * k - 1]).toDouble()) } * p.widthUm }
         val plain = first(null)
-        plain.layer(0, 1).purges.single().all { it.widthUm == 400L } shouldBe true
+        plain.layer(0, 1).purges.single().all { it.widthUm in 390..410 } shouldBe true
         println("first layer: lines 0.5 mm, %.0f; at 0.4 mm, %.0f (mm x um)".format(java.util.Locale.ROOT, mm3(l0) / 1000, mm3(plain.layer(0, 1).purges.single()) / 1000))
     }
     "the brim's inner loop reaches into the tower's outline by the overlap; control: with none it only touches" {
         fun innerGapUm(overlap: Long): Long {
-            val t = PurgeTower.square(100_000, 100_000, 15.0, 400, 2_000, changes, tops, compact = true, maxGapUm = 300, brimUm = 4_800, brimLineUm = 500, brimOverlapUm = overlap)
+            val t = PurgeTower.square(100_000, 100_000, 15.0, 400, 2_000, changes, tops, compact = true, maxGapUm = 300, brimUm = 4_800, brimLineUm = 500, brimOverlapUm = overlap, fillAngleDeg = 45.0, wallOverlap = 0.25)
             val inner = t.layer(0, 1).base.first { it.feature == Feature.BRIM }
             val minX = (0 until inner.xy.size / 2).minOf { inner.xy[2 * it] }
             // the inner loop's inner edge (its center plus half its width) against the tower's left edge (x 100 mm)

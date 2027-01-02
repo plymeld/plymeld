@@ -5934,10 +5934,16 @@ Amends 136, whose ribs ran along Y.
 - On the first layer the wall counted as the first change's purge, so another tool laid it after the change, against a
   brim that had cooled meanwhile. An object's first wall follows its brim at once.
 - The pre-print check read what a line lies on, not what stands beside it.
+- Every purge line ran along X, on every layer. Plastic shrinks along its lines, so the whole tower pulled one way, where an object's
+  solid layers cross one another.
+
+A brim was laid from the model's outline, its first loop's middle half a line outside it, while the first wall lies half a line inside an
+outline drawn in by `hardware.plate.first_layer.squish`. At a 0.1 mm squish, 0.5 mm lines, and a 0.28 mm first layer the two middles
+were 0.60 mm apart, where two walls are 0.44: bare plate between them, with no gap asked for.
 
 **Decision.**
 
-- `plan.mechanism.purge.tower.fill`: what the tower lays where no change purges. `"solid"`, the default, lays purge lines
+- `plan.mechanism.purge.tower.fill`: what the tower lays where no change purges. `"solid"`, the default, lays lines
   over the whole tower on every layer up to the last change, at the layer's own height: no ribs, no bridges, no layer
   skipped. `"sparse"` is the wall and ribs. Solid by default because a tower that falls ruins the whole print, whatever it
   saved, and a sparse one is not shown to hold. `plan.mechanism.purge.tower.layout` says how often a sparse tower is laid; a solid
@@ -5945,11 +5951,20 @@ Amends 136, whose ribs ran along Y.
 - A sparse tower's ribs run at 45 degrees to the walls, as far apart along either direction as 136 allows, in the same
   places on every layer, through all its bands. Each wall is met by one that often. Each rib is joined to the next by a
   line a bead spacing from the wall, where two lines fuse. Its last layer is laid in every band.
-- The tower's lines lie a bead spacing from the wall, front and back, and where a band is not a whole number of
-  lines deep they are laid that much wider, so they fuse as closely.
+- The tower's lines follow the rule of the object's solid infill, with its settings: at `plan.layer.infill.angle` (as decided for
+  the print's first object) on one layer and 90 degrees from it on the next, a bead spacing apart, their ends as far into the wall
+  as `plan.layer.infill.wall_overlap` says; no setting of the tower's own. A band of a compact tower is not laid on every layer,
+  so it turns on each layer it is laid on. An area no more than five spacings deep has its lines along it, as a narrow piece of an
+  object has. A line turns into the next at the edge; where the lines do not come out even they are laid that little wider or
+  narrower. A sparse tower's lines over ribs run along X on every layer, from wall to wall: what holds a bridge sets
+  its direction, and a slanted line would end in the air where the solid does.
+- A brim, an object's or the tower's, is laid by one rule (Brim): against the first layer as laid, its loops a bead spacing apart, as
+  walls and solid lines are. With no gap (`plan.mechanism.adhesion.brim.gap`, 0 bundled) the first loop lies a bead spacing from the first
+  wall; a gap set is laid between the lines' edges.
+  It is laid no faster than the first layer of what it goes round: an object's at the object's first-layer speed, the tower's
+  no faster than the tower's lines there, `plan.mechanism.purge.tower.speed` among their caps.
 - On the first layer the tower's wall is laid right after its brim, by the tool that laid the brim, as an object's is. The
-  brim still reaches into the tower's outline (`plan.mechanism.purge.tower.brim.overlap`). An object's brim has a gap
-  instead (`plan.mechanism.adhesion.brim.gap`, 0 bundled), as it has to come off; the tower's does not.
+  brim still reaches into the tower's outline (`plan.mechanism.purge.tower.brim.overlap`), further than an object's, which has to come off.
 - A sparse tower's lines may be thicker than the layer, where the tower was left out of the layers between: no thicker than
   the nozzle prints (`hardware.tool.<key>.layer.height.max`), and no faster than the filament melts.
 - The pre-print check refuses a tower whose wall, on any layer above the first, has no line fused to it for longer than the
@@ -5963,7 +5978,8 @@ Amends 136, whose ribs ran along Y.
 - Ribs along X and along Y on every layer: each crossing is laid twice.
 - Ribs along X and along Y in turn, layer by layer: a rib then lies over air between the ribs under it.
 - The fill as a third value of `plan.mechanism.purge.tower.layout`: compact and banded say how often the tower is laid, not with what.
-- The object's brim rule for the tower's overlap too: a brim with no gap only touches, a weaker hold.
+- The object's brim rule for the tower's overlap too: its first loop at a bead spacing from the wall, a weaker hold.
+- A direction setting of the tower's own: nothing asks for a tower laid in other directions than the object beside it.
 - A solid tower sized down by what goes into the infill (`plan.mechanism.purge.into`): the tower is sized by its largest purge,
   before which layers have infill to take one is known.
 
@@ -5983,4 +5999,5 @@ the print's estimate:
 (The tower's filament, its share of the print's, and the whole print's time.) `plan.mechanism.purge.into` saves nothing of a solid
 tower. Whether either holds on a printer is not measured. Tests: TowerHeldTest (both fills on two to four
 tools at 0.08 and 0.2 mm; the wall after the brim; a wall with nothing beside it refused, one with a line a bead spacing from it
-passed and one a line's width from it refused; a sped-up line of the tower and of the object refused), PurgeTowerShapeTest.
+passed and one a line's width from it refused; the lines turning by layer, in the directions of the object's own solid, every
+second layer alone refused; a sped-up line of the tower and of the object refused), PurgeTowerShapeTest, BrimTest.

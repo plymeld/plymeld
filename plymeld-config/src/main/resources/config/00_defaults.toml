@@ -149,7 +149,7 @@ line.width = "= tool.bore * 1.25"              # wider on the first layer, for m
 enabled = "false"
 where = "outer"                                # where a brim goes when enabled
 width = "= 12 * tool.bore"
-gap = "0 mm"
+gap = "0 mm"                                   # from the first layer as laid; 0 = the brim fuses with the first wall
 
 # What counts as a small footprint (an object standing on one with no brim gets a note when sliced). PLACEHOLDERS, not
 # measured: under the area of a 10 mm square, or more than three times as tall as the footprint's narrower side.
@@ -237,7 +237,7 @@ tower.enabled = "true"
 # where the purge after a tool change goes: tower, infill (the new filament's own sparse infill first, the tower
 # taking the rest), infill_and_object (its sparse, then its hidden solid infill, then the tower)
 into = "tower"
-# what the tower lays where no change purges: solid = purge lines over the whole of it on every layer; sparse = its wall
+# what the tower lays where no change purges: solid = lines over the whole of it on every layer; sparse = its wall
 # and ribs, which takes less filament and time where many layers change nothing. Solid: a tower that falls ruins the
 # whole print, whatever it saved
 tower.fill = "solid"

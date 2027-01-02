@@ -152,7 +152,8 @@ class TowerHeldTest : StringSpec({
             for ((a, b) in ls.zipWithNext()) (Math.abs(b.z - a.z - h) < 0.0015) shouldBe true
             (ls.size >= 50) shouldBe true
             // all of its outline filled, on every layer
-            for (l in ls) (l.fillShare in 0.98..1.05) shouldBe true
+            // (a little over, most where the tower is smallest: its lines' ends and turns reach into the wall, as an object's infill does)
+            for (l in ls) (l.fillShare in 0.98..1.08) shouldBe true
             moves(s.text, "Prime tower, bridge").size shouldBe 0
             purgedFirst("$tools tools, $layer, solid", s) shouldBe 0
             said shouldStartWith "purge tower, solid (plan.mechanism.purge.tower.fill): "
@@ -162,6 +163,32 @@ class TowerHeldTest : StringSpec({
             (moves(c.text, "Prime tower, bridge").isNotEmpty()) shouldBe true
             TowerCheck.words(cs, c.rule)!! shouldStartWith "purge tower, sparse (plan.mechanism.purge.tower.fill): "
             FlowCheck.check(c.text, c.flow) shouldBe emptyList()
+        }
+    }
+
+    /** By layer, the direction (degrees from X, 0 to 180) most of the length of [feature]'s lines of 1 mm or more lies along. */
+    fun directions(text: String, feature: String): java.util.SortedMap<Double, Int> = moves(text, feature).filter { Math.hypot(it[3] - it[1], it[4] - it[2]) >= 1 }.groupBy { it[0] }
+        .mapValues { (_, ms) -> ms.groupBy { Math.floorMod(Math.round(Math.toDegrees(Math.atan2(it[4] - it[2], it[3] - it[1]))).toInt(), 180) }.maxBy { (_, v) -> v.sumOf { Math.hypot(it[3] - it[1], it[4] - it[2]) } }.key }.toSortedMap()
+    /** The layers of [d] whose lines run the way those under them do. */
+    fun alike(d: java.util.SortedMap<Double, Int>) = d.entries.zipWithNext().count { (a, b) -> Math.floorMod(b.value - a.value, 180).let { it !in 89..91 } }
+    "the tower's lines cross the ones under them on every layer, in the directions of the model's own solid layers, in either fill; control: every second layer alone runs one way" {
+        for ((angle, want) in listOf("45 deg" to setOf(45, 135), "30 deg" to setOf(30, 120), "0 deg" to setOf(0, 90))) for (f in listOf("solid", "sparse")) {
+            val s = slice(3, "0.2 mm", 1f, fill to f, "plan.layer.infill.angle" to angle)
+            TowerCheck.check(s.text, s.rule) shouldBe emptyList()
+            FlowCheck.check(s.text, s.flow) shouldBe emptyList()
+            // a sparse tower's where it purges on every layer: between, it is ribs
+            val d = directions(s.text, "Prime tower").let { if (f == "solid") it else it.headMap(1.9) }
+            println("$f, $angle: ${d.size} layers, ${d.values.groupingBy { it }.eachCount()}")
+            (d.size >= 9) shouldBe true
+            d.values.toSet() shouldBe want
+            alike(d) shouldBe 0
+            // the model's own solid lines on the same layers
+            val model = (directions(s.text, "Bottom surface") + directions(s.text, "Internal solid infill")).filterKeys { it in d.keys }
+            (model.size >= 2) shouldBe true
+            for ((z, a) in model) d[z] shouldBe a
+            // control
+            val second = d.entries.filterIndexed { i, _ -> i % 2 == 0 }.associate { it.key to it.value }.toSortedMap()
+            alike(second) shouldBe second.size - 1
         }
     }
 
@@ -197,9 +224,15 @@ class TowerHeldTest : StringSpec({
             val s = slice(3, "0.08 mm", 0.5f, fill to f, "plan.mechanism.purge.tower.speed" to "300 mm/s", "plan.layer.bridge.flow" to "150%", *low.toTypedArray())
             FlowCheck.check(s.text, s.flow) shouldBe emptyList()
             TowerCheck.check(s.text, s.rule) shouldBe emptyList()
+            // what the check says of a file that passes: the most asked for, here the limit itself
+            val said = FlowCheck.words(FlowCheck.read(s.text, s.flow))!!
+            println(said)
+            Regex("flow: every line within what its filament melts; the most asked for is 5\\.4 of 5\\.4 mm3/s \\(.+ at z [0-9.]+\\)").matches(said) shouldBe true
             // what it is held to is what it is laid at
             val tight = FlowCheck.Rule(FlowCheck.Limit(s.flow.plate.filamentMm2, s.flow.plate.mm3s * 0.99), s.flow.byTool.mapValues { (_, l) -> FlowCheck.Limit(l.filamentMm2, l.mm3s * 0.99) })
             FlowCheck.check(s.text, tight).single().let { println(it); it shouldContain "of Prime tower" }
+            // a file with a line past its limit is not said to pass
+            FlowCheck.words(FlowCheck.read(s.text, tight)) shouldBe null
             /** The file with the feed of the first lines of [feature] past the middle of it raised twenty times. */
             fun faster(feature: String): String {
                 val ls = s.text.lines().toMutableList(); var on = false
@@ -327,7 +360,7 @@ class TowerHeldTest : StringSpec({
         val changes = IntArray(n) { if (it < 13 || it >= 100) 3 else 0 }
         // what each change purges here, in turn: the infill took the rest
         val needs = List(n) { i -> List(changes[i]) { k -> listOf(30.0, 12.0, 21.0)[(i + k) % 3] } }
-        val t = PurgeTower.square(0, 0, 30.0, 400, 5000, changes, tops, compact = true, maxGapUm = 280)
+        val t = PurgeTower.square(0, 0, 30.0, 400, 5000, changes, tops, compact = true, maxGapUm = 280, fillAngleDeg = 45.0, wallOverlap = 0.25)
         val plan = t.plan(needs); val layers = (0 until n).map { if (it <= t.top) plan.layer(it) else null }.filterNotNull()
         /** The tower as a file, the path [short] of layer [at] with its first [keep] lines alone. */
         fun text(at: Int = -1, short: ToolPath? = null, keep: Int = 0, order: (List<ToolPath>) -> List<ToolPath> = { it }) = Hand().apply {

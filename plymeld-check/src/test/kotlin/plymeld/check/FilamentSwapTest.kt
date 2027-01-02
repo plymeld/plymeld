@@ -88,7 +88,7 @@ class FilamentSwapTest : StringSpec({
         purges.sum() shouldBe 1                                   // the one swap, on the top's first layer
         purges[20] shouldBe 1
         MultiFilament.changesPerLayer(order, toolOf, 0).sum() shouldBe 0   // not a tool change
-        val tower = plymeld.core.PurgeTower.square(60_000, 0, 30.0, 440, 2_000, purges, tops, compact = false, maxGapUm = 300)
+        val tower = plymeld.core.PurgeTower.square(60_000, 0, 30.0, 440, 2_000, purges, tops, compact = false, maxGapUm = 300, fillAngleDeg = 45.0, wallOverlap = 0.25)
         fun afterSwap(steps: List<plymeld.program.Step>): List<Pair<String, Boolean>> {
             val at = steps.indexOfFirst { it is FilamentSwap }
             var inObject = false

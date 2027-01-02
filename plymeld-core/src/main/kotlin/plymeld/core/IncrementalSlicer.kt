@@ -1196,7 +1196,8 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
 
     /**
      * The purge tower from the intent's tower settings (read only here: prints without filament
-     * changes never need them). Purge lines are the nozzle's width (as bridges); a sparse tower's ribs lie
+     * changes never need them). Purge lines are the nozzle's width (as bridges), and lie as the object's solid infill does, in its
+     * direction, turned by layer, and reaching as far into the wall; a sparse tower's ribs lie
      * [PurgeTower.ribSpacingUm] apart. The tower must stand on the bed clear of the object.
      */
     fun purgeTower(setup: Setup, perLayer: IntArray, tops: LongArray,
@@ -1223,14 +1224,16 @@ class IncrementalSlicer(private val parts: List<TriangleSoup>, private val versi
             Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.brim.width", ctx)?.let { Math.round((it.value as Number).toDouble() * 1000) } ?: 0L else 0L
         val brimOverlap = if (brim <= 0) 0L else
             Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.brim.overlap", ctx)?.let { Math.round((it.value as Number).toDouble() * 1000) } ?: 0L
-        // the tower's first layer, its brim included, no faster than its own first-layer speed
-        val firstSpeed = (Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.first_layer.speed", ctx)?.value as Number?)?.toDouble()
+        // the tower's first layer, its brim included, no faster than its own first-layer speed, nor than the tower's lines there are laid
+        // by any filament of the print (its speed, tower.speed, among their caps): a brim is laid as what it holds down is
+        val firstSpeed = listOfNotNull((Resolver.resolveOrNull(setup, "plan.mechanism.purge.tower.first_layer.speed", ctx)?.value as Number?)?.toDouble(),
+            setup.objects[objectId].parts.indices.minOf { p -> SliceSettings.of(setup, plymeld.model.Context(objectId, p)).let { it.scaledSpeed(it.towerFirstLayerSpeed) } }).min()
         fun build(x: Long, y: Long) = if (towerW != null) PurgeTower(x, y, towerW, purge, st.nozzleDiameterUm, sparseSpacing, perLayer, tops,
                 compact = layout == "compact", maxGapUm = maxGap, minSideShare = minSide, brimUm = brim, brimLineUm = st.firstLayerWidthUm, brimOverlapUm = brimOverlap,
-                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed, solid = fill == "solid")
+                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed, solid = fill == "solid", fillAngleDeg = st.infillAngleDeg, wallOverlap = st.infillWallOverlap)
             else PurgeTower.square(x, y, purge, st.nozzleDiameterUm, sparseSpacing, perLayer, tops,
                 compact = layout == "compact", maxGapUm = maxGap, minSideShare = minSide, brimUm = brim, brimLineUm = st.firstLayerWidthUm, brimOverlapUm = brimOverlap,
-                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed, solid = fill == "solid")
+                firstLineUm = st.firstLayerWidthUm, firstLayerSpeed = firstSpeed, solid = fill == "solid", fillAngleDeg = st.infillAngleDeg, wallOverlap = st.infillWallOverlap)
         val bx = listOf("hardware.machine.build.left", "hardware.machine.build.front", "hardware.machine.build.right", "hardware.machine.build.back").map { um(it) }
         val hulls = (listOf(obj) + others).map { o -> plymeld.geom.Polygon(LongArray(o.footprint.size) { Math.round(o.footprint[it] * 1000) }).let { if (it.isCcw()) it else it.reversed() } }
         // beside the object; on a plate, beside the box round every object

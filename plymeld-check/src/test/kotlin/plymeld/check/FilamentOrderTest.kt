@@ -116,7 +116,7 @@ class FilamentOrderTest : StringSpec({
 
         // with a purge tower: every change is followed, before anything else, by its purge with the NEW tool
         val perLayer = MultiFilament.changesPerLayer(order, tool, 0)
-        val tower = plymeld.core.PurgeTower(40_000, 40_000, 20_000, 30.0, 400, 4_000, perLayer, tops)
+        val tower = plymeld.core.PurgeTower(40_000, 40_000, 20_000, 30.0, 400, 4_000, perLayer, tops, fillAngleDeg = 45.0, wallOverlap = 0.25)
         val withTower = MultiFilament.steps(r, order, tool, "obj", tops, 0, tower)
         var purgesAfterChange = 0; var towerOutsideObject = 0; var inObj = false
         for ((k, st) in withTower.withIndex()) {

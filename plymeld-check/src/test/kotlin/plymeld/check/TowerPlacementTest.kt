@@ -108,6 +108,35 @@ class TowerPlacementTest : StringSpec({
         (Math.abs(byDefault - 50.0) < 1e-6) shouldBe true
         (slow <= 30.0 + 1e-6) shouldBe true
     }
+    "a brim is laid no faster than the first layer of what it goes round: the tower's held to the tower's speed, the object's to its first layer's; controls: the tower at its own speed, and the object's lines and brim past the tower's" {
+        /** The fastest feed (mm/s) of each feature's lines on the first layer. */
+        fun first(vararg extra: Pair<String, Any>): Map<String, Double> {
+            var layer = 0; var x = 0.0; var y = 0.0; var f = 0.0; var feature = ""; val max = HashMap<String, Double>()
+            for (line in slice(*extra).lineSequence()) {
+                if (line.startsWith(";LAYER_CHANGE")) { layer++; if (layer > 1) break }
+                if (line.startsWith(";TYPE:")) feature = line.substringAfter(":").trim()
+                if (layer != 1 || !Regex("G[123] .*").matches(line)) continue
+                val w = line.substringBefore(';').trim().split(' ').drop(1).associate { it[0] to it.substring(1).toDouble() }
+                f = w['F'] ?: f
+                if ((w['E'] ?: 0.0) > 0 && ((w['X'] ?: x) != x || (w['Y'] ?: y) != y)) max.merge(feature, f / 60, ::maxOf)
+                x = w['X'] ?: x; y = w['Y'] ?: y
+            }
+            return max
+        }
+        val speed = "plan.mechanism.purge.tower.speed"; val none = "plan.mechanism.adhesion.brim.enabled" to false; val noPrime = "plan.mechanism.adhesion.prime.enabled" to false
+        // the object without a brim, so every brim line is the tower's
+        val held = first(none, noPrime, speed to "30 mm/s")
+        println("  first layer, tower.speed 30: $held")
+        held.getValue("Prime tower") shouldBe 30.0
+        held.getValue("Brim") shouldBe 30.0
+        // the speed factor counted, as it is for the tower's lines
+        first(none, noPrime, speed to "30 mm/s", "plan.mechanism.motion.speed.factor" to "50%").let { it.getValue("Prime tower") shouldBe 15.0; it.getValue("Brim") shouldBe 15.0 }
+        // control: the tower's speed past the first layer's, both at the first layer's 50
+        first(none, noPrime, speed to "100 mm/s").let { it.getValue("Prime tower") shouldBe 50.0; it.getValue("Brim") shouldBe 50.0 }
+        // the object's brim at the object's own first-layer speed, whatever the tower's
+        first("plan.mechanism.adhesion.brim.enabled" to true, noPrime, "plan.mechanism.purge.tower.brim.enabled" to false, speed to "30 mm/s").let { m ->
+            m.getValue("Brim") shouldBe 50.0; m.getValue("Bottom surface") shouldBe 50.0; m.getValue("Prime tower") shouldBe 30.0 }
+    }
     "the tower's first layer, its brim included, no faster than its first-layer speed; control: the object's first layer at its own" {
         val gcode = slice("plan.mechanism.purge.tower.first_layer.speed" to "20 mm/s")
         val first = boxes(gcode, allLayers = false)

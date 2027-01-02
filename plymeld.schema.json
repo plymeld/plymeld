@@ -5486,7 +5486,7 @@
                       ]
                     },
                     "gap": {
-                      "description": "INHERITED: gap between brim and object — a length (mm); or a formula (= ...)",
+                      "description": "INHERITED: gap between the brim and the first layer's outline as it is laid, drawn in by the plate's first-layer squish (hardware.plate.<key>.first_layer.squish), from one line's edge to the other's; 0 = none: the brim's first loop lies against the first wall as that wall's neighbor does, and the two fuse — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -5614,7 +5614,7 @@
                       ]
                     },
                     "fill": {
-                      "description": "INHERITED: what the purge tower lays where no change purges into it: solid = purge lines over the whole of it on every layer, whether a layer changes filament or not, nothing in it bridged or skipped; it holds best, and takes the most filament and time where many layers change nothing. sparse = its wall and ribs at 45 degrees, no further apart than the sparse infill's lines nor than the filament bridges (hardware.filament.<key>.bridge.span.max), each wall met by one that often, and a solid layer where purging resumes",
+                      "description": "INHERITED: what the purge tower lays where no change purges into it: solid = lines over the whole of it on every layer, whether a layer changes filament or not, turned from layer to layer as the solid infill's (plan.layer.infill.angle), nothing in it bridged or skipped; it holds best, and takes the most filament and time where many layers change nothing. sparse = its wall and ribs at 45 degrees, no further apart than the sparse infill's lines nor than the filament bridges (hardware.filament.<key>.bridge.span.max), each wall met by one that often, and a solid layer where purging resumes",
                       "enum": [
                         "solid",
                         "sparse"
@@ -5649,7 +5649,7 @@
                       ]
                     },
                     "speed": {
-                      "description": "INHERITED: the purge tower's speed above its first layer, never faster than the machine prints (bundled: the visible lines' speed, plan.mechanism.motion.visible.speed). Its lines laid as bridges, where it is solid over its ribs, are no faster than the bridge speed (plan.mechanism.motion.bridge.speed) whatever this is — a speed (mm/s); or a formula (= ...)",
+                      "description": "INHERITED: the purge tower's speed, never faster than the machine prints; its first layer and its brim are laid no faster than this either (bundled: the visible lines' speed, plan.mechanism.motion.visible.speed). Its lines laid as bridges, where it is solid over its ribs, are no faster than the bridge speed (plan.mechanism.motion.bridge.speed) whatever this is — a speed (mm/s); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -5660,7 +5660,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "speed": {
-                          "description": "INHERITED: the purge tower's first layer, its brim included, no faster than this (bundled: the object's first-layer speed) — a speed (mm/s); or a formula (= ...)",
+                          "description": "INHERITED: the purge tower's first layer, its brim included, no faster than this, nor than plan.mechanism.purge.tower.speed (bundled: the object's first-layer speed) — a speed (mm/s); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
@@ -5698,7 +5698,7 @@
                           ]
                         },
                         "overlap": {
-                          "description": "INHERITED: how far the purge tower brim's inner loop reaches into the tower's outline, so the two fuse (a brim that only touches the tower can hold the bed while the tower lifts off it); 0 = they only touch — a length (mm); or a formula (= ...)",
+                          "description": "INHERITED: how far the purge tower brim's inner loop reaches into the tower's outline, so the two fuse (a brim that only touches the tower can hold the bed while the tower lifts off it); its loops lie as far apart as an object's; 0 = they only touch — a length (mm); or a formula (= ...)",
                           "type": [
                             "string",
                             "number"
@@ -7689,7 +7689,7 @@
                       ]
                     },
                     "gap": {
-                      "description": "INHERITED: gap between brim and object — a length (mm); or a formula (= ...)",
+                      "description": "INHERITED: gap between the brim and the first layer's outline as it is laid, drawn in by the plate's first-layer squish (hardware.plate.<key>.first_layer.squish), from one line's edge to the other's; 0 = none: the brim's first loop lies against the first wall as that wall's neighbor does, and the two fuse — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
@@ -9932,7 +9932,7 @@
                       ]
                     },
                     "gap": {
-                      "description": "INHERITED: gap between brim and object — a length (mm); or a formula (= ...)",
+                      "description": "INHERITED: gap between the brim and the first layer's outline as it is laid, drawn in by the plate's first-layer squish (hardware.plate.<key>.first_layer.squish), from one line's edge to the other's; 0 = none: the brim's first loop lies against the first wall as that wall's neighbor does, and the two fuse — a length (mm); or a formula (= ...)",
                       "type": [
                         "string",
                         "number"
