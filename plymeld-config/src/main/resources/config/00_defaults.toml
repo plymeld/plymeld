@@ -149,7 +149,7 @@ line.width = "= tool.bore * 1.25"              # wider on the first layer, for m
 enabled = "false"
 where = "outer"                                # where a brim goes when enabled
 width = "= 12 * tool.bore"
-gap = "0 mm"
+gap = "0 mm"                                   # from the first layer as laid; 0 = the brim fuses with the first wall
 
 # What counts as a small footprint (an object standing on one with no brim gets a note when sliced). PLACEHOLDERS, not
 # measured: under the area of a 10 mm square, or more than three times as tall as the footprint's narrower side.
@@ -237,23 +237,24 @@ tower.enabled = "true"
 # where the purge after a tool change goes: tower, infill (the new filament's own sparse infill first, the tower
 # taking the rest), infill_and_object (its sparse, then its hidden solid infill, then the tower)
 into = "tower"
+# what the tower lays where no change purges: solid = lines over the whole of it on every layer; sparse = its wall
+# and ribs, which takes less filament and time where many layers change nothing. Solid: a tower that falls ruins the
+# whole print, whatever it saved
+tower.fill = "solid"
 # tower.x and tower.y are NOT set: the tower stands beside the object (its right, back, left or front, the first with
 # room), this far from it and its brim, where its first layer holds as the object's does, not at a far corner of the bed.
 # PLACEHOLDER: a clearance for travels between them, not measured
 tower.gap = "5 mm"
-# the tower's first layer, its brim included, no faster than this: the object's first-layer speed unless set slower
+# the tower's first layer no faster than this: the object's first-layer speed unless set slower
 tower.first_layer.speed = "= plan.mechanism.motion.first_layer.speed"
 # the tower above its first layer: at the visible lines' speed, as the walls beside it, not the hidden lines' much faster
 # one; set faster where a tower is known to hold. Its lines over its ribs keep to the bridge speed
 tower.speed = "= plan.mechanism.motion.visible.speed"
-# a brim around the tower's first layer whatever the object's (a tower's footprint is small for its height), twice as
-# wide as the object's brim would be; each side at least half the tower's height (a tall, thin tower sways).
+# the tower's first layer reaches further than the tower whatever the object's brim (a tower's footprint is small for its
+# height), twice as far as the object's brim would: one sheet with the tower, which is thrown away with it; each side at least half the tower's height (a tall, thin tower sways).
 # PLACEHOLDERS, not measured
 tower.brim.enabled = "true"
 tower.brim.width = "= plan.mechanism.adhesion.brim.width * 2"
-# how far the brim's inner loop reaches into the tower's outline, so the two fuse: a brim that only touches the tower,
-# laid by another tool before it, can hold the bed while the tower lifts off it. PLACEHOLDER: a quarter of a first-layer line
-tower.brim.overlap = "= plan.mechanism.adhesion.first_layer.line.width * 0.25"
 tower.side_share.min = "0.5"
 
 # ---- seams (the locks in the job, the seams' values under plan.technique). plan.seam and scarf_seam.enabled are NOT set

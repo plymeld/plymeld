@@ -31,7 +31,7 @@ class PurgeIntoInfillTest : StringSpec({
     val present = tops.indices.map { i -> r.filaments.filter { it.layers[i].paths.isNotEmpty() }.map { it.spool }.toSet() }
     val order = MultiFilament.layerOrder(present, listOf("spool 1", "spool 2"), "spool 1")
     val perLayer = MultiFilament.changesPerLayer(order, tool, 0)
-    fun tower(purgeMm3: Double) = PurgeTower.square(60_000, 0, purgeMm3, 440, 2_000, perLayer, tops, compact = false, maxGapUm = 300)
+    fun tower(purgeMm3: Double) = PurgeTower.square(60_000, 0, purgeMm3, 440, 2_000, perLayer, tops, fillAngleDeg = 45.0, wallOverlap = 0.25)
     fun steps(into: String, purgeMm3: Double) = MultiFilament.steps(r, order, tool, "obj", tops, 0, tower(purgeMm3), purgeInto = into)
     fun mm3(p: Extrude): Double {
         val m = p.xy.size / 2; val segs = if (p.closed) m else m - 1
@@ -89,7 +89,7 @@ class PurgeIntoInfillTest : StringSpec({
         val both = tops.indices.map { listOf("spool 1", "spool 2") }
         val per = MultiFilament.changesPerLayer(both, tool, 0)
         fun inB(into: String, mm3: Double) = towerPurgeMm3(MultiFilament.steps(r, both, tool, "obj", tops, 0,
-            PurgeTower.square(60_000, 0, mm3, 440, 2_000, per, tops, compact = false, maxGapUm = 300), purgeInto = into), tool = 1)
+            PurgeTower.square(60_000, 0, mm3, 440, 2_000, per, tops, fillAngleDeg = 45.0, wallOverlap = 0.25), purgeInto = into), tool = 1)
         println("B's own band: tower alone %.1f mm3, after the infill %.1f mm3; a purge the infill holds: %.1f, %.1f".format(java.util.Locale.ROOT, inB("tower", 30.0), inB("infill", 30.0), inB("tower", 8.0), inB("infill", 8.0)))
         (inB("infill", 30.0) < inB("tower", 30.0) * 0.7) shouldBe true
         (inB("infill", 8.0) < inB("tower", 8.0) * 0.7) shouldBe true

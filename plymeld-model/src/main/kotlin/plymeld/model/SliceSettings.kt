@@ -174,6 +174,14 @@ class SliceSettings private constructor(r: (String) -> Any, opt: (String) -> Any
      * speed, which the g-code check refuses) or travels; the writer's melt cap then applies.
      */
     val towerSpeed: Double get() = minOf(towerSpeedSet, travelSpeed, hiddenSpeed)
+    /** The tower's first layer: no faster than the object's first layer, which it holds to the bed like, nor than the rest of the tower. */
+    val towerFirstLayerSpeed: Double get() = minOf(towerSpeed, firstLayerSpeed)
+    /**
+     * [v] times the print-speed factor (plan.mechanism.motion.speed.factor): every printing speed plymeld decides, travels
+     * and retractions left as they are; a factor above 1 never past the machine's printing speed (or [v] where it was
+     * already over it).
+     */
+    fun scaledSpeed(v: Double): Double = if (speedFactor <= 1.0) v * speedFactor else minOf(v * speedFactor, maxOf(v, hiddenSpeed))
     val bridgeFlow by setting { num("plan.layer.bridge.flow") }
     val nozzleDiameterUm by setting { um("hardware.tool.bore") }
     val brimType by setting { text("plan.mechanism.adhesion.brim.where") }

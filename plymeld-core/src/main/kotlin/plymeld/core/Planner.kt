@@ -871,15 +871,11 @@ object Planner {
             val h = hs[i]
             val paths = ArrayList<ToolPath>()
             if (first && objectWide && s.brimType == "outer_only" && s.brimWidthUm > 0) {
-                // Brim around the OUTER boundaries only (holes excluded): loops from the gap out to
-                // the brim width, one first-layer spacing apart; printed before anything else.
-                val outers = allOutlines[0].filter { it.isCcw() }
-                val w = s.firstLayerWidthUm; val sp = Walls.spacing(w, h)
-                var d = s.brimGapUm + w / 2
-                while (d <= s.brimGapUm + s.brimWidthUm - w / 2) {
-                    for (lp in Offset.offset(outers, d, Offset.Join.ROUND)) if (lp.isCcw()) paths.add(ToolPath(Feature.BRIM, seamAtBack(lp).xy, true, w, h))
-                    d += sp
-                }
+                // Brim around the OUTER boundaries only (holes excluded) of the whole object's first layer as it is laid: loops
+                // from the gap out to the brim width; printed before anything else.
+                val bw = s.firstLayerWidthUm
+                for (lp in Brim.loops((whole?.w?.effOutlines ?: effOutlines)[0], Brim.firstUm(s.brimGapUm, bw, h), s.brimGapUm + s.brimWidthUm, bw, h, s.seamCornerDeg))
+                    paths.add(ToolPath(Feature.BRIM, lp.xy, true, bw, h))
             }
             supports?.get(i)?.let { sup -> paths.addAll(supportPaths(s, sup, first, h, supportLaying, supportGrid)) }
             // Wave overhangs (plan.faces.under.technique = "wave_overhang"): the layer's area over air, the walls' band

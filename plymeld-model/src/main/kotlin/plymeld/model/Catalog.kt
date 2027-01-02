@@ -359,7 +359,7 @@ object Catalog {
         s("plan.layer.bridge.flow", INTENT, FRACTION, "bridge extrusion multiplier")
         s("plan.mechanism.adhesion.brim.where", INTENT, CHOICE, "brim placement: no_brim (plan.mechanism.adhesion.brim.enabled off) or outer_only")
         s("plan.mechanism.adhesion.brim.width", INTENT, LENGTH, "brim width")
-        s("plan.mechanism.adhesion.brim.gap", INTENT, LENGTH, "gap between brim and object")
+        s("plan.mechanism.adhesion.brim.gap", INTENT, LENGTH, "gap between the brim and the first layer's outline as it is laid, drawn in by the plate's first-layer squish (hardware.plate.first_layer.squish), from one line's edge to the other's; 0 = none: the brim's first loop lies against the first wall as that wall's neighbor does, and the two fuse")
         s("plan.layer.sliver.width", INTENT, LENGTH, "an area of one filament thinner than this, touching another filament's, is printed by that neighbor, unless it lies along the object's outer surface (plan.layer.sliver.at_surface); unset = the thinnest area the walls print")
         s("plan.layer.sliver.at_surface", INTENT, CHOICE, "a sliver (plan.layer.sliver.width) lying along the object's outer surface: own = it stays its own part's, laid by its own filament where a line fits and left empty where none does; neighbor = it goes to the neighboring filament like a sliver inside the object",
             "own", "no filament is laid outside its own part where it shows: given to the neighbor, its plastic would show in the neighbor's color on the surface, and the neighbor's outline would step out over the layer below for a layer or two where nothing is modeled")
@@ -464,16 +464,15 @@ object Catalog {
         s("plan.mechanism.purge.tower.enabled", INTENT, BOOL, "print a purge tower for filament changes")
         s("plan.mechanism.purge.into", INTENT, CHOICE, "where the purge after a tool change goes: tower; infill = the new filament's own sparse infill on the layer first, the tower taking what is left; infill_and_object = its sparse then its hidden solid infill first",
             "tower", "the behavior before the choice existed; a purge into infill shows through thin walls of a light part, so it is chosen per print or per part")
-        s("plan.mechanism.purge.tower.layout", INTENT, CHOICE, "compact: visit the tower only on layers with a change (or when a gap would exceed the nozzle's max layer height), wall counted in the purge; banded: wall and every band on every layer",
-            "compact", "compact by default, overridable")
+        s("plan.mechanism.purge.tower.fill", INTENT, CHOICE, "what the purge tower lays where no change purges into it: solid = lines over the whole of it on every layer, turned by layer as the solid infill's; sparse = its wall and ribs, solid again where purging resumes",
+            "solid", "a tower that falls ruins the whole print; sparse saves filament where many layers change nothing")
         s("plan.mechanism.purge.tower.x", INTENT, LENGTH, "purge tower position: X of its lower-left corner; unset (with y) = beside the object (plan.mechanism.purge.tower.gap)")
         s("plan.mechanism.purge.tower.y", INTENT, LENGTH, "purge tower position: Y of its lower-left corner; unset (with x) = beside the object (plan.mechanism.purge.tower.gap)")
         s("plan.mechanism.purge.tower.gap", INTENT, LENGTH, "with plan.mechanism.purge.tower.x and .y unset, the purge tower stands beside the object (its right, back, left or front, the first with room on the bed), this far from the object and its brim, its own brim included")
-        s("plan.mechanism.purge.tower.speed", INTENT, SPEED, "the purge tower's speed above its first layer, never faster than the machine prints")
-        s("plan.mechanism.purge.tower.first_layer.speed", INTENT, SPEED, "the purge tower's first layer, its brim included, no faster than this")
-        s("plan.mechanism.purge.tower.brim.enabled", INTENT, BOOL, "a brim around the purge tower's first layer, for its hold on the bed (whatever the object's brim)")
-        s("plan.mechanism.purge.tower.brim.width", INTENT, LENGTH, "the purge tower's brim width")
-        s("plan.mechanism.purge.tower.brim.overlap", INTENT, LENGTH, "how far the purge tower brim's inner loop reaches into the tower's outline, so the two fuse; 0 = they only touch")
+        s("plan.mechanism.purge.tower.speed", INTENT, SPEED, "the purge tower's speed, never faster than the machine prints; its first layer and its brim no faster either")
+        s("plan.mechanism.purge.tower.first_layer.speed", INTENT, SPEED, "the purge tower's first layer, its brim included, no faster than this, nor than plan.mechanism.purge.tower.speed")
+        s("plan.mechanism.purge.tower.brim.enabled", INTENT, BOOL, "the purge tower's first layer wider than the tower, for its hold on the bed (whatever the object's brim)")
+        s("plan.mechanism.purge.tower.brim.width", INTENT, LENGTH, "how much further than the purge tower its first layer reaches on every side: one sheet with it, not loops round it")
         s("plan.mechanism.purge.tower.side_share.min", INTENT, FRACTION, "each side of the purge tower at least this share of its height (a tall, thin tower sways); 0 = no minimum")
         s("plan.mechanism.purge.tower.width", INTENT, LENGTH, "purge tower width (along X): another slicer's (investigation); unset = plymeld's rule, a square tower sized by the purge (PurgeTower.square)")
         s("hardware.filament.purge.volume", MATERIAL_TOOL, Kind.VOLUME, "plastic purged into the tower after a change to this filament in this nozzle (hardware-owned)")

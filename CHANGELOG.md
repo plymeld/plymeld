@@ -11,6 +11,11 @@ section the release's version and date.
 
 ### Added
 
+- `plan.mechanism.purge.tower.fill`: what the purge tower lays on layers that change no filament. `"solid"`, the new
+  default, lays lines over the whole tower on every layer; `"sparse"` lays a wall and ribs there, as before.
+  A tower that falls ruins the whole print, so it is solid unless you choose otherwise. Where many layers change nothing a
+  solid tower takes about twice the filament of a sparse one, and up to a sixth more of the print's time on the small models
+  measured. `plan.mechanism.purge.into` saves nothing of a solid one.
 - A print is refused where the build plate named is not one its filament's first-layer settings are for. plymeld cannot see
   which plate is on the printer; it takes the one the config names (`hardware.machine.<key>.loadout.plate`), and where a
   filament that prints on the bed has first-layer settings for other plates (a first-layer window, or its own bed
@@ -342,16 +347,42 @@ section the release's version and date.
 - The purge tower no longer lays purges over air, where it could break off partway up a print. Above a stretch of layers
   with no tool change, where the tower is a wall and a few ribs, purging began along the ribs, most of its lines with
   nothing under them, and the ribs themselves lay in different places from layer to layer. Now every line of the tower
-  lies on the tower's own plastic or is a bridge between its ribs: the ribs run across the purge lines, in the same places
-  on every layer, no further apart than the filament bridges (`hardware.filament.<key>.bridge.span.max`), and the layer
-  under a purge is solid as far as the purge reaches, its lines over ribs laid at the bridge speed and flow, so a purge
-  lands on a floor. The tower takes more plastic for it: about a tenth more where changes come in long runs of layers, more
-  than half more where they come every few layers (up to three quarters in the banded layout), and where filaments take turns in one place of the tower, purging
-  into the infill (`plan.mechanism.purge.into`) saves less of the tower. In the compact layout the layers the tower is
-  laid on between two changes are counted back from the next change, so a purge after a gap is thick and short.
+  lies on the tower's own plastic or, in a sparse tower, is a bridge between its ribs, and a purge lands on solid. A
+  sparse tower's ribs run along both diagonals on every layer, in the same places, no further apart than the filament bridges, so
+  they pull no one way as they shrink, and all four of its walls are met by one that often and fused with it; the ribs before stopped short of every wall.
+- A sparse purge tower is laid on every layer, at the layer's own height, and what it lays under a purge over its ribs is as thick
+  as a top over sparse infill (`plan.layer.top.thickness`). It was left out of most layers without a change and laid in thicker
+  lines on the others. This takes more time and some more filament. `plan.mechanism.purge.tower.layout`, which chose between the
+  two, is gone; a config that sets it reads with a note.
+- The purge tower's lines turn by 90 degrees from layer to layer, as solid infill does and in its directions
+  (`plan.layer.infill.angle`). Nearly all of them ran along X on every layer, so the plastic shrank the same way all the
+  way up. A sparse tower's ribs, and its lines laid as bridges between them, keep their directions.
+- After a tool change the purge starts on the longest line of its place in the tower and goes outward from it. A nozzle that was
+  parked can be short of its first plastic, and started in a corner, on the shortest lines, all of what was missing was
+  missing there.
+- A brim touches the object it goes round. With `plan.mechanism.adhesion.brim.gap` at 0 it was laid half a line from the
+  model's outline while the first layer is drawn in from that outline (`hardware.plate.<key>.first_layer.squish`), which
+  left a strip of bare plate between the two, as wide as the squish. Its first loop now lies as far
+  from the first wall as two walls do from one another, and fuses with it. A gap you set is now the one laid: it is measured
+  from the first layer as laid, so a brim with a gap lies closer than before by the squish. Set a gap for a
+  brim that comes off more easily.
+- A brim's loops start spread evenly round it, none beside the next one's and none at a corner. They all started in a row at one
+  corner, a line for a brim to part along where it is pulled up hardest.
+- The purge tower's brim is its own first layer laid wider, one solid sheet with a wall round its outside, not loops round the
+  tower. A tower is thrown away, so nothing of it has to come off it, and a sheet has no loops to part from each other or from the tower.
+  `plan.mechanism.purge.tower.brim.enabled` and `brim.width` are as before; the sheet counts as the tower, not as a brim, in the
+  time by feature and in the window's picture, and is laid no faster than the tower's first layer.
+  `plan.mechanism.purge.tower.brim.overlap`, how far the loops reached into the tower, is gone; a config that sets it reads with a note.
+- The pre-print check says what it read of the flow of a file that passes: `flow: every line within what its filament melts;
+  the most asked for is ...`, with the line's kind and height, and the limit. It said nothing.
+- A line whose flow is set above 100 % (the filament's `flow`, `plan.layer.bridge.flow`, `plan.technique.scarf_seam.flow`) is
+  held to what the filament melts as it is laid. The limit was read from the line at 100 %, so it could ask for more.
 - The pre-print check reads the purge tower: a print with any tower line over nothing is refused, naming the
-  layer, the length and area with nothing under them, where the longest stretch is, and what lies under the layer; a tower that passes is said to
-  ("purge tower: every line of its ... layers is held"), with the layer that has the least of its line area on plastic. It did not read what the tower's lines lie on before.
+  layer, the length and area with nothing under them, where the longest stretch is, and what lies under the layer; so is one
+  whose tower has a wall with no line beside it for longer than its ribs are apart. A tower that passes is said to
+  ("purge tower, solid (plan.mechanism.purge.tower.fill): ..."), with how full its layers are. It did not read the tower's lines before.
+- The pre-print check refuses a print with a line, the model's or the tower's, that asks for more plastic a second than its
+  filament melts (`hardware.filament.<key>.melt.flow.max`, less `plan.mechanism.motion.melt.buffer`).
 - A top or bottom in round rings (`concentric-inside-out`) no longer has a ring here and there laid twice, one path going
   round two full turns with twice the plastic, a raised ring. It took an area whose middle lies half way between two
   microns, so whether a model had one, and at which rings, hung on its size to the micron.

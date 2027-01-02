@@ -199,8 +199,8 @@ class ToolAssignmentTest : StringSpec({
         problems(d, cfs, models, cut).count { "the purge tower's layer at z" in it && "of line over nothing" in it } shouldBe 1
         // what the slice says of it: held, and where the least of it is right over plastic; cut, the problem alone
         val pr = Product(ConfigStack.load(cfs, emptyList(), d), models, null) { }; val plan = pr.decide()
-        fun said(text: String) = ArrayList<String>().also { s -> SliceSession(keepSlicers = false).check(pr, plan, pr.result.setup, d.resolve("check.gcode"), text, pr.partTools(plan), { s += it }) }.filter { it.startsWith("purge tower: ") }
-        said(g).single() shouldContain "layers is held, none over nothing"
+        fun said(text: String) = ArrayList<String>().also { s -> SliceSession(keepSlicers = false).check(pr, plan, pr.result.setup, d.resolve("check.gcode"), text, pr.partTools(plan), { s += it }) }.filter { it.startsWith("purge tower, ") }
+        said(g).single().let { it shouldContain "solid (plan.mechanism.purge.tower.fill)"; it shouldContain "layers is held, none over nothing" }
         said(cut).shouldBeEmpty()
     }
 
